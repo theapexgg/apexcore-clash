@@ -1,0 +1,327 @@
+# ==========================================
+#           THE APEX - CORE CONFIG
+# ==========================================
+messages:
+  join-broadcast: '&8[&a+&8] &a%player%'
+  quit-broadcast: '&8[&c-&8] &c%player%'
+  welcome:
+    - '&8&m                                                '
+    - '         &6&lTHE APEX &7// &e&lSEASON I'
+    - ''
+    - '      &6» &7Discord &8- &ftheapex.gg/discord'
+    - '      &6» &7Website &8- &ftheapex.gg'
+    - '      &6» &7Vote    &8- &ftheapex.gg/vote'
+    - ''
+    - '         &7&oMake your way to the top'
+    - '&8&m                                                '
+join-sound: LEVEL_UP
+settings:
+  double-vote-rewards: false
+economy:
+  min-reward: 1.45
+  max-reward: 10.05
+  kill-message: '&8[&6&l$&8] &a$%amount% &7for killing &c%victim%'
+parkour:
+  start:
+    world: world
+    x: -844.278986873683
+    y: 215.0
+    z: 1779.5126188697916
+    yaw: 89.7124
+    pitch: 2.2499826
+  end-block: world,-869,232,1769
+tables:
+  common:
+    world: world
+    x: -1047
+    y: 178
+    z: 2371
+  rare:
+    world: world
+    x: -1040
+    y: 177
+    z: 2364
+  legendary:
+    world: world
+    x: -1046
+    y: 178
+    z: 2368
+koth:
+  region: koth1_cap
+  capture-time: 300
+  schedules:
+    - time: '12:35'
+      days:
+        - SATURDAY
+        - SUNDAY
+    - time: '15:10'
+      days:
+        - MONDAY
+        - TUESDAY
+        - WEDNESDAY
+        - THURSDAY
+        - FRIDAY
+        - SATURDAY
+        - SUNDAY
+    - time: '17:10'
+      days:
+        - MONDAY
+        - TUESDAY
+        - WEDNESDAY
+        - THURSDAY
+        - FRIDAY
+        - SATURDAY
+        - SUNDAY
+    - time: '19:45'
+      days:
+        - MONDAY
+        - TUESDAY
+        - WEDNESDAY
+        - THURSDAY
+        - FRIDAY
+        - SATURDAY
+        - SUNDAY
+    - time: '20:45'
+      days:
+        - MONDAY
+        - TUESDAY
+        - WEDNESDAY
+        - THURSDAY
+        - FRIDAY
+        - SATURDAY
+        - SUNDAY
+    - time: '23:59'
+      days:
+        - SATURDAY
+        - SUNDAY
+    - time: 02:00
+      days:
+        - SATURDAY
+        - SUNDAY
+motd:
+  enabled: true
+  header: '&r               &6&lTHE APEX &8» &6&lSEASON 1 &7[1.8]'
+  lines:
+    - '&r       &f&lCOMPETITIVE KITPVP &7- &6&lLAUNCHING 26th DEC'
+    - '&r             &e&lJOIN &fdiscord.theapex.gg &e&lNOW!'
+kit-gui:
+  kits:
+    levelkit:
+      id: levelkit
+      display: '&e&lLEVEL KIT'
+      description: '&7Your current level kit'
+      icon: DIAMOND_SWORD
+      cooldown: 0
+    vanguard:
+      id: vanguard
+      display: '&b&lVANGUARD'
+      description: '&bRank Kit &7(Weekly)'
+      icon: IRON_CHESTPLATE
+      permission: apex.kit.vanguard
+    serpent:
+      id: serpent
+      display: '&a&lSERPENT'
+      description: '&aRank Kit &7(Weekly)'
+      icon: EMERALD
+      permission: apex.kit.serpent
+    apex:
+      id: apex
+      display: '&c&lAPEX'
+      description: '&cRank Kit &7(Weekly)'
+      icon: NETHER_STAR
+      permission: apex.kit.apex
+    bard:
+      id: bard
+      display: '&d&lBARD'
+      description: '&eClass Kit &7(2 Days)'
+      icon: BLAZE_POWDER
+      permission: apex.bard
+    apexkit: {}
+    vanguard_weekly: {}
+    serpent_weekly: {}
+    apex_weekly: {}
+outposts:
+  mint:
+    world: world
+    x: -1158.0955686895127
+    y: 8.0
+    z: 1396.4525531180805
+    region: themint_cap
+    owner: de054d59-7bd6-46eb-8099-35e30172ccaf
+  forge:
+    region: theforge_cap
+    world: world
+    x: -1475.41560587222
+    y: 5.0
+    z: 1183.6039611519834
+    owner: de054d59-7bd6-46eb-8099-35e30172ccaf
+  arsenal:
+    region: thearsenal_cap
+    world: world
+    x: 807.1944134755711
+    y: 38.0
+    z: 1848.9289672721939
+    owner: 86c8706b-84d3-414e-b7cd-f43e0c0309e3
+  shrine:
+    region: outpostshrine_cap
+    world: world
+    x: -811.8635947595493
+    y: 52.0
+    z: 607.1034795165486
+    owner: e5613e3a-3e42-4b26-bb3c-75ad65b5416c
+  drip:
+    region: outpost_dripcap
+    world: world
+    x: -990.2898128485522
+    y: 10.5
+    z: 2346.9455663663493
+    owner: None
+duels:
+  arenas:
+    arena1:
+      pos1: world:55.5:94:166.5:0:0
+      pos2: world:55.5:94:233.5:180:0
+    arena2:
+      pos1: world:100:64:100:90:0
+      pos2: world:120:64:100:-90:0
+gorlock:
+  times:
+    - '15:30'
+    - '16:30'
+    - '17:25'
+    - '19:15'
+  spawn:
+    world: world
+    x: -1026.5
+    y: 12
+    z: 2393.5
+  duration: 1500
+  announce-before:
+    - 5
+    - 1
+locations:
+  spawn: world:-1030:133:2339:0:0
+  sumo:
+    spectator: world:814:158:-652:0:0
+    spawn1: world:790:149:-647:178:0
+    spawn2: world:790:149:-647:0:0
+    death-y: 205
+    spawn: world:-1410:204:1870:0:0
+  ffa:
+    spawn: world:-26:124:45:0:0
+  tdm:
+    spectator: world:0:124:45:0:0
+    red: world:-50:124:45:90:0
+    blue: world:0:124:45:-90:0
+  head-merchant:
+    ==: org.bukkit.Location
+    world: world
+    x: -1044.4161031383956
+    y: 176.0
+    z: 2381.6025464965674
+    pitch: 4.42588
+    yaw: -88.58158
+  star-merchant:
+    ==: org.bukkit.Location
+    world: world
+    x: -1044.4579584534927
+    y: 176.0
+    z: 2377.3634920259833
+    pitch: 4.7258525
+    yaw: -91.43153
+envoy:
+  enabled: true
+  interval: 37
+  times: []
+tournament:
+  max-teams: 64
+  team-size: 2
+  registration-time: 1800
+  match-time: 300
+  broadcast-interval: 300
+  arenas:
+    arena1:
+      pos1: world:57.506455080347635:94.0:166.52592261499794:0.96780396:-0.14996792
+      pos2: world:57.483640922288444:94.0:228.5177911788693:180.21776:-0.44997126
+events:
+  auto-start: true
+  min-players: 2
+  countdown-seconds: 5
+  koth:
+    duration: 5
+    region: koth
+  fishingcontest:
+    duration: 600
+  sumo:
+    duration: 10
+  ffa:
+    rewards: {}
+lottery:
+  messages:
+    no-permission: '&cYou don''t have permission to use lottery!'
+    not-enough-money: '&cYou need &e%amount% &cto buy %tickets% ticket(s)!'
+    max-tickets-reached: '&cYou already bought the max (%max%) tickets this draw!'
+    max-tickets-this-purchase: '&cYou can only buy &e%remaining% &cmore tickets this
+      draw.'
+    bought-success: '&aBought &e%tickets% &aticket(s) for &6$%cost%&a. Pot is now
+      &6$%pot%&a.'
+    draw-start: '&6&lLOTTERY DRAW STARTING! &7%pot% &7in pot. &eGood luck!'
+    draw-winner: '&6&lLOTTERY WINNER: &e%player% &6won &a$%pot% &6from &e%entries%
+      &6entries! &7(&e%tickets% &7tickets)'
+    no-winners: '&cNo one bought tickets this draw. Pot rolled over to &e$%pot%&c!'
+    already-drawn: '&cDraw already happened! Next in &e%time%&c.'
+    tickets-bought: '&e%player% &abought &e%tickets% &aticket(s). Pot: &6$%pot%&a.'
+    too-few-players: '&cNeed &e%min% &cmore players to start draw.'
+    cannot-buy: '&cCannot buy &e%amount% &ctickets. &cMax is &e%max%&c.'
+  enabled: true
+  starting-pot: 500
+  ticket-price: 100
+  max-tickets-per-player: 50
+  max-tickets-total: 1000
+  min-players-to-start: 3
+  draw-interval: 3600
+  max-rollover: 50000
+vote:
+  enabled: true
+  rewards:
+    money: 100
+    vote-key: 1
+autobroadcast:
+  enabled: true
+  interval: 500
+  messages:
+    - '&6&lVOTE REWARDS &8» &7Support the server and get paid! Receive &a$100 &7plus a &aVote Key &7for every link clicked. &e/vote'
+    - '&6&lAPEX PASS &8» &7Unlock exclusive cosmetics and currency by completing daily challenges. &7View your progress: &e/pass &7or &e/quests'
+    - '&6&lPLAYER REPORTS &8» &7Witnessing rule-breakers? Open a discreet ticket immediately. &e/support &7or &b/discord'
+    - '&9&lDISCORD &8» &7Join &f3,000+ &7members for giveaways, changelogs, and support tickets. &bdiscord.gg/theapex'
+    - '&a&lNAMEMC &8» &7Like us on NameMC to receive an instant &a$500 &7bonus! You might also win a &fVote&7, &bEvent&7, or &bWinter Key&7! &e/namemc'
+    - '&d&lGAMBLING &8» &7Feeling lucky? Wager your balance against others in high-stakes duels. &d/cf &7or &d/rps'
+    - '&e&lAUCTION HOUSE &8» &7Looking for cheap gear or selling rare loot? Browse the player market today. &e/ah'
+    - '&f&lSIVLERFISH &8» &7Grind netherstars in &fSilverfish Arena&7 and sell at &fStar Merchant&7 in spawn'
+spawn:
+  world: world
+  x: -1026.5
+  y: 176.0
+  z: 2393.5
+  yaw: -180.08205
+  pitch: -0.8999666
+filter:
+  blacklist:
+    - nigger
+    - faggot
+    - retard
+    - hitler
+    - kys
+  whitelist-domains:
+    - discord.gg
+    - youtube.com
+    - imgur.com
+    - prnt.sc
+  block-caps: true
+  max-caps-percent: 50
+  message-cooldown-ms: 800
+  spam-threshold: 5
+  mute-default-minutes: 1
+  chat-locked: false
+data:
+  vote-party: 45

@@ -1,0 +1,50 @@
+package gg.theapex.core.commands;
+
+import gg.theapex.core.ApexCore;
+import gg.theapex.core.gui.RPSMenuGUI; // We'll assume you make a menu similar to CoinflipGUI
+import org.bukkit.ChatColor;
+import org.bukkit.command.Command;
+import org.bukkit.command.CommandExecutor;
+import org.bukkit.command.CommandSender;
+import org.bukkit.entity.Player;
+
+public class RPSCommand implements CommandExecutor {
+
+    private final ApexCore plugin;
+    private final RPSMenuGUI menu; // copy CoinflipGUI logic for this
+
+    public RPSCommand(ApexCore plugin) {
+        this.plugin = plugin;
+        this.menu = new RPSMenuGUI(plugin);
+        plugin.getServer().getPluginManager().registerEvents(menu, plugin);
+    }
+
+    @Override
+    public boolean onCommand(CommandSender sender, Command cmd, String label, String[] args) {
+        if (!(sender instanceof Player)) return true;
+        Player p = (Player) sender;
+
+        if (args.length == 0) {
+            menu.open(p); // Open the lobby menu
+            return true;
+        }
+
+        if (args[0].equalsIgnoreCase("cancel")) {
+            plugin.getRPSManager().cancelGame(p);
+            return true;
+        }
+
+        // /rps <amount>
+        try {
+            double amount = Double.parseDouble(args[0]);
+            if (amount < 100) {
+                p.sendMessage(ChatColor.RED + "Min bet is $100.");
+                return true;
+            }
+            plugin.getRPSManager().createGame(p, amount);
+        } catch (NumberFormatException e) {
+            p.sendMessage(ChatColor.RED + "Invalid amount.");
+        }
+        return true;
+    }
+}

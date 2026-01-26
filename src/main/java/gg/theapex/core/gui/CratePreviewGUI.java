@@ -1,0 +1,186 @@
+package gg.theapex.core.gui;
+
+import gg.theapex.core.ApexCore;
+import gg.theapex.core.crates.Crate;
+import gg.theapex.core.crates.CrateReward;
+import org.bukkit.Bukkit;
+import org.bukkit.ChatColor;
+import org.bukkit.Material;
+import org.bukkit.Sound;
+import org.bukkit.enchantments.Enchantment;
+import org.bukkit.entity.Player;
+import org.bukkit.inventory.Inventory;
+import org.bukkit.inventory.ItemFlag;
+import org.bukkit.inventory.ItemStack;
+import org.bukkit.inventory.meta.ItemMeta;
+
+import java.text.DecimalFormat;
+import java.util.ArrayList;
+import java.util.List;
+
+public class CratePreviewGUI {
+
+    private static final short GLASS_BLACK = 15;
+    private static final short GLASS_GRAY = 7;
+    private static final DecimalFormat df = new DecimalFormat("0.##");
+
+    public static void open(Player p, Crate crate) {
+        String title = color("&f&lPREVIEW &8» " + crate.getDisplayName());
+        int size = 54;
+        Inventory inv = Bukkit.createInventory(null, size, title);
+
+        // Fill Background
+        for (int i = 0; i < size; i++) inv.setItem(i, createGlass((i % 2 == 0) ? GLASS_BLACK : GLASS_GRAY));
+
+        // Borders
+        ItemStack border = createGlass(GLASS_BLACK);
+        int[] borderSlots = {0,1,2,3,4,5,6,7,8, 45,46,47,48,49,50,51,52,53, 9,18,27,36, 17,26,35,44};
+        for (int slot : borderSlots) inv.setItem(slot, border);
+
+        // Populate Rewards
+        int[] slots = {10,11,12,13,14,15,16, 19,20,21,22,23,24,25, 28,29,30,31,32,33,34, 37,38,39,40,41,42,43};
+        int index = 0;
+        for (CrateReward reward : crate.getRewards()) {
+            if (index >= slots.length) break;
+            inv.setItem(slots[index],createSmartRewardDisplay(reward));
+            index++;
+        }
+
+        p.openInventory(inv);
+        p.playSound(p.getLocation(), Sound.CHEST_OPEN, 1f, 1f);
+    }
+
+    public static ItemStack createSmartRewardDisplay(CrateReward reward) {
+        ItemStack item;
+
+        if (reward.getDisplayMaterial() != null) {
+            // FIXED: Simple Material → no parseItem needed
+            item = new ItemStack(reward.getDisplayMaterial());
+        } else if (!reward.getItems().isEmpty()) {
+            item = parseConfigItemMaterial(reward.getItems().get(0));
+        } else if (!reward.getCommands().isEmpty()) {
+            item = generateCommandIcon(reward);
+        } else {
+            item = new ItemStack(Material.BARRIER);
+        }
+
+        // God Apple SPECIAL CASE (1.8.9 fix)
+        if (reward.getDisplayMaterial() == Material.GOLDEN_APPLE) {
+            item.setDurability((short) 1);  // data:1 = God Apple
+        }
+
+        // Rarity glow
+        if (reward.getChance() < 5.0) addGlow(item);
+
+        ItemMeta meta = item.getItemMeta();
+        if (meta != null) {
+            // FIXED ENCHANTS (only when no preview-material)
+            if (reward.getDisplayMaterial() == null && !reward.getItems().isEmpty()) {
+                String itemStr = reward.getItems().get(0);
+                String[] parts = itemStr.split(" ");
+                for (int i = 1; i < parts.length; i++) {
+                    String part = parts[i];
+                    if (part.contains(":")) {
+                        try {
+                            String[] data = part.split(":");
+                            if (data[0].equalsIgnoreCase("name") || data[0].equalsIgnoreCase("color")) continue;
+                            Enchantment enchant = getEnchantment(data[0]);
+                            if (enchant != null) {
+                                int level = Integer.parseInt(data[1]);
+                                item.addUnsafeEnchantment(enchant, level);
+                            }
+                        } catch (Exception ignored) {}
+                    }
+                }
+                meta = item.getItemMeta();
+            }
+
+            meta.setDisplayName(color("&r&l" + (reward.getName() != null ? reward.getName() : "&fUnknown Reward")));
+            List<String> lore = new ArrayList<>();
+            if (reward.getItems().isEmpty()) lore.add(color("&7Spin to win this reward!"));
+            lore.add("");
+            // FIXED: Force NON-ITALIC lore lines with &r reset
+            lore.add(color("&r&7Chance: " + getRarityColor(reward.getChance()) + df.format(reward.getChance()) + "%"));
+            lore.add(color("&r&7Rarity: " + getRarityName(reward.getChance())));
+            meta.setLore(lore);
+            item.setItemMeta(meta);
+        }
+        return item;
+    }
+
+    // Helper: Material/Data parser only
+    private static ItemStack parseConfigItemMaterial(String itemString) {
+        try {
+            String[] parts = itemString.split(" ");
+            Material mat = Material.matchMaterial(parts[0].split(":")[0]);
+            if (mat == null) return new ItemStack(Material.STONE);
+
+            short data = 0;
+            if (parts.length >= 3 && parts[2].matches("\\d+")) {
+                data = Short.parseShort(parts[2]);
+            } else if (parts[0].contains(":")) {
+                data = Short.parseShort(parts[0].split(":")[1]);
+            }
+            return new ItemStack(mat, 1, data);
+        } catch (Exception e) {
+            return new ItemStack(Material.STONE);
+        }
+    }
+
+    private static ItemStack generateCommandIcon(CrateReward reward) {
+        ItemStack icon;
+        String cmdStr = reward.getCommands().toString().toLowerCase();
+        if (cmdStr.contains("eco") || cmdStr.contains("money")) icon = new ItemStack(Material.GOLD_INGOT);
+        else if (cmdStr.contains("rank")) icon = new ItemStack(Material.EMERALD);
+        else if (cmdStr.contains("key")) { icon = new ItemStack(Material.TRIPWIRE_HOOK); addGlow(icon); }
+        else if (cmdStr.contains("kit")) icon = new ItemStack(Material.DIAMOND_CHESTPLATE);
+        else icon = new ItemStack(Material.PAPER);
+
+        if (reward.getChance() < 5.0) addGlow(icon);
+        return icon;
+    }
+
+    private static void addGlow(ItemStack item) {
+        ItemMeta meta = item.getItemMeta();
+        meta.addEnchant(Enchantment.DURABILITY, 1, true);
+        item.setItemMeta(meta);  // ← NO HIDE_ENCHANTS = Glint shows
+    }
+
+    private static String getRarityColor(double chance) {
+        if (chance <= 1.0) return "&4&l";
+        if (chance <= 5.0) return "&6&l";
+        if (chance <= 15.0) return "&b&l";
+        if (chance <= 30.0) return "&a";
+        return "&7";
+    }
+
+    private static String getRarityName(double chance) {
+        if (chance <= 1.0) return getRarityColor(chance) + "LEGENDARY";
+        if (chance <= 5.0) return getRarityColor(chance) + "EPIC";
+        if (chance <= 15.0) return getRarityColor(chance) + "RARE";
+        if (chance <= 30.0) return getRarityColor(chance) + "UNCOMMON";
+        return getRarityColor(chance) + "COMMON";
+    }
+
+    private static ItemStack createGlass(short data) {
+        ItemStack item = new ItemStack(Material.STAINED_GLASS_PANE, 1, data);
+        ItemMeta meta = item.getItemMeta();
+        meta.setDisplayName(" ");
+        item.setItemMeta(meta);
+        return item;
+    }
+
+    private static Enchantment getEnchantment(String name) {
+        name = name.toLowerCase();
+        switch (name) {
+            case "sharpness": return Enchantment.DAMAGE_ALL;
+            case "protection": return Enchantment.PROTECTION_ENVIRONMENTAL;
+            case "unbreaking": return Enchantment.DURABILITY;
+            case "punch": return Enchantment.ARROW_KNOCKBACK;
+            default: return Enchantment.getByName(name.toUpperCase());
+        }
+    }
+
+
+    private static String color(String s) { return ChatColor.translateAlternateColorCodes('&', s); }
+}

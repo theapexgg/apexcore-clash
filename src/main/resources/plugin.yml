@@ -1,0 +1,282 @@
+name: ApexCore
+version: 1.0
+main: gg.theapex.core.ApexCore
+author: Felix
+api-version: 1.8
+load: POSTWORLD
+depend: [Vault]
+softdepend: [WorldGuard, PlaceholderAPI]
+
+commands:
+  apexpass:
+    description: Main command for the Apex Battle Pass
+    usage: /<command> [claim|info|buy]
+    aliases: [pass, ap, battlepass]
+
+  shop:
+    description: Opens the shop GUI
+    usage: /<command>
+    aliases: [market]
+  keyall:
+    description: Distribute a crate key to all online players
+    permission: apex.admin.keyall
+    usage: /keyall <crate> [amount]
+
+  headmerchant:
+    description: Spawn/Remove Head Merchant
+    usage: /headmerchant <spawn|remove>
+    permission: apex.admin
+    aliases: [headshop, headmerch]
+
+  daily:
+    description: Claim daily rewards
+    usage: /<command>
+    permission: apex.daily
+    permission-message: "No permission!"
+
+  playtime:
+    description: View playtime rewards
+    usage: /<command>
+    permission: apex.playtime
+    permission-message: "No permission!"
+
+  rewards:
+    description: Opens rewards GUI
+    usage: /<command>
+    aliases: [daily]
+    permission: apex.rewards
+    permission-message: "No permission!"
+
+  lottery:
+    description: Opens the lottery GUI
+    usage: /lottery
+    aliases: [lotto]
+
+
+  fishingcontest:
+    aliases: [fc]
+
+  gorlock:
+    description: Boss info
+    aliases: [boss]
+
+  spawn:
+    description: Teleport to spawn (5s cooldown)
+    usage: /spawn
+    aliases: [home, hub]
+    permission: apex.spawn
+
+  setspawn:
+    description: Set spawn location (admin only)
+    usage: /setspawn
+    permission: apex.admin.setspawn
+
+  warp:
+    description: Teleport to warp (5s cooldown)
+    usage: /warp
+    aliases:
+
+
+  setwarp:
+    description: Set new warp (5s cooldown)
+    usage: /setspawn
+    aliases: [home, hub]
+    permission: apex.admin
+
+  trade:
+    description: Trade with another player
+    usage: /trade <player>
+
+  tournament:
+    description: Manage tournaments
+    aliases: [t, tourney]
+  # TAGS - ADD THIS
+  tag:
+    description: Manage player tags
+    usage: /<command> [list|set|remove]
+    aliases: [tags]
+
+  itemfilter:
+    description: Toggle and edit item filter
+    usage: /itemfilter
+
+  nightvision:
+    description: Toggle permanent night vision
+    usage: /<command>
+    aliases: [nv, vision]
+
+  chat:
+    description: Chat Control
+    usage: /chat
+
+
+
+  # KITS - ADD THIS
+  kit:
+    description: Access kits and loadouts
+    usage: /<command> [list|select]
+    aliases: [kits]
+
+  # DUELS - ADD THIS
+  duel:
+    description: Challenge players to 1v1 duels
+    usage: /<command> <player>
+    aliases: [duels, 1v1]
+
+  sellfish:
+    description: Admin fish commands (spawn merchant)
+    usage: /<command>
+    permission: apex.admin
+
+  giveflare:
+    description: Admin command to give Supply Signal Flares
+    usage: /<command> <player> <amount>
+    permission: apex.admin
+
+  quests:
+    description: View your Daily Quests and Clan Missions
+    usage: /<command>
+    aliases: [quest, missions]
+
+  invsee:
+    description: Inspect inventory
+    usage: /invsee <player>
+    permission: apex.admin.invsee
+  endersee:
+    description: Inspect ender chest
+    usage: /endersee <player>
+    permission: apex.admin.endersee
+
+  bounty:
+    description: Manage player bounties
+    usage: /<command> <set|view> <player> <amount>
+    aliases: [bounties, headhunt]
+
+  ah:
+    description: Auction House command
+    usage: /<command>
+    aliases: [auction, auctions]
+
+  coinflip:
+    description: Open coinflip menu
+    usage: /<command>
+    aliases: [cf]
+
+  rps:
+    description: Open Rock Paper Scissors menu
+    usage: /<command>
+    aliases: [rockpaperscissors]
+
+  clan:
+    description: Apex Clans main command
+    usage: /<command>
+    aliases: [c]
+
+  forcetarget:
+    description: Force start a target event (Admin)
+    usage: /<command>
+    permission: apex.admin
+
+  starmerchant:
+    description: Access the Star Merchant
+    usage: /starmerchant [spawn|remove]
+    permission: apex.command.starmerchant
+
+  event:
+    description: Event management system
+    usage: /<command>
+
+  koth:
+    description: KoTH management
+    usage: /<command>
+
+  outpost:
+    description: View live outpost status
+    usage: /<command>
+    aliases: [outposts]
+
+  setoutpost:
+    description: Set the location of an outpost (Admin)
+    usage: /<command> <id>
+    permission: apex.admin
+
+  parkour:
+    description: Parkour minigame command
+    usage: /<command>
+
+  stats:
+    description: View player statistics and leaderboards
+    usage: /<command> [player|top]
+    aliases: [s, stat]
+
+  namemc:
+    description: Verify NameMC like for reward
+    usage: /<command>
+
+  ndt:
+    description: Shows no-damage-ticks (hit delay) debug values
+    usage: /<command>
+    permission: apex.admin
+
+  help:
+    description: Server Guide and Wiki
+    usage: /<command>
+    aliases: [guide, wiki, info]
+
+  vote:
+    description: Server Voting
+    usage: /<command>
+    aliases: [v, voting]
+
+  envoy:
+    description: Envoy admin
+    permission: apex.envoy.admin
+    aliases: [apexenvoy]
+  apexenvoy:
+    description: Envoy admin
+    permission: apex.envoy.admin
+
+  baltop:
+    description: Shows the richest players
+    usage: /<command>
+    permission: apexcore.baltop
+    aliases: [ balancetop ]
+  pv:
+    description: "Open your player vault"
+    usage: "/pv [1-6]"
+    aliases: [vaults, pvault]
+    permission: apexvaults.use
+  fix:
+    description: Repair the item in your hand
+    usage: /<command> [all]
+    aliases:
+
+  crate:
+    description: Admin command for crates
+    usage: /<command> key <player> <type> <amount>
+    permission: apex.admin
+
+  giveitem:
+    description: Admin command to spawn special items
+    usage: /<command> <type> [player]
+    permission: apex.admin
+    aliases: [apexitem, specialitem]
+
+  enchants:
+    description: View list of custom enchants
+    usage: /<command>
+    aliases: [enchantlist, elist]
+
+  ce:
+    description: Admin command for custom enchants
+    usage: /<command>
+    aliases: [customenchant, apexenchant]
+
+  ct:
+    description: Show combat tag time.
+  combattag:
+    description: Show combat tag time.
+
+  duelclaim:
+    description: Claim high stakes duel loot
+    aliases: [duelclaim, dc]
