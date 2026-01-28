@@ -1,7 +1,7 @@
 package gg.theapex.core.commands;
 
 import gg.theapex.core.ApexCore;
-import gg.theapex.core.gui.RPSMenuGUI; // We'll assume you make a menu similar to CoinflipGUI
+import gg.theapex.core.gui.RPSMenuGUI;
 import org.bukkit.ChatColor;
 import org.bukkit.command.Command;
 import org.bukkit.command.CommandExecutor;
@@ -11,7 +11,7 @@ import org.bukkit.entity.Player;
 public class RPSCommand implements CommandExecutor {
 
     private final ApexCore plugin;
-    private final RPSMenuGUI menu; // copy CoinflipGUI logic for this
+    private final RPSMenuGUI menu;
 
     public RPSCommand(ApexCore plugin) {
         this.plugin = plugin;
@@ -21,11 +21,15 @@ public class RPSCommand implements CommandExecutor {
 
     @Override
     public boolean onCommand(CommandSender sender, Command cmd, String label, String[] args) {
-        if (!(sender instanceof Player)) return true;
+        if (!(sender instanceof Player)) {
+            sender.sendMessage(ChatColor.RED + "Players only.");
+            return true;
+        }
+
         Player p = (Player) sender;
 
         if (args.length == 0) {
-            menu.open(p); // Open the lobby menu
+            menu.open(p);
             return true;
         }
 
@@ -37,14 +41,24 @@ public class RPSCommand implements CommandExecutor {
         // /rps <amount>
         try {
             double amount = Double.parseDouble(args[0]);
+
             if (amount < 100) {
-                p.sendMessage(ChatColor.RED + "Min bet is $100.");
+                p.sendMessage(ChatColor.RED + "Minimum bet is $100.");
                 return true;
             }
+
+            // Limit max bet if needed
+            if (amount > 1000000) {
+                p.sendMessage(ChatColor.RED + "Maximum bet is $1,000,000.");
+                return true;
+            }
+
             plugin.getRPSManager().createGame(p, amount);
+
         } catch (NumberFormatException e) {
-            p.sendMessage(ChatColor.RED + "Invalid amount.");
+            p.sendMessage(ChatColor.RED + "Invalid amount. Usage: /rps <amount>");
         }
+
         return true;
     }
 }

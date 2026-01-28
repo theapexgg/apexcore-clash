@@ -28,7 +28,6 @@ public class RPSMenuGUI implements Listener {
     private final RPSManager manager;
     private final DecimalFormat df = new DecimalFormat("#,##0");
 
-    // Defines the interior slots where heads will go (ignoring borders)
     private final int[] innerSlots = {
             10, 11, 12, 13, 14, 15, 16,
             19, 20, 21, 22, 23, 24, 25,
@@ -44,13 +43,10 @@ public class RPSMenuGUI implements Listener {
     public void open(Player player) {
         Inventory inv = Bukkit.createInventory(null, 54, ChatColor.DARK_GRAY + "High Stakes RPS");
 
-        // 1. Fill Borders
         fillBorders(inv);
 
-        // 2. Add Stats & Info Items
+        // Stats Item
         double totalPot = manager.getActiveGames().stream().mapToDouble(RPSGame::getAmount).sum();
-
-        // Info Book (Slot 4)
         inv.setItem(4, createItem(Material.BOOK, "&6&lHow to Play",
                 "&71. Type &f/rps <amount> &7to start.",
                 "&72. Select &8Rock&7, &fPaper&7, or &cScissors&7.",
@@ -59,18 +55,21 @@ public class RPSMenuGUI implements Listener {
                 "&7Current Active Pot: &6$" + df.format(totalPot)
         ));
 
-        // Refresh Button (Slot 49)
+        // Refresh Button
         inv.setItem(49, createItem(Material.NETHER_STAR, "&a&lRefresh Menu", "&7Click to update the list."));
 
-        // 3. Populate Games
-        List<RPSGame> games = manager.getActiveGames();
+        // Games List
+        List<RPSGame> games;
+        // Thread-safe copy for iteration
+        synchronized (manager.getActiveGames()) {
+            games = new ArrayList<>(manager.getActiveGames());
+        }
 
-        // Sort games: Highest bet first
         games.sort((g1, g2) -> Double.compare(g2.getAmount(), g1.getAmount()));
 
         int slotIndex = 0;
         for (RPSGame game : games) {
-            if (slotIndex >= innerSlots.length) break; // GUI Full
+            if (slotIndex >= innerSlots.length) break;
             inv.setItem(innerSlots[slotIndex], createGameIcon(game, player));
             slotIndex++;
         }
@@ -78,36 +77,6 @@ public class RPSMenuGUI implements Listener {
         player.openInventory(inv);
         player.playSound(player.getLocation(), Sound.CHEST_OPEN, 1f, 1f);
     }
-
-    private ItemStack createGameIcon(RPSGame game, Player viewer) {
-        ItemStack item = new ItemStack(Material.SKULL_ITEM, 1, (short) 3);
-        SkullMeta meta = (SkullMeta) item.getItemMeta();
-        meta.setOwner(game.getCreatorName());
-
-        String betColor = (game.getAmount() >= 5000) ? "&d" : "&6"; // Pink for High Rollers, Aqua for normal
-
-        meta.setDisplayName(ChatColor.translateAlternateColorCodes('&', betColor + "&l" + game.getCreatorName() + "'s Game"));
-
-        List<String> lore = new ArrayList<>();
-        lore.add("&8&m------------------");
-        lore.add("&7Bet: " + betColor + "$" + df.format(game.getAmount()));
-        lore.add("&7Status: &eWAITING FOR PLAYER"); // Hidden info
-        lore.add("&8&m------------------");
-
-        if (game.getCreatorName().equals(viewer.getName())) {
-            lore.add("&c&lYOU");
-            lore.add("&7Right-Click to cancel.");
-        } else {
-            lore.add("&6&lCLICK TO PLAY");
-            lore.add("&7You will bet: &c$" + df.format(game.getAmount()));
-        }
-
-        meta.setLore(colorList(lore));
-        item.setItemMeta(meta);
-        return item;
-    }
-
-    // --- CLICK HANDLING ---
 
     @EventHandler
     public void onClick(InventoryClickEvent event) {
@@ -120,31 +89,35 @@ public class RPSMenuGUI implements Listener {
         ItemStack clicked = event.getCurrentItem();
         Material type = clicked.getType();
 
-        // 1. Handle Refresh
+        // Refresh
         if (type == Material.NETHER_STAR) {
             open(player);
             player.playSound(player.getLocation(), Sound.CLICK, 1f, 1f);
             return;
         }
 
-        // 2. Handle Game Click (Skulls)
+        // Join Game
         if (type == Material.SKULL_ITEM) {
             if (!clicked.hasItemMeta()) return;
-            String creatorName = ((SkullMeta)clicked.getItemMeta()).getOwner();
+            String creatorName = ((SkullMeta) clicked.getItemMeta()).getOwner();
+            if (creatorName == null) return;
 
             // Self-Check
             if (creatorName.equals(player.getName())) {
-                player.sendMessage(ChatColor.RED + "You cannot join your own game! Type /rps cancel.");
-                player.playSound(player.getLocation(), Sound.VILLAGER_NO, 1f, 1f);
+                manager.cancelGame(player); // Click own head = cancel
+                player.closeInventory();
                 return;
             }
 
-            // Find Game
+            // Find Game Object
             RPSGame targetGame = null;
-            for (RPSGame game : manager.getActiveGames()) {
-                if (game.getCreatorName().equals(creatorName)) {
-                    targetGame = game;
-                    break;
+            // Iterate safely
+            synchronized (manager.getActiveGames()) {
+                for (RPSGame game : manager.getActiveGames()) {
+                    if (game.getCreatorName().equals(creatorName)) {
+                        targetGame = game;
+                        break;
+                    }
                 }
             }
 
@@ -158,20 +131,41 @@ public class RPSMenuGUI implements Listener {
         }
     }
 
-    // --- GUI HELPERS ---
+    private ItemStack createGameIcon(RPSGame game, Player viewer) {
+        ItemStack item = new ItemStack(Material.SKULL_ITEM, 1, (short) 3);
+        SkullMeta meta = (SkullMeta) item.getItemMeta();
+        meta.setOwner(game.getCreatorName());
+
+        String betColor = (game.getAmount() >= 5000) ? "&d" : "&6";
+        meta.setDisplayName(ChatColor.translateAlternateColorCodes('&', betColor + "&l" + game.getCreatorName() + "'s Game"));
+
+        List<String> lore = new ArrayList<>();
+        lore.add("&8&m------------------");
+        lore.add("&7Bet: " + betColor + "$" + df.format(game.getAmount()));
+        lore.add("&7Status: &eWAITING FOR PLAYER");
+        lore.add("&8&m------------------");
+
+        if (game.getCreatorName().equals(viewer.getName())) {
+            lore.add("&c&lYOU");
+            lore.add("&7Click to cancel.");
+        } else {
+            lore.add("&6&lCLICK TO PLAY");
+            lore.add("&7You will bet: &c$" + df.format(game.getAmount()));
+        }
+
+        meta.setLore(colorList(lore));
+        item.setItemMeta(meta);
+        return item;
+    }
 
     private void fillBorders(Inventory inv) {
-        ItemStack glass = createGlass(7); // Gray Glass
+        ItemStack glass = createGlass(7);
         int size = inv.getSize();
-
-        // Top and Bottom Rows
         for (int i = 0; i < 9; i++) inv.setItem(i, glass);
         for (int i = size - 9; i < size; i++) inv.setItem(i, glass);
-
-        // Side Columns
         for (int i = 9; i < size - 9; i += 9) {
-            inv.setItem(i, glass);      // Left
-            inv.setItem(i + 8, glass);  // Right
+            inv.setItem(i, glass);
+            inv.setItem(i + 8, glass);
         }
     }
 

@@ -103,7 +103,7 @@ public class SpawnCommand implements CommandExecutor {
         }.runTaskTimer(plugin, 0L, 1L);  // Every tick check
 
         pendingTasks.put(playerId, task);
-        plugin.getCooldownManager().applyCooldown(player, "spawn", 4);  // 4s cooldown
+        plugin.getCooldownManager().applyCooldown(player, "spawn", 3);  // 3s cooldown
 
         return true;
     }

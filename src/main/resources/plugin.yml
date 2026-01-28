@@ -265,7 +265,7 @@ commands:
   enchants:
     description: View list of custom enchants
     usage: /<command>
-    aliases: [enchantlist, elist]
+    aliases: [ce, enchantlist, elist]
 
   ce:
     description: Admin command for custom enchants

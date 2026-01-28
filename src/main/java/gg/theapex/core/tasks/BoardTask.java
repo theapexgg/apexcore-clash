@@ -106,14 +106,14 @@ public class BoardTask extends BukkitRunnable {
             // Format time as MM:SS
             String timeStr = String.format("%02d:%02d", currentTimer / 60, currentTimer % 60);
 
-            lines.add("&6&l" + koth.getName() + ":");
+            lines.add("&6&l" + koth.getName() + "");
             String capper = (koth.getCapper() != null) ? koth.getCapper().getName() : "None";
             lines.add("&f &e| &7Capper: &e" + capper);
             lines.add("&f &e| &7Time: &e" + timeStr);
             // lines.add("&f &e| &8[" + getProgressBar(timeHeld, maxTime) + "&8]");
 
         } else if (cappingOutpost != null) {
-            lines.add("&6&l" + cappingOutpost.getDisplayName() + ":");
+            lines.add("&6&l" + cappingOutpost.getDisplayName() + "");
 
             int p = cappingOutpost.getPercentage();
             String bar = getProgressBar(p, 100);
@@ -129,7 +129,7 @@ public class BoardTask extends BukkitRunnable {
                 lines.add("&f &e| &7Ranking: &e#" + getClanRank(clan));
                 lines.add("&f &e| &7Points: &e" + formatMoneyShort(getClanPoints(clan)));
             } else {
-                lines.add("&6&lNo Team:");
+                lines.add("&6&lNo Team");
                 lines.add("&f &e| &7Type &f/clan");
                 lines.add("&f &e| &7to create one!");
             }
