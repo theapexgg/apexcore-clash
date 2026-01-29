@@ -16,7 +16,10 @@ public class CooldownManager {
     private final Map<UUID, Long> pearlCooldowns = new HashMap<>();
     private final Map<UUID, Long> appleCooldowns = new HashMap<>();
 
-    // ✅ NEW: Generic cooldowns (vault_0, vault_1, etc.)
+    // Message throttling (Anti-Spam)
+    private final Map<UUID, Long> appleMsgCooldowns = new HashMap<>();
+
+    // Generic cooldowns
     private final Map<UUID, Map<String, Long>> genericCooldowns = new HashMap<>();
 
     public CooldownManager(ApexCore plugin) {
@@ -24,7 +27,7 @@ public class CooldownManager {
     }
 
     // =============================================================================
-    // EXISTING PEARL/APPLE (UNCHANGED)
+    // EXISTING PEARL/APPLE
     // =============================================================================
 
     public boolean isPearlOnCooldown(Player p) {
@@ -39,6 +42,7 @@ public class CooldownManager {
 
     public void applyPearlCooldown(Player p) {
         pearlCooldowns.put(p.getUniqueId(), System.currentTimeMillis() + 14900);
+
         new BukkitRunnable() {
             @Override
             public void run() {
@@ -55,6 +59,23 @@ public class CooldownManager {
         return appleCooldowns.get(p.getUniqueId()) > System.currentTimeMillis();
     }
 
+    /**
+     * Checks if we should send the "You cannot eat" message.
+     * Prevents chat spam by limiting this message to once every 1.5 seconds.
+     */
+    public boolean shouldSendAppleMessage(Player p) {
+        long now = System.currentTimeMillis();
+        long lastMsg = appleMsgCooldowns.getOrDefault(p.getUniqueId(), 0L);
+
+        // If 1.5 seconds haven't passed since the last error message, suppress this one
+        if (now - lastMsg < 1500) {
+            return false;
+        }
+
+        appleMsgCooldowns.put(p.getUniqueId(), now);
+        return true;
+    }
+
     public double getAppleCooldown(Player p) {
         if (!isAppleOnCooldown(p)) return 0;
         return (appleCooldowns.get(p.getUniqueId()) - System.currentTimeMillis()) / 1000.0;
@@ -62,6 +83,7 @@ public class CooldownManager {
 
     public void applyAppleCooldown(Player p) {
         appleCooldowns.put(p.getUniqueId(), System.currentTimeMillis() + 4000);
+
         new BukkitRunnable() {
             @Override
             public void run() {
@@ -74,22 +96,19 @@ public class CooldownManager {
     }
 
     // =============================================================================
-    // ✅ NEW GENERIC COOLDOWNS (VAULTS + FUTURE FEATURES)
+    // GENERIC COOLDOWNS
     // =============================================================================
 
     public void applyCooldown(Player player, String identifier, int cooldownSeconds) {
         UUID uuid = player.getUniqueId();
         long expiryTime = System.currentTimeMillis() + (cooldownSeconds * 1000L);
 
-        // Initialize player map if needed
         genericCooldowns.computeIfAbsent(uuid, k -> new HashMap<>());
         genericCooldowns.get(uuid).put(identifier, expiryTime);
 
-        // Auto-expire message
         new BukkitRunnable() {
             @Override
             public void run() {
-                // Cleanup
                 Map<String, Long> playerCooldowns = genericCooldowns.get(uuid);
                 if (playerCooldowns != null) {
                     playerCooldowns.remove(identifier);
@@ -111,7 +130,6 @@ public class CooldownManager {
 
         boolean onCooldown = expiry > System.currentTimeMillis();
         if (!onCooldown) {
-            // Cleanup expired
             playerCooldowns.remove(identifier);
             if (playerCooldowns.isEmpty()) {
                 genericCooldowns.remove(uuid);
@@ -143,13 +161,10 @@ public class CooldownManager {
         }
     }
 
-    // =============================================================================
-    // CLEANUP (Call on player quit)
-    // =============================================================================
-
     public void cleanupPlayer(UUID uuid) {
         pearlCooldowns.remove(uuid);
         appleCooldowns.remove(uuid);
+        appleMsgCooldowns.remove(uuid); // Cleanup msg throttle
         genericCooldowns.remove(uuid);
     }
 }

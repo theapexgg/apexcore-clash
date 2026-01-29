@@ -90,8 +90,6 @@ public class SupplySignalManager {
             @Override public void run() {
                 lockedChests.remove(chestLoc);
                 updateSupplyHologram(chestLoc);
-                Bukkit.broadcastMessage(ChatColor.translateAlternateColorCodes('&',
-                        "&e&lSUPPLY DROP &8» &7Now free for everyone at X:" + chestLoc.getBlockX() + ", Z:" + chestLoc.getBlockZ()));
             }
         }.runTaskLater(plugin, 140L);
 
@@ -176,7 +174,7 @@ public class SupplySignalManager {
             }
             else if (roll <= 505) {
                 // TACTICAL: 1 Cobweb (10%)
-                inv.setItem(slot, createNamedItem(Material.WEB, 1, 0, "&fCobweb"));
+                inv.setItem(slot, plugin.getItemManager().getCombatWeb(2));
             }
             // ELSE: 49.5% chance of NOTHING (no item added to slot)
         }

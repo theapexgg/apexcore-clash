@@ -117,7 +117,7 @@ public class CombatMechanicsListener implements Listener {
 
     /**
      * 3. ROD VELOCITY (Kohi/PotPvP Feel)
-     */
+
     @EventHandler
     public void onRodLaunch(ProjectileLaunchEvent e) {
         if (e.getEntity() instanceof Fish) {
@@ -125,7 +125,7 @@ public class CombatMechanicsListener implements Listener {
             // 1.175 is the "Sweet Spot" for fast but controllable rods
             hook.setVelocity(hook.getVelocity().multiply(1.175));
         }
-    }
+    }*/
 
     // --- UTILS ---
 
