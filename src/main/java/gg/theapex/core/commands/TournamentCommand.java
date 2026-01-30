@@ -34,7 +34,40 @@ public class TournamentCommand implements CommandExecutor {
                     p.sendMessage("§cNo permission.");
                     return true;
                 }
-                tm.hostTournament();
+
+                // Parse mode: /t host 1v1 or /t host 2v2
+                boolean mode1v1 = false;
+                if (args.length > 1) {
+                    if (args[1].equalsIgnoreCase("1v1")) {
+                        mode1v1 = true;
+                    } else if (args[1].equalsIgnoreCase("2v2")) {
+                        mode1v1 = false;
+                    } else {
+                        p.sendMessage("§cUsage: /t host [1v1|2v2]");
+                        return true;
+                    }
+                }
+
+                tm.hostTournament(mode1v1);
+                break;
+
+            case "join":
+                if (tm.is1v1Mode()) {
+                    // 1v1: No argument needed
+                    tm.requestTeam(p, null);
+                } else {
+                    // 2v2: Requires target player
+                    if (args.length > 1) {
+                        Player target = Bukkit.getPlayer(args[1]);
+                        if (target == null) {
+                            p.sendMessage("§cPlayer not found.");
+                            return true;
+                        }
+                        tm.requestTeam(p, target);
+                    } else {
+                        p.sendMessage("§cUsage: /t join <player>");
+                    }
+                }
                 break;
 
             case "start":
@@ -54,19 +87,6 @@ public class TournamentCommand implements CommandExecutor {
                     return true;
                 }
                 tm.cancelTournament();
-                break;
-
-            case "join":
-                if (args.length > 1) {
-                    Player target = Bukkit.getPlayer(args[1]);
-                    if (target == null) {
-                        p.sendMessage("§cPlayer not found.");
-                        return true;
-                    }
-                    tm.requestTeam(p, target);
-                } else {
-                    p.sendMessage("§cUsage: /t join <player>");
-                }
                 break;
 
             case "leave":
@@ -102,10 +122,12 @@ public class TournamentCommand implements CommandExecutor {
                     p.sendMessage("§cNo permission.");
                     return true;
                 }
+
                 if (args.length < 3) {
-                    p.sendMessage("§cUsage: /t setarena <arenaName> <pos1|pos2>");
+                    p.sendMessage("§cUsage: /t setarena <name> <pos1|pos2>");
                     return true;
                 }
+
                 String arenaName = args[1].toLowerCase();
                 String pointType = args[2].toLowerCase();
 
@@ -118,7 +140,6 @@ public class TournamentCommand implements CommandExecutor {
                 plugin.getConfig().set("tournament.arenas." + arenaName + "." + pointType, locStr);
                 plugin.saveConfig();
                 tm.loadArenas();
-
                 p.sendMessage("§a§lTOURNAMENT §8» §7Set §e" + pointType + " §7for §6" + arenaName);
                 break;
 
@@ -126,17 +147,18 @@ public class TournamentCommand implements CommandExecutor {
                 sendHelp(p);
                 break;
         }
+
         return true;
     }
 
     private void sendHelp(Player p) {
         p.sendMessage("§8§m--------------------------------");
         p.sendMessage("§6§lTOURNAMENT COMMANDS");
-        p.sendMessage("§e/t join <player> §7- Invite or Accept a partner");
-        p.sendMessage("§e/t leave §7- Leave the tournament (during registration)");
-        p.sendMessage("§e/t spectate §7- Spectate the matches");
+        p.sendMessage("§e/t join [player] §7- Register or invite teammate");
+        p.sendMessage("§e/t leave §7- Leave during registration");
+        p.sendMessage("§e/t spectate §7- Spectate matches");
         if (p.hasPermission("apex.admin")) {
-            p.sendMessage("§c/t host §7- Open registration");
+            p.sendMessage("§c/t host [1v1|2v2] §7- Open registration");
             p.sendMessage("§c/t start §7- Start the bracket");
             p.sendMessage("§c/t cancel §7- Cancel the tournament");
             p.sendMessage("§c/t setarena <name> <pos1|pos2> §7- Set spawn points");

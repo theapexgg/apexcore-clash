@@ -52,6 +52,7 @@ public class GUIListener implements Listener {
     private final String LOTTERY_TITLE = LotteryGUI.TITLE; // matches your LotteryGUI constant
     private final String CLAN_TOP_TITLE = ClanManager.TOP_TITLE;
     private final String QUEST_TITLE = "Daily Quests & Missions";
+    private final String STATS_TITLE = "Statistics";
     private final String INV_INVENTORY_PREFIX = "'s Inventory";
 
     public static final String DUEL_GUI_PREFIX = ChatColor.RED + "" + ChatColor.BOLD + "DUEL";
@@ -87,6 +88,7 @@ public class GUIListener implements Listener {
                 title.equals(LeaderboardGUI.TITLE_TARGET) ||
                 title.equals(GUIDE_TITLE) ||
                 title.equals(KOTH_GUI_TITLE) ||
+                title.equals(STATS_TITLE) ||
                 title.equals(CLAN_TOP_TITLE) ||
                 title.equals(OUTPOST_GUI_TITLE) ||
                 title.equals(ChatColor.YELLOW + "Flipping...") ||

@@ -15,7 +15,6 @@ import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.PlayerInventory;
 import org.bukkit.potion.PotionEffect;
 import org.bukkit.scheduler.BukkitRunnable;
-
 import java.util.*;
 
 public class TournamentManager {
@@ -25,6 +24,7 @@ public class TournamentManager {
     // --- State ---
     private boolean active = false;
     private boolean registrationOpen = false;
+    private boolean is1v1Mode = false; // NEW: Track tournament mode
 
     // --- Data Structures ---
     private final List<TournamentTeam> teams = new ArrayList<>();
@@ -40,6 +40,7 @@ public class TournamentManager {
     // --- Inventory Snapshots ---
     private final Map<UUID, ItemStack[]> savedInventory = new HashMap<>();
     private final Map<UUID, ItemStack[]> savedArmor = new HashMap<>();
+
     private final List<String> blockedCommands = new ArrayList<>();
 
     public TournamentManager(ApexCore plugin) {
@@ -63,19 +64,20 @@ public class TournamentManager {
         return registrationOpen;
     }
 
-
-
     // =============================================================================
-    //                               CORE COMMANDS
+    // CORE COMMANDS
     // =============================================================================
 
     /**
      * Starts the registration phase.
+     * @param mode1v1 true for 1v1, false for 2v2
      */
-    public void hostTournament() {
+    public void hostTournament(boolean mode1v1) {
         if (active) return;
+
         this.active = true;
         this.registrationOpen = true;
+        this.is1v1Mode = mode1v1;
         this.teams.clear();
         this.spectators.clear();
         this.matchQueue.clear();
@@ -86,16 +88,33 @@ public class TournamentManager {
 
         loadArenas(); // Ensure arenas are fresh
 
-        Bukkit.broadcastMessage("§8§m--------------------------------------------------");
-        Bukkit.broadcastMessage("§6§l2v2 TOURNAMENT §7is starting!");
+        String modeStr = is1v1Mode ? "1v1" : "2v2";
+        String prizeMsg = is1v1Mode
+                ? "§61st Place: §a$30 PayPal\n§62nd Place: §a$20 Buycraft\n§63rd Place: §a$10 Buycraft"
+                : "§61st Place: §a$30 PayPal §7($15 each)\n§62nd Place: §a$30 Buycraft §7($15 each)\n§63rd Place: §a$20 Buycraft §7($10 each)";
+
+        Bukkit.broadcastMessage("§8§m");
+        Bukkit.broadcastMessage("§6§l" + modeStr.toUpperCase() + " TOURNAMENT is starting!");
         Bukkit.broadcastMessage(" ");
         Bukkit.broadcastMessage("§e§lPRIZES:");
-        Bukkit.broadcastMessage("§61st Place: §a$30 PayPal §7($15 each)");
-        Bukkit.broadcastMessage("§62nd Place: §a$30 Buycraft §7($15 each)");
-        Bukkit.broadcastMessage("§63rd Place: §a$20 Buycraft §7($10 each)");
+        Bukkit.broadcastMessage(prizeMsg);
         Bukkit.broadcastMessage(" ");
-        Bukkit.broadcastMessage("§7Type §e/tournament join <player> §7to invite a teammate!");
-        Bukkit.broadcastMessage("§8§m--------------------------------------------------");
+
+        if (is1v1Mode) {
+            Bukkit.broadcastMessage("§7Type §e/tournament join §7to register!");
+        } else {
+            Bukkit.broadcastMessage("§7Type §e/tournament join <player> §7to invite a teammate!");
+        }
+        Bukkit.broadcastMessage("§8§m");
+    }
+
+    // Overload for backward compatibility (defaults to 2v2)
+    public void hostTournament() {
+        hostTournament(false);
+    }
+
+    public boolean is1v1Mode() {
+        return is1v1Mode;
     }
 
     public void cancelTournament() {
@@ -149,24 +168,17 @@ public class TournamentManager {
 
         // Remove player from team
         team.getMembers().remove(p.getUniqueId());
-        p.sendMessage("§aYou left the tournament team.");
+        p.sendMessage("§aYou left the tournament.");
 
-        // If team is empty or invalid (for 2v2), disband it?
-        // For now, if empty, remove team.
         if (team.getMembers().isEmpty()) {
             teams.remove(team);
         } else {
             // Notify other member
             for (UUID uid : team.getMembers()) {
                 Player member = Bukkit.getPlayer(uid);
-                if (member != null) member.sendMessage("§cYour teammate left the tournament.");
+                if (member != null) member.sendMessage("§cYour teammate left the tournament. Your team has been removed.");
             }
-            // If strict 2v2, maybe remove the whole team?
-            // For now, let them invite someone else.
-            p.sendMessage("§7(Your team has been dissolved or is now incomplete).");
-            if (team.getMembers().size() < 2) {
-                // Logic to handle partial teams if necessary
-            }
+            teams.remove(team); // Remove incomplete team
         }
     }
 
@@ -174,6 +186,14 @@ public class TournamentManager {
      * Closes registration and starts the bracket system.
      */
     public void startBrackets() {
+        if (is1v1Mode) {
+            // 1v1: Each team must have exactly 1 member
+            teams.removeIf(team -> team.getMembers().size() != 1);
+        } else {
+            // 2v2: Each team must have exactly 2 members
+            teams.removeIf(team -> team.getMembers().size() != 2);
+        }
+
         if (teams.size() < 2) {
             Bukkit.broadcastMessage("§c§lTOURNAMENT §8» §cCancelled. Not enough teams.");
             active = false;
@@ -184,7 +204,8 @@ public class TournamentManager {
         registrationOpen = false;
         Collections.shuffle(teams);
 
-        Bukkit.broadcastMessage("§6§lTOURNAMENT §8» §eBrackets generated with " + teams.size() + " teams!");
+        String modeStr = is1v1Mode ? "1v1" : "2v2";
+        Bukkit.broadcastMessage("§6§lTOURNAMENT §8» §e" + modeStr + " Brackets generated with " + teams.size() + " teams!");
         Bukkit.broadcastMessage("§6§lTOURNAMENT §8» §7Matches starting in 5 seconds...");
 
         new BukkitRunnable() {
@@ -197,7 +218,7 @@ public class TournamentManager {
     }
 
     // =============================================================================
-    //                               TEAM LOGIC
+    // TEAM LOGIC
     // =============================================================================
 
     public void requestTeam(Player sender, Player target) {
@@ -205,18 +226,41 @@ public class TournamentManager {
             sender.sendMessage("§cTournament registration is closed.");
             return;
         }
+
         if (getTeam(sender) != null) {
             sender.sendMessage("§cYou are already in a team.");
             return;
         }
+
+        // 1v1 MODE: Solo registration (target is null)
+        if (is1v1Mode) {
+            if (target != null) {
+                sender.sendMessage("§cThis is a 1v1 tournament. Use §e/tournament join §cwith no arguments.");
+                return;
+            }
+            createSoloTeam(sender);
+            return;
+        }
+
+        // 2v2 MODE: Duo invite/accept
+        if (target == null) {
+            sender.sendMessage("§cUsage: /tournament join <player>");
+            return;
+        }
+
         if (sender.getUniqueId().equals(target.getUniqueId())) {
             sender.sendMessage("§cYou cannot invite yourself.");
             return;
         }
 
+        if (getTeam(target) != null) {
+            sender.sendMessage("§c" + target.getName() + " is already in a team.");
+            return;
+        }
+
         // Check for incoming invite from target
         if (invites.containsKey(target.getUniqueId()) && invites.get(target.getUniqueId()).equals(sender.getUniqueId())) {
-            createTeam(target, sender);
+            createDuoTeam(target, sender);
             invites.remove(target.getUniqueId());
             return;
         }
@@ -226,22 +270,27 @@ public class TournamentManager {
         target.sendMessage("§e§lTOURNAMENT §8» §f" + sender.getName() + " §7invited you. Type §e/t join " + sender.getName() + " §7to accept.");
     }
 
-    public void createTeam(Player p1, Player p2) {
+    private void createSoloTeam(Player p) {
+        TournamentTeam team = new TournamentTeam(p.getUniqueId());
+        teams.add(team);
+        p.sendMessage("§a§lREGISTERED §8» §7You are in the tournament!");
+    }
+
+    public void createDuoTeam(Player p1, Player p2) {
         TournamentTeam team = new TournamentTeam(p1.getUniqueId());
         team.addMember(p2.getUniqueId());
         teams.add(team);
-
         p1.sendMessage("§a§lTEAM §8» §7Duo formed with §f" + p2.getName());
         p2.sendMessage("§a§lTEAM §8» §7Duo formed with §f" + p1.getName());
     }
 
     public void adminForceTeam(Player p1, Player p2) {
-        createTeam(p1, p2);
+        createDuoTeam(p1, p2);
         Bukkit.broadcastMessage("§e§lTOURNAMENT §8» §7Admin formed team: " + p1.getName() + " & " + p2.getName());
     }
 
     // =============================================================================
-    //                               MATCH LOGIC
+    // MATCH LOGIC
     // =============================================================================
 
     private void generateRoundMatches() {
@@ -298,7 +347,6 @@ public class TournamentManager {
     private void startMatch(TournamentMatch match, String arena) {
         Location pos1 = getArenaLocation(arena, "pos1");
         Location pos2 = getArenaLocation(arena, "pos2");
-
         if (pos1 == null || pos2 == null) {
             plugin.getLogger().warning("Arena " + arena + " is missing spawn points! Skipping.");
             return;
@@ -307,7 +355,7 @@ public class TournamentManager {
         busyArenas.add(arena);
         activeMatches.put(match.getTeamA(), match);
         activeMatches.put(match.getTeamB(), match);
-        match.setArenaName(arena); // Must add setArenaName to TournamentMatch
+        match.setArenaName(arena);
 
         String format = match.isBO3() ? " §c(Best of 3)" : " §7(Best of 1)";
         String msg = "§6§lMATCH §8» §e" + match.getTeamA().getName() + " §7vs §e" + match.getTeamB().getName() + format;
@@ -346,6 +394,7 @@ public class TournamentManager {
                         String arena = match.getArenaName();
                         Location pos1 = getArenaLocation(arena, "pos1");
                         Location pos2 = getArenaLocation(arena, "pos2");
+
                         prepareTeam(winner, pos1);
                         prepareTeam(loser, pos2);
 
@@ -358,7 +407,7 @@ public class TournamentManager {
         }
 
         // --- MATCH DECIDED ---
-        Bukkit.broadcastMessage("§6§lWINNER §8» §e" + winner.getName() + " §7eliminated §c" + loser.getName());
+        Bukkit.broadcastMessage("§e§lTOURNAMENT §8» §a" + winner.getName() + " §7eliminated §c" + loser.getName());
 
         // Cleanup
         activeMatches.remove(winner);
@@ -367,8 +416,8 @@ public class TournamentManager {
 
         teams.remove(loser);
         restoreTeam(loser);
-
         restoreTeam(winner);
+
         winner.sendMessage("§a§lVICTORY §8» §7You advance to the next round!");
 
         // Fill empty arena with next match
@@ -399,7 +448,7 @@ public class TournamentManager {
     }
 
     // =============================================================================
-    //                             INVENTORY & KITS
+    // INVENTORY & KITS
     // =============================================================================
 
     private void prepareTeam(TournamentTeam team, Location loc) {
@@ -430,7 +479,6 @@ public class TournamentManager {
 
     private void restoreTeam(TournamentTeam team) {
         Location spawn = plugin.getSpawnManager().getSpawn();
-
         for (UUID uuid : team.getMembers()) {
             Player p = Bukkit.getPlayer(uuid);
             if (p == null) continue;
@@ -466,7 +514,6 @@ public class TournamentManager {
         inv.setBoots(makeItem(Material.DIAMOND_BOOTS, "§b§lTournament Boots", Enchantment.PROTECTION_ENVIRONMENTAL, 2, Enchantment.DURABILITY, 3, Enchantment.PROTECTION_FALL, 4));
 
         inv.setItem(0, makeItem(Material.DIAMOND_SWORD, "§b§lTournament Sword", Enchantment.DAMAGE_ALL, 3, Enchantment.DURABILITY, 3, Enchantment.FIRE_ASPECT, 2));
-
         inv.setItem(1, new ItemStack(Material.GOLDEN_APPLE, 32));
         inv.setItem(2, new ItemStack(Material.BOW));
         inv.setItem(3, new ItemStack(Material.FISHING_ROD, 1)); // Standard 1.8 rod for consistent knockback/pull physics
@@ -478,10 +525,9 @@ public class TournamentManager {
 
     private ItemStack createEnchantedGapple() {
         ItemStack egapple = new ItemStack(Material.GOLDEN_APPLE, 16);
-        egapple.setDurability((short) 1); // 1.8 data value for enchanted golden apple [web:4][web:5][web:6]
+        egapple.setDurability((short) 1); // 1.8 data value for enchanted golden apple
         return egapple;
     }
-
 
     private ItemStack makeItem(Material mat, String name, Object... enchants) {
         ItemStack item = new ItemStack(mat);
@@ -500,7 +546,7 @@ public class TournamentManager {
     }
 
     // =============================================================================
-    //                               SPECTATOR & INFO
+    // SPECTATOR & INFO
     // =============================================================================
 
     public void setSpectator(Player p) {
@@ -524,6 +570,7 @@ public class TournamentManager {
         TournamentMatch match = activeMatches.values().iterator().next();
         String arena = match.getArenaName();
         Location loc = getArenaLocation(arena, "pos1");
+
         if (loc != null) {
             p.teleport(loc.clone().add(0, 5, 0));
         }
@@ -560,11 +607,13 @@ public class TournamentManager {
             p.sendMessage("§e§lACTIVE MATCHES:");
             Set<TournamentMatch> uniqueMatches = new HashSet<>(activeMatches.values());
             int count = 0;
+
             for (TournamentMatch m : uniqueMatches) {
                 if (count++ > 5) {
                     p.sendMessage("§7... and " + (uniqueMatches.size() - 5) + " more.");
                     break;
                 }
+
                 String score = m.isBO3() ? " [" + m.getWins().getOrDefault(m.getTeamA(), 0) + "-" + m.getWins().getOrDefault(m.getTeamB(), 0) + "]" : "";
                 p.sendMessage(" §a" + m.getTeamA().getName() + " §7vs §c" + m.getTeamB().getName() + score + " §8(" + m.getArenaName() + ")");
             }
@@ -572,7 +621,6 @@ public class TournamentManager {
             p.sendMessage(" ");
             p.sendMessage("§7Waiting for available arenas...");
         }
-
         p.sendMessage("§8§m--------------------------------------------------");
     }
 
@@ -592,7 +640,7 @@ public class TournamentManager {
     }
 
     // =============================================================================
-    //                               HELPERS
+    // HELPERS
     // =============================================================================
 
     public boolean isFighting(Player p) {
@@ -618,7 +666,6 @@ public class TournamentManager {
     private Location getArenaLocation(String arenaName, String key) {
         String path = "tournament.arenas." + arenaName + "." + key;
         String raw = plugin.getConfig().getString(path);
-
         if (raw == null) return null;
 
         try {
