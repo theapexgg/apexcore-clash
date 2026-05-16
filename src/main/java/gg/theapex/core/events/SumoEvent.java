@@ -1,220 +1,351 @@
 package gg.theapex.core.events;
 
+import com.sk89q.worldguard.bukkit.WGBukkit;
+import com.sk89q.worldguard.protection.regions.ProtectedRegion;
 import gg.theapex.core.ApexCore;
-import org.bukkit.Bukkit;
-import org.bukkit.ChatColor;
-import org.bukkit.Location;
-import org.bukkit.Sound;
+import gg.theapex.core.managers.EventManager;
+import gg.theapex.core.utils.ChatUtil;
+import gg.theapex.core.utils.TitleUtils;
+import org.bukkit.*;
 import org.bukkit.entity.Player;
-import java.util.LinkedList;
-import java.util.Queue;
-import java.util.UUID;
+import org.bukkit.event.EventHandler;
+import org.bukkit.event.EventPriority;
+import org.bukkit.event.HandlerList;
+import org.bukkit.event.Listener;
+import org.bukkit.event.entity.EntityDamageByEntityEvent;
+import org.bukkit.event.entity.EntityDamageEvent;
+import org.bukkit.event.entity.FoodLevelChangeEvent;
+import org.bukkit.event.player.PlayerMoveEvent;
+import org.bukkit.event.player.PlayerQuitEvent;
+import org.bukkit.scheduler.BukkitRunnable;
+import org.bukkit.scheduler.BukkitTask;
 
-public class SumoEvent extends ArenaEvent {
+import java.util.*;
 
-    private final int deathY;
-    private UUID fighter1;
-    private UUID fighter2;
-    private final Queue<UUID> fighterQueue = new LinkedList<>();
-    private boolean roundInProgress = false;
+public class SumoEvent extends GameEvent implements Listener {
 
-    public SumoEvent(ApexCore plugin) {
-        super(plugin, "Sumo");
-        this.deathY = plugin.getConfig().getInt("locations.sumo.death-y", 145);
+    // ── State ─────────────────────────────────────────────────────────────────
+    private final List<UUID> queue = new ArrayList<>();
+    private UUID fighter1          = null;
+    private UUID fighter2          = null;
+
+    private final Location spawn1;
+    private final Location spawn2;
+    private final Location specSpawn;
+    private final String   regionName;
+
+    private boolean    fightActive  = false;
+    private boolean    countingDown = false;
+    private BukkitTask heartbeat;
+
+    // ─────────────────────────────────────────────────────────────────────────
+
+    public SumoEvent(ApexCore plugin, EventManager manager, String mapName) {
+        super(plugin, manager);
+        this.mapName    = mapName;
+        this.spawn1     = manager.getLocation("sumo", mapName, "team1");
+        this.spawn2     = manager.getLocation("sumo", mapName, "team2");
+        this.specSpawn  = manager.getLocation("sumo", mapName, "spectator");
+        this.regionName = plugin.getConfig().getString(
+                "events.sumo.regions." + mapName.toLowerCase(), "sumo_" + mapName.toLowerCase());
     }
 
-    // --- Locations ---
-    public Location getSpectatorLocation() { return parseLoc("locations.sumo.spectator"); }
-    public Location getSpawn1() { return parseLoc("locations.sumo.spawn1"); }
-    public Location getSpawn2() { return parseLoc("locations.sumo.spawn2"); }
+    @Override public String getName() { return "Sumo"; }
 
-    public void broadcast(String msg) {
-        Bukkit.broadcastMessage(ChatColor.translateAlternateColorCodes('&', msg));
-    }
+    // ── Lifecycle ─────────────────────────────────────────────────────────────
 
     @Override
-    public Location getSpawnLocation() {
-        return getSpectatorLocation();
-    }
-
-    @Override
-    public void onStartGame() {
-        Location specLoc = getSpectatorLocation();
-        if (specLoc == null) {
-            broadcast("&cERROR: Sumo spectator location not set!");
-            stop();
+    public void onStart() {
+        Set<UUID> lobby = manager.getPlayers();
+        if (lobby.size() < 2 || spawn1 == null || spawn2 == null) {
+            manager.endEvent("Setup error: not enough players or spawns missing.");
             return;
         }
 
-        fighterQueue.clear();
-        for (UUID uuid : players) {
+        Bukkit.getPluginManager().registerEvents(this, plugin);
+        queue.clear();
+        fighter1 = null;
+        fighter2 = null;
+        fightActive = false;
+        countingDown = false;
+        queue.addAll(lobby);
+        Collections.shuffle(queue);
+
+        for (UUID uuid : queue) {
             Player p = Bukkit.getPlayer(uuid);
-            if (p != null) {
-                p.teleport(specLoc);
-                fighterQueue.add(uuid);
-            }
+            if (p == null) continue;
+            p.setGameMode(GameMode.SPECTATOR);
+            p.setLevel(0);
+            p.setExp(0f);
+            if (specSpawn != null) p.teleport(specSpawn);
         }
 
-        broadcast("&e&lSUMO STARTED! &7Waiting for rounds to begin...");
-        Bukkit.getScheduler().runTaskLater(plugin, this::startNextRound, 60L);
-    }
+        manager.broadcast("&6&lSUMO &8» &eTournament starting! &7"
+                + queue.size() + " players in queue.");
 
-    // --- Core Abstract Implementation ---
-    @Override
-    public void onEliminate(Player player) {
-        // This method is called by the parent ArenaEvent.eliminate(player)
-        // We handle the round logic here.
+        heartbeat = Bukkit.getScheduler().runTaskTimer(plugin, () ->
+                queue.removeIf(uuid -> Bukkit.getPlayer(uuid) == null), 20L, 20L);
 
-        UUID loserUUID = player.getUniqueId();
-
-        // Remove from our internal queue/slots
-        if (loserUUID.equals(fighter1)) fighter1 = null;
-        else if (loserUUID.equals(fighter2)) fighter2 = null;
-        fighterQueue.remove(loserUUID);
-
-        // Teleport loser to spectator if they are still online/in event (as spectator)
-        // Parent class handles adding them to 'spectators' list
-        if (player.isOnline()) {
-            player.teleport(getSpectatorLocation());
-            // Optional: heal them back up so they don't die in spec
-            player.setHealth(player.getMaxHealth());
-        }
-
-        // Logic for "Round End" vs "Game End"
-        if (roundInProgress) {
-            // Re-calc winner purely based on who is left in the slots
-            // If we just cleared fighter1, then the "other guy" was fighter2.
-            UUID actualWinner = (fighter1 != null) ? fighter1 : fighter2;
-
-            Player winner = (actualWinner != null) ? Bukkit.getPlayer(actualWinner) : null;
-            String winnerName = (winner != null) ? winner.getName() : "Unknown";
-
-            broadcast("&a" + winnerName + " &7wins the round!");
-
-            if (winner != null) {
-                winner.playSound(winner.getLocation(), Sound.LEVEL_UP, 1f, 1f);
-            }
-
-            // Winner stays: ensure winner is in fighter1 slot for consistency
-            if (fighter1 == null && fighter2 != null) {
-                fighter1 = fighter2;
-                fighter2 = null;
-            }
-            // If fighter1 won (fighter2 == null), they stay in fighter1 slot automatically.
-
-            roundInProgress = false;
-            Bukkit.getScheduler().runTaskLater(plugin, this::startNextRound, 40L);
-        }
+        nextRound();
     }
 
     @Override
-    public void onGameTick() {
-        if (!roundInProgress) return;
-        checkFall(fighter1);
-        checkFall(fighter2);
+    public void onStop() {
+        HandlerList.unregisterAll(this);
+        if (heartbeat != null) { heartbeat.cancel(); heartbeat = null; }
+        queue.clear();
+        fighter1     = null;
+        fighter2     = null;
+        fightActive  = false;
+        countingDown = false;
     }
 
-    private void checkFall(UUID uuid) {
-        if (uuid == null) return;
-        Player p = Bukkit.getPlayer(uuid);
-        if (p == null || !p.isOnline()) {
-            // Player logged out mid-fight
-            eliminate(p != null ? p : Bukkit.getOfflinePlayer(uuid).getPlayer());
-            return;
-        }
+    // ── Round Logic ───────────────────────────────────────────────────────────
 
-        if (p.getLocation().getY() < deathY) {
-            eliminate(p);
-        }
-    }
+    private void nextRound() {
+        if (!manager.isEventRunning()) return;
+        queue.removeIf(uuid -> Bukkit.getPlayer(uuid) == null);
 
-    // Override the public eliminate to ensure it calls super.eliminate() which triggers onEliminate()
-    @Override
-    public void eliminate(Player player) {
-        if (!roundInProgress && players.contains(player.getUniqueId())) {
-            // If they leave/die while waiting in queue/spec
-            super.eliminate(player);
-            return;
-        }
-
-        // Prevent double elimination if falling void + hit
-        if (!roundInProgress) return;
-
-        super.eliminate(player); // This calls onEliminate internally
-    }
-
-    private void startNextRound() {
-        // If only 1 or 0 players left total, the parent class (ArenaEvent) checkWinner()
-        // usually handles the game end. We check here to be safe.
-        if (players.size() <= 1) {
-            checkWinner();
-            return;
-        }
-
-        // Fill empty slots
-        if (fighter1 == null) fighter1 = getNextFighter();
-        if (fighter2 == null) fighter2 = getNextFighter();
-
-        // If we still don't have 2 fighters, something is wrong (maybe 1 guy left in queue)
-        if (fighter1 == null || fighter2 == null) {
-            // Technically should be handled by players.size() <= 1 check,
-            // but if we have weird state, just try again later or end.
-            if (players.size() > 1) {
-                // Wait a bit, maybe someone glitched
-                Bukkit.getScheduler().runTaskLater(plugin, this::startNextRound, 20L);
+        if (queue.size() < 2) {
+            if (queue.size() == 1) {
+                Player winner = Bukkit.getPlayer(queue.get(0));
+                if (winner != null) {
+                    plugin.getStatsManager().addStat(winner.getUniqueId(), "wins", 1);
+                    plugin.getStatsManager().addStat(winner.getUniqueId(), "sumo_wins", 1);
+                    manager.giveToken(winner, 1);
+                    manager.broadcast("");
+                    manager.broadcast("&6&lSUMO &8» &e" + winner.getName()
+                            + " &7wins the tournament! &6&lGG");
+                    manager.broadcast("");
+                }
             } else {
-                checkWinner();
+                manager.broadcast("&6&lSUMO &8» &cNo players remaining. Draw.");
             }
+            Bukkit.getScheduler().runTask(plugin, () -> manager.endEvent("Tournament Over"));
             return;
         }
+
+        fighter1 = queue.remove(0);
+        fighter2 = queue.remove(0);
 
         Player p1 = Bukkit.getPlayer(fighter1);
         Player p2 = Bukkit.getPlayer(fighter2);
 
-        if (p1 == null || !p1.isOnline()) {
-            eliminate(Bukkit.getOfflinePlayer(fighter1).getPlayer());
-            return;
-        }
-        if (p2 == null || !p2.isOnline()) {
-            eliminate(Bukkit.getOfflinePlayer(fighter2).getPlayer());
-            return;
-        }
+        if (p1 == null) { if (p2 != null) queue.add(0, fighter2); fighter1 = null; fighter2 = null; nextRound(); return; }
+        if (p2 == null) { queue.add(0, fighter1); fighter1 = null; fighter2 = null; nextRound(); return; }
 
-        // Teleport to arena spawns
-        p1.teleport(getSpawn1());
-        p2.teleport(getSpawn2());
+        fightActive  = false;
+        countingDown = true;
 
-        // Prepare them
-        prepareFighter(p1);
-        prepareFighter(p2);
+        p1.setGameMode(GameMode.SURVIVAL); clearKit(p1); p1.teleport(spawn1);
+        p2.setGameMode(GameMode.SURVIVAL); clearKit(p2); p2.teleport(spawn2);
 
-        roundInProgress = true;
+        manager.broadcast("&6&lSUMO &8» &e" + p1.getName()
+                + " &7vs &e" + p2.getName()
+                + " &8| &7Queue: &e" + queue.size());
 
-        broadcast("");
-        broadcast("&6&lSUMO ROUND");
-        broadcast(" &f" + p1.getName() + " &7vs &f" + p2.getName());
-        broadcast("");
-
-        p1.playSound(p1.getLocation(), Sound.NOTE_PLING, 1f, 1f);
-        p2.playSound(p2.getLocation(), Sound.NOTE_PLING, 1f, 1f);
+        new BukkitRunnable() {
+            int count = 3;
+            @Override public void run() {
+                if (!manager.isEventRunning()) { cancel(); return; }
+                if (count <= 0) {
+                    fightActive  = true;
+                    countingDown = false;
+                    // FIX: use TitleUtils instead of broken inline reflection
+                    sendTitleToFighters("&a&lFIGHT!", "");
+                    playSound(Sound.ENDERDRAGON_GROWL, 1f);
+                    cancel();
+                    return;
+                }
+                String col = count == 1 ? "&c" : count == 2 ? "&6" : "&e";
+                sendTitleToFighters(col + "&l" + count, "&7Get Ready...");
+                playSound(Sound.NOTE_PLING, 2f);
+                count--;
+            }
+        }.runTaskTimer(plugin, 0L, 20L);
     }
 
-    private void prepareFighter(Player p) {
-        p.setHealth(p.getMaxHealth());
+    private void eliminate(UUID loser, UUID winner) {
+        if (!fightActive && !countingDown) return;
+        fightActive  = false;
+        countingDown = false;
+
+        Player loserP  = Bukkit.getPlayer(loser);
+        Player winnerP = Bukkit.getPlayer(winner);
+
+        if (loserP != null) {
+            loserP.setGameMode(GameMode.SPECTATOR);
+            loserP.setHealth(20.0);
+            if (specSpawn != null) loserP.teleport(specSpawn);
+            loserP.sendMessage(ChatUtil.color("&c&lEliminated! &7Better luck next time."));
+        }
+
+        if (winnerP != null) {
+            manager.broadcast("&6&lSUMO &8» &e" + winnerP.getName()
+                    + " &7wins the round! &8Back to queue.");
+            winnerP.setGameMode(GameMode.SPECTATOR);
+            winnerP.setHealth(20.0);
+            if (specSpawn != null) winnerP.teleport(specSpawn);
+            queue.add(0, winner);
+        }
+
+        fighter1 = null;
+        fighter2 = null;
+
+        new BukkitRunnable() {
+            @Override public void run() { nextRound(); }
+        }.runTaskLater(plugin, 40L);
+    }
+
+    // ── Listeners ─────────────────────────────────────────────────────────────
+
+    @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
+    public void onDamage(EntityDamageByEntityEvent e) {
+        if (!(e.getEntity() instanceof Player)) return;
+        UUID victimId = ((Player) e.getEntity()).getUniqueId();
+        if (!isFighter(victimId)) return;
+        // All HP damage is cancelled — ring-out (move/void) is the only elimination path.
+        e.setCancelled(true);
+    }
+
+    @EventHandler(priority = EventPriority.HIGH)
+    public void onEnvironmentalDamage(EntityDamageEvent e) {
+        if (!(e.getEntity() instanceof Player)) return;
+        if (e instanceof EntityDamageByEntityEvent) return; // handled above
+        UUID uuid = ((Player) e.getEntity()).getUniqueId();
+        if (!isFighter(uuid)) return;
+        if (e.getCause() != EntityDamageEvent.DamageCause.VOID) {
+            // Cancel everything except void (void is handled by onVoid below)
+            e.setCancelled(true);
+        }
+    }
+
+    @EventHandler(priority = EventPriority.HIGH)
+    public void onVoid(EntityDamageEvent e) {
+        if (!(e.getEntity() instanceof Player)) return;
+        UUID uuid = ((Player) e.getEntity()).getUniqueId();
+        if (!isFighter(uuid)) return;
+
+        if (e.getCause() == EntityDamageEvent.DamageCause.VOID) {
+            e.setCancelled(true);
+            UUID other = uuid.equals(fighter1) ? fighter2 : fighter1;
+            if (other != null) eliminate(uuid, other);
+        }
+    }
+
+    @EventHandler
+    public void onMove(PlayerMoveEvent e) {
+        UUID uuid = e.getPlayer().getUniqueId();
+        if (!isFighter(uuid)) return;
+
+        if (countingDown) {
+            if (e.getFrom().getBlockX() != e.getTo().getBlockX()
+                    || e.getFrom().getBlockZ() != e.getTo().getBlockZ()) {
+                Location freeze = e.getFrom().clone();
+                freeze.setPitch(e.getTo().getPitch());
+                freeze.setYaw(e.getTo().getYaw());
+                e.setTo(freeze);
+            }
+            return;
+        }
+
+        if (!fightActive) return;
+
+        Location to = e.getTo();
+        ProtectedRegion reg = getRegion();
+
+        boolean outOfRegion = reg != null
+                && !reg.contains(to.getBlockX(), to.getBlockY(), to.getBlockZ());
+        boolean fellOff = to.getY() < (spawn1.getY() - 3);
+
+        if (outOfRegion || fellOff) {
+            UUID other = uuid.equals(fighter1) ? fighter2 : fighter1;
+            if (other != null) eliminate(uuid, other);
+        }
+    }
+
+    @EventHandler
+    public void onFoodChange(FoodLevelChangeEvent e) {
+        if (!(e.getEntity() instanceof Player)) return;
+        if (isFighter(((Player) e.getEntity()).getUniqueId()))
+            e.setCancelled(true);
+    }
+
+    @EventHandler
+    public void onQuit(PlayerQuitEvent e) {
+        UUID uuid = e.getPlayer().getUniqueId();
+        queue.remove(uuid);
+        if (isFighter(uuid)) {
+            UUID other = uuid.equals(fighter1) ? fighter2 : fighter1;
+            if (other != null) eliminate(uuid, other);
+        }
+    }
+
+    // ── GameEvent Overrides ───────────────────────────────────────────────────
+
+    @Override
+    public void onPlayerJoin(Player p) {
+        p.setGameMode(GameMode.SPECTATOR);
+        if (specSpawn != null) p.teleport(specSpawn);
+        p.sendMessage(ChatUtil.color("&6&lSUMO &8» &7Tournament in progress. You are spectating."));
+    }
+
+    @Override
+    public void onPlayerQuit(Player p) {
+        // Called by EventManager.leaveEvent() — directly clean internal state.
+        // Do NOT call onQuit() here — that would create a re-entry loop since
+        // EventListener.onQuit already fired the quit path before this.
+        UUID uuid = p.getUniqueId();
+        queue.remove(uuid);
+        if (isFighter(uuid)) {
+            UUID other = uuid.equals(fighter1) ? fighter2 : fighter1;
+            if (other != null) eliminate(uuid, other);
+        }
+    }
+
+    @Override public void onPlayerDeath(Player p) { /* no deaths in sumo — damage is fully cancelled */ }
+
+    // ── Helpers ───────────────────────────────────────────────────────────────
+
+    private boolean isFighter(UUID uuid) {
+        return uuid != null && (uuid.equals(fighter1) || uuid.equals(fighter2));
+    }
+
+    private void clearKit(Player p) {
+        p.getInventory().clear();
+        p.getInventory().setArmorContents(null);
+        p.setHealth(20.0);
         p.setFoodLevel(20);
-        // Remove potion effects if any
-        p.getActivePotionEffects().forEach(effect -> p.removePotionEffect(effect.getType()));
-        // You could add Resistance here for 3 seconds to prevent spawn camping
+        p.setFireTicks(0);
+        p.setLevel(0);
+        p.setExp(0f);
+        p.getActivePotionEffects().forEach(ef -> p.removePotionEffect(ef.getType()));
+        p.updateInventory();
     }
 
-    private UUID getNextFighter() {
-        if (fighterQueue.isEmpty()) return null;
-        UUID uuid = fighterQueue.poll();
+    private ProtectedRegion getRegion() {
+        if (regionName == null || spawn1 == null) return null;
+        try {
+            return WGBukkit.getRegionManager(spawn1.getWorld()).getRegion(regionName);
+        } catch (Exception e) { return null; }
+    }
 
-        // Validation: Ensure they are still in the player list
-        if (!players.contains(uuid)) {
-            return getNextFighter(); // Recursively find next valid
+    /**
+     * Sends a title to both fighters and all spectators in the event.
+     * Uses TitleUtils — the shared, tested utility — instead of per-class reflection.
+     */
+    private void sendTitleToFighters(String title, String subtitle) {
+        for (UUID uuid : manager.getPlayers()) {
+            Player p = Bukkit.getPlayer(uuid);
+            if (p == null || !p.isOnline()) continue;
+            TitleUtils.sendTitle(p, title, subtitle.isEmpty() ? null : subtitle, 10, 40, 10);
         }
-        return uuid;
+    }
+
+    private void playSound(Sound s, float pitch) {
+        for (UUID uuid : manager.getPlayers()) {
+            Player p = Bukkit.getPlayer(uuid);
+            if (p != null) p.playSound(p.getLocation(), s, 1f, pitch);
+        }
     }
 }

@@ -1,552 +1,815 @@
 package gg.theapex.core.managers;
 
-import com.google.gson.Gson;
-import com.google.gson.GsonBuilder;
+import com.mongodb.client.MongoCollection;
+import com.mongodb.client.model.Filters;
+import com.mongodb.client.model.UpdateOptions;
+import com.mongodb.client.model.Updates;
 import gg.theapex.core.ApexCore;
 import gg.theapex.core.data.PlayerData;
-import gg.theapex.core.utils.LocationAdapter;
-import gg.theapex.core.utils.TitleUtils;
+import gg.theapex.core.utils.BukkitSerialization;
+import org.bson.Document;
 import org.bukkit.Bukkit;
 import org.bukkit.ChatColor;
 import org.bukkit.Location;
 import org.bukkit.Sound;
 import org.bukkit.entity.Player;
-import org.bukkit.inventory.ItemStack;
-import org.bukkit.potion.PotionEffect;
-import org.bukkit.potion.PotionEffectType;
-import org.bukkit.util.io.BukkitObjectInputStream;
-import org.bukkit.util.io.BukkitObjectOutputStream;
-import org.yaml.snakeyaml.external.biz.base64Coder.Base64Coder;
 
-import java.io.*;
-import java.net.InetAddress;
 import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.ConcurrentMap;
+import java.util.concurrent.CopyOnWriteArrayList;
 
-import static gg.theapex.core.utils.BukkitSerialization.toBase64;
-
+@SuppressWarnings("unchecked")
 public class PlayerDataManager {
 
     private final ApexCore plugin;
-    private final Map<UUID, PlayerData> cache = new ConcurrentHashMap<>();
-    private final Gson gson;
+    private final Map<UUID, PlayerData>       playerDataMap      = new ConcurrentHashMap<>();
+    // true = player has played before (doc found in Mongo); false = first join
+    private final Map<UUID, Boolean>          returningPlayerCache = new ConcurrentHashMap<>();
 
-    private final File dataFolder;
+    // ── Separate hot maps ───────────────────────────────────────────────────
+    private final Map<UUID, Integer>          tokensMap          = new ConcurrentHashMap<>();
+    private final Map<UUID, Integer>          mobCoinsMap        = new ConcurrentHashMap<>();
+    private final Map<UUID, String>           chatColorMap       = new ConcurrentHashMap<>();
+    private final Map<UUID, Integer>          targetProgressMap  = new ConcurrentHashMap<>();
+    private final Map<UUID, Integer>          targetKillsMap     = new ConcurrentHashMap<>();
+    private final Map<UUID, Integer>          apexXpMap          = new ConcurrentHashMap<>();
+    private final Map<UUID, Boolean>          apexPlusMap        = new ConcurrentHashMap<>();
+    private final Map<UUID, List<Integer>>    passRewardsMap     = new ConcurrentHashMap<>();
+    private final Map<UUID, List<Integer>>    premiumRewardsMap  = new ConcurrentHashMap<>();
+    private final Map<UUID, Map<String,Long>> kitCooldownsMap    = new ConcurrentHashMap<>();
+    private final Map<UUID, String>           storedInventoryMap = new ConcurrentHashMap<>();
+    private final Map<UUID, Location>         lastLocationMap    = new ConcurrentHashMap<>();
 
-    // ✅ NEW: ASYNC STATS (Zero lag kills/deaths)
-    private final Map<UUID, Integer> pendingKills = new ConcurrentHashMap<>();
-    private final Map<UUID, Integer> pendingDeaths = new ConcurrentHashMap<>();
-    private final ConcurrentMap<UUID, InetAddress> realIPs = new ConcurrentHashMap<>();
-
+    // Cached directly — no reflection after first successful call
+    private MongoCollection<Document> cachedPlayerCollection = null;
 
     public PlayerDataManager(ApexCore plugin) {
         this.plugin = plugin;
-        this.dataFolder = new File(plugin.getDataFolder(), "userdata");
-        if (!dataFolder.exists()) dataFolder.mkdirs();
-
-        GsonBuilder gb = new GsonBuilder().setPrettyPrinting();
-        gb.registerTypeAdapter(Location.class, LocationAdapter.INSTANCE);
-        this.gson = gb.create();
     }
 
-    // ============================================================
-    // ✅ LEGACY METHODS (BACKWARD COMPATIBLE - ALL VITAL)
-    // ============================================================
+    // ─────────────────────────────────────────────────────────────────────────
+    // Internal helpers
+    // ─────────────────────────────────────────────────────────────────────────
 
-    /** MAIN LOAD METHOD - Called by loadPlayerAsync */
-    public void loadPlayer(UUID uuid) {
-        // Already loaded?
-        PlayerData existing = cache.get(uuid);
-        if (existing != null) return;
-
-        // Async-safe: Load without Player object
-        PlayerData data = loadPlayerData(uuid, null);  // name=null, update later
-        cache.put(uuid, data);
-    }
-
-    public void loadPlayer(Player player) {
-        UUID uuid = player.getUniqueId();
-        loadPlayer(uuid);  // Delegate to UUID version
-
-        // Sync: Update name post-load
-        PlayerData data = cache.get(uuid);
-        if (data != null) {
-            data.setName(player.getName());
-        }
-    }
-
-    public void setRealIP(UUID uuid, InetAddress ip) { realIPs.put(uuid, ip); }
-    public InetAddress getRealIP(UUID uuid) { return realIPs.get(uuid); }
-
-
-    // ✅ FIXED: Private load method (renamed from loadPlayer)
-    private PlayerData loadPlayerData(UUID uuid, String name) {
-        File file = new File(dataFolder, uuid + ".json");
-        PlayerData data;
-
+    /**
+     * Returns the player collection from MongoManager.
+     * Call plugin.getMongoManager().getPlayerCollection() directly if you add
+     * that method — this reflection fallback is a compatibility shim.
+     */
+    private MongoCollection<Document> getCollection() {
+        if (cachedPlayerCollection != null) return cachedPlayerCollection;
         try {
-            if (file.exists() && file.length() > 0) {
-                try (Reader reader = new FileReader(file)) {
-                    data = gson.fromJson(reader, PlayerData.class);
-                    if (data == null) throw new Exception("Null data");
-                }
-            } else {
-                data = new PlayerData(uuid, name);
-                plugin.getLogger().info("New data created: " + name);
-            }
+            cachedPlayerCollection = (MongoCollection<Document>)
+                    plugin.getMongoManager().getClass()
+                            .getMethod("getPlayerCollection")
+                            .invoke(plugin.getMongoManager());
+            return cachedPlayerCollection;
         } catch (Exception e) {
-            plugin.getLogger().warning("Load failed for " + name + ": " + e.getMessage());
-            data = new PlayerData(uuid, name);
-        }
-
-        data.setName(name);
-
-        // ✅ SAFETY: Initialize ALL collections
-        data.getOwnedTags();
-        data.getDailyQuests();
-        data.getClaimedFreeRewards();
-        data.getClaimedPremiumRewards();
-        data.getJunkFilter();
-        data.isNightVisionEnabled();
-        data.getKitCooldowns();
-
-        return data;
-    }
-
-    public PlayerData getData(UUID uuid) {
-        PlayerData data = cache.get(uuid);
-        return data != null ? data : loadPlayerData(uuid, "unknown");  // ✅ Fixed
-    }
-
-    public PlayerData getData(Player player) {
-        return getData(player.getUniqueId());
-    }
-
-    public boolean hasPlayedBefore(UUID uuid) {
-        File file = new File(dataFolder, uuid + ".json"); // Use 'dataFolder' which is initialized to 'userdata'
-        return file.exists();
-    }
-
-    public void setHasPlayedBefore(UUID uuid) {
-        PlayerData data = getData(uuid);
-        if (data != null) {
-            data.setHasPlayed(true);
-            saveDataDirectly(data);
+            plugin.getLogger().severe("[PlayerData] Cannot get player collection: " + e.getMessage());
+            return null;
         }
     }
 
-    // ============================================================
-    // ✅ ASYNC HIGH-PERFORMANCE STATS (NEW)
-    // ============================================================
-
-    public void addKill(Player player) {
-        UUID uuid = player.getUniqueId();
-        pendingKills.compute(uuid, (k, v) -> v == null ? 1 : v + 1);
-        Bukkit.getScheduler().runTaskLater(plugin, () -> flushStats(uuid), 20L);
-    }
-
-    public void addKill(UUID uuid) {
-        pendingKills.compute(uuid, (k, v) -> v == null ? 1 : v + 1);
-        Bukkit.getScheduler().runTaskLater(plugin, () -> flushStats(uuid), 20L);
-    }
-
-    public void addDeath(Player player) {
-        UUID uuid = player.getUniqueId();
-        pendingDeaths.compute(uuid, (k, v) -> v == null ? 1 : v + 1);
-        Bukkit.getScheduler().runTaskLater(plugin, () -> flushStats(uuid), 20L);
-    }
-
-    public void addDeath(UUID uuid) {
-        pendingDeaths.compute(uuid, (k, v) -> v == null ? 1 : v + 1);
-        Bukkit.getScheduler().runTaskLater(plugin, () -> flushStats(uuid), 20L);
-    }
-
-    public int getStreak(Player player) {
-        return getStreak(player.getUniqueId());
-    }
-
-    public int getStreak(UUID uuid) {
-        PlayerData data = getData(uuid);
-        int kills = pendingKills.getOrDefault(uuid, 0);
-        int deaths = pendingDeaths.getOrDefault(uuid, 0);
-        return Math.max(0, (data != null ? data.getCurrentStreak() : 0) + kills - deaths);
-    }
-
-    private void flushStats(UUID uuid) {
-        // ✅ RECURSION GUARD
-        if (pendingKills.getOrDefault(uuid, 0) == 0 && pendingDeaths.getOrDefault(uuid, 0) == 0) {
-            return;
+    /** Robust numeric coercion for BSON documents that may store ints as Double or Long. */
+    private static int getDocInt(Document doc, String key, int defaultValue) {
+        Object val = doc.get(key);
+        if (val == null) return defaultValue;
+        if (val instanceof Number) {
+            int result = ((Number) val).intValue();
+            return (result < 0) ? defaultValue : result;
         }
-
-        PlayerData data = cache.get(uuid);
-        if (data == null) return;
-
-        int kills = pendingKills.getOrDefault(uuid, 0);
-        int deaths = pendingDeaths.getOrDefault(uuid, 0);
-
-        if (kills > 0) {
-            try {
-                data.addKills(kills);
-            } catch (Exception e) {
-                data.addKill(); // Fallback to single
-            }
-            pendingKills.remove(uuid);
-        }
-        if (deaths > 0) {
-            try {
-                data.addDeaths(deaths);
-            } catch (Exception e) {
-                data.addDeath(); // Fallback to single
-            }
-            pendingDeaths.remove(uuid);
-        }
+        try { return Integer.parseInt(val.toString()); } catch (NumberFormatException ignored) {}
+        return defaultValue;
     }
 
-    // ============================================================
-    // ✅ KIT COOLDOWNS
-    // ============================================================
-
-    public void setKitCooldown(UUID uuid, String kitId, long expiryTimestamp) {
-        PlayerData data = getData(uuid);
-        if (data == null) {
-            plugin.getLogger().warning("Cannot set kit cooldown for offline player: " + uuid);
-            return;
-        }
-        data.getKitCooldowns().put(kitId, expiryTimestamp);
-        saveDataDirectly(data);
+    private void initEmpty(UUID uuid, String name) {
+        playerDataMap.put(uuid, new PlayerData(uuid, name));
+        tokensMap.putIfAbsent(uuid, 0);
+        mobCoinsMap.putIfAbsent(uuid, 0);
+        chatColorMap.putIfAbsent(uuid, "&f");
+        targetProgressMap.putIfAbsent(uuid, 0);
+        apexXpMap.putIfAbsent(uuid, 0);
+        apexPlusMap.putIfAbsent(uuid, false);
+        passRewardsMap.putIfAbsent(uuid, new CopyOnWriteArrayList<>());
+        premiumRewardsMap.putIfAbsent(uuid, new CopyOnWriteArrayList<>());
+        kitCooldownsMap.putIfAbsent(uuid, new ConcurrentHashMap<>());
     }
 
-    public long getKitCooldown(UUID uuid, String kitId) {
-        PlayerData data = getData(uuid);
-        if (data == null) return 0L;
-        Long end = data.getKitCooldowns().get(kitId);
-        return (end != null && end > System.currentTimeMillis()) ? end : 0L;
-    }
+    // ─────────────────────────────────────────────────────────────────────────
+    // LOAD  (must be called async — blocks on MongoDB)
+    // ─────────────────────────────────────────────────────────────────────────
 
-    // ============================================================
-    // ✅ SAVE / UNLOAD
-    // ============================================================
+    public void loadProfile(UUID uuid, String name) {
+        try {
+            MongoCollection<Document> collection = getCollection();
+            if (collection == null) { initEmpty(uuid, name); return; }
 
-    public void setLastLocation(UUID uuid, Location loc) {
-        PlayerData data = cache.get(uuid);
-        if (data != null) {
-            data.setLastLocation(loc);
-            saveDataDirectly(data);  // Immediate save for quit safety
-        }
-    }
+            Document doc = collection.find(Filters.eq("_id", uuid.toString())).first();
+            PlayerData data = new PlayerData(uuid, name);
 
-    public Location getLastLocation(UUID uuid) {
-        PlayerData data = cache.get(uuid);
-        return data != null ? data.getLastLocation() : null;
-    }
+            if (doc != null) {
+                data.setKills(getDocInt(doc, "kills", 0));
+                data.setDeaths(getDocInt(doc, "deaths", 0));
+                data.setAssists(getDocInt(doc, "assists", 0));
+                data.setCurrentStreak(getDocInt(doc, "streak", 0));
+                int rawStreak = getDocInt(doc, "bestStreak", 0);
+                if (rawStreak > 10000) {
+                    plugin.getLogger().warning("[PlayerData] Suspiciously high bestStreak=" + rawStreak + " for " + uuid + " — clamping to 0 for display sanity.");
+                    rawStreak = 0;
+                }
+                data.setBestStreak(rawStreak);
+                data.setProfileXp(getDocInt(doc, "profileXp", 0));
 
-    public void savePlayer(UUID uuid) {
-        PlayerData data = cache.get(uuid);
-        if (data != null) {
-            // ✅ RECURSION GUARD: Skip flushStats if already flushing
-            flushStats(uuid);
-            saveDataDirectly(data);
-        }
-    }
+                // First-login gating
+                data.setHasPlayed(doc.getBoolean("hasPlayed", true));
 
-    //
-    // APEX INVENTORY SYSTEM
-    //
-
-    public void createBackup(Player player) {
-        PlayerData data = getData(player.getUniqueId());
-        if (data == null) return;
-
-        File backupFolder = new File(plugin.getDataFolder(), "backups");
-        if (!backupFolder.exists()) backupFolder.mkdirs();
-
-        String timestamp = String.valueOf(System.currentTimeMillis());
-        File backupFile = new File(backupFolder, player.getUniqueId() + "_" + timestamp + ".json");
-
-        try (Writer writer = new FileWriter(backupFile)) {
-            gson.toJson(data, writer);
-        } catch (IOException e) {
-            e.printStackTrace();
-        }
-    }
-
-    public void cleanOldBackups() {
-        File backupFolder = new File(plugin.getDataFolder(), "backups");
-        if (!backupFolder.exists()) return;
-
-        long sixHoursAgo = System.currentTimeMillis() - (6 * 60 * 60 * 1000L);
-
-        File[] files = backupFolder.listFiles();
-        if (files == null) return;
-
-        int deleted = 0;
-        for (File file : files) {
-            // Format: UUID_TIMESTAMP.json
-            String name = file.getName();
-            int underscore = name.lastIndexOf('_');
-            int dot = name.lastIndexOf('.');
-
-            if (underscore != -1 && dot != -1) {
-                try {
-                    long time = Long.parseLong(name.substring(underscore + 1, dot));
-                    if (time < sixHoursAgo) {
-                        file.delete();
-                        deleted++;
+                // Apex Coins
+                data.setApexCoins(doc.getInteger("apexCoins", 0));
+                if (doc.containsKey("awardedBalances")) {
+                    Object ab = doc.get("awardedBalances");
+                    if (ab instanceof List) {
+                        for (Object o : (List<?>) ab) {
+                            if (!(o instanceof Document)) continue;
+                            Document d2 = (Document) o;
+                            String label  = d2.getString("label");
+                            Object uv     = d2.get("usdValue");
+                            Object ga     = d2.get("grantedAt");
+                            String src    = d2.getString("source");
+                            if (label == null) continue;
+                            double usdVal = uv instanceof Number ? ((Number) uv).doubleValue() : 0;
+                            long   gat    = ga instanceof Number ? ((Number) ga).longValue() : 0L;
+                            data.addAwardedBalance(new gg.theapex.core.data.AwardedBalanceEntry(label, usdVal, gat, src));
+                        }
                     }
-                } catch (NumberFormatException ignored) {}
-            }
-        }
-        if (deleted > 0) {
-            plugin.getLogger().info("Cleaned " + deleted + " old player backups.");
-        }
-    }
-
-    public void rollbackPlayer(Player target, PlayerData backupData) {
-        // Overwrite cache
-        cache.put(target.getUniqueId(), backupData);
-        // Apply immediately
-        restoreInventoryFromData(target);
-        // Save to disk
-        saveDataDirectly(backupData);
-    }
-
-
-    // --- HELPER: Potion Serialization ---
-    private String serializePotions(Collection<PotionEffect> effects) {
-        if (effects.isEmpty()) return "";
-        StringBuilder sb = new StringBuilder();
-        for (PotionEffect effect : effects) {
-            sb.append(effect.getType().getName()).append(":")
-                    .append(effect.getDuration()).append(":")
-                    .append(effect.getAmplifier()).append(";");
-        }
-        return sb.toString();
-    }
-
-    private Collection<PotionEffect> deserializePotions(String data) {
-        List<PotionEffect> effects = new ArrayList<>();
-        if (data == null || data.isEmpty()) return effects;
-
-        for (String part : data.split(";")) {
-            if (part.isEmpty()) continue;
-            try {
-                String[] split = part.split(":");
-                PotionEffectType type = PotionEffectType.getByName(split[0]);
-                int duration = Integer.parseInt(split[1]);
-                int amplifier = Integer.parseInt(split[2]);
-                if (type != null) {
-                    effects.add(new PotionEffect(type, duration, amplifier));
                 }
-            } catch (Exception ignored) {} // Fail silently for bad potion data
-        }
-        return effects;
-    }
 
+                // AFK pool
+                data.setAfkPoolRewardDay(doc.getString("afkPoolRewardDay") != null ? doc.getString("afkPoolRewardDay") : "");
+                data.setAfkPoolRewardsToday(doc.getInteger("afkPoolRewardsToday", 0));
 
-    public void saveInventoryToData(Player player) {
-        PlayerData data = getData(player.getUniqueId());
-        if (data == null) return;
+                // Discord link
+                data.setDiscordLinked(doc.getBoolean("discordLinked", false));
+                Object dla = doc.get("discordLinkedAt");
+                data.setDiscordLinkedAt(dla instanceof Number ? ((Number) dla).longValue() : 0L);
+                data.setDiscordVerifyRewardClaimed(doc.getBoolean("discordVerifyRewardClaimed", false));
 
-        // 1. Inventory & Armor
-        data.setInventoryData(toBase64(player.getInventory().getContents()));
-        data.setArmorData(toBase64(player.getInventory().getArmorContents()));
+                // Misc
+                data.setClaimedNameMC(doc.getBoolean("claimedNameMC", false));
+                data.addPlaytime(doc.getInteger("playtimeSeconds", 0));
+                data.setDailyStreak(doc.getInteger("dailyStreak", 0));
 
-        // 2. Ender Chest
-        data.setEnderChestData(toBase64(player.getEnderChest().getContents()));
+                Object ldc = doc.get("lastDailyClaim");
+                data.setLastDailyClaim(ldc instanceof Number ? ((Number) ldc).longValue() : 0L);
 
-        // 3. Potion Effects
-        data.setPotionEffectsData(serializePotions(player.getActivePotionEffects()));
+                if (doc.containsKey("claimedPlaytime")) {
+                    for (String s : (List<String>) doc.get("claimedPlaytime"))
+                        data.addClaimedPlaytime(s);
+                }
 
-        saveDataDirectly(data);
-    }
+                // ── Duels / Coinflip stats ─────────────────────────────────
+                for (int i = 0; i < doc.getInteger("duelWins", 0); i++) data.addDuelWin();
+                for (int i = 0; i < doc.getInteger("duelLosses", 0); i++) data.addDuelLoss();
+                for (int i = 0; i < doc.getInteger("cfWins", 0); i++) data.addCfWin();
+                for (int i = 0; i < doc.getInteger("cfLosses", 0); i++) data.addCfLoss();
+                Object cfp = doc.get("cfProfit");
+                if (cfp instanceof Number) data.addCfProfit(((Number) cfp).doubleValue());
 
-    // ✅ CUSTOM INVENTORY LOADER
+                // ── Bounty ─────────────────────────────────────────────────
+                Object bty = doc.get("bounty");
+                if (bty instanceof Number) data.setBounty(((Number) bty).doubleValue());
+                Object btyEarned = doc.get("totalBountyEarned");
+                if (btyEarned instanceof Number) data.addBountyEarned(((Number) btyEarned).doubleValue());
+                int btyClaimed = doc.getInteger("bountiesClaimedCount", 0);
+                for (int i = 0; i < btyClaimed; i++) data.addBountyClaimedCount();
 
-    public void restoreInventoryFromData(Player player) {
-        PlayerData data = getData(player.getUniqueId());
-        if (data == null) return;
+                // ── Tags ───────────────────────────────────────────────────
+                if (doc.containsKey("ownedTags")) {
+                    for (String tag : (List<String>) doc.get("ownedTags"))
+                        data.addOwnedTag(tag);
+                }
+                data.setActiveTag(doc.getString("activeTag"));
 
-        try {
-            // 1. Inventory
-            if (data.getInventoryData() != null)
-                player.getInventory().setContents(fromBase64(data.getInventoryData()));
+                // ── Inventory / vault / ender ──────────────────────────────
+                data.setEnderChestData(doc.getString("enderChestData"));
+                data.setInventoryData(doc.getString("inventoryDataPvp"));
+                data.setArmorData(doc.getString("armorDataPvp"));
+                if (doc.containsKey("vaultContents")) {
+                    Document vc = (Document) doc.get("vaultContents");
+                    for (String k : vc.keySet()) {
+                        try { data.setVaultContents(Integer.parseInt(k), vc.getString(k)); }
+                        catch (NumberFormatException ignored) {}
+                    }
+                }
+                if (doc.containsKey("vaultHashes")) {
+                    Document vh = (Document) doc.get("vaultHashes");
+                    for (String k : vh.keySet()) {
+                        try { data.setVaultHash(Integer.parseInt(k), vh.getString(k)); }
+                        catch (NumberFormatException ignored) {}
+                    }
+                }
 
-            if (data.getArmorData() != null)
-                player.getInventory().setArmorContents(fromBase64(data.getArmorData()));
+                // ── Junk filter ────────────────────────────────────────────
+                data.setFilterEnabled(doc.getBoolean("filterEnabled", true));
+                if (doc.containsKey("junkFilter")) {
+                    for (String m : (List<String>) doc.get("junkFilter")) data.addJunkItem(m);
+                }
 
-            // 2. Ender Chest
-            if (data.getEnderChestData() != null)
-                player.getEnderChest().setContents(fromBase64(data.getEnderChestData()));
+                // ── Jail ───────────────────────────────────────────────────
+                data.setJailed(doc.getBoolean("jailed", false));
+                data.setJailCredits(doc.getInteger("jailCredits", 0));
+                data.setJailTaskFinished(doc.getBoolean("jailTaskFinished", false));
+                data.setJailInventoryBackup(doc.getString("jailInventoryBackup"));
+                data.setJailArmorBackup(doc.getString("jailArmorBackup"));
+                data.setStaffInventoryBackup(doc.getString("staffInventoryBackup"));
+                data.setStaffArmorBackup(doc.getString("staffArmorBackup"));
+                data.setStaffModePersisted(doc.getBoolean("staffModePersisted", false));
+                if (doc.containsKey("jailFlags")) {
+                    for (String f : (List<String>) doc.get("jailFlags"))
+                        data.getJailFlags().add(f);
+                }
 
-            // 3. Potions (Clear old first to avoid stacking weirdness)
-            for (PotionEffect effect : player.getActivePotionEffects()) {
-                player.removePotionEffect(effect.getType());
+                // ── Apex+ & NightVision flags ──────────────────────────────
+                data.setApexPlus(doc.getBoolean("apexPlusPersisted", false));
+                data.setNightVisionEnabled(doc.getBoolean("nightVisionEnabled", false));
+
+                // Hot maps
+                tokensMap.put(uuid, doc.getInteger("tokens", 0));
+                mobCoinsMap.put(uuid, doc.getInteger("mobCoins", 0));
+                chatColorMap.put(uuid, doc.getString("chatColor") != null ? doc.getString("chatColor") : "&f");
+                targetProgressMap.put(uuid, getDocInt(doc, "targetProgress", 0));
+                int loadedTargetKills = getDocInt(doc, "targetKills", 0);
+                targetKillsMap.put(uuid, loadedTargetKills);
+                data.setTargetKills(loadedTargetKills);
+                apexXpMap.put(uuid, getDocInt(doc, "apexXp", 0));
+                apexPlusMap.put(uuid, doc.getBoolean("apexPlus", false));
+
+                if (doc.containsKey("passRewards"))
+                    passRewardsMap.put(uuid,
+                            new CopyOnWriteArrayList<>((List<Integer>) doc.get("passRewards")));
+                else
+                    passRewardsMap.putIfAbsent(uuid, new CopyOnWriteArrayList<>());
+
+                if (doc.containsKey("premiumRewards"))
+                    premiumRewardsMap.put(uuid,
+                            new CopyOnWriteArrayList<>((List<Integer>) doc.get("premiumRewards")));
+                else
+                    premiumRewardsMap.putIfAbsent(uuid, new CopyOnWriteArrayList<>());
+
+                if (doc.containsKey("kitCooldowns")) {
+                    Document kits = (Document) doc.get("kitCooldowns");
+                    Map<String, Long> cdMap = new ConcurrentHashMap<>();
+                    for (String kit : kits.keySet()) {
+                        Object val = kits.get(kit);
+                        cdMap.put(kit, val instanceof Number ? ((Number) val).longValue() : 0L);
+                    }
+                    kitCooldownsMap.put(uuid, cdMap);
+                } else {
+                    kitCooldownsMap.putIfAbsent(uuid, new ConcurrentHashMap<>());
+                }
+
+                if (doc.containsKey("inventory"))
+                    storedInventoryMap.put(uuid, doc.getString("inventory"));
+
+                Object compDaily = doc.get("competitiveDailyMs");
+                data.setCompetitiveDailyMs(compDaily instanceof Number ? ((Number) compDaily).longValue() : 0L);
+
+                data.setQuestDailyStreak(doc.getInteger("questDailyStreak", 0));
+                data.setQuestStreakFreezeAvailable(doc.getBoolean("questStreakFreezeAvailable", true));
+                data.setQuestStreakFreezeWeekKey(doc.getInteger("questStreakFreezeWeekKey", 0));
+
+                returningPlayerCache.put(uuid, true);   // doc found = returning player
+
+            } else {
+                initEmpty(uuid, name);
+                returningPlayerCache.put(uuid, false);  // no doc = first join
+                data = playerDataMap.get(uuid);
             }
-            if (data.getPotionEffectsData() != null) {
-                Collection<PotionEffect> effects = deserializePotions(data.getPotionEffectsData());
-                player.addPotionEffects(effects);
-            }
 
-            player.updateInventory();
+            playerDataMap.put(uuid, data);
+            data.initCollections();
+
+            if (doc != null && plugin.getCompetitiveQuestManager() != null && doc.containsKey("competitiveQuests")) {
+                Object cq = doc.get("competitiveQuests");
+                if (cq instanceof List) {
+                    List<Document> qdocs = new ArrayList<>();
+                    for (Object o : (List<?>) cq) {
+                        if (o instanceof Document) qdocs.add((Document) o);
+                    }
+                    if (!qdocs.isEmpty()) {
+                        plugin.getCompetitiveQuestManager().importPlayerQuests(uuid, qdocs);
+                    }
+                }
+            }
 
         } catch (Exception e) {
-            plugin.getLogger().severe("Failed to restore data for " + player.getName());
-            e.printStackTrace();
+            initEmpty(uuid, name);
+            plugin.getLogger().warning("[PlayerData] MongoDB read error for " + name + " — fail-safe in-memory state: " + e.getMessage());
         }
     }
 
-    // [Helper Methods]
-    private String toBase64(ItemStack[] items) {
-        try {
-            ByteArrayOutputStream outputStream = new ByteArrayOutputStream();
-            BukkitObjectOutputStream dataOutput = new BukkitObjectOutputStream(outputStream);
-            dataOutput.writeInt(items.length);
-            for (ItemStack item : items) {
-                dataOutput.writeObject(item);
-            }
-            dataOutput.close();
-            return Base64Coder.encodeLines(outputStream.toByteArray());
-        } catch (Exception e) {
-            return "";
-        }
-    }
-
-    private ItemStack[] fromBase64(String data) throws java.io.IOException {
-        try {
-            ByteArrayInputStream inputStream = new ByteArrayInputStream(Base64Coder.decodeLines(data));
-            BukkitObjectInputStream dataInput = new BukkitObjectInputStream(inputStream);
-            ItemStack[] items = new ItemStack[dataInput.readInt()];
-            for (int i = 0; i < items.length; i++) {
-                items[i] = (ItemStack) dataInput.readObject();
-            }
-            dataInput.close();
-            return items;
-        } catch (ClassNotFoundException e) {
-            throw new java.io.IOException("Unable to decode class type.", e);
-        }
-    }
-
-    public void unloadPlayer(UUID uuid) {
-        flushStats(uuid);
-        PlayerData data = cache.remove(uuid);
-        if (data != null) saveDataDirectly(data);
-    }
+    // ─────────────────────────────────────────────────────────────────────────
+    // SAVE ALL  (shutdown — always synchronous)
+    // ─────────────────────────────────────────────────────────────────────────
 
     public void saveAll() {
-        cache.keySet().forEach(this::flushStats);
-        cache.values().forEach(this::saveDataDirectly);
+        if (plugin.isMongoWritesSuspended()) return;
+        for (UUID uuid : playerDataMap.keySet())
+            saveDataDirectly(playerDataMap.get(uuid), true); // always sync on shutdown
+    }
+
+    // ─────────────────────────────────────────────────────────────────────────
+    // SAVE
+    // ─────────────────────────────────────────────────────────────────────────
+
+    public void saveData(UUID uuid) {
+        PlayerData data = playerDataMap.get(uuid);
+        if (data != null) saveDataDirectly(data, false);
     }
 
     public void saveDataDirectly(PlayerData data) {
-        File file = new File(dataFolder, data.getUuid() + ".json");
-        try (Writer writer = new FileWriter(file)) {
-            gson.toJson(data, writer);
-        } catch (IOException e) {
-            plugin.getLogger().severe("Could not save userdata for " + data.getUuid() + ": " + e.getMessage());
-        }
+        saveDataDirectly(data, false);
     }
 
-    // ============================================================
-    // ✅ XP SYSTEM
-    // ============================================================
-
-    public void addApexXp(Player player, int amount) {
-        PlayerData data = getData(player);
+    /**
+     * Per-field {@code $set} upserts.
+     *
+     * Using {@code $set} (instead of {@code replaceOne}) means any sibling subdocuments
+     * written by other managers (e.g. a {@code stats} aggregate) are preserved even
+     * when this manager saves. Each save is idempotent and field-targeted.
+     */
+    public void saveDataDirectly(PlayerData data, boolean sync) {
         if (data == null) return;
-        int oldLevel = data.getLevel();
-        data.addXp(amount);
-        if (data.getLevel() > oldLevel) handleLevelUp(player, data.getLevel());
-        savePlayer(player.getUniqueId());
+        if (plugin.isMongoWritesSuspended()) return;
+        UUID uuid = data.getUuid();
+
+        // Snapshot all mutable state on the calling thread before going async
+        final String  name            = data.getName();
+        final int     kills           = data.getKills();
+        final int     deaths          = data.getDeaths();
+        final int     assists         = data.getAssists();
+        final int     streak          = data.getCurrentStreak();
+        final int     bestStreak      = data.getBestStreak();
+        final int     profileXp       = data.getProfileXp();
+        final boolean hasPlayed       = data.hasPlayed();
+        // Apex Coins snapshot
+        final int apexCoinsSnap = data.getApexCoins();
+        final List<Document> awardedBalancesSnap = new ArrayList<>();
+        for (gg.theapex.core.data.AwardedBalanceEntry e : data.getAwardedBalances()) {
+            awardedBalancesSnap.add(new Document()
+                    .append("label",     e.getLabel())
+                    .append("usdValue",  e.getUsdValue())
+                    .append("grantedAt", e.getGrantedAt())
+                    .append("source",    e.getSource()));
+        }
+
+        final String  afkPoolRewardDay            = data.getAfkPoolRewardDay();
+        final int     afkPoolRewardsToday         = data.getAfkPoolRewardsToday();
+        final boolean discordLinked               = data.isDiscordLinked();
+        final long    discordLinkedAt            = data.getDiscordLinkedAt();
+        final boolean discordVerifyRewardClaimed = data.isDiscordVerifyRewardClaimed();
+        final boolean claimedNameMC              = data.hasClaimedNameMC();
+        final int     playtimeSeconds = data.getPlaytimeSeconds();
+        final int     dailyStreak     = data.getDailyStreak();
+        final long    lastDailyClaim  = data.getLastDailyClaim();
+        final List<String>  claimedPt = new ArrayList<>(data.getClaimedPlaytimeRewards());
+        final int     tokens          = tokensMap.getOrDefault(uuid, 0);
+        final int     mobCoins        = mobCoinsMap.getOrDefault(uuid, 0);
+        final String  chatColor       = chatColorMap.getOrDefault(uuid, "&f");
+        final int     targetProgress  = targetProgressMap.getOrDefault(uuid, 0);
+        final int     targetKills     = targetKillsMap.getOrDefault(uuid, data.getTargetKills());
+        final int     apexXp          = apexXpMap.getOrDefault(uuid, 0);
+        final boolean apexPlus        = apexPlusMap.getOrDefault(uuid, false);
+        final Map<String, Long> kitSnap  = new HashMap<>(kitCooldownsMap.getOrDefault(uuid, Collections.emptyMap()));
+        final List<Integer> passSnap     = new ArrayList<>(passRewardsMap.getOrDefault(uuid, Collections.emptyList()));
+        final List<Integer> premSnap     = new ArrayList<>(premiumRewardsMap.getOrDefault(uuid, Collections.emptyList()));
+        final String inventory           = storedInventoryMap.get(uuid);
+        final long competitiveDailyMsSnap = data.getCompetitiveDailyMs();
+        final int questDailyStreakSnap = data.getQuestDailyStreak();
+        final boolean questStreakFreezeAvailSnap = data.isQuestStreakFreezeAvailable();
+        final int questStreakFreezeWeekKeySnap = data.getQuestStreakFreezeWeekKey();
+        final List<Document> competitiveQuestsSnap = plugin.getCompetitiveQuestManager() != null
+                ? new ArrayList<>(plugin.getCompetitiveQuestManager().exportPlayerQuests(uuid))
+                : new ArrayList<Document>();
+
+        // Tags
+        final List<String> ownedTagsSnap = new ArrayList<>(data.getOwnedTags());
+        final String activeTagSnap       = data.getActiveTag();
+
+        // Bounty / duels / cf
+        final int duelWinsSnap   = data.getDuelWins();
+        final int duelLossesSnap = data.getDuelLosses();
+        final int cfWinsSnap     = data.getCfWins();
+        final int cfLossesSnap   = data.getCfLosses();
+        final double cfProfitSnap = data.getCfProfit();
+        final double bountySnap   = data.getBounty();
+        final double totalBountyEarnedSnap = data.getTotalBountyEarned();
+        final int bountiesClaimedCountSnap = data.getBountiesClaimedCount();
+
+        // Filter
+        final boolean filterEnabledSnap = data.isFilterEnabled();
+        final List<String> junkFilterSnap = new ArrayList<>(data.getJunkFilter());
+
+        // Jail
+        final boolean jailedSnap             = data.isJailed();
+        final int     jailCreditsSnap        = data.getJailCredits();
+        final boolean jailTaskFinishedSnap   = data.isJailTaskFinished();
+        final String  jailInventoryBackupSnap = data.getJailInventoryBackup();
+        final String  jailArmorBackupSnap     = data.getJailArmorBackup();
+        final String  staffInventoryBackupSnap = data.getStaffInventoryBackup();
+        final String  staffArmorBackupSnap     = data.getStaffArmorBackup();
+        final boolean staffModePersistedSnap   = data.isStaffModePersisted();
+        final List<String> jailFlagsSnap      = new ArrayList<>(data.getJailFlags());
+
+        // Inventory / ender / vault
+        final String enderChestDataSnap = data.getEnderChestData();
+        final String inventoryDataSnap  = data.getInventoryData();
+        final String armorDataSnap      = data.getArmorData();
+
+        final Map<String, String> vaultContentsSnap = new HashMap<>();
+        final Map<String, String> vaultHashesSnap = new HashMap<>();
+        // vaultContents / vaultHashes are private; iterate safely via existing getters
+        for (int i = 1; i <= 10; i++) {
+            String vc = data.getVaultContents(i);
+            if (vc != null) vaultContentsSnap.put(String.valueOf(i), vc);
+            String vh = data.getVaultHash(i);
+            if (vh != null) vaultHashesSnap.put(String.valueOf(i), vh);
+        }
+
+        // Flags
+        final boolean apexPlusPersistedSnap = data.isApexPlus();
+        final boolean nightVisionEnabledSnap = data.isNightVisionEnabled();
+
+        Runnable saveTask = () -> {
+            try {
+                MongoCollection<Document> collection = getCollection();
+                if (collection == null) return;
+
+                Document kits = new Document();
+                kitSnap.forEach(kits::append);
+
+                Document vcDoc = new Document();
+                vaultContentsSnap.forEach(vcDoc::append);
+
+                Document vhDoc = new Document();
+                vaultHashesSnap.forEach(vhDoc::append);
+
+                Document setFields = new Document()
+                        .append("name",            name)
+                        .append("kills",           kills)
+                        .append("deaths",          deaths)
+                        .append("assists",         assists)
+                        .append("streak",          streak)
+                        .append("bestStreak",      bestStreak)
+                        .append("profileXp",       profileXp)
+                        .append("hasPlayed",       hasPlayed)
+                        .append("apexCoins",           apexCoinsSnap)
+                        .append("awardedBalances",     awardedBalancesSnap)
+                        .append("afkPoolRewardDay",     afkPoolRewardDay)
+                        .append("afkPoolRewardsToday",  afkPoolRewardsToday)
+                        .append("discordLinked",   discordLinked)
+                        .append("discordLinkedAt", discordLinkedAt)
+                        .append("discordVerifyRewardClaimed", discordVerifyRewardClaimed)
+                        .append("claimedNameMC",   claimedNameMC)
+                        .append("tokens",          tokens)
+                        .append("mobCoins",        mobCoins)
+                        .append("chatColor",       chatColor)
+                        .append("targetProgress",  targetProgress)
+                        .append("targetKills",     targetKills)
+                        .append("apexXp",          apexXp)
+                        .append("apexPlus",        apexPlus)
+                        .append("apexPlusPersisted", apexPlusPersistedSnap)
+                        .append("nightVisionEnabled", nightVisionEnabledSnap)
+                        .append("playtimeSeconds", playtimeSeconds)
+                        .append("dailyStreak",     dailyStreak)
+                        .append("lastDailyClaim",  lastDailyClaim)
+                        .append("claimedPlaytime", claimedPt)
+                        .append("passRewards",     passSnap)
+                        .append("premiumRewards",  premSnap)
+                        .append("competitiveDailyMs", competitiveDailyMsSnap)
+                        .append("questDailyStreak", questDailyStreakSnap)
+                        .append("questStreakFreezeAvailable", questStreakFreezeAvailSnap)
+                        .append("questStreakFreezeWeekKey", questStreakFreezeWeekKeySnap)
+                        .append("competitiveQuests", competitiveQuestsSnap)
+                        .append("kitCooldowns",    kits)
+                        .append("ownedTags",       ownedTagsSnap)
+                        .append("duelWins",        duelWinsSnap)
+                        .append("duelLosses",      duelLossesSnap)
+                        .append("cfWins",          cfWinsSnap)
+                        .append("cfLosses",        cfLossesSnap)
+                        .append("cfProfit",        cfProfitSnap)
+                        .append("bounty",          bountySnap)
+                        .append("totalBountyEarned", totalBountyEarnedSnap)
+                        .append("bountiesClaimedCount", bountiesClaimedCountSnap)
+                        .append("filterEnabled",   filterEnabledSnap)
+                        .append("junkFilter",      junkFilterSnap)
+                        .append("jailed",          jailedSnap)
+                        .append("jailCredits",     jailCreditsSnap)
+                        .append("jailTaskFinished", jailTaskFinishedSnap)
+                        .append("jailFlags",       jailFlagsSnap)
+                        .append("vaultContents",   vcDoc)
+                        .append("vaultHashes",     vhDoc);
+
+                if (activeTagSnap != null)              setFields.append("activeTag", activeTagSnap);
+                if (enderChestDataSnap != null)         setFields.append("enderChestData", enderChestDataSnap);
+                if (inventoryDataSnap != null)          setFields.append("inventoryDataPvp", inventoryDataSnap);
+                if (armorDataSnap != null)              setFields.append("armorDataPvp", armorDataSnap);
+                if (jailInventoryBackupSnap != null)    setFields.append("jailInventoryBackup", jailInventoryBackupSnap);
+                if (jailArmorBackupSnap != null)        setFields.append("jailArmorBackup", jailArmorBackupSnap);
+                if (staffInventoryBackupSnap != null)   setFields.append("staffInventoryBackup", staffInventoryBackupSnap);
+                if (staffArmorBackupSnap != null)       setFields.append("staffArmorBackup", staffArmorBackupSnap);
+                setFields.append("staffModePersisted", staffModePersistedSnap);
+                if (inventory != null)                  setFields.append("inventory", inventory);
+
+                collection.updateOne(
+                        Filters.eq("_id", uuid.toString()),
+                        new Document("$set", setFields),
+                        new UpdateOptions().upsert(true)
+                );
+            } catch (Exception e) {
+                // Don't poison future saves — report and move on. Retrying next tick will still work.
+                plugin.getLogger().severe("[PlayerData] Save failed for " + name + ": " + e.getMessage());
+            }
+        };
+
+        if (sync) saveTask.run();
+        else Bukkit.getScheduler().runTaskAsynchronously(plugin, saveTask);
     }
 
-    public void addApexXP(UUID uuid, int amount) {
-        PlayerData data = getData(uuid);
-        if (data != null) data.addXp(amount);
+    // ─────────────────────────────────────────────────────────────────────────
+    // flushAsync — targeted kit-cooldown-only $set (e.g. after /kit use)
+    //
+    // No upsert: if the player has no profile yet, skip — we don't want to
+    // create a ghost document keyed by UUID only.
+    // ─────────────────────────────────────────────────────────────────────────
+
+    public void flushAsync(UUID uuid) {
+        if (plugin.isMongoWritesSuspended()) return;
+        Map<String, Long> snapshot = new HashMap<>(
+                kitCooldownsMap.getOrDefault(uuid, Collections.emptyMap()));
+        if (snapshot.isEmpty()) return;
+
+        Bukkit.getScheduler().runTaskAsynchronously(plugin, () -> {
+            try {
+                MongoCollection<Document> collection = getCollection();
+                if (collection == null) return;
+                Document kitsDoc = new Document();
+                snapshot.forEach(kitsDoc::append);
+                collection.updateOne(
+                        Filters.eq("_id", uuid.toString()),
+                        Updates.set("kitCooldowns", kitsDoc)
+                        // NOTE: no upsert — we only want to update an existing profile.
+                );
+            } catch (Exception e) {
+                plugin.getLogger().warning("[PlayerData] flushAsync failed for " + uuid + ": " + e.getMessage());
+            }
+        });
     }
 
-    // ============================================================
-    // ✅ APEX PASS
-    // ============================================================
+    // ─────────────────────────────────────────────────────────────────────────
+    // UNLOAD  (save sync — safer on quit than async which can be cut short)
+    // ─────────────────────────────────────────────────────────────────────────
 
-    public int getApexLevel(UUID uuid) {
-        PlayerData data = getData(uuid);
-        return (data != null) ? data.getLevel() : 1;
+    public void unloadData(UUID uuid) {
+        PlayerData data = playerDataMap.get(uuid);
+        // FIX: save synchronously on quit so data isn't lost if server restarts fast
+        if (data != null && !plugin.isMongoWritesSuspended()) saveDataDirectly(data, true);
+
+        if (plugin.getCompetitiveQuestManager() != null) {
+            plugin.getCompetitiveQuestManager().unloadPlayer(uuid);
+        }
+
+        playerDataMap.remove(uuid);
+        returningPlayerCache.remove(uuid);
+        tokensMap.remove(uuid);
+        mobCoinsMap.remove(uuid);
+        chatColorMap.remove(uuid);
+        targetProgressMap.remove(uuid);
+        targetKillsMap.remove(uuid);
+        apexXpMap.remove(uuid);
+        apexPlusMap.remove(uuid);
+        passRewardsMap.remove(uuid);
+        premiumRewardsMap.remove(uuid);
+        kitCooldownsMap.remove(uuid);
+        storedInventoryMap.remove(uuid);
+        lastLocationMap.remove(uuid);
     }
 
-    public boolean hasApexPlus(UUID uuid) {
-        PlayerData data = getData(uuid);
-        return (data != null) && data.isApexPlus();
+    /**
+     * Drops all in-memory player profiles without saving. Used after a deliberate Mongo season wipe.
+     */
+    public void clearAllLocalCachesForSeasonReset() {
+        for (UUID uuid : new HashSet<>(playerDataMap.keySet())) {
+            if (plugin.getCompetitiveQuestManager() != null) {
+                plugin.getCompetitiveQuestManager().unloadPlayer(uuid);
+            }
+        }
+        playerDataMap.clear();
+        returningPlayerCache.clear();
+        tokensMap.clear();
+        mobCoinsMap.clear();
+        chatColorMap.clear();
+        targetProgressMap.clear();
+        targetKillsMap.clear();
+        apexXpMap.clear();
+        apexPlusMap.clear();
+        passRewardsMap.clear();
+        premiumRewardsMap.clear();
+        kitCooldownsMap.clear();
+        storedInventoryMap.clear();
+        lastLocationMap.clear();
     }
 
-    public void setApexPlus(UUID uuid, boolean status) {
-        PlayerData data = getData(uuid);
-        if (data != null) {
-            data.setApexPlus(status);
-            saveDataDirectly(data);
+    // ─────────────────────────────────────────────────────────────────────────
+    // GETTERS / SETTERS
+    // ─────────────────────────────────────────────────────────────────────────
+
+    public PlayerData getData(UUID uuid) { return playerDataMap.get(uuid); }
+    public PlayerData getData(Player p)  { return getData(p.getUniqueId()); }
+
+    /**
+     * Returns true if this player has a Mongo document (has played before).
+     * Returns false if this is their first join.
+     */
+    public boolean hasPlayedBefore(UUID uuid) {
+        return returningPlayerCache.getOrDefault(uuid, false);
+    }
+
+    public void saveProfile(UUID uuid) { saveData(uuid); }
+    public void savePlayer(UUID uuid)  { saveData(uuid); }
+
+    public void loadPlayer(Player p) {
+        if (!playerDataMap.containsKey(p.getUniqueId()))
+            loadProfile(p.getUniqueId(), p.getName());
+    }
+
+    public void addKill(Player p)    { PlayerData d = getData(p); if (d != null) d.addKill(); }
+    public void addDeath(Player p)   { PlayerData d = getData(p); if (d != null) d.addDeath(); }
+    public void addAssist(Player p)  { PlayerData d = getData(p); if (d != null) d.addAssist(); }
+    public int  getKills(UUID uuid)  { PlayerData d = getData(uuid); return d != null ? d.getKills()  : 0; }
+    public int  getDeaths(UUID uuid) { PlayerData d = getData(uuid); return d != null ? d.getDeaths() : 0; }
+    public int  getStreak(UUID uuid) { PlayerData d = getData(uuid); return d != null ? d.getCurrentStreak() : 0; }
+
+    public int      getTokens(UUID uuid)                   { return tokensMap.getOrDefault(uuid, 0); }
+    public void     setTokens(UUID uuid, int amount)       { tokensMap.put(uuid, amount); }
+    public void     addTokens(UUID uuid, int amount)       { tokensMap.merge(uuid, amount, Integer::sum); }
+    public boolean  removeTokens(UUID uuid, int amount) {
+        int current = tokensMap.getOrDefault(uuid, 0);
+        if (current < amount) return false;
+        tokensMap.put(uuid, current - amount);
+        return true;
+    }
+
+    public int      getMobCoins(UUID uuid)                   { return mobCoinsMap.getOrDefault(uuid, 0); }
+    public void     setMobCoins(UUID uuid, int amount)       { mobCoinsMap.put(uuid, Math.max(0, amount)); }
+    public void     addMobCoins(UUID uuid, int amount)       { if (amount > 0) mobCoinsMap.merge(uuid, amount, Integer::sum); }
+    public boolean  removeMobCoins(UUID uuid, int amount) {
+        int current = mobCoinsMap.getOrDefault(uuid, 0);
+        if (current < amount) return false;
+        mobCoinsMap.put(uuid, current - amount);
+        return true;
+    }
+
+    public String   getChatColor(UUID uuid)                  { return chatColorMap.getOrDefault(uuid, "&f"); }
+    public void     setChatColor(UUID uuid, String color)    { chatColorMap.put(uuid, (color == null || color.isEmpty()) ? "&f" : color); }
+
+    public int      getTargetProgress(UUID uuid)             { return targetProgressMap.getOrDefault(uuid, 0); }
+    public void     setTargetProgress(UUID uuid, int amount) { targetProgressMap.put(uuid, Math.max(0, amount)); }
+    public void     addTargetProgress(UUID uuid, int amount) {
+        if (amount <= 0) return;
+        targetProgressMap.merge(uuid, amount, Integer::sum);
+    }
+
+    public int      getTargetKills(UUID uuid) { return targetKillsMap.getOrDefault(uuid, 0); }
+    public void     addTargetKill(UUID uuid) {
+        targetKillsMap.merge(uuid, 1, Integer::sum);
+        PlayerData d = playerDataMap.get(uuid);
+        if (d != null) d.setTargetKills(targetKillsMap.get(uuid));
+    }
+
+    public void     setLastLocation(UUID uuid, Location l) { lastLocationMap.put(uuid, l); }
+    public Location getLastLocation(UUID uuid)             { return lastLocationMap.get(uuid); }
+
+    public void saveInventoryToData(Player p) {
+        storedInventoryMap.put(p.getUniqueId(),
+                BukkitSerialization.toBase64(p.getInventory().getContents()));
+        saveData(p.getUniqueId());
+    }
+
+    public long getKitCooldown(UUID uuid, String kitName) {
+        Map<String, Long> map = kitCooldownsMap.get(uuid);
+        return map != null ? map.getOrDefault(kitName, 0L) : 0L;
+    }
+
+    public void setKitCooldown(UUID uuid, String kitName, long time) {
+        kitCooldownsMap.computeIfAbsent(uuid, k -> new ConcurrentHashMap<>()).put(kitName, time);
+    }
+
+    // ─────────────────────────────────────────────────────────────────────────
+    // BATTLE PASS ENGINE
+    //
+    //  apexXp / apexLevel = Battle Pass tiers (separate from profileXp/level)
+    //  Use these for /pass GUI, tier rewards, battle pass display
+    //  Use PlayerData.getProfileLevel() for the global profile level on scoreboard
+    // ─────────────────────────────────────────────────────────────────────────
+
+    /** Total cumulative Battle Pass XP (never resets). */
+    public int getTotalApexXP(UUID uuid) { return apexXpMap.getOrDefault(uuid, 0); }
+
+    /** Current Battle Pass tier (1-indexed, caps at 100). */
+    public int getApexLevel(UUID uuid)   { return Math.min((getTotalApexXP(uuid) / 1000) + 1, 100); }
+
+    /** XP within the current Battle Pass tier (0–999). */
+    public int getApexXP(UUID uuid)      { return getTotalApexXP(uuid) % 1000; }
+
+    /** XP needed to complete the current Battle Pass tier (always 1000). */
+    public int getXPToNextLevel(int currentLevel) { return 1000; }
+
+    /**
+     * Adds Battle Pass XP and fires a level-up notification if a new tier is reached.
+     * This does NOT affect profileXp — call data.addProfileXp() separately for that.
+     */
+    public void addApexXp(Player p, int amount) {
+        if (amount <= 0) return;
+        UUID u = p.getUniqueId();
+        int oldLevel = getApexLevel(u);
+        apexXpMap.merge(u, amount, Integer::sum);
+        int newLevel = getApexLevel(u);
+        if (newLevel > oldLevel && newLevel <= 100) {
+            p.playSound(p.getLocation(), Sound.LEVEL_UP, 1f, 0.8f);
+            p.sendMessage(ChatColor.translateAlternateColorCodes('&',
+                    "&8\n &6&lBATTLE PASS LEVEL UP\n &7You have reached &fTier " + newLevel + "&7!\n &eType &n/pass&r &eto claim your new rewards.\n&8"));
         }
     }
+
+    /**
+     * Grants both progression tracks at once:
+     * - Profile XP (chat/profile level)
+     * - Battle Pass XP (apexXp / pass tiers)
+     */
+    public void addProgressionXp(Player p, int amount) {
+        if (p == null || amount <= 0) return;
+
+        PlayerData data = getData(p);
+        if (data != null) {
+            data.addProfileXp(amount);
+            applyPrestigeAttributes(p);
+        }
+
+        addApexXp(p, amount);
+    }
+
+    public double getPrestigeDamageBonus(Player p) {
+        if (p == null) return 0.0D;
+        PlayerData data = getData(p);
+        return data != null ? data.getPrestigeDamageBonus() : 0.0D;
+    }
+
+    public double getPrestigeHealthBonusHearts(Player p) {
+        if (p == null) return 0.0D;
+        PlayerData data = getData(p);
+        return data != null ? data.getPrestigeHealthBonusHearts() : 0.0D;
+    }
+
+    /**
+     * Applies prestige max-health scaling.
+     * Bukkit 1.8 uses 20.0 as base max health (10 hearts).
+     */
+    public void applyPrestigeAttributes(Player p) {
+        if (p == null || !p.isOnline()) return;
+
+        double bonusHearts = getPrestigeHealthBonusHearts(p);
+        double scaledMaxHealth = 20.0D + (bonusHearts * 2.0D);
+        if (scaledMaxHealth < 20.0D) scaledMaxHealth = 20.0D;
+
+        if (Math.abs(p.getMaxHealth() - scaledMaxHealth) > 0.001D) {
+            p.setMaxHealth(scaledMaxHealth);
+        }
+        if (p.getHealth() > scaledMaxHealth) {
+            p.setHealth(scaledMaxHealth);
+        }
+    }
+
+    public boolean hasApexPlus(UUID uuid)           { return apexPlusMap.getOrDefault(uuid, false); }
+    public void    setApexPlus(UUID uuid, boolean v) { apexPlusMap.put(uuid, v); saveData(uuid); }
 
     public boolean hasClaimedPassReward(UUID uuid, int level) {
-        PlayerData data = getData(uuid);
-        return (data != null) && data.getClaimedFreeRewards().contains(level);
-    }
-
-    public void setPassRewardClaimed(UUID uuid, int level) {
-        PlayerData data = getData(uuid);
-        if (data != null) {
-            data.addClaimedFreeReward(level);
-            saveDataDirectly(data);
-        }
+        List<Integer> list = passRewardsMap.get(uuid);
+        return list != null && list.contains(level);
     }
 
     public boolean hasClaimedPremiumReward(UUID uuid, int level) {
-        PlayerData data = getData(uuid);
-        return (data != null) && data.getClaimedPremiumRewards().contains(level);
+        List<Integer> list = premiumRewardsMap.get(uuid);
+        return list != null && list.contains(level);
+    }
+
+    public void setPassRewardClaimed(UUID uuid, int level) {
+        passRewardsMap.computeIfAbsent(uuid, k -> new CopyOnWriteArrayList<>()).add(level);
+        // Persist immediately so claim state survives a crash / restart.
+        saveData(uuid);
     }
 
     public void setPremiumRewardClaimed(UUID uuid, int level) {
-        PlayerData data = getData(uuid);
-        if (data != null) {
-            data.addClaimedPremiumReward(level);
-            saveDataDirectly(data);
-        }
-    }
-
-    // ============================================================
-    // ✅ LEVEL UP
-    // ============================================================
-
-    private void handleLevelUp(Player p, int level) {
-        TitleUtils.sendTitle(p, ChatColor.GOLD + "LEVEL UP!",
-                ChatColor.YELLOW + "You are now Apex Level " + level, 10, 60, 20);
-        p.playSound(p.getLocation(), Sound.LEVEL_UP, 1.0f, 1.0f);
-        p.playSound(p.getLocation(), Sound.ORB_PICKUP, 1.0f, 1.5f);
-        p.sendMessage(ChatColor.DARK_GRAY + "-------------------------");
-        p.sendMessage(ChatColor.GOLD + "  APEX LEVEL UP!");
-        p.sendMessage("");
-        p.sendMessage(ChatColor.GRAY + "  New Level: " + ChatColor.WHITE + level);
-        p.sendMessage(ChatColor.GRAY + "  Rewards: " + ChatColor.YELLOW + "/pass");
-        p.sendMessage(ChatColor.DARK_GRAY + "-------------------------");
-    }
-
-    // ============================================================
-    // ✅ ASYNC LOADING (Respawn safe)
-    // ============================================================
-
-    public void loadPlayerAsync(Player player, Runnable onComplete) {
-        UUID uuid = player.getUniqueId();
-        if (cache.containsKey(uuid)) {
-            if (onComplete != null) Bukkit.getScheduler().runTask(plugin, onComplete);
-            return;
-        }
-
-        Bukkit.getScheduler().runTaskAsynchronously(plugin, () -> {
-            loadPlayer(player);
-            Bukkit.getScheduler().runTask(plugin, () -> {
-                flushStats(uuid);
-                if (onComplete != null) onComplete.run();
-            });
-        });
+        premiumRewardsMap.computeIfAbsent(uuid, k -> new CopyOnWriteArrayList<>()).add(level);
+        saveData(uuid);
     }
 }

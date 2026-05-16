@@ -1,7 +1,7 @@
 package gg.theapex.core.gui;
 
 import gg.theapex.core.ApexCore;
-import gg.theapex.core.classes.Clan;
+import gg.theapex.core.data.Clan;
 import gg.theapex.core.data.PlayerData;
 import me.clip.placeholderapi.PlaceholderAPI;
 import org.bukkit.Bukkit;
@@ -13,15 +13,69 @@ import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.meta.ItemMeta;
 import org.bukkit.inventory.meta.SkullMeta;
 
+import gg.theapex.core.managers.StatsManager;
+
 import java.text.DecimalFormat;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
+import java.util.UUID;
 
 public class StatsGUI {
 
-    public static final String TITLE = ChatColor.DARK_GRAY + "Statistics";
-    private static final DecimalFormat DF = new DecimalFormat("0.00");
+    public static final String TITLE = ChatColor.DARK_GRAY + "APEX Player Stats";
+
+    private static final DecimalFormat DF       = new DecimalFormat("0.00");
     private static final DecimalFormat MONEY_DF = new DecimalFormat("#,###.00");
+    private static final boolean       HAS_PAPI = Bukkit.getPluginManager().getPlugin("PlaceholderAPI") != null;
+
+    // -----------------------------------------------------------------------
+    // COLOR PALETTE  (centralised — change once, applies everywhere)
+    // -----------------------------------------------------------------------
+    private static final String C_BORDER  = ChatColor.DARK_GRAY + "" + ChatColor.STRIKETHROUGH;
+    private static final String C_TITLE   = ChatColor.GOLD + "" + ChatColor.BOLD;
+    private static final String C_KEY     = ChatColor.GRAY + "";
+    private static final String C_VAL     = ChatColor.WHITE + "";
+    private static final String C_POS     = ChatColor.GREEN + "";
+    private static final String C_NEG     = ChatColor.RED + "";
+    private static final String C_ACCENT  = ChatColor.GOLD + "";
+    private static final String C_MUTED   = ChatColor.DARK_GRAY + "";
+
+    // Divider used in every lore block. Kept short so lore stays readable in 1.8 clients.
+    private static final String DIV = C_BORDER + "--------------------";
+
+    // -----------------------------------------------------------------------
+    // STATIC CACHED ITEMS
+    // -----------------------------------------------------------------------
+    private static final ItemStack FILLER_DARK;
+    private static final ItemStack FILLER_INNER;
+    private static final ItemStack FILLER_ACCENT;
+    private static final ItemStack CLOSE_BTN;
+
+    static {
+        // Dark border glass
+        FILLER_DARK = makeGlass((short) 15, " ");   // black
+        FILLER_INNER = makeGlass((short) 7, " ");   // gray
+
+        // Gold accent glass for corners
+        FILLER_ACCENT = makeGlass((short) 4, " ");  // yellow
+
+        CLOSE_BTN = new ItemStack(Material.BARRIER);
+        ItemMeta cm = CLOSE_BTN.getItemMeta();
+        cm.setDisplayName(ChatColor.RED + "" + ChatColor.BOLD + "Close");
+        cm.setLore(Arrays.asList(C_MUTED + "Click to close this menu."));
+        CLOSE_BTN.setItemMeta(cm);
+    }
+
+    private static ItemStack makeGlass(short data, String name) {
+        ItemStack g = new ItemStack(Material.STAINED_GLASS_PANE, 1, data);
+        ItemMeta m = g.getItemMeta();
+        m.setDisplayName(name);
+        g.setItemMeta(m);
+        return g;
+    }
+
+    // -----------------------------------------------------------------------
 
     private final ApexCore plugin;
 
@@ -29,264 +83,286 @@ public class StatsGUI {
         this.plugin = plugin;
     }
 
+    // -----------------------------------------------------------------------
+    // OPEN
+    //
+    // Layout (54 slots):
+    //
+    //   0  1  2  3  4  5  6  7  8     ← top border
+    //   9 10 11 12 13 14 15 16 17     ← skull row
+    //  18 19 20 21 22 23 24 25 26     ← stat cards row
+    //  27 28 29 30 31 32 33 34 35     ← stat cards row 2
+    //  36 37 38 39 40 41 42 43 44     ← bottom border / close
+    //  45 46 47 48 49 50 51 52 53     ← footer border
+    // -----------------------------------------------------------------------
     public void open(Player viewer, Player target) {
         PlayerData data = plugin.getPlayerDataManager().getData(target);
         if (data == null) {
-            viewer.sendMessage(ChatColor.RED + "Could not load stats for " + target.getName());
+            viewer.sendMessage(ChatColor.RED + "Could not load stats for " + target.getName() + ".");
             return;
         }
 
         Inventory inv = Bukkit.createInventory(null, 54, TITLE);
 
-        // --- ROW 1: HEADER (PLAYER SKULL + NAME/RANK) ---
-        ItemStack skull = createSkull(target, data);
-        inv.setItem(13, skull);
+        // ── Border fill ──────────────────────────────────────────────────────
+        for (int i = 0; i < 54; i++) {
+            inv.setItem(i, isBorderSlot(i) ? FILLER_DARK : FILLER_INNER);
+        }
+        // Gold accent corners
+        for (int slot : new int[]{0, 8, 45, 53}) inv.setItem(slot, FILLER_ACCENT);
 
-        // --- ROW 2-3: CORE STATS ---
-        inv.setItem(20, createPvPStats(data));
-        inv.setItem(22, createEventsStats(data));
-        inv.setItem(24, createDuelsStats(data));
+        // ── Skull (centre top) ───────────────────────────────────────────────
+        inv.setItem(13, createSkull(viewer, target, data));
 
-        // --- ROW 4: PROGRESSION + ECONOMY ---
-        inv.setItem(29, createProgressionStats(data));
-        inv.setItem(31, createEconomyStats(target, data));
-        inv.setItem(33, createStreakStats(data));
+        // ── Stat cards ───────────────────────────────────────────────────────
+        //  Row 1:  20 · 22 · 24
+        inv.setItem(20, createCombatStats(data));
+        inv.setItem(22, createDuelStats(data));
+        inv.setItem(24, createEventStats(data));
 
-        // --- ROW 5: FOOTER ---
-        inv.setItem(49, createCloseButton());
+        //  Row 2:  29 · 31 · 33
+        inv.setItem(29, createEconomyStats(target, data));
+        inv.setItem(31, createProgressionStats(data));
+        inv.setItem(33, createSocialStats(target, data));
 
-        // Fill empty slots with glass pane
-        fillEmpty(inv, Material.STAINED_GLASS_PANE, (short) 15);
+        // ── Close button ─────────────────────────────────────────────────────
+        inv.setItem(49, CLOSE_BTN);
 
         viewer.openInventory(inv);
     }
 
-    // ========== SKULL (HEADER) ==========
-    private ItemStack createSkull(Player target, PlayerData data) {
+    private boolean isBorderSlot(int i) {
+        int row = i / 9;
+        int col = i % 9;
+        return row == 0 || row == 5 || col == 0 || col == 8;
+    }
+
+    // -----------------------------------------------------------------------
+    // SKULL
+    // -----------------------------------------------------------------------
+    private ItemStack createSkull(Player viewer, Player target, PlayerData data) {
         ItemStack skull = new ItemStack(Material.SKULL_ITEM, 1, (short) 3);
-        SkullMeta meta = (SkullMeta) skull.getItemMeta();
+        SkullMeta meta  = (SkullMeta) skull.getItemMeta();
         meta.setOwner(target.getName());
 
-        // Display name with rank from LuckPerms
-        String rank = getRankDisplay(target);
-        meta.setDisplayName(rank + " " + ChatColor.YELLOW + target.getName());
+        String rank    = getRankDisplay(target);
+        String expiry  = getTempRankExpiry(target);
+        Clan   clan    = plugin.getClanManager().getClanByPlayer(target);
+        String clanTag = clan != null ? ChatColor.GOLD + "[" + clan.getName() + "] " : "";
+
+        meta.setDisplayName(C_TITLE + target.getName() + C_MUTED + " | " + rank);
 
         List<String> lore = new ArrayList<>();
-        lore.add(ChatColor.GRAY + "Viewing statistics for:");
-        lore.add(ChatColor.WHITE + target.getName());
-        lore.add("");
-        lore.add(ChatColor.GOLD + "Level: " + ChatColor.WHITE + data.getLevel());
-        lore.add(ChatColor.GRAY + "XP: " + ChatColor.YELLOW + data.getXpIntoCurrentLevel() + "/" + data.getXpForNextLevel());
-        lore.add("");
-
-        // Temp rank expiry (if exists)
-        String tempExpiry = getTempRankExpiry(target, rank);
-        if (tempExpiry != null) {
-            lore.add(ChatColor.AQUA + "⏱ Expires: " + ChatColor.WHITE + tempExpiry);
-            lore.add("");
+        lore.add(DIV);
+        lore.add(kvc("Rank", C_VAL, rank));
+        lore.add(kvc("Clan", C_ACCENT, clan != null ? clan.getName() : C_MUTED + "None"));
+        if (expiry != null) {
+            lore.add(kvc("Expires", ChatColor.YELLOW + "", expiry));
         }
+        lore.add(DIV);
+        lore.add(kvc("Level", C_ACCENT, String.valueOf(data.getProfileLevel()))
+                + formatPrestigeBonus(data));
+        lore.add(kv("XP", data.getXpIntoCurrentLevel() + C_MUTED + "/" + C_VAL + data.getXpForNextLevel()));
+        lore.add(DIV);
+        lore.add("");
+        lore.add(note("Viewing stats for " + ChatColor.WHITE + target.getName()));
 
         meta.setLore(lore);
         skull.setItemMeta(meta);
         return skull;
     }
 
-    // ========== PVP STATS ==========
-    private ItemStack createPvPStats(PlayerData data) {
-        ItemStack item = new ItemStack(Material.DIAMOND_SWORD);
-        ItemMeta meta = item.getItemMeta();
-        meta.setDisplayName(ChatColor.RED + "⚔ Combat Statistics");
+    // -----------------------------------------------------------------------
+    // STAT CARDS
+    // -----------------------------------------------------------------------
+
+    /**
+     * Convenience builder — keeps card creation DRY.
+     * header  = bold gold title line (no DIV needed, added automatically)
+     * lines   = key-value pairs built with kv() or raw strings
+     */
+    private ItemStack card(Material mat, short damage, String title, List<String> lines) {
+        ItemStack item = new ItemStack(mat, 1, damage);
+        ItemMeta  meta = item.getItemMeta();
+        meta.setDisplayName(C_TITLE + title);
 
         List<String> lore = new ArrayList<>();
-        lore.add("");
-        lore.add(ChatColor.GRAY + "Kills: " + ChatColor.WHITE + data.getKills());
-        lore.add(ChatColor.GRAY + "Deaths: " + ChatColor.WHITE + data.getDeaths());
-        lore.add(ChatColor.GRAY + "KDR: " + ChatColor.GOLD + DF.format(data.getKDR()));
-        lore.add("");
-        lore.add(ChatColor.GRAY + "Current Streak: " + ChatColor.YELLOW + data.getCurrentStreak());
-        lore.add(ChatColor.GRAY + "Best Streak: " + ChatColor.AQUA + data.getBestStreak());
-        lore.add("");
+        lore.add(DIV);
+        lore.addAll(lines);
+        lore.add(DIV);
 
         meta.setLore(lore);
         item.setItemMeta(meta);
         return item;
     }
 
-    // ========== DUELS ==========
-    private ItemStack createDuelsStats(PlayerData data) {
-        ItemStack item = new ItemStack(Material.IRON_SWORD);
-        ItemMeta meta = item.getItemMeta();
-        meta.setDisplayName(ChatColor.LIGHT_PURPLE + "⚔ Duel Statistics");
+    /** Standard key → value lore line */
+    private String kv(String key, String value) {
+        return kvc(key, C_VAL, value);
+    }
 
-        List<String> lore = new ArrayList<>();
-        lore.add("");
+    /** Key → coloured value */
+    private String kvc(String key, String color, String value) {
+        return C_MUTED + "  ┃ " + C_KEY + key + C_MUTED + ": " + color + value;
+    }
 
-        int totalDuels = data.getDuelWins() + data.getDuelLosses();
-        if (totalDuels == 0) {
-            lore.add(ChatColor.GRAY + "No duels played yet");
+    private String note(String text) {
+        return C_MUTED + "  ┃ " + ChatColor.GRAY + text;
+    }
+
+    private String formatPrestigeBonus(PlayerData data) {
+        double hpBonus = data.getPrestigeHealthBonusHearts();
+        double damageBonus = data.getPrestigeDamageBonus();
+        if (hpBonus <= 0.0D && damageBonus <= 0.0D) return "";
+        return C_MUTED + "  (" + C_ACCENT + "+" + formatCompact(hpBonus) + " HP"
+                + C_MUTED + " / " + C_ACCENT + "+" + formatCompact(damageBonus) + " DMG" + C_MUTED + ")";
+    }
+
+    private String formatCompact(double value) {
+        return value == (long) value ? String.valueOf((long) value) : DF.format(value);
+    }
+
+    // ── Combat ──────────────────────────────────────────────────────────────
+    private ItemStack createCombatStats(PlayerData data) {
+        List<String> l = new ArrayList<>();
+        l.add(kv ("Kills",          String.valueOf(data.getKills())));
+        l.add(kvc("Deaths",         C_NEG,    String.valueOf(data.getDeaths())));
+        l.add(kvc("K/D Ratio",      C_ACCENT, DF.format(data.getKDR())));
+        l.add("");
+        l.add(kvc("Kill Streak",    ChatColor.YELLOW + "", String.valueOf(data.getCurrentStreak())));
+        l.add(kvc("Best Streak",    C_ACCENT,  String.valueOf(data.getBestStreak())));
+
+        return card(Material.DIAMOND_SWORD, (short) 0,
+                "Combat", l);
+    }
+
+    // ── Duels ───────────────────────────────────────────────────────────────
+    private ItemStack createDuelStats(PlayerData data) {
+        List<String> l = new ArrayList<>();
+        int total = data.getDuelWins() + data.getDuelLosses();
+
+        if (total == 0) {
+            l.add(note("No duel data yet."));
         } else {
-            lore.add(ChatColor.GRAY + "Wins: " + ChatColor.GREEN + data.getDuelWins());
-            lore.add(ChatColor.GRAY + "Losses: " + ChatColor.RED + data.getDuelLosses());
-            lore.add(ChatColor.GRAY + "Win Rate: " + ChatColor.GOLD + DF.format(data.getDuelWinRate()) + "%");
+            l.add(kvc("Wins",     C_POS,    String.valueOf(data.getDuelWins())));
+            l.add(kvc("Losses",   C_NEG,    String.valueOf(data.getDuelLosses())));
+            l.add(kvc("Win Rate", C_ACCENT, DF.format(data.getDuelWinRate()) + "%"));
+            l.add("");
+            l.add(kv ("Total Duels", String.valueOf(total)));
         }
-        lore.add("");
 
-        meta.setLore(lore);
-        item.setItemMeta(meta);
-        return item;
+        return card(Material.IRON_SWORD, (short) 0,
+                "Duels", l);
     }
 
-    // ========== EVENTS ==========
-    private ItemStack createEventsStats(PlayerData data) {
-        ItemStack item = new ItemStack(Material.NETHER_STAR);
-        ItemMeta meta = item.getItemMeta();
-        meta.setDisplayName(ChatColor.AQUA + "★ Event Statistics");
+    // ── Events ──────────────────────────────────────────────────────────────
+    private ItemStack createEventStats(PlayerData data) {
+        StatsManager sm = plugin.getStatsManager();
+        UUID uuid = data.getUuid();
 
-        List<String> lore = new ArrayList<>();
-        lore.add("");
+        int eventWins   = sm.getStat(uuid, "wins");
+        int ffaKills    = sm.getStat(uuid, "ffa_kills");
+        int tdmKills    = sm.getStat(uuid, "tdm_kills");
+        int oitcKills   = sm.getStat(uuid, "oitc_kills");
+        int sumoWins    = sm.getStat(uuid, "sumo_wins");
 
-        int totalEvents = data.getTargetKills() + data.getTargetSurvivals();
-        if (totalEvents == 0) {
-            lore.add(ChatColor.GRAY + "No events participated");
-        } else {
-            lore.add(ChatColor.GRAY + "Target Kills: " + ChatColor.RED + data.getTargetKills());
-            lore.add(ChatColor.GRAY + "Target Wins: " + ChatColor.GREEN + data.getTargetSurvivals());
-        }
-        lore.add("");
-        lore.add(ChatColor.GRAY + "Bounties Claimed: " + ChatColor.YELLOW + data.getBountiesClaimedCount());
-        lore.add(ChatColor.GRAY + "Bounty Earned: " + ChatColor.GOLD + "$" + MONEY_DF.format(data.getTotalBountyEarned()));
-        lore.add("");
+        List<String> l = new ArrayList<>();
+        l.add(kvc("Event Wins",  C_ACCENT, String.valueOf(eventWins)));
+        l.add(kv ("FFA Kills",   String.valueOf(ffaKills)));
+        l.add(kv ("TDM Kills",   String.valueOf(tdmKills)));
+        l.add(kv ("OITC Kills",  String.valueOf(oitcKills)));
+        l.add(kv ("Sumo Wins",   String.valueOf(sumoWins)));
+        l.add("");
+        l.add(kvc("Bounties",    C_ACCENT, String.valueOf(data.getBountiesClaimedCount())));
+        l.add(kvc("Bounty $",    C_POS,    "$" + MONEY_DF.format(data.getTotalBountyEarned())));
 
-        meta.setLore(lore);
-        item.setItemMeta(meta);
-        return item;
+        return card(Material.NETHER_STAR, (short) 0,
+                "Events", l);
     }
 
-    // ========== PROGRESSION ==========
-    private ItemStack createProgressionStats(PlayerData data) {
-        ItemStack item = new ItemStack(Material.EXP_BOTTLE);
-        ItemMeta meta = item.getItemMeta();
-        meta.setDisplayName(ChatColor.GREEN + "⚡ Progression");
-
-        List<String> lore = new ArrayList<>();
-        lore.add("");
-        lore.add(ChatColor.GRAY + "Level: " + ChatColor.GOLD + data.getLevel());
-        lore.add(ChatColor.GRAY + "XP: " + ChatColor.YELLOW + data.getXpIntoCurrentLevel() + "/" + data.getXpForNextLevel());
-        lore.add("");
-        lore.add(ChatColor.translateAlternateColorCodes('&', data.getProgressBar()));
-        lore.add(ChatColor.GRAY + "Progress: " + ChatColor.WHITE + data.getProgressPercent());
-        lore.add("");
-
-        meta.setLore(lore);
-        item.setItemMeta(meta);
-        return item;
-    }
-
-    // ========== ECONOMY ==========
+    // ── Economy ─────────────────────────────────────────────────────────────
     private ItemStack createEconomyStats(Player target, PlayerData data) {
-        ItemStack item = new ItemStack(Material.EMERALD);
-        ItemMeta meta = item.getItemMeta();
-        meta.setDisplayName(ChatColor.GOLD + "$ Economy & Profile");
+        double balance   = plugin.getEconomyManager().getBalance(target);
+        double cfProfit  = data.getCfProfit();
+        String profitCol = cfProfit >= 0 ? C_POS : C_NEG;
 
-        List<String> lore = new ArrayList<>();
-        lore.add("");
+        List<String> l = new ArrayList<>();
+        l.add(kvc("Balance",        C_POS,    "$" + MONEY_DF.format(balance)));
+        l.add("");
+        l.add(kvc("CF Wins",        C_POS,    String.valueOf(data.getCfWins())));
+        l.add(kvc("CF Losses",      C_NEG,    String.valueOf(data.getCfLosses())));
+        l.add(kvc("CF Profit",      profitCol,"$" + MONEY_DF.format(cfProfit)));
 
-        double balance = plugin.getEconomyManager().getBalance(target);
-        lore.add(ChatColor.GRAY + "Balance: " + ChatColor.GREEN + "$" + MONEY_DF.format(balance));
-        lore.add("");
-
-        Clan clan = plugin.getClanManager().getClanByPlayer(target);
-        String clanName = (clan != null) ? clan.getName() : ChatColor.DARK_GRAY + "None";
-        lore.add(ChatColor.GRAY + "Clan: " + ChatColor.AQUA + clanName);
-        lore.add("");
-
-        // Coinflip stats
-        int cfTotal = data.getCfWins() + data.getCfLosses();
-        if (cfTotal > 0) {
-            lore.add(ChatColor.GRAY + "Coinflip Wins: " + ChatColor.GREEN + data.getCfWins());
-            lore.add(ChatColor.GRAY + "Coinflip Losses: " + ChatColor.RED + data.getCfLosses());
-            lore.add(ChatColor.GRAY + "CF Profit: " + (data.getCfProfit() >= 0 ? ChatColor.GREEN : ChatColor.RED) + "$" + MONEY_DF.format(data.getCfProfit()));
-            lore.add("");
-        }
-
-        meta.setLore(lore);
-        item.setItemMeta(meta);
-        return item;
+        return card(Material.GOLD_INGOT, (short) 0,
+                "Economy", l);
     }
 
-    // ========== STREAK STATS ==========
-    private ItemStack createStreakStats(PlayerData data) {
-        ItemStack item = new ItemStack(Material.BLAZE_ROD);
-        ItemMeta meta = item.getItemMeta();
-        meta.setDisplayName(ChatColor.YELLOW + "⚡ Killstreaks");
+    // ── Progression ─────────────────────────────────────────────────────────
+    private ItemStack createProgressionStats(PlayerData data) {
+        List<String> l = new ArrayList<>();
+        l.add(kvc("Level",    C_ACCENT, String.valueOf(data.getProfileLevel())));
+        l.add(kv ("XP",       data.getXpIntoCurrentLevel() + C_MUTED + " / " + C_VAL + data.getXpForNextLevel()));
+        l.add("");
+        l.add(C_MUTED + "  ┃ " + ChatColor.translateAlternateColorCodes('&', data.getProgressBar()));
+        l.add(kvc("Progress", C_ACCENT, data.getProgressPercent()));
 
-        List<String> lore = new ArrayList<>();
-        lore.add("");
-        lore.add(ChatColor.GRAY + "Current Streak: " + ChatColor.YELLOW + data.getCurrentStreak());
-        lore.add(ChatColor.GRAY + "Best Streak: " + ChatColor.GOLD + data.getBestStreak());
-        lore.add("");
-
-        meta.setLore(lore);
-        item.setItemMeta(meta);
-        return item;
+        return card(Material.EXP_BOTTLE, (short) 0,
+                "Progression", l);
     }
 
-    // ========== CLOSE BUTTON ==========
-    private ItemStack createCloseButton() {
-        ItemStack item = new ItemStack(Material.BARRIER);
-        ItemMeta meta = item.getItemMeta();
-        meta.setDisplayName(ChatColor.RED + "Close");
-        item.setItemMeta(meta);
-        return item;
+    // ── Social (clan detail card) ────────────────────────────────────────────
+    private ItemStack createSocialStats(Player target, PlayerData data) {
+        Clan   clan     = plugin.getClanManager().getClanByPlayer(target);
+        String clanName = clan != null ? clan.getName()                    : C_MUTED + "None";
+        String clanRole = clan != null ? getClanRole(clan, target)         : C_MUTED + "—";
+        String clanSize = clan != null ? clan.getMembers().size() + " members" : C_MUTED + "—";
+
+        List<String> l = new ArrayList<>();
+        l.add(kvc("Clan",     C_ACCENT, clanName));
+        l.add(kv ("Role",     clanRole));
+        l.add(kv ("Size",     clanSize));
+
+        return card(Material.BOOK, (short) 0,
+                "Social", l);
     }
 
-    // ========== LUCKPERMS RANK ==========
+    /** Returns a formatted role string for the player within their clan. */
+    private String getClanRole(Clan clan, Player target) {
+        if (clan.getLeader().equals(target.getUniqueId()))   return C_ACCENT  + "Owner";
+        return C_VAL + "Member";
+    }
+
+    // -----------------------------------------------------------------------
+    // RANK HELPERS
+    // -----------------------------------------------------------------------
     private String getRankDisplay(Player player) {
-        if (Bukkit.getPluginManager().getPlugin("PlaceholderAPI") != null) {
+        if (HAS_PAPI) {
             String highest = PlaceholderAPI.setPlaceholders(player, "%luckperms_highest_group_by_weight%");
-            if (highest != null && !highest.isEmpty()) {
-                return formatRank(highest);
-            }
+            if (highest != null && !highest.isEmpty()) return formatRank(highest);
         }
-        return ChatColor.GRAY + "[Player]";
+        return ChatColor.GRAY + "Player";
     }
 
-    private String getTempRankExpiry(Player player, String rank) {
-        if (Bukkit.getPluginManager().getPlugin("PlaceholderAPI") == null) return null;
-
-        String groupName = PlaceholderAPI.setPlaceholders(player, "%luckperms_highest_group_by_weight%");
-        if (groupName == null || groupName.isEmpty()) return null;
-
-        String expiry = PlaceholderAPI.setPlaceholders(player, "%luckperms_inherited_group_expiry_time_" + groupName + "%");
-        if (expiry != null && !expiry.isEmpty() && !expiry.equals(groupName)) {
-            return expiry;
-        }
-        return null;
+    private String getTempRankExpiry(Player player) {
+        if (!HAS_PAPI) return null;
+        String group  = PlaceholderAPI.setPlaceholders(player, "%luckperms_highest_group_by_weight%");
+        if (group.isEmpty()) return null;
+        String expiry = PlaceholderAPI.setPlaceholders(player, "%luckperms_inherited_group_expiry_time_" + group + "%");
+        return !expiry.isEmpty() && !expiry.equals(group) ? expiry : null;
     }
 
     private String formatRank(String raw) {
         switch (raw.toLowerCase()) {
-            case "vip": return ChatColor.GREEN + "[VIP]";
-            case "vip+": return ChatColor.AQUA + "[VIP+]";
-            case "mvp": return ChatColor.LIGHT_PURPLE + "[MVP]";
-            case "mvp+": return ChatColor.GOLD + "[MVP+]";
-            case "owner": return ChatColor.DARK_RED + "[OWNER]";
-            case "admin": return ChatColor.RED + "[ADMIN]";
-            case "mod": return ChatColor.DARK_GREEN + "[MOD]";
-            default: return ChatColor.GRAY + "[" + raw.toUpperCase() + "]";
-        }
-    }
-
-    // ========== FILL EMPTY ==========
-    private void fillEmpty(Inventory inv, Material mat, short data) {
-        ItemStack filler = new ItemStack(mat, 1, data);
-        ItemMeta meta = filler.getItemMeta();
-        meta.setDisplayName(" ");
-        filler.setItemMeta(meta);
-        for (int i = 0; i < inv.getSize(); i++) {
-            if (inv.getItem(i) == null) {
-                inv.setItem(i, filler);
-            }
+            case "warrior":  return ChatColor.GREEN        + "Warrior";
+            case "vanguard": return ChatColor.AQUA         + "Vanguard";
+            case "serpent":  return ChatColor.LIGHT_PURPLE + "Serpent";
+            case "apex":     return ChatColor.GOLD         + "APEX";
+            case "owner":    return ChatColor.DARK_RED     + "Manager";
+            case "admin":    return ChatColor.RED          + "Admin";
+            case "mod":      return ChatColor.DARK_GREEN   + "Moderator";
+            default:
+                String r = raw.toLowerCase();
+                return ChatColor.GRAY + r.substring(0, 1).toUpperCase() + r.substring(1);
         }
     }
 }

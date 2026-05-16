@@ -1,19 +1,19 @@
 package gg.theapex.core.listeners;
 
 import gg.theapex.core.ApexCore;
-import gg.theapex.core.classes.Clan;
+import gg.theapex.core.data.Clan;
+import gg.theapex.core.data.PlayerData;
 import gg.theapex.core.hooks.NametagHook;
-import org.bukkit.Bukkit;
-import org.bukkit.ChatColor;
-import org.bukkit.Location;
+import gg.theapex.core.utils.ChatUtil;
 import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
+import org.bukkit.event.player.AsyncPlayerPreLoginEvent;
 import org.bukkit.event.player.PlayerJoinEvent;
 import org.bukkit.event.player.PlayerQuitEvent;
 
-import java.util.List;
+import java.util.UUID;
 
 public class JoinListener implements Listener {
 
@@ -23,82 +23,102 @@ public class JoinListener implements Listener {
         this.plugin = plugin;
     }
 
-    @EventHandler(priority = EventPriority.HIGHEST)
-    public void onJoin(PlayerJoinEvent event) {
-        final Player player = event.getPlayer();
-        event.setJoinMessage(null);
-        player.setMaximumNoDamageTicks(20);
+    // ==========================================
+    // PRE-LOGIN — runs on async thread.
+    // MongoDB read happens here, not on main thread.
+    // Kit cooldowns (weekly/monthly) are loaded
+    // before the player ever spawns in.
+    // ==========================================
+    @EventHandler(priority = EventPriority.MONITOR)
+    public void onPreLogin(AsyncPlayerPreLoginEvent e) {
+        if (e.getLoginResult() == AsyncPlayerPreLoginEvent.Result.ALLOWED) {
+            plugin.getPlayerDataManager().loadProfile(e.getUniqueId(), e.getName());
+        }
+    }
 
-        boolean isFirstJoin = !plugin.getPlayerDataManager().hasPlayedBefore(player.getUniqueId());
+    // ==========================================
+    // JOIN — main thread, data already loaded.
+    // ==========================================
+    @EventHandler
+    public void onJoin(PlayerJoinEvent e) {
+        Player p = e.getPlayer();
+        UUID uuid = p.getUniqueId();
 
-        plugin.getPlayerDataManager().loadPlayerAsync(player, () -> {
-            if (!player.isOnline()) return;
+        // Fallback: covers offline-mode servers or rare pre-login miss
+        if (plugin.getPlayerDataManager().getData(uuid) == null) {
+            plugin.getPlayerDataManager().loadPlayer(p);
+        }
 
-            Bukkit.getScheduler().runTask(plugin, () -> {
-                try {
-                    if (isFirstJoin) {
-                        plugin.getKitManager().equipPlayer(player);
-                        Bukkit.broadcastMessage("§7§l[§a§l+§7§l] §a" + player.getName());
-                        plugin.getPlayerDataManager().setHasPlayedBefore(player.getUniqueId());
-                    } else {
-                        plugin.getPlayerDataManager().restoreInventoryFromData(player);
-                    }
+        plugin.getPlayerDataManager().applyPrestigeAttributes(p);
 
-                    updateTabName(player); // Vault prefix
+        // Crash-recovery: if this player's staff-mode inventory backup is
+        // still on disk, it means the server died mid-session and their
+        // real gear never got restored. Restore from the persisted backup
+        // before any other listener can touch their inventory.
+        if (plugin.getStaffManager() != null) {
+            try { plugin.getStaffManager().restoreCrashBackup(p); } catch (Exception ignored) {}
+        }
 
-                    // --- NAMETAG SYNC ---
-                    Clan clan = plugin.getClanManager().getClanByPlayer(player);
-                    NametagHook.update(player, clan); // <--- NEW HOOK
-
-                    // Welcome Message
-                    List<String> welcomeLines = plugin.getConfig().getStringList("messages.welcome");
-                    for (String line : welcomeLines) {
-                        player.sendMessage(ChatColor.translateAlternateColorCodes('&',
-                                line.replace("%player%", player.getName())));
-                    }
-
-                    plugin.getVoteManager().checkPending(player);
-                    plugin.getBardManager().checkBardStatus(player); // Syncs Bard tag if wearing armor
-
-                } catch (Exception ex) {
-                    plugin.getLogger().warning("Join error: " + ex.getMessage());
-                    ex.printStackTrace();
+        // First-login kit — one-time onboarding package.
+        // Gate on BOTH the persisted `hasPlayed` flag AND the Mongo document
+        // existence ("returning player" cache populated during loadProfile)
+        // so a player never receives the starter kit twice, even if one signal
+        // hasn't persisted yet.
+        PlayerData data = plugin.getPlayerDataManager().getData(uuid);
+        boolean isReturning = plugin.getPlayerDataManager().hasPlayedBefore(uuid);
+        if (data != null && !data.hasPlayed() && !isReturning) {
+            data.setHasPlayed(true);
+            // Persist the flag immediately so a crash before quit can't
+            // retrigger the starter kit on the next login.
+            plugin.getPlayerDataManager().saveData(uuid);
+            // Defer one tick so the player is fully spawned before we touch inventory
+            org.bukkit.scheduler.BukkitRunnable firstJoinTask = new org.bukkit.scheduler.BukkitRunnable() {
+                @Override public void run() {
+                    if (p.isOnline()) plugin.getKitManager().giveFirstLoginKit(p);
                 }
-            });
-        });
-    }
-
-    @EventHandler(priority = EventPriority.HIGHEST)
-    public void onQuit(PlayerQuitEvent event) {
-        Player player = event.getPlayer();
-        event.setQuitMessage(null);
-
-        if (plugin.getCombatManager().isTagged(player)) {
-            // Tag logic
+            };
+            firstJoinTask.runTaskLater(plugin, 2L);
         }
 
-        plugin.getPlayerDataManager().saveInventoryToData(player);
-        plugin.getPlayerDataManager().setLastLocation(player.getUniqueId(), player.getLocation());
-        plugin.getPlayerDataManager().savePlayer(player.getUniqueId());
-    }
+        // Flush any KoTH/event keys that were queued while this player was offline
+        if (plugin.getEventManager() != null) {
+            plugin.getEventManager().givePendingEventKeys(p);
+        }
 
-    private void updateTabName(Player player) {
-        if (plugin.getServer().getPluginManager().getPlugin("Vault") == null) return;
-        try {
-            net.milkbowl.vault.chat.Chat chat =
-                    plugin.getServer().getServicesManager()
-                            .getRegistration(net.milkbowl.vault.chat.Chat.class)
-                            .getProvider();
-            String prefix = chat.getPlayerPrefix(player);
-            if (prefix != null && !prefix.isEmpty()) {
-                String translated = ChatColor.translateAlternateColorCodes('&', prefix);
-                String color = ChatColor.getLastColors(translated);
-                player.setPlayerListName(color + player.getName());
-            } else {
-                player.setPlayerListName(player.getName());
+        // Inject NPC visibility packets for this player
+        plugin.getNPCManager().inject(p);
+
+        // Refresh clan nametag suffix — deferred so TAB has registered the TabPlayer
+        org.bukkit.scheduler.BukkitRunnable nametagTask = new org.bukkit.scheduler.BukkitRunnable() {
+            @Override public void run() {
+                if (!p.isOnline()) return;
+                Clan clan = plugin.getClanManager() != null
+                        ? plugin.getClanManager().getClanByPlayer(p) : null;
+                NametagHook.update(p, clan);
             }
-        } catch (Exception e) {
-            player.setPlayerListName(player.getName());
-        }
+        };
+        nametagTask.runTaskLater(plugin, 5L);
+
+        p.sendMessage(ChatUtil.color("&8"));
+        p.sendMessage(ChatUtil.color("&8&l             &6&lThe APEX"));  // ~17 spaces total prefix
+        p.sendMessage(ChatUtil.color("&8"));
+        p.sendMessage(ChatUtil.color("&8&l┃    &7Welcome back, &f" + p.getName() + "&7!"));  // Adjusted prefix
+        p.sendMessage(ChatUtil.color("&8&l┃    &8» &7Discord: &fdiscord.gg/theapex"));
+        p.sendMessage(ChatUtil.color("&8&l┃    &8» &7Store: &fstore.theapex.gg"));
+        p.sendMessage(ChatUtil.color(""));
+        p.sendMessage(ChatUtil.color("&8"));
+
+
+    }
+
+    // ==========================================
+    // QUIT — async save + memory unload.
+    // ==========================================
+    @EventHandler
+    public void onQuit(PlayerQuitEvent e) {
+        UUID uuid = e.getPlayer().getUniqueId();
+        plugin.getPlayerDataManager().unloadData(uuid);
+        plugin.getMessageManager().unload(uuid);
+        plugin.getBackManager().unload(uuid);
     }
 }

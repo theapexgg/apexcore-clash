@@ -2,7 +2,15 @@ package gg.theapex.core.managers;
 
 import gg.theapex.core.ApexCore;
 import gg.theapex.core.crates.Crate;
+import gg.theapex.core.quests.QuestType;
+import gg.theapex.core.crates.CrateCosmeticType;
 import gg.theapex.core.crates.CrateReward;
+import gg.theapex.core.gui.CrateAdminGUI;
+import gg.theapex.core.gui.CrateOpenGUI;
+import gg.theapex.core.gui.CratePreviewGUI;
+import gg.theapex.core.pets.PetManager;
+import gg.theapex.core.pets.PetType;
+
 import org.bukkit.ChatColor;
 import org.bukkit.Location;
 import org.bukkit.Material;
@@ -10,33 +18,44 @@ import org.bukkit.configuration.ConfigurationSection;
 import org.bukkit.configuration.file.FileConfiguration;
 import org.bukkit.configuration.file.YamlConfiguration;
 import org.bukkit.enchantments.Enchantment;
+import org.bukkit.entity.ArmorStand;
 import org.bukkit.entity.Player;
 import org.bukkit.inventory.ItemFlag;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.meta.ItemMeta;
 
 import java.io.File;
-import java.util.ArrayList;
-import java.util.HashMap;
-import java.util.List;
-import java.util.Map;
-import java.util.stream.Collectors;
+import java.util.*;
 
 public class CrateManager {
 
-    private final ApexCore plugin;
-    private final Map<String, Crate> crates = new HashMap<>();
-    private final Map<Location, String> crateLocations = new HashMap<>();
+    // ── Unique tag prefixed on every hologram stand's name ───────────────────
+    // Invisible to players (§0§r renders as empty), but lets us identify OUR stands.
+    private static final String HOLOGRAM_TAG = "§0§r";
 
-    private File cratesFile;
+    private final ApexCore plugin;
+    private final Map<String, Crate>              crates          = new HashMap<>();
+    private final Map<Location, String>           crateLocations  = new HashMap<>();
+    private final Map<CrateCosmeticType, String>  loadedCosmetics = new HashMap<>();
+    private CrateCosmeticType defaultCosmetic;
+
+    private final Set<UUID>                            activeOpeners  = new HashSet<>();
+    private final Map<Location, List<ArmorStand>>      crateHolograms = new HashMap<>();
+
+    private File              cratesFile;
     private FileConfiguration cratesConfig;
 
     public CrateManager(ApexCore plugin) {
         this.plugin = plugin;
         createCratesFile();
+        killOrphanedHolograms(); // nuke world-saved stands BEFORE spawning new ones
+        loadCosmetics();
         loadCrates();
         loadLocations();
+        registerListeners();
     }
+
+    // ── File setup ────────────────────────────────────────────────────────────
 
     private void createCratesFile() {
         cratesFile = new File(plugin.getDataFolder(), "crates.yml");
@@ -47,11 +66,58 @@ public class CrateManager {
         cratesConfig = YamlConfiguration.loadConfiguration(cratesFile);
     }
 
+    public void saveConfig() {
+        try {
+            cratesConfig.save(cratesFile);
+        } catch (Exception e) {
+            e.printStackTrace();
+        }
+    }
+
+    // ── Cosmetics ─────────────────────────────────────────────────────────────
+
+    public void loadCosmetics() {
+        String defaultName = cratesConfig.getString("default-cosmetic", "gui");
+        CrateCosmeticType def = CrateCosmeticType.byName(defaultName);
+        if (def == null) {
+            plugin.getLogger().warning("default-cosmetic value '" + defaultName + "' is invalid in crates.yml! Using 'gui'.");
+            def = CrateCosmeticType.IN_GAME_UI;
+        }
+        this.defaultCosmetic = def;
+
+        ConfigurationSection section = cratesConfig.getConfigurationSection("cosmetics");
+        if (section == null) {
+            plugin.getLogger().warning("No 'cosmetics' section found in crates.yml!");
+            return;
+        }
+
+        loadedCosmetics.clear();
+        for (String name : section.getKeys(false)) {
+            CrateCosmeticType type = CrateCosmeticType.byName(name);
+            if (type == null) continue;
+            String permission = section.getString(name + ".permission");
+            if (permission == null) continue;
+            loadedCosmetics.put(type, permission);
+        }
+
+        plugin.getLogger().info("Loaded " + Math.max(loadedCosmetics.size(), 1) + " Crate Cosmetics");
+    }
+
+    // ── Listeners ─────────────────────────────────────────────────────────────
+
+    private boolean listenersRegistered = false;
+
+    public void registerListeners() {
+        if (listenersRegistered) return;
+        listenersRegistered = true;
+        plugin.getServer().getPluginManager().registerEvents(new CrateAdminGUI(plugin), plugin);
+    }
+
+    // ── Crate loading ─────────────────────────────────────────────────────────
+
     public void loadCrates() {
         crates.clear();
-        cratesConfig = YamlConfiguration.loadConfiguration(cratesFile);
         ConfigurationSection section = cratesConfig.getConfigurationSection("crates");
-
         if (section == null) {
             plugin.getLogger().warning("No 'crates' section found in crates.yml!");
             return;
@@ -59,95 +125,280 @@ public class CrateManager {
 
         for (String id : section.getKeys(false)) {
             String path = "crates." + id;
-            String name = color(cratesConfig.getString(path + ".name"));
-            int glassColor = cratesConfig.getInt(path + ".preview-glass");
 
-            // Key Item
-            String keyName = color(cratesConfig.getString(path + ".key-name"));
+            String name       = color(cratesConfig.getString(path + ".name"));
+            int glassColor    = cratesConfig.getInt(path + ".preview-glass");
+            boolean hologramEnabled = cratesConfig.getBoolean(path + ".hologram-enabled", true);
+
+            String cosmeticStr = cratesConfig.getString(path + ".cosmetic");
+            CrateCosmeticType crateCosmetic = defaultCosmetic;
+            if (cosmeticStr != null) {
+                CrateCosmeticType parsed = CrateCosmeticType.byName(cosmeticStr);
+                if (parsed != null) crateCosmetic = parsed;
+            }
+
+            List<String> hologramLines = colorList(cratesConfig.getStringList(path + ".hologram"));
+            if (hologramLines.isEmpty()) {
+                hologramLines.add(color("&b&l" + name.toUpperCase() + " CRATE"));
+                hologramLines.add(color("&7(Right-Click to open)"));
+            }
+
+            String keyName      = color(cratesConfig.getString(path + ".key-name"));
             List<String> keyLore = colorList(cratesConfig.getStringList(path + ".key-lore"));
-            ItemStack key = new ItemStack(Material.TRIPWIRE_HOOK);
-            ItemMeta meta = key.getItemMeta();
-            meta.setDisplayName(keyName);
-            meta.setLore(keyLore);
-            meta.addEnchant(Enchantment.DURABILITY, 1, true);
-            meta.addItemFlags(ItemFlag.HIDE_ENCHANTS);
-            key.setItemMeta(meta);
+            ItemStack keyItem   = new ItemStack(Material.TRIPWIRE_HOOK);
+            ItemMeta keyMeta    = keyItem.getItemMeta();
+            keyMeta.setDisplayName(keyName);
+            keyMeta.setLore(keyLore);
+            keyMeta.addEnchant(Enchantment.DURABILITY, 1, true);
+            keyMeta.addItemFlags(
+                    ItemFlag.HIDE_ENCHANTS, ItemFlag.HIDE_ATTRIBUTES,
+                    ItemFlag.HIDE_UNBREAKABLE, ItemFlag.HIDE_POTION_EFFECTS,
+                    ItemFlag.HIDE_DESTROYS, ItemFlag.HIDE_PLACED_ON);
+            keyItem.setItemMeta(keyMeta);
 
-            // Rewards
             List<CrateReward> rewards = new ArrayList<>();
-            List<Map<?, ?>> list = cratesConfig.getMapList(path + ".rewards");
-
-            for (Map<?, ?> map : list) {
-                String rName = color((String) map.get("name"));
-                double chance = (map.get("chance") instanceof Number) ? ((Number) map.get("chance")).doubleValue() : 0.0;
+            for (Map<?, ?> map : cratesConfig.getMapList(path + ".rewards")) {
+                String rName    = color((String) map.get("name"));
+                double chance   = map.get("chance") instanceof Number ? ((Number) map.get("chance")).doubleValue() : 0.0;
                 boolean broadcast = map.containsKey("broadcast") && (Boolean) map.get("broadcast");
-                List<String> cmds = map.containsKey("commands") ? (List<String>) map.get("commands") : new ArrayList<>();
-                List<String> rawItems = map.containsKey("items") ? (List<String>) map.get("items") : new ArrayList<>();
-
-                // AMOUNT SUPPORT
-                int globalAmount = map.containsKey("amount") ? ((Number) map.get("amount")).intValue() : 1;
-
-                // PROCESS ITEMS (Fixed logic to prevent Data corruption)
+                List<String> cmds     = map.containsKey("commands") ? (List<String>) map.get("commands") : new ArrayList<>();
+                List<String> rawItems = map.containsKey("items")    ? (List<String>) map.get("items")    : new ArrayList<>();
+                int globalAmount      = map.containsKey("amount")   ? ((Number) map.get("amount")).intValue() : 1;
                 List<String> processedItems = processItems(rawItems, globalAmount);
 
-                // PREVIEW MATERIAL
                 Material previewMat = null;
+                ItemStack richPreview = null;
                 if (map.containsKey("preview-material")) {
-                    try {
-                        previewMat = Material.valueOf(((String) map.get("preview-material")).toUpperCase());
-                    } catch (Exception ignored) {}
+                    String rawPreview = String.valueOf(map.get("preview-material")).trim();
+                    PreviewParseResult parsed = parsePreviewMaterial(rawPreview);
+                    if (parsed != null) {
+                        previewMat = parsed.material;
+                        if (parsed.data != 0) {
+                            richPreview = new ItemStack(parsed.material, 1, parsed.data);
+                        }
+                    } else {
+                        plugin.getLogger().warning("[Crates] Unknown preview-material '" + rawPreview
+                                + "' in reward '" + rName + "' — falling back to item/command icon.");
+                    }
                 }
 
                 CrateReward reward = new CrateReward(rName, previewMat, chance, broadcast, cmds, processedItems, globalAmount);
+                if (richPreview != null) reward.setPreviewItem(richPreview);
+                trySetPetPreview(reward);
                 rewards.add(reward);
             }
 
-            Crate crate = new Crate(id, name, key, glassColor, rewards);
-            crates.put(id, crate);
-            plugin.getLogger().info("Loaded Crate: " + id + " (" + rewards.size() + " rewards)");
+            crates.put(id, new Crate(id, name, keyItem, glassColor, rewards, hologramLines, hologramEnabled, crateCosmetic));
+        }
+
+        validateCrateTables();
+    }
+
+    /**
+     * If any command in the reward is "pet give %player% <type> <level>" (or a legacy
+     * "REPLACE_COMMAND_<type>_PET" placeholder), set a real PetManager-generated skull
+     * as the preview item so the preview GUI shows the actual pet.
+     */
+    private void trySetPetPreview(CrateReward reward) {
+        PetManager petManager = plugin.getPetManager();
+        if (petManager == null) return;
+        for (String cmd : reward.getCommands()) {
+            String trimmed = cmd.trim();
+            String lower = trimmed.toLowerCase();
+
+            // ── Direct: "pet give %player%|<name> <type> <level>" ──
+            if (lower.startsWith("pet give ")) {
+                String[] parts = lower.split("\\s+");
+                if (parts.length >= 4) {
+                    String typeStr = parts[3];
+                    int level = parts.length >= 5 ? parseIntSafe(parts[4], 1) : 1;
+                    try {
+                        PetType type = PetType.valueOf(typeStr.toUpperCase());
+                        reward.setPreviewItem(petManager.createPetItem(type, level));
+                        return;
+                    } catch (IllegalArgumentException ignored) {}
+                }
+            }
+
+            // ── Legacy placeholders: REPLACE_COMMAND_LION_PET / STRENGTH_PET / ...
+            // (CrateOpenGUI.resolveCrateCommand expands these to "pet give <name> <type> 3")
+            if (trimmed.toUpperCase().startsWith("REPLACE_COMMAND_")) {
+                String token = trimmed.substring("REPLACE_COMMAND_".length()).trim().toUpperCase();
+                int sp = token.indexOf(' ');
+                if (sp > 0) token = token.substring(0, sp);
+                PetType type = petTypeFromPlaceholder(token);
+                if (type != null) {
+                    reward.setPreviewItem(petManager.createPetItem(type, 3));
+                    return;
+                }
+            }
         }
     }
 
-    // --- ITEM PROCESSOR (FIXED: Prevent appending amount if one exists) ---
+    private static PetType petTypeFromPlaceholder(String token) {
+        switch (token) {
+            case "LION_PET":
+            case "STRENGTH_PET":
+                return PetType.LION;
+            case "RHINO_PET":
+            case "ABSORPTION_PET":
+                return PetType.RHINO;
+            case "CHEETAH_PET":
+            case "SPEED_PET":
+                return PetType.CHEETAH;
+            case "CAGE_PET":
+                return PetType.CAGE;
+            default:
+                return null;
+        }
+    }
+
+    private static int parseIntSafe(String s, int fallback) {
+        try { return Integer.parseInt(s); } catch (NumberFormatException e) { return fallback; }
+    }
+
+    /**
+     * Parses a preview-material string into a {@link Material} (+ optional sub-data) for use
+     * in the crate preview GUI. Supports the following shapes, matching the formats already
+     * used across crates.yml:
+     *   - "DIAMOND_SWORD"                  → material only
+     *   - "POTION 1 8270"                  → "<MATERIAL> [amount] <data>" (1.8 potion variants)
+     *   - "POTION:8270"                    → "<MATERIAL>:<data>"
+     *   - "383:91"                         → "<numeric-id>:<data>" (1.8 mob heads etc.)
+     * Returns {@code null} when the input cannot be resolved to a real Material.
+     */
+    private PreviewParseResult parsePreviewMaterial(String raw) {
+        if (raw == null) return null;
+        String input = raw.trim();
+        if (input.isEmpty()) return null;
+
+        String[] parts = input.split("\\s+");
+        String head = parts[0];
+
+        Material material = null;
+        short data = 0;
+
+        if (head.contains(":")) {
+            String[] split = head.split(":", 2);
+            material = resolveMaterial(split[0]);
+            data = parseShortSafe(split[1], (short) 0);
+        } else {
+            material = resolveMaterial(head);
+        }
+
+        if (material == null) return null;
+
+        // "<MATERIAL> <amount> <data>"  →  data is the third token (1.8 item style)
+        if (parts.length >= 3) {
+            data = parseShortSafe(parts[2], data);
+        } else if (parts.length == 2) {
+            // "<MATERIAL> <data>" — only when token clearly looks like sub-data
+            data = parseShortSafe(parts[1], data);
+        }
+
+        return new PreviewParseResult(material, data);
+    }
+
+    @SuppressWarnings("deprecation")
+    private Material resolveMaterial(String token) {
+        if (token == null) return null;
+        String upper = token.toUpperCase();
+        // 1.8 compatibility aliases used by modern-style config names.
+        if (upper.equals("SPLASH_POTION")) upper = "POTION";
+        Material mat = Material.matchMaterial(upper);
+        if (mat != null) return mat;
+        // Numeric ID support (legacy 1.8 IDs like "383" for MONSTER_EGG).
+        try {
+            int id = Integer.parseInt(token);
+            return Material.getMaterial(id);
+        } catch (NumberFormatException ignored) {
+            return null;
+        }
+    }
+
+    private static short parseShortSafe(String s, short fallback) {
+        try { return Short.parseShort(s); } catch (NumberFormatException e) { return fallback; }
+    }
+
+    private static final class PreviewParseResult {
+        final Material material;
+        final short data;
+        PreviewParseResult(Material material, short data) { this.material = material; this.data = data; }
+    }
+
+    /**
+     * Runtime sanity checks for reward configuration quality.
+     * Logs warnings for malformed tables without crashing live usage.
+     */
+    private void validateCrateTables() {
+        for (Crate crate : crates.values()) {
+            double total = 0.0D;
+            int badChanceCount = 0;
+            for (CrateReward reward : crate.getRewards()) {
+                if (reward.getChance() <= 0.0D) {
+                    badChanceCount++;
+                } else {
+                    total += reward.getChance();
+                }
+            }
+
+            if (badChanceCount > 0) {
+                plugin.getLogger().warning("[Crates] " + crate.getId() + " has " + badChanceCount + " reward(s) with non-positive chance.");
+            }
+            // Some crate tables are intentionally under 100 to reserve "no roll" space
+            // or are hand-tuned and not normalized. Warn only on clearly bad totals.
+            if (total < 80.0D || total > 120.0D) {
+                plugin.getLogger().warning("[Crates] " + crate.getId() + " total chance is " + String.format("%.2f", total)
+                        + " (expected around 100.0 for clean balancing).");
+            }
+        }
+    }
+
     private List<String> processItems(List<String> rawItems, int globalAmount) {
         List<String> processed = new ArrayList<>();
         for (String item : rawItems) {
             if (item.trim().isEmpty()) continue;
-
-            // GOD APPLE FIX (1.8.8)
             if (item.equalsIgnoreCase("ENCHANTED_GOLDEN_APPLE")) {
-                processed.add("GOLDEN_APPLE " + globalAmount + " 1"); // Force Data 1
+                processed.add("GOLDEN_APPLE " + globalAmount + " 1");
             } else {
                 String[] parts = item.split(" ");
-
-                // If it's just "DIAMOND" -> append global amount "DIAMOND 5"
-                if (parts.length == 1) {
-                    processed.add(item + " " + globalAmount);
-                }
-                // If it's "ENDER_PEARL 16" -> keep it as is.
-                // DO NOT append global amount, or it becomes "ENDER_PEARL 16 1" (Data 1 = Glitch)
-                else {
-                    processed.add(item);
-                }
+                processed.add(parts.length == 1 ? item + " " + globalAmount : item);
             }
         }
         return processed;
     }
 
-    // --- Location Logic ---
+    // ── Unified reload ────────────────────────────────────────────────────────
+    // ALL internal reload paths must go through here — never call
+    // loadCrates() + loadLocations() separately from public methods.
+
+    private void reload() {
+        loadCosmetics();
+        loadCrates();
+        loadLocations(); // despawns old holograms + respawns fresh ones
+    }
+
+    // ── Locations ─────────────────────────────────────────────────────────────
+
+    private Location normalizeLocation(Location loc) {
+        return new Location(loc.getWorld(), loc.getBlockX(), loc.getBlockY(), loc.getBlockZ());
+    }
+
     public void addLocation(Location loc, String crateId) {
-        crateLocations.put(loc, crateId);
+        crateLocations.put(normalizeLocation(loc), crateId);
         saveLocations();
+        spawnHologram(loc, getCrate(crateId));
     }
 
     public void removeLocation(Location loc) {
-        crateLocations.remove(loc);
+        crateLocations.remove(normalizeLocation(loc));
         saveLocations();
+        despawnHologram(loc);
     }
 
     public Crate getCrateAt(Location loc) {
-        String id = crateLocations.get(loc);
-        return (id != null) ? crates.get(id) : null;
+        String id = crateLocations.get(normalizeLocation(loc));
+        return id != null ? crates.get(id) : null;
     }
 
     private void saveLocations() {
@@ -155,59 +406,91 @@ public class CrateManager {
         for (Map.Entry<Location, String> entry : crateLocations.entrySet()) {
             Location loc = entry.getKey();
             if (loc.getWorld() == null) continue;
-            String s = loc.getWorld().getName() + "," + loc.getBlockX() + "," + loc.getBlockY() + "," + loc.getBlockZ() + "," + entry.getValue();
-            list.add(s);
+            list.add(loc.getWorld().getName() + "," + loc.getBlockX() + "," + loc.getBlockY() + "," + loc.getBlockZ() + "," + entry.getValue());
         }
         cratesConfig.set("locations", list);
-        try { cratesConfig.save(cratesFile); } catch (Exception e) { e.printStackTrace(); }
+        saveConfig();
     }
 
     private void loadLocations() {
+        despawnAllHolograms();
         crateLocations.clear();
         if (!cratesConfig.contains("locations")) return;
+
         for (String s : cratesConfig.getStringList("locations")) {
             try {
                 String[] parts = s.split(",");
                 org.bukkit.World w = org.bukkit.Bukkit.getWorld(parts[0]);
-                if (w != null) crateLocations.put(new Location(w, Integer.parseInt(parts[1]), Integer.parseInt(parts[2]), Integer.parseInt(parts[3])), parts[4]);
+                if (w == null) continue;
+                Location loc = new Location(w, Integer.parseInt(parts[1]), Integer.parseInt(parts[2]), Integer.parseInt(parts[3]));
+                crateLocations.put(loc, parts[4]);
+                spawnHologram(loc, getCrate(parts[4]));
             } catch (Exception ignored) {}
         }
     }
 
-    // --- Key Logic ---
-    public Crate getCrate(String id) { return crates.get(id); }
+    // ── Holograms ─────────────────────────────────────────────────────────────
 
-    public Crate getCrateByKey(ItemStack item) {
-        if (item == null || item.getType() != Material.TRIPWIRE_HOOK || !item.hasItemMeta() || !item.getItemMeta().hasDisplayName()) return null;
-        for (Crate crate : crates.values()) {
-            if (item.getItemMeta().getDisplayName().equals(crate.getKeyItem().getItemMeta().getDisplayName())) return crate;
+    public void spawnHologram(Location loc, Crate crate) {
+        despawnHologram(loc); // always clean before spawning
+
+        if (crate == null || !crate.isHologramEnabled()
+                || crate.getHologram() == null || crate.getHologram().isEmpty()) return;
+
+        List<ArmorStand> stands = new ArrayList<>();
+        double yOffset = 1.2 + (crate.getHologram().size() * 0.25);
+        Location spawnLoc = loc.clone().add(0.5, yOffset, 0.5);
+
+        for (String line : crate.getHologram()) {
+            ArmorStand stand = spawnLoc.getWorld().spawn(spawnLoc, ArmorStand.class);
+            stand.setVisible(false);
+            stand.setGravity(false);
+            stand.setMarker(true);
+            stand.setRemoveWhenFarAway(false);
+            // ── HOLOGRAM_TAG prefix: invisible to players, used for precise cleanup ──
+            stand.setCustomName(HOLOGRAM_TAG + ChatColor.translateAlternateColorCodes('&', line));
+            stand.setCustomNameVisible(true);
+            stands.add(stand);
+            spawnLoc.subtract(0, 0.25, 0);
         }
-        return null;
+
+        crateHolograms.put(normalizeLocation(loc), stands);
     }
 
-    // Check specific crate key in inventory
-    public ItemStack getSpecificCrateKey(Crate crate, org.bukkit.inventory.Inventory inv) {
-        for (ItemStack item : inv.getContents()) {
-            if (item != null &&
-                    item.getType() == Material.TRIPWIRE_HOOK &&
-                    item.hasItemMeta() &&
-                    item.getItemMeta().hasDisplayName() &&
-                    item.getItemMeta().getDisplayName().equals(crate.getKeyItem().getItemMeta().getDisplayName())) {
-                return item;
+    public void despawnHologram(Location loc) {
+        List<ArmorStand> stands = crateHolograms.remove(normalizeLocation(loc));
+        if (stands == null) return;
+        for (ArmorStand stand : stands) {
+            if (stand != null && stand.isValid()) stand.remove();
+        }
+    }
+
+    public void despawnAllHolograms() {
+        for (List<ArmorStand> stands : crateHolograms.values()) {
+            for (ArmorStand stand : stands) {
+                if (stand != null && stand.isValid()) stand.remove();
             }
         }
-        return null;
+        crateHolograms.clear();
     }
 
-    // Generic check
-    public ItemStack getCrateByKey(org.bukkit.inventory.Inventory inv) {
-        for (ItemStack item : inv.getContents()) {
-            if (item != null && getCrateByKey(item) != null) {
-                return item;
+    /**
+     * Removes world-persisted hologram stands left over from previous server sessions.
+     * Only removes stands tagged with HOLOGRAM_TAG — never touches other plugins' entities.
+     */
+    private void killOrphanedHolograms() {
+        for (org.bukkit.World world : plugin.getServer().getWorlds()) {
+            for (ArmorStand stand : world.getEntitiesByClass(ArmorStand.class)) {
+                if (stand.isCustomNameVisible()
+                        && stand.getCustomName() != null
+                        && stand.getCustomName().startsWith(HOLOGRAM_TAG)) {
+                    stand.remove();
+                }
             }
         }
-        return null;
     }
+
+    // ── Admin operations ──────────────────────────────────────────────────────
 
     public void giveKey(Player p, String crateId, int amount) {
         Crate crate = getCrate(crateId);
@@ -219,143 +502,209 @@ public class CrateManager {
         p.sendMessage(ChatColor.GREEN + "Received x" + amount + " " + crate.getDisplayName() + " Key!");
     }
 
-    // --- ITEM PARSING (Robust) ---
+    public void toggleHologram(String crateId) {
+        boolean current = cratesConfig.getBoolean("crates." + crateId + ".hologram-enabled", true);
+        cratesConfig.set("crates." + crateId + ".hologram-enabled", !current);
+        saveConfig();
+        reload(); // ✅ single path — never double-spawn
+    }
+
+    public void cycleCosmetic(String crateId) {
+        Crate crate = getCrate(crateId);
+        if (crate == null) return;
+        CrateCosmeticType[] types = CrateCosmeticType.values();
+        int currentIndex = 0;
+        for (int i = 0; i < types.length; i++) {
+            if (types[i] == crate.getCosmeticType()) { currentIndex = i; break; }
+        }
+        cratesConfig.set("crates." + crateId + ".cosmetic", types[(currentIndex + 1) % types.length].getName());
+        saveConfig();
+        reload(); // ✅ consistent with toggleHologram
+    }
+
+    public void updateRewardChance(String crateId, int index, double change) {
+        List<Map<?, ?>> list = cratesConfig.getMapList("crates." + crateId + ".rewards");
+        if (index < 0 || index >= list.size()) return;
+        Map<String, Object> reward = new LinkedHashMap<>((Map<String, Object>) list.get(index));
+        double chance = reward.containsKey("chance") ? ((Number) reward.get("chance")).doubleValue() : 0.0;
+        chance = Math.max(0.0, Math.round((chance + change) * 100.0) / 100.0);
+        reward.put("chance", chance);
+        list.set(index, reward);
+        cratesConfig.set("crates." + crateId + ".rewards", list);
+        saveConfig();
+        loadCrates(); // rewards-only change — no need to reload holograms
+    }
+
+    public void addCrateReward(String crateId, ItemStack item) {
+        List<Map<?, ?>> list = cratesConfig.getMapList("crates." + crateId + ".rewards");
+        Map<String, Object> newReward = new LinkedHashMap<>();
+        String itemName = item.hasItemMeta() && item.getItemMeta().hasDisplayName()
+                ? item.getItemMeta().getDisplayName() : item.getType().name();
+        newReward.put("name", itemName.replace("§", "&"));
+        newReward.put("chance", 10.0);
+        newReward.put("broadcast", false);
+        newReward.put("items", Collections.singletonList(itemToString(item)));
+        list.add(newReward);
+        cratesConfig.set("crates." + crateId + ".rewards", list);
+        saveConfig();
+        loadCrates();
+    }
+
+    public void removeCrateReward(String crateId, int index) {
+        List<Map<?, ?>> list = cratesConfig.getMapList("crates." + crateId + ".rewards");
+        if (index < 0 || index >= list.size()) return;
+        list.remove(index);
+        cratesConfig.set("crates." + crateId + ".rewards", list);
+        saveConfig();
+        loadCrates();
+    }
+
+    // ── Item serialization ────────────────────────────────────────────────────
+
+    public String itemToString(ItemStack item) {
+        if (item == null || item.getType() == Material.AIR) return "";
+        StringBuilder sb = new StringBuilder();
+
+        if (item.getType() == Material.GOLDEN_APPLE && item.getDurability() == 1) {
+            sb.append("ENCHANTED_GOLDEN_APPLE");
+        } else {
+            sb.append(item.getType().name());
+            if (item.getDurability() != 0) sb.append(":").append(item.getDurability());
+        }
+
+        sb.append(" ").append(item.getAmount());
+
+        if (item.hasItemMeta()) {
+            ItemMeta meta = item.getItemMeta();
+            if (meta.hasDisplayName())
+                sb.append(" name:").append(meta.getDisplayName().replace("§", "&").replace(" ", "_"));
+            if (meta.hasLore()) {
+                sb.append(" lore:");
+                List<String> lore = meta.getLore();
+                for (int i = 0; i < lore.size(); i++) {
+                    sb.append(lore.get(i).replace("§", "&").replace(" ", "_"));
+                    if (i < lore.size() - 1) sb.append("|");
+                }
+            }
+            if (meta.hasEnchants()) {
+                for (Map.Entry<Enchantment, Integer> entry : meta.getEnchants().entrySet())
+                    sb.append(" ").append(entry.getKey().getName()).append(":").append(entry.getValue());
+            }
+        }
+        return sb.toString();
+    }
+
     public ItemStack parseItem(String str) {
         try {
+            if (str == null || str.trim().isEmpty()) return null;
             String[] args = str.split(" ");
-            if (args.length == 0) return new ItemStack(Material.STONE);
+            if (args.length == 0) return null;
 
             String matName = args[0].toUpperCase();
+            if (matName.equals("ENCHANTED_GOLDEN_APPLE"))
+                return new ItemStack(Material.GOLDEN_APPLE, args.length > 1 ? Integer.parseInt(args[1]) : 1, (short) 1);
 
-            // 1. GOD APPLE FIX
-            if (matName.equals("ENCHANTED_GOLDEN_APPLE")) {
-                int amount = (args.length > 1) ? Integer.parseInt(args[1]) : 1;
-                return new ItemStack(Material.GOLDEN_APPLE, amount, (short) 1);
-            }
-
-            // 2. Material Parsing
             Material mat = Material.matchMaterial(matName);
             short explicitData = 0;
             boolean hasExplicitData = false;
 
-            // Handle "WOOL:14" format
             if (mat == null && args[0].contains(":")) {
                 String[] split = args[0].split(":");
                 mat = Material.matchMaterial(split[0]);
-                try {
-                    explicitData = Short.parseShort(split[1]);
-                    hasExplicitData = true;
-                } catch (NumberFormatException ignored) {}
+                try { explicitData = Short.parseShort(split[1]); hasExplicitData = true; }
+                catch (NumberFormatException ignored) {}
             }
 
             if (mat == null) {
-                plugin.getLogger().warning("Invalid material in crate reward: " + str);
-                return new ItemStack(Material.STONE); // Fallback
+                plugin.getLogger().warning("[Crates] Unknown material in parseItem: '" + args[0] + "' (raw: '" + str + "')");
+                return null;
             }
 
-            int amount = (args.length > 1) ? Integer.parseInt(args[1]) : 1;
-
-            // 3. Data Parsing (Argument 2) - ONLY if valid number
-            // Standard format: MAT AMOUNT DATA ENCHANTS...
-            short data = explicitData;
+            int amount  = args.length > 1 ? Integer.parseInt(args[1]) : 1;
+            short data  = explicitData;
             int startIndex = 2;
 
-            if (!hasExplicitData && args.length > 2) {
-                // Only treat 3rd arg as data if it's purely numeric and NOT "name:" or "lore:"
-                if (args[2].matches("\\d+") && !args[2].contains(":")) {
-                    data = Short.parseShort(args[2]);
-                    startIndex = 3;
-                }
+            if (!hasExplicitData && args.length > 2 && args[2].matches("\\d+") && !args[2].contains(":")) {
+                data = Short.parseShort(args[2]);
+                startIndex = 3;
             }
 
-            ItemStack item = new ItemStack(mat, amount, data);
-            ItemMeta meta = item.getItemMeta();
-
-            // 4. Meta Parsing (Enchants, Name, Lore)
+            ItemStack item  = new ItemStack(mat, amount, data);
+            ItemMeta meta   = item.getItemMeta();
             List<String> loreLines = new ArrayList<>();
 
             for (int i = startIndex; i < args.length; i++) {
                 String arg = args[i];
-
                 if (arg.toLowerCase().startsWith("name:")) {
-                    String name = ChatColor.translateAlternateColorCodes('&', arg.substring(5).replace("_", " "));
-                    meta.setDisplayName(name);
-                }
-                else if (arg.toLowerCase().startsWith("lore:")) {
-                    String rawLore = arg.substring(5).replace("_", " ");
-                    String[] lines = rawLore.split("\\|");
-                    for (String line : lines) {
+                    meta.setDisplayName(ChatColor.translateAlternateColorCodes('&', arg.substring(5).replace("_", " ")));
+                } else if (arg.toLowerCase().startsWith("lore:")) {
+                    for (String line : arg.substring(5).replace("_", " ").split("\\|"))
                         loreLines.add(ChatColor.translateAlternateColorCodes('&', line));
-                    }
-                }
-                else if (arg.contains(":")) {
-                    // Enchants (sharpness:5)
+                } else if (arg.contains(":")) {
                     try {
                         String[] ench = arg.split(":");
                         Enchantment e = getEnchantment(ench[0]);
-                        if (e != null) {
-                            meta.addEnchant(e, Integer.parseInt(ench[1]), true);
-                        }
+                        if (e != null) meta.addEnchant(e, Integer.parseInt(ench[1]), true);
                     } catch (Exception ignored) {}
                 }
             }
 
-            if (!loreLines.isEmpty()) {
-                meta.setLore(loreLines);
-            }
-
+            if (!loreLines.isEmpty()) meta.setLore(loreLines);
             item.setItemMeta(meta);
             return item;
 
         } catch (Exception e) {
-            plugin.getLogger().severe("Error parsing item: " + str);
-            e.printStackTrace();
-            return new ItemStack(Material.BEDROCK);
+            plugin.getLogger().warning("[Crates] parseItem failed for '" + str + "': " + e.getMessage());
+            return null;
         }
     }
 
-    // --- HELPER: ENCHANT MAPPER ---
     private Enchantment getEnchantment(String name) {
         name = name.toLowerCase();
         switch (name) {
-            case "sharpness": return Enchantment.DAMAGE_ALL;
-            case "protection": return Enchantment.PROTECTION_ENVIRONMENTAL;
-            case "fire_protection": return Enchantment.PROTECTION_FIRE;
-            case "feather_falling": return Enchantment.PROTECTION_FALL;
-            case "blast_protection": return Enchantment.PROTECTION_EXPLOSIONS;
+            case "sharpness":             return Enchantment.DAMAGE_ALL;
+            case "protection":            return Enchantment.PROTECTION_ENVIRONMENTAL;
+            case "fire_protection":       return Enchantment.PROTECTION_FIRE;
+            case "feather_falling":       return Enchantment.PROTECTION_FALL;
+            case "blast_protection":      return Enchantment.PROTECTION_EXPLOSIONS;
             case "projectile_protection": return Enchantment.PROTECTION_PROJECTILE;
-            case "respiration": return Enchantment.OXYGEN;
-            case "aqua_affinity": return Enchantment.WATER_WORKER;
-            case "thorns": return Enchantment.THORNS;
-            case "unbreaking": return Enchantment.DURABILITY;
-            case "efficiency": return Enchantment.DIG_SPEED;
-            case "silk_touch": return Enchantment.SILK_TOUCH;
-            case "fortune": return Enchantment.LOOT_BONUS_BLOCKS;
-            case "power": return Enchantment.ARROW_DAMAGE;
-            case "punch": return Enchantment.ARROW_KNOCKBACK;
-            case "flame": return Enchantment.ARROW_FIRE;
-            case "infinity": return Enchantment.ARROW_INFINITE;
-            case "luck_of_the_sea": return Enchantment.LUCK;
-            case "lure": return Enchantment.LURE;
-            case "depth_strider": return Enchantment.DEPTH_STRIDER;
-            case "fire_aspect": return Enchantment.FIRE_ASPECT; // Added missing one
-            case "looting": return Enchantment.LOOT_BONUS_MOBS;
-            case "knockback": return Enchantment.KNOCKBACK;
-            default: return Enchantment.getByName(name.toUpperCase());
+            case "respiration":           return Enchantment.OXYGEN;
+            case "aqua_affinity":         return Enchantment.WATER_WORKER;
+            case "thorns":                return Enchantment.THORNS;
+            case "unbreaking":            return Enchantment.DURABILITY;
+            case "efficiency":            return Enchantment.DIG_SPEED;
+            case "silk_touch":            return Enchantment.SILK_TOUCH;
+            case "fortune":               return Enchantment.LOOT_BONUS_BLOCKS;
+            case "power":                 return Enchantment.ARROW_DAMAGE;
+            case "punch":                 return Enchantment.ARROW_KNOCKBACK;
+            case "flame":                 return Enchantment.ARROW_FIRE;
+            case "infinity":              return Enchantment.ARROW_INFINITE;
+            case "luck_of_the_sea":       return Enchantment.LUCK;
+            case "lure":                  return Enchantment.LURE;
+            case "depth_strider":         return Enchantment.DEPTH_STRIDER;
+            case "fire_aspect":           return Enchantment.FIRE_ASPECT;
+            case "looting":               return Enchantment.LOOT_BONUS_MOBS;
+            case "knockback":             return Enchantment.KNOCKBACK;
+            default:                      return Enchantment.getByName(name.toUpperCase());
         }
     }
 
-    private String color(String s) { return ChatColor.translateAlternateColorCodes('&', s); }
+    // ── Helpers ───────────────────────────────────────────────────────────────
+
+    private String color(String s) {
+        return ChatColor.translateAlternateColorCodes('&', s);
+    }
+
     private List<String> colorList(List<String> list) {
         if (list == null) return new ArrayList<>();
-        return list.stream().map(this::color).collect(Collectors.toList());
+        List<String> colored = new ArrayList<>();
+        for (String s : list) colored.add(color(s));
+        return colored;
     }
 
     public boolean isCrateTitle(String title) {
         for (Crate crate : crates.values()) {
-            if (ChatColor.translateAlternateColorCodes('&', "&f&lOPENING &8» &4&l" + crate.getDisplayName()).equals(title)) {
-                return true;
-            }
+            if ((CrateOpenGUI.TITLE_PREFIX + crate.getDisplayName()).equals(title)) return true;
         }
         return false;
     }
@@ -363,10 +712,82 @@ public class CrateManager {
     public boolean isKey(ItemStack item, Crate crate) {
         if (item == null || item.getType() != Material.TRIPWIRE_HOOK) return false;
         if (!item.hasItemMeta() || !item.getItemMeta().hasDisplayName()) return false;
+        return item.getItemMeta().getDisplayName().equals(crate.getKeyItem().getItemMeta().getDisplayName());
+    }
 
-        String heldName = item.getItemMeta().getDisplayName();
-        String requiredName = crate.getKeyItem().getItemMeta().getDisplayName();
+    public boolean isOpening(Player player) { return activeOpeners.contains(player.getUniqueId()); }
+    public void addOpener(Player player)    { activeOpeners.add(player.getUniqueId()); }
+    public void removeOpener(Player player) { activeOpeners.remove(player.getUniqueId()); }
 
-        return heldName.equals(requiredName);
+    // ── Open / Preview ────────────────────────────────────────────────────────
+
+    public void open(Player player, Crate crate, ItemStack key) {
+        if (isOpening(player)) {
+            player.sendMessage(ChatColor.RED + "Please wait until your current crate animation finishes!");
+            return;
+        }
+
+        addOpener(player);
+
+        // Consume key immediately — before animation starts
+        // This prevents the player re-using the same key mid-animation
+        int keySlot = player.getInventory().getHeldItemSlot();
+        CrateOpenGUI.consumeKey(player, keySlot);
+
+        CrateCosmeticType handler = crate.getCosmeticType() != null
+                ? crate.getCosmeticType()
+                : (defaultCosmetic != null ? defaultCosmetic : CrateCosmeticType.IN_GAME_UI);
+
+        // Pass null for key — it's already consumed, cosmetics must not reference it
+        handler.open(player, crate, null);
+    }
+
+    public void awardCrateOpenXp(Player player) {
+        if (player == null) return;
+        int progressionXp = plugin.getConfig().getInt("progression-xp.crate-open", 25);
+        plugin.getPlayerDataManager().addProgressionXp(player, progressionXp);
+        if (plugin.getCompetitiveQuestManager() != null) {
+            plugin.getCompetitiveQuestManager().addProgress(player, QuestType.OPEN_CRATES, 1);
+        }
+    }
+
+    /**
+     * Call once after PetManager has been initialised to back-fill pet skull previews
+     * for any crate rewards whose command pattern was already parsed at load time.
+     */
+    public void refreshPetPreviews() {
+        for (Crate crate : crates.values()) {
+            for (CrateReward reward : crate.getRewards()) {
+                if (reward.getPreviewItem() == null) {
+                    trySetPetPreview(reward);
+                }
+            }
+        }
+    }
+
+    public void preview(Player player, Crate crate) {
+        if (player.getOpenInventory() != null
+                && player.getOpenInventory().getTopInventory() != null
+                && player.getOpenInventory().getTopInventory().getType() != org.bukkit.event.inventory.InventoryType.CRAFTING)
+            return;
+        CratePreviewGUI.open(player, crate);
+    }
+
+    // ── Getters ───────────────────────────────────────────────────────────────
+
+    public Crate getCrate(String id)               { return crates.get(id); }
+    public Collection<Crate> getCrates()           { return crates.values(); }
+    public Map<CrateCosmeticType, String> getLoadedCosmetics() { return loadedCosmetics; }
+    public CrateCosmeticType getDefaultCosmetic()  { return defaultCosmetic; }
+    public Map<Location, String> getCrateLocations() { return crateLocations; }
+
+    public Crate getCrateByKey(ItemStack item) {
+        if (item == null || item.getType() != Material.TRIPWIRE_HOOK
+                || !item.hasItemMeta() || !item.getItemMeta().hasDisplayName()) return null;
+        for (Crate crate : crates.values()) {
+            if (item.getItemMeta().getDisplayName().equals(crate.getKeyItem().getItemMeta().getDisplayName()))
+                return crate;
+        }
+        return null;
     }
 }

@@ -1,110 +1,106 @@
 package gg.theapex.core.listeners;
 
 import gg.theapex.core.ApexCore;
-import gg.theapex.core.classes.Clan;
-import gg.theapex.core.managers.ClanManager;
-import org.bukkit.Bukkit;
+import gg.theapex.core.data.Clan;
 import org.bukkit.ChatColor;
-import org.bukkit.Material;
 import org.bukkit.entity.Player;
-import org.bukkit.entity.Projectile;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
-import org.bukkit.event.entity.EntityDamageByEntityEvent;
-import org.bukkit.event.player.AsyncPlayerChatEvent;
 import org.bukkit.event.entity.PlayerDeathEvent;
 import org.bukkit.event.player.PlayerJoinEvent;
-import org.bukkit.inventory.ItemStack;
+import org.bukkit.event.player.PlayerQuitEvent;
 
+/**
+ * Handles:
+ *  - Kill / Death tracking (clan stats + points)
+ *  - Clan join announcement (MOTD / announcement shown to logging-in player)
+ *  - Clan member join/leave broadcast to online members
+ */
 public class ClanListener implements Listener {
 
     private final ApexCore plugin;
-    private final ClanManager clanManager;
 
-    public ClanListener(ApexCore plugin) {
-        this.plugin = plugin;
-        this.clanManager = plugin.getClanManager();
+    private static final String CLAN_PREFIX =
+            ChatColor.GOLD + "" + ChatColor.BOLD + "CLAN " + ChatColor.DARK_GRAY + "» " + ChatColor.RESET;
+
+    public ClanListener(ApexCore plugin) { this.plugin = plugin; }
+
+    // ─── Kill / Death tracking ────────────────────────────────────────────
+
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
+    public void onPlayerDeath(PlayerDeathEvent e) {
+        Player victim = e.getEntity();
+        Player killer = victim.getKiller();
+
+        // Credit death to victim's clan
+        Clan victimClan = plugin.getClanManager().getClanByPlayer(victim);
+        if (victimClan != null) {
+            victimClan.addDeath();
+            // Deduct points (skip if killer is a clan mate)
+            if (killer == null || plugin.getClanManager().getClanByPlayer(killer) != victimClan) {
+                plugin.getClanManager().addCompetitivePoints(victimClan, -5, false);
+            }
+            plugin.getClanManager().saveClan(victimClan);
+        }
+
+        // Credit kill to killer's clan
+        if (killer != null) {
+            Clan killerClan = plugin.getClanManager().getClanByPlayer(killer);
+            if (killerClan != null && killerClan != victimClan) {
+                killerClan.addKill();
+                plugin.getClanManager().addCompetitivePoints(killerClan, 5, false);
+                plugin.getClanManager().saveClan(killerClan);
+            }
+        }
     }
-    // Merged Join Handler - Nametag + First Join Starter Kit
 
+    // ─── Join: show MOTD + notify members ────────────────────────────────
 
     @EventHandler
-    public void onVaultClose(org.bukkit.event.inventory.InventoryCloseEvent e) {
-        if (e.getView().getTitle().contains("'s Vault")) {
-            Player p = (Player) e.getPlayer();
-            Clan clan = plugin.getClanManager().getClanByPlayer(p);
-            if (clan != null) {
-                // This will now work because saveClan() calls saveVaultState()
-                plugin.getClanManager().saveClan(clan);
-            }
+    public void onPlayerJoin(PlayerJoinEvent e) {
+        Player p = e.getPlayer();
+        Clan clan = plugin.getClanManager().getClanByPlayer(p);
+        if (clan == null) return;
+
+        // Show MOTD to the joining player
+        p.sendMessage("");
+        p.sendMessage(ChatColor.GOLD + "" + ChatColor.BOLD + "  ✦ " + clan.getName().toUpperCase()
+                + ChatColor.GOLD + " ✦");
+        if (!clan.getAnnouncement().isEmpty()) {
+            p.sendMessage(ChatColor.YELLOW + "  » " + ChatColor.WHITE + clan.getAnnouncement());
+        }
+        p.sendMessage(ChatColor.GRAY + "  Members online: " + ChatColor.WHITE
+                + clan.getOnlineMembers().size() + "/" + clan.getMaxMembers());
+        if (clan.getStrikes() > 0) {
+            p.sendMessage(ChatColor.RED + "  ⚠ Your clan has " + clan.getStrikes() + "/3 strikes!");
+        }
+        p.sendMessage("");
+
+        // Notify other online members
+        for (Player member : clan.getOnlineMembers()) {
+            if (member.equals(p)) continue;
+            member.sendMessage(CLAN_PREFIX + ChatColor.GREEN + p.getName()
+                    + ChatColor.GRAY + " has come online.");
         }
     }
 
+    // ─── Quit: notify members ─────────────────────────────────────────────
 
-
-    // 3. Friendly Fire Protection
-    // 3. Friendly Fire Protection
     @EventHandler
-    public void onCombat(EntityDamageByEntityEvent e) {
-        if (!(e.getEntity() instanceof Player)) {
-            return;
+    public void onPlayerQuit(PlayerQuitEvent e) {
+        Player p = e.getPlayer();
+        Clan clan = plugin.getClanManager().getClanByPlayer(p);
+
+        // Clean up pending invites via the manager
+        plugin.getClanManager().clearInvites(p.getUniqueId());
+
+        if (clan == null) return;
+
+        for (Player member : clan.getOnlineMembers()) {
+            if (member.equals(p)) continue;
+            member.sendMessage(CLAN_PREFIX + ChatColor.RED + p.getName()
+                    + ChatColor.GRAY + " has gone offline.");
         }
-
-        Player victim = (Player) e.getEntity();
-        Player attacker = null;
-
-        // FIX: Check for Projectiles (Arrows/FishHooks) to resolve the shooter
-        if (e.getDamager() instanceof Player) {
-            attacker = (Player) e.getDamager();
-        } else if (e.getDamager() instanceof org.bukkit.entity.Projectile) {
-            org.bukkit.entity.Projectile proj = (org.bukkit.entity.Projectile) e.getDamager();
-            if (proj.getShooter() instanceof Player) {
-                attacker = (Player) proj.getShooter();
-            }
-        }
-
-        if (attacker == null) return;
-
-        // Prevent self-damage check blocking (let other plugins handle self-damage if needed, or ignore)
-        if (victim.equals(attacker)) return;
-
-        Clan vClan = clanManager.getClanByPlayer(victim);
-        Clan aClan = clanManager.getClanByPlayer(attacker);
-
-        if (vClan != null && aClan != null && vClan.getId().equals(aClan.getId())) {
-            if (!vClan.isFriendlyFire()) {
-                e.setCancelled(true);
-                attacker.sendMessage(ChatColor.RED + "You cannot hurt clan members!");
-            }
-        }
-    }
-
-
-    // 5. Prevent GUI Theft
-    @EventHandler
-    public void onGuiClick(org.bukkit.event.inventory.InventoryClickEvent e) {
-        if (e.getView().getTitle().equals(ClanManager.TOP_TITLE)) {
-            e.setCancelled(true);
-        }
-    }
-
-    // --- Helper Methods ---
-
-    private boolean isNaked(Player p) {
-        return (p.getInventory().getHelmet() == null || p.getInventory().getHelmet().getType() == Material.AIR) &&
-                (p.getInventory().getChestplate() == null || p.getInventory().getChestplate().getType() == Material.AIR) &&
-                (p.getInventory().getLeggings() == null || p.getInventory().getLeggings().getType() == Material.AIR) &&
-                (p.getInventory().getBoots() == null || p.getInventory().getBoots().getType() == Material.AIR);
-    }
-
-    private int countDiamondPieces(Player p) {
-        int count = 0;
-        for (ItemStack item : p.getInventory().getArmorContents()) {
-            if (item != null && item.getType().name().contains("DIAMOND")) {
-                count++;
-            }
-        }
-        return count;
     }
 }

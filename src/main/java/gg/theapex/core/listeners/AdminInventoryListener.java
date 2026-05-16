@@ -63,18 +63,20 @@ public class AdminInventoryListener implements Listener {
         admin.sendMessage(ChatColor.GRAY + "Slots 36-39 are Armor (Boots -> Helm)");
     }
 
-    public void openOfflineEnderChest(Player admin, UUID targetId, String targetName) {
+    public void openOfflineEnderChest(Player admin, UUID targetId, String targetName, int size) {
         PlayerData data = plugin.getPlayerDataManager().getData(targetId);
         if (data == null) {
             admin.sendMessage(ChatColor.RED + "Could not load data.");
             return;
         }
 
-        Inventory inv = Bukkit.createInventory(null, 27, ChatColor.LIGHT_PURPLE + "Offline EC: " + targetName);
+        Inventory inv = Bukkit.createInventory(null, size, ChatColor.LIGHT_PURPLE + "Offline EC: " + targetName);
 
         if (data.getEnderChestData() != null) {
             ItemStack[] items = BukkitSerialization.itemStackArrayFromBase64(data.getEnderChestData());
-            inv.setContents(items);
+            ItemStack[] resized = new ItemStack[size];
+            System.arraycopy(items, 0, resized, 0, Math.min(items.length, size));
+            inv.setContents(resized);
         }
 
         offlineEnderEditors.put(admin.getUniqueId(), targetId);

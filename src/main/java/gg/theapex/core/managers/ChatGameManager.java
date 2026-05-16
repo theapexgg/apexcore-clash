@@ -1,7 +1,12 @@
 package gg.theapex.core.managers;
 
 import gg.theapex.core.ApexCore;
-import gg.theapex.core.classes.Clan;
+import gg.theapex.core.data.Clan;
+import net.md_5.bungee.api.chat.BaseComponent;
+import net.md_5.bungee.api.chat.ClickEvent;
+import net.md_5.bungee.api.chat.ComponentBuilder;
+import net.md_5.bungee.api.chat.HoverEvent;
+import net.md_5.bungee.api.chat.TextComponent;
 import org.bukkit.Bukkit;
 import org.bukkit.ChatColor;
 import org.bukkit.Sound;
@@ -10,322 +15,472 @@ import org.bukkit.event.EventHandler;
 import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
 import org.bukkit.event.player.AsyncPlayerChatEvent;
+import org.bukkit.inventory.ItemStack;
 import org.bukkit.scheduler.BukkitRunnable;
 import org.bukkit.scheduler.BukkitTask;
 
 import java.util.*;
 import java.util.concurrent.ThreadLocalRandom;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicLong;
+import java.util.concurrent.atomic.AtomicReference;
 
 public class ChatGameManager implements Listener {
 
     private final ApexCore plugin;
 
-    // Thread-safe state management
-    private final AtomicBoolean activeGame = new AtomicBoolean(false);
-    private volatile GameType currentGame = null;
-    private volatile List<String> currentAnswers = Collections.emptyList();
-    private volatile boolean isCaseSensitive = false;
-    private volatile double currentReward = 0;
+    private final AtomicBoolean activeGame              = new AtomicBoolean(false);
+    private final AtomicReference<GameType> currentGame = new AtomicReference<>(null);
+    private final AtomicReference<List<String>> currentAnswers = new AtomicReference<>(Collections.emptyList());
+    private final AtomicBoolean isCaseSensitive         = new AtomicBoolean(false);
+    private final AtomicReference<RewardTier> currentReward    = new AtomicReference<>(null);
+    private final AtomicLong lastGameTime               = new AtomicLong(0L);
 
-    private long lastGameTime = System.currentTimeMillis();
+    private final AtomicReference<UUID> currentStreakHolder = new AtomicReference<>(null);
+    private final AtomicInteger currentStreakCount          = new AtomicInteger(0);
+
     private BukkitTask schedulerTask;
     private BukkitTask timeoutTask;
 
-    // --- DATA POOLS ---
-    private final String[] WORDS = {
-            "APEX", "Outpost", "Diamond", "Serpent", "Vanguard", "Arsenal", "Sword", "Potion",
-            "Golden", "Emerald", "Beacon", "Nether", "Killstreak", "Forge", "Legendary", "Koth",
-            "Obsidian", "Critical", "Sharpness", "Protection", "Unbreaking", "Inventory", "Gapple",
-            "Souping", "Debuff", "Velocity", "Knockback", "Aggressive", "Tactical", "Trapping"
+    // ── Layout ────────────────────────────────────────────────────────────────
+    // Blank lines separate blocks (no strikethrough rails — matches arena chat tone).
+    private static final String INDENT   = "  ";
+
+    // ── Words (unscramble — KitPvP / 1.8 flavour, one token each) ─────────────
+    private static final String[] WORDS = {
+            "Blockhit", "Strafing", "Knockback", "Velocity", "Combo",
+            "Rodspam", "Pearl", "Quickdrop", "Gapple", "Rekit",
+            "Outpost", "Warzone", "Bounty", "Duel", "Tournament",
+            "Killstreak", "Leaderboard", "StatTrak", "Supply", "Envoy",
+            "Sharpness", "Protection", "Feather", "Blaze", "Sugar",
+            "Strength", "Resistance", "Regeneration", "Slowness", "Poison",
+            "Fisherman", "Backpedal", "Skybridge", "Crit", "Sprint"
     };
 
-    private final Map<String, List<String>> TRIVIA_QUESTIONS = new HashMap<String, List<String>>() {{
-        // === 1.8 PvP / Mechanics ===
-        put("What is the best Minecraft version for PvP?", Arrays.asList("1.8", "1.8.9", "1.8.x"));
-        put("How many hotbar slots do you have?", Arrays.asList("9", "nine"));
-        put("How many armor pieces can you wear?", Arrays.asList("4", "four"));
-        put("What enchant makes armor tankier?", Arrays.asList("unbreaking", "unb"));
-        put("What enchant boosts sword damage?", Arrays.asList("sharpness", "sharp"));
-        put("What key opens inventory by default?", Arrays.asList("e", "E"));
-        put("What item starts combos before sword hits?", Arrays.asList("rod", "fishing rod"));
+    // ── Math (mental math — no calculators needed) ─────────────────────────────
+    private static final String[][] MATH_QUESTIONS = {
+            {"7 x 8", "56"},
+            {"144 / 12", "12"},
+            {"15 + 37", "52"},
+            {"100 - 63", "37"},
+            {"9^2", "81"},
+            {"13 x 7", "91"},
+            {"256 / 16", "16"},
+            {"sqrt(169)", "13"},
+            {"8^3", "512"},
+            {"(12 + 8) x 5", "100"},
+            {"200 - 87", "113"},
+            {"18 x 6", "108"},
+            {"3^3 + 4^2", "43"},
+            {"(100 / 4) + 15", "40"},
+            {"7 x 7 - 7", "42"},
+            {"11 x 11", "121"},
+            {"2^10", "1024"},
+            {"50% of 240", "120"},
+            {"17 + 28 + 5", "50"},
+            {"999 - 333", "666"},
+            {"25 x 4", "100"},
+            {"14 x 5 - 10", "60"},
+    };
 
-        // === PotPvP / SoupPvP ===
-        put("What item refills health instantly?", Arrays.asList("health potion", "health pot", "splash", "pot"));
-        put("What gives you absorption hearts?", Arrays.asList("golden apple", "gapple", "gap"));
-        put("What color is vanilla gapple in inventory?", Arrays.asList("gold", "yellow", "golden"));
-        put("What item is used in soup PvP?", Arrays.asList("soup", "mushroom stew"));
-
-        // === Server Lingo ===
-        put("What do you call a 3-player team?", Arrays.asList("trio"));
-        put("What do you call a 2-player team?", Arrays.asList("duo"));
-        put("What do you call a 5-player team?", Arrays.asList("stack", "team"));
-        put("What is hitting someone into the void?", Arrays.asList("knockoff", "knock off", "void"));
-
-        // === Movement / Tech ===
-        put("What is hitting while backing up called?", Arrays.asList("wtap", "w tap", "w-tap"));
-        put("What bow technique launches you?", Arrays.asList("bowboost", "bow boost"));
-        put("What do players call a long killstreak?", Arrays.asList("streak", "ks", "killstreak"));
-
-        // === Minecraft Quick Facts ===
-        put("How many hearts does a player have?", Arrays.asList("10", "ten"));
-        put("What mob drops steak?", Arrays.asList("cow"));
-        put("What green ore is used for trading?", Arrays.asList("emerald"));
-        put("Which dimension has the Ender Dragon?", Arrays.asList("end", "the end"));
-        put("Which dimension has Ghasts?", Arrays.asList("nether"));
-
-        // === Competitive Edge ===
-        put("What is the default sword attack cooldown?", Arrays.asList("0", "none", "no cooldown")); // 1.8 has no cooldown
-        put("What potion effect makes you faster?", Arrays.asList("speed"));
-        put("What item is used for bridging?", Arrays.asList("block", "cobblestone", "blocks"));
-    }};
+    // ── Trivia (short typed answers; 1.8 PvP + Minecraft + server culture) ────
+    private final Map<String, List<String>> TRIVIA_QUESTIONS;
 
     public ChatGameManager(ApexCore plugin) {
         this.plugin = plugin;
+
+        Map<String, List<String>> t = new LinkedHashMap<>();
+
+        // ── 1.8 combat & movement ───────────────────────────────────────────
+        t.put("Sprint-tap to reset KB — usually called what tap?", Arrays.asList("w-tap", "wtap", "w tap"));
+        t.put("Stop sprint right before a hit lands — that's a what-tap?", Arrays.asList("s-tap", "stap", "s tap"));
+        t.put("Hitting while falling for bonus damage = landing a what?", Arrays.asList("crit", "crits", "critical", "criticals"));
+        t.put("Vanilla 1.8: max Sharpness level on a sword?", Arrays.asList("5", "five"));
+        t.put("Vanilla: max Protection level on armour?", Arrays.asList("4", "four"));
+        t.put("Normal golden apple: Regeneration tier — I or II?", Arrays.asList("ii", "2", "two", "regen ii", "regen 2"));
+        t.put("What throwable teleports you on landing?", Arrays.asList("ender pearl", "pearl"));
+        t.put("Rod pull + melee — the rod is a what rod?", Arrays.asList("fishing", "fish"));
+        t.put("Knockback sends you which way from the attacker?", Arrays.asList("away", "back", "backwards"));
+        t.put("True or false chat: In vanilla 1.8, axes deal more raw damage than swords.", Arrays.asList("true", "t", "yes"));
+
+        // ── World / items (still 1.8-accurate) ───────────────────────────────
+        t.put("Nether bed click = instant boom. One word: what block?", Arrays.asList("bed", "beds"));
+        t.put("Hardest natural block to mine in vanilla survival?", Arrays.asList("obsidian"));
+        t.put("Default full health = how many half-hearts (number only)?", Arrays.asList("20", "twenty"));
+        t.put("Which mob type drops ender pearls?", Arrays.asList("enderman", "endermen"));
+        t.put("Classic branch-mining diamond layer — Y equals?", Arrays.asList("11", "12"));
+        t.put("TNT is mainly made of sand and what?", Arrays.asList("gunpowder", "gun powder", "gp"));
+        t.put("Enchant table needs lapis + what book item?", Arrays.asList("book", "books"));
+
+        // ── Kit / server vocabulary (generic KitPvP, not other networks' IP) ─
+        t.put("Three letters: timed hill control event.", Arrays.asList("koth"));
+        t.put("Clan-held capture sites on many Kit servers = ?", Arrays.asList("outpost", "outposts"));
+        t.put("Price on a player's head = a ?", Arrays.asList("bounty"));
+        t.put("1v1 arena queue — often just called a ?", Arrays.asList("duel"));
+        t.put("After a death, grabbing a fresh kit is called a ?", Arrays.asList("rekit", "re-kit"));
+        t.put("Chat + first correct wins these = ? games (one word).", Arrays.asList("chat"));
+        t.put("Clan shared storage GUI — one word.", Arrays.asList("vault"));
+        t.put("Track kills on a weapon cosmetic — ?", Arrays.asList("stattrak", "stat trak"));
+
+        // ── Chat / culture ────────────────────────────────────────────────────
+        t.put("'GG' in chat means?", Arrays.asList("good game", "gg"));
+        t.put("'AFK' means?", Arrays.asList("away from keyboard", "afk"));
+        t.put("Opposite of buff — a negative effect is a ?", Arrays.asList("debuff"));
+        t.put("When staff view someone's inv silently, common command (no slash).", Arrays.asList("invsee"));
+
+        // ── Trickier but fair ─────────────────────────────────────────────────
+        t.put("How many hearts is 20 HP? (number)", Arrays.asList("10", "ten"));
+        t.put("Support class that buffs nearby teammates with held items — ?", Arrays.asList("bard"));
+        t.put("Snowball or egg in a duel — usually used for?", Arrays.asList("knockback", "kb", "combo"));
+
+        this.TRIVIA_QUESTIONS = Collections.unmodifiableMap(t);
+
         plugin.getServer().getPluginManager().registerEvents(this, plugin);
         startScheduler();
     }
 
+    // ── Scheduler ─────────────────────────────────────────────────────────────
+
     private void startScheduler() {
-        // Run every minute to check if we should start a game
         this.schedulerTask = new BukkitRunnable() {
-            @Override
-            public void run() {
-                if (!plugin.isEnabled()) {
-                    this.cancel();
-                    return;
-                }
-
+            @Override public void run() {
+                if (!plugin.isEnabled()) { cancel(); return; }
                 if (activeGame.get()) return;
-
                 int online = Bukkit.getOnlinePlayers().size();
-                long timeSinceLast = System.currentTimeMillis() - lastGameTime;
-
-                // 15 mins if > 20 players, else 45 mins.
-                // Adjust per server activity needs.
-                long requiredInterval = (online > 20) ? 900_000 : 2_700_000;
-
-                if (timeSinceLast >= requiredInterval) {
-                    startRandomGame();
-                }
+                long timeSinceLast = System.currentTimeMillis() - lastGameTime.get();
+                long interval = (online > 10) ? 600_000L : 1_200_000L;
+                if (timeSinceLast >= interval) startRandomGame();
             }
-        }.runTaskTimer(plugin, 1200L, 1200L); // 60 seconds
+        }.runTaskTimer(plugin, 1200L, 1200L);
     }
 
     public void shutdown() {
-        if (schedulerTask != null) {
-            try { schedulerTask.cancel(); } catch (Exception ignored) {}
-            schedulerTask = null;
-        }
-        stopGame("Shutdown");
+        if (schedulerTask != null) schedulerTask.cancel();
+        if (timeoutTask   != null) timeoutTask.cancel();
+        stopGame(false);
+        currentStreakHolder.set(null);
+        currentStreakCount.set(0);
     }
+
+    // ── Start game ────────────────────────────────────────────────────────────
 
     public void startRandomGame() {
-        if (!plugin.isEnabled() || activeGame.get()) return;
-
-        // Reset state
-        stopGame("ForceStart");
+        if (!plugin.isEnabled() || !activeGame.compareAndSet(false, true)) return;
 
         GameType[] types = GameType.values();
-        this.currentGame = types[ThreadLocalRandom.current().nextInt(types.length)];
-        this.currentReward = ThreadLocalRandom.current().nextDouble(150, 400);
-        this.isCaseSensitive = false;
+        GameType gameType = types[ThreadLocalRandom.current().nextInt(types.length)];
+        currentGame.set(gameType);
+        isCaseSensitive.set(false);
+        lastGameTime.set(System.currentTimeMillis());
 
-        String title = "";
-        String instruction = "";
+        String questionLine;
+        String answerForClick = "";
+        boolean clickable = false;
 
-        switch (currentGame) {
-            case MATH:
-                instruction = generateMathQuestion();
-                title = "SOLVE";
-                break;
-            case UNSCRAMBLE:
+        switch (gameType) {
+            case UNSCRAMBLE: {
                 String word = WORDS[ThreadLocalRandom.current().nextInt(WORDS.length)];
-                this.currentAnswers = Collections.singletonList(word);
-                instruction = "Unscramble: &e" + shuffleString(word);
-                title = "UNSCRAMBLE";
+                currentAnswers.set(Collections.singletonList(word.toLowerCase()));
+                questionLine  = cc(INDENT + "&7Unscramble: &e&l" + shuffleString(word).toUpperCase());
+                answerForClick = word;
+                clickable      = true;
                 break;
-            case REVERSE:
-                String rWord = WORDS[ThreadLocalRandom.current().nextInt(WORDS.length)];
-                this.currentAnswers = Collections.singletonList(new StringBuilder(rWord).reverse().toString());
-                instruction = "Reverse: &e" + rWord;
-                title = "REVERSE";
-                break;
-            case TYPE:
+            }
+            case TYPE: {
                 String code = generateRandomString(10);
-                this.currentAnswers = Collections.singletonList(code);
-                this.isCaseSensitive = true;
-                instruction = "Type: &e" + code;
-                title = "HOVER";
+                currentAnswers.set(Collections.singletonList(code));
+                isCaseSensitive.set(true);
+                questionLine = cc(INDENT + "&7Type exactly: &e&l" + code);
                 break;
-            case TRIVIA:
+            }
+            case MATH: {
+                String[] entry = MATH_QUESTIONS[ThreadLocalRandom.current().nextInt(MATH_QUESTIONS.length)];
+                currentAnswers.set(Collections.singletonList(entry[1]));
+                questionLine = cc(INDENT + "&7Solve: &e&l" + entry[0] + " &8= &e&l?");
+                break;
+            }
+            case TRIVIA: default: {
                 List<String> keys = new ArrayList<>(TRIVIA_QUESTIONS.keySet());
                 String q = keys.get(ThreadLocalRandom.current().nextInt(keys.size()));
-                this.currentAnswers = TRIVIA_QUESTIONS.get(q);
-                instruction = "&e" + q;
-                title = "TRIVIA";
+                currentAnswers.set(TRIVIA_QUESTIONS.get(q));
+                questionLine = cc(INDENT + "&7" + q);
                 break;
-        }
-
-        // Set active AFTER setting up data
-        activeGame.set(true);
-        this.lastGameTime = System.currentTimeMillis();
-
-        // Broadcast
-        String amount = String.format("%,.0f", currentReward);
-        Bukkit.broadcastMessage("");
-        Bukkit.broadcastMessage(ChatColor.translateAlternateColorCodes('&', "&6&l" + title + " &7(Win &a$" + amount + "&7)"));
-        Bukkit.broadcastMessage(ChatColor.translateAlternateColorCodes('&', "&f" + instruction));
-        Bukkit.broadcastMessage("");
-
-        // Sound (1.8 safe)
-        playSoundGlobally(Sound.NOTE_PLING, 1f, 2f);
-
-        // Timeout Task (45 seconds)
-        // Fixed: Chained runTaskLater to correctly assign the BukkitTask
-        this.timeoutTask = new BukkitRunnable() {
-            @Override
-            public void run() {
-                if (!plugin.isEnabled() || !activeGame.get()) return;
-
-                String ans = currentAnswers.isEmpty() ? "?" : currentAnswers.get(0);
-                Bukkit.broadcastMessage(ChatColor.translateAlternateColorCodes('&', "&c&lGAME OVER &8» &7Nobody answered in time! Answer: &f" + ans));
-                stopGame("Timeout");
             }
-        }.runTaskLater(plugin, 900L);
-    }
-
-    private String generateMathQuestion() {
-        ThreadLocalRandom r = ThreadLocalRandom.current();
-        int mode = r.nextInt(3);
-        int a, b;
-
-        if (mode == 2) { // Multiplication
-            a = r.nextInt(12) + 2;
-            b = r.nextInt(12) + 2;
-            this.currentAnswers = Collections.singletonList(String.valueOf(a * b));
-            return "&e" + a + " * " + b;
-        } else if (mode == 1) { // Subtraction
-            a = r.nextInt(100) + 20;
-            b = r.nextInt(a); // Ensure positive result
-            this.currentAnswers = Collections.singletonList(String.valueOf(a - b));
-            return "&e" + a + " - " + b;
-        } else { // Addition
-            a = r.nextInt(150) + 1;
-            b = r.nextInt(150) + 1;
-            this.currentAnswers = Collections.singletonList(String.valueOf(a + b));
-            return "&e" + a + " + " + b;
         }
-    }
 
-    private void stopGame(String reason) {
-        activeGame.set(false);
-        currentGame = null;
-        currentAnswers = Collections.emptyList();
+        currentReward.set(generateRandomReward());
+        RewardTier reward = currentReward.get();
 
-        // Fixed: Removed isCancelled() check and added try/catch safety
-        if (timeoutTask != null) {
-            try { timeoutTask.cancel(); } catch (Exception ignored) {}
-            timeoutTask = null;
+        // ── Broadcast ─────────────────────────────────────────────────────────
+        //  (blank)
+        //    Type it | Reward: …
+        //  (blank)
+        //    Type exactly: …
+        //  (blank)
+        //    | 30s | First correct answer wins
+        //  (blank)
+
+        broadcast("");
+        // Single cc() — no nested cc() (would double-translate § and break colors).
+        // ASCII separators only (Unicode em-dash / middle-dot show as in many clients).
+        broadcast(cc(INDENT + "&e&l" + gameTypeTag(gameType) + " &8| &7Reward: ") + rewardColored(reward));
+        broadcast("");
+
+        // Question line — legacy colors must use fromLegacyText (raw TextComponent breaks §).
+        BaseComponent[] questionParts = TextComponent.fromLegacyText(questionLine);
+        if (clickable) {
+            for (BaseComponent part : questionParts) {
+                part.setHoverEvent(new HoverEvent(HoverEvent.Action.SHOW_TEXT,
+                        new ComponentBuilder(ChatColor.YELLOW + "Click to paste into chat!").create()));
+                part.setClickEvent(new ClickEvent(ClickEvent.Action.SUGGEST_COMMAND, answerForClick));
+            }
+        } else if (gameType == GameType.TYPE) {
+            for (BaseComponent part : questionParts) {
+                part.setHoverEvent(new HoverEvent(HoverEvent.Action.SHOW_TEXT,
+                        new ComponentBuilder(ChatColor.RED + "You must type this manually!").create()));
+            }
         }
+
+        for (Player p : Bukkit.getOnlinePlayers()) {
+            p.spigot().sendMessage(questionParts);
+        }
+
+        broadcast("");
+        broadcast(cc(INDENT + "&8| &730 seconds &8| &7First correct answer wins"));
+        broadcast("");
+
+        playSoundGlobally(Sound.NOTE_PLING, 1f, 1.5f);
+
+        // ── Timeout ───────────────────────────────────────────────────────────
+        timeoutTask = new BukkitRunnable() {
+            @Override public void run() {
+                if (!plugin.isEnabled() || !activeGame.compareAndSet(true, false)) return;
+                String ans = currentAnswers.get().isEmpty() ? "?" : currentAnswers.get().get(0);
+
+                broadcast("");
+                broadcast(cc(INDENT + "&c&lTime's up! &8| &7Nobody got it."));
+                broadcast(cc(INDENT + "&7Answer: &f" + ans));
+                broadcast("");
+
+                stopGame(true);
+            }
+        }.runTaskLater(plugin, 600L);
     }
 
-    @EventHandler(priority = EventPriority.LOW, ignoreCancelled = true)
+    // ── Chat listener ─────────────────────────────────────────────────────────
+
+    @EventHandler(priority = EventPriority.LOWEST, ignoreCancelled = true)
     public void onChat(AsyncPlayerChatEvent event) {
         if (!activeGame.get()) return;
 
-        // Optimization: Quick checks before logic
-        List<String> answers = currentAnswers; // Local ref for thread safety
+        List<String> answers = currentAnswers.get();
         if (answers.isEmpty()) return;
 
-        String message = ChatColor.stripColor(event.getMessage());
+        String msg = ChatColor.stripColor(event.getMessage()).trim();
+        boolean sensitive = isCaseSensitive.get();
         boolean matched = false;
 
-        // Check match
         for (String ans : answers) {
-            if (isCaseSensitive) {
-                if (message.equals(ans)) { matched = true; break; }
-            } else {
-                if (message.equalsIgnoreCase(ans)) { matched = true; break; }
+            if (sensitive ? msg.equals(ans) : msg.equalsIgnoreCase(ans)) {
+                matched = true; break;
             }
         }
 
-        if (matched) {
-            event.setCancelled(true); // Hide the answer immediately
-
-            // Sync task to handle reward safely
-            Bukkit.getScheduler().runTask(plugin, () -> attemptWin(event.getPlayer()));
+        if (matched && activeGame.compareAndSet(true, false)) {
+            event.setCancelled(true);
+            long winTime = System.currentTimeMillis();
+            Player winner = event.getPlayer();
+            Bukkit.getScheduler().runTask(plugin, () -> processWinSync(winner, winTime));
         }
     }
 
-    private void attemptWin(Player winner) {
-        // Critical: Double-check active state inside sync thread to prevent double-rewards
-        if (!activeGame.get()) return;
+    // ── Win processing ────────────────────────────────────────────────────────
 
-        // Verify player is still online (edge case)
-        if (winner == null || !winner.isOnline()) return;
+    private void processWinSync(Player winner, long winTime) {
+        if (winner == null || !winner.isOnline()) { stopGame(true); return; }
 
-        stopGame("Won");
+        stopGame(false);
 
-        // Logic
-        plugin.getEconomyManager().deposit(winner, currentReward);
+        UUID id = winner.getUniqueId();
+        int streak;
+        if (id.equals(currentStreakHolder.get())) {
+            streak = currentStreakCount.incrementAndGet();
+        } else {
+            currentStreakHolder.set(id);
+            currentStreakCount.set(1);
+            streak = 1;
+        }
 
-        String extra = "";
+        RewardTier baseReward  = currentReward.get();
+        RewardTier finalReward = (streak >= 2) ? upgradeReward(baseReward) : baseReward;
+
+        double seconds = (winTime - lastGameTime.get()) / 1000.0;
+        String timeStr = String.format("%.2f", seconds);
+
+        giveReward(winner, finalReward);
+        int progressionXp = plugin.getConfig().getInt("progression-xp.chat-game-win", 35);
+        plugin.getPlayerDataManager().addProgressionXp(winner, progressionXp);
+
+        // Clan points
+        String clanLine = "";
         try {
             Clan clan = plugin.getClanManager().getClanByPlayer(winner);
             if (clan != null) {
-                plugin.getClanManager().addCompetitivePoints(clan, 1, true);
+                int pts = (streak >= 3) ? 20 : 10;
+                plugin.getClanManager().addCompetitivePoints(clan, pts, true);
                 plugin.getClanManager().saveClan(clan);
-                extra = " &7(+1 Clan Point)";
+                clanLine = cc(INDENT + "&7Clan Points: &a+" + pts);
             }
-        } catch (Exception e) {
-            // Swallow clan errors so player still gets money/win
-            e.printStackTrace();
-        }
+        } catch (Exception ignored) {}
 
-        String amount = String.format("%,.0f", currentReward);
+        // Streak line — only shown if streak >= 2
+        String streakLine = "";
+        if (streak == 2) streakLine = cc(INDENT + "&7Streak: &e" + streak + "x  &8(Reward upgraded!)");
+        else if (streak == 3) streakLine = cc(INDENT + "&7Streak: &6" + streak + "x  &8(Reward upgraded!)");
+        else if (streak >= 4) streakLine = cc(INDENT + "&7Streak: &c" + streak + "x  &8(Reward upgraded!)");
 
-        Bukkit.broadcastMessage("");
-        Bukkit.broadcastMessage(ChatColor.translateAlternateColorCodes('&',
-                "&6&lWINNER &8» &f" + winner.getName() + " &7won &a$" + amount + extra + "&7!"));
-        Bukkit.broadcastMessage("");
+        //  (blank)
+        //    ✦ WINNER » Steve    answered in 2.34s
+        //    Reward: $500
+        //    ...
 
-        winner.playSound(winner.getLocation(), Sound.LEVEL_UP, 1f, 1.5f);
+        broadcast("");
+        broadcast(cc(INDENT + "&a&l" + winner.getName() + " &7wins in &f" + timeStr + "s"));
+        broadcast(cc(INDENT + "&7Reward: ") + rewardColored(finalReward));
+        if (!streakLine.isEmpty()) broadcast(streakLine);
+        if (!clanLine.isEmpty())   broadcast(clanLine);
+        broadcast("");
+
+        winner.playSound(winner.getLocation(), Sound.LEVEL_UP, 1f, 1.8f);
     }
 
-    // --- Utils ---
+    // ── Reward logic ──────────────────────────────────────────────────────────
+
+    private RewardTier upgradeReward(RewardTier base) {
+        switch (base) {
+            case MONEY_SMALL:  return RewardTier.MONEY_MEDIUM;
+            case MONEY_MEDIUM: return RewardTier.MONEY_LARGE;
+            case BOOK_COMMON:  return RewardTier.BOOK_RARE;
+            default:           return base;
+        }
+    }
+
+    private void giveReward(Player p, RewardTier reward) {
+        ItemManager im = plugin.getItemManager();
+        ItemStack item = null;
+
+        switch (reward) {
+            case MONEY_SMALL:   plugin.getEconomyManager().deposit(p, 250);  break;
+            case MONEY_MEDIUM:  plugin.getEconomyManager().deposit(p, 500);  break;
+            case MONEY_LARGE:   plugin.getEconomyManager().deposit(p, 1000); break;
+            case BOOK_COMMON:   item = im.getMysteryBook("Common");           break;
+            case BOOK_RARE:     item = im.getMysteryBook("Rare");             break;
+            case SUPPLY_SIGNAL: item = im.getSupplySignal();                  break;
+            case XP_BOTTLE:     item = im.createXPBottle(500);               break;
+            case STATTRAK:      item = im.getStatTrak();                      break;
+        }
+
+        if (item != null) {
+            if (p.getInventory().firstEmpty() != -1) {
+                p.getInventory().addItem(item);
+            } else {
+                p.getWorld().dropItemNaturally(p.getLocation(), item);
+                p.sendMessage(cc("&cInventory full - reward dropped at your feet."));
+            }
+        }
+    }
+
+    private RewardTier generateRandomReward() {
+        double roll = ThreadLocalRandom.current().nextDouble();
+        if (roll < 0.35) return RewardTier.MONEY_SMALL;
+        if (roll < 0.60) return RewardTier.MONEY_MEDIUM;
+        if (roll < 0.75) return RewardTier.XP_BOTTLE;
+        if (roll < 0.85) return RewardTier.BOOK_COMMON;
+        if (roll < 0.92) return RewardTier.MONEY_LARGE;
+        if (roll < 0.97) return RewardTier.BOOK_RARE;
+        if (roll < 0.99) return RewardTier.STATTRAK;
+        return RewardTier.SUPPLY_SIGNAL;
+    }
+
+    // ── UX helpers ────────────────────────────────────────────────────────────
+
+    private String rewardColored(RewardTier tier) {
+        switch (tier) {
+            case MONEY_SMALL:   return cc("&f"    + tier.displayName);
+            case MONEY_MEDIUM:  return cc("&a"    + tier.displayName);
+            case MONEY_LARGE:   return cc("&a&l"  + tier.displayName);
+            case XP_BOTTLE:     return cc("&b"    + tier.displayName);
+            case BOOK_COMMON:   return cc("&7"    + tier.displayName);
+            case BOOK_RARE:     return cc("&d"    + tier.displayName);
+            case STATTRAK:      return cc("&e&l"  + tier.displayName);
+            case SUPPLY_SIGNAL: return cc("&6&l"  + tier.displayName);
+            default:            return tier.displayName;
+        }
+    }
+
+    private String gameTypeTag(GameType type) {
+        switch (type) {
+            case UNSCRAMBLE: return "Unscramble";
+            case TYPE:       return "Type it";
+            case MATH:       return "Math";
+            case TRIVIA:     return "Trivia";
+            default:         return "Game";
+        }
+    }
+
+    private void stopGame(boolean resetFlag) {
+        if (resetFlag) activeGame.set(false);
+        currentGame.set(null);
+        currentAnswers.set(Collections.emptyList());
+        if (timeoutTask != null) { timeoutTask.cancel(); timeoutTask = null; }
+    }
+
+    private void broadcast(String msg) {
+        Bukkit.broadcastMessage(msg);
+    }
+
+    private void playSoundGlobally(Sound sound, float vol, float pitch) {
+        for (Player p : Bukkit.getOnlinePlayers()) p.playSound(p.getLocation(), sound, vol, pitch);
+    }
 
     private String shuffleString(String input) {
-        List<String> letters = Arrays.asList(input.split(""));
-        Collections.shuffle(letters);
-        StringBuilder result = new StringBuilder();
-        for (String s : letters) result.append(s);
-
-        // Prevent shuffling to same string without recursion risk
-        // If it's the same, just reverse it to guarantee difference
-        if (result.toString().equalsIgnoreCase(input) && input.length() > 1) {
-            return new StringBuilder(input).reverse().toString();
-        }
-        return result.toString();
+        List<String> chars = Arrays.asList(input.split(""));
+        Collections.shuffle(chars);
+        StringBuilder sb = new StringBuilder();
+        for (String c : chars) sb.append(c);
+        String result = sb.toString();
+        return result.equalsIgnoreCase(input) && input.length() > 1
+                ? new StringBuilder(input).reverse().toString() : result;
     }
 
     private String generateRandomString(int length) {
-        String chars = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
-        StringBuilder sb = new StringBuilder();
+        char[] pool = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789".toCharArray();
+        char[] result = new char[length];
         ThreadLocalRandom r = ThreadLocalRandom.current();
-        for (int i = 0; i < length; i++) {
-            sb.append(chars.charAt(r.nextInt(chars.length())));
-        }
-        return sb.toString();
+        for (int i = 0; i < length; i++) result[i] = pool[r.nextInt(pool.length)];
+        return new String(result);
     }
 
-    private void playSoundGlobally(Sound sound, float volume, float pitch) {
-        for (Player p : Bukkit.getOnlinePlayers()) {
-            p.playSound(p.getLocation(), sound, volume, pitch);
-        }
+    private static String cc(String s) {
+        return ChatColor.translateAlternateColorCodes('&', s);
     }
 
-    private enum GameType {
-        MATH, UNSCRAMBLE, TYPE, REVERSE, TRIVIA
+    // ── Enums ─────────────────────────────────────────────────────────────────
+
+    private enum GameType { UNSCRAMBLE, TYPE, MATH, TRIVIA }
+
+    private enum RewardTier {
+        MONEY_SMALL("$250"),
+        MONEY_MEDIUM("$500"),
+        MONEY_LARGE("$1,000"),
+        BOOK_COMMON("Common Book"),
+        BOOK_RARE("Rare Book"),
+        SUPPLY_SIGNAL("Supply Signal"),
+        XP_BOTTLE("64x XP Bottles"),
+        STATTRAK("StatTrak Module");
+
+        public final String displayName;
+        RewardTier(String d) { this.displayName = d; }
     }
 }

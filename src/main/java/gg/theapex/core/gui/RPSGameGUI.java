@@ -265,8 +265,10 @@ public class RPSGameGUI implements Listener {
     private void payout(Player winner, Player loser) {
         state = GameState.FINISHED;
         double totalPot = game.getAmount() * 2;
-        double tax = totalPot * 0.05;
-        double payout = totalPot - tax;
+        double housePct = plugin.getConfig().getDouble("economy.gambling-house-percent", 3.0) / 100.0;
+        if (housePct < 0) housePct = 0;
+        if (housePct > 0.5) housePct = 0.5;
+        double payout = totalPot * (1.0 - housePct);
 
         plugin.getEconomyManager().deposit(winner, payout);
 

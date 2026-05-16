@@ -1,10 +1,10 @@
 package gg.theapex.core.listeners;
 
 import gg.theapex.core.ApexCore;
-import gg.theapex.core.classes.Clan;
+import gg.theapex.core.data.Clan;
 import gg.theapex.core.data.PlayerData;
+import gg.theapex.core.managers.ChatFilterManager;
 import net.md_5.bungee.api.chat.*;
-import net.md_5.bungee.api.chat.TextComponent;
 import org.bukkit.Bukkit;
 import org.bukkit.ChatColor;
 import org.bukkit.Material;
@@ -15,258 +15,412 @@ import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
 import org.bukkit.event.player.AsyncPlayerChatEvent;
 import org.bukkit.event.player.PlayerCommandPreprocessEvent;
+import org.bukkit.event.player.PlayerQuitEvent;
 import org.bukkit.inventory.Inventory;
 import org.bukkit.inventory.ItemStack;
+import org.bukkit.scheduler.BukkitRunnable;
 
-import java.util.HashMap;
-import java.util.Map;
-import java.util.TreeMap;
+import java.util.*;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicLong;
 
 public class ChatListener implements Listener {
 
     private final ApexCore plugin;
-    // Cache the friendly names to avoid rebuilding map every chat event
+
+    // Enchant name map — written once at startup, read-only after that.
+    // Plain HashMap is safe for concurrent reads when never mutated post-init.
     private final Map<String, String> enchantNames = new HashMap<>();
+
+    // Inventory showcase cooldown — atomic CAS to fix check-then-act race
+    private final ConcurrentHashMap<UUID, AtomicLong> lastInvShowcase = new ConcurrentHashMap<>();
+
+    // Roman numeral map — immutable post-init, safe for async reads
+    private final TreeMap<Integer, String> romanMap = new TreeMap<>();
 
     public ChatListener(ApexCore plugin) {
         this.plugin = plugin;
         initEnchantNames();
+        initRomanMap();
     }
 
-    // --- CUSTOM LEVEL COLORS ---
-    private String getLevelColor(int level) {
-        if (level >= 100) return "§c";      // Blood Red (God tier)
-        if (level >= 75)  return "§d";      // Magenta (Legend)
-        if (level >= 50)  return "§b";      // Aqua (Elite)
-        if (level >= 30)  return "&a";      // Gold (Veteran)
-        if (level >= 10)  return "§6";      // Yellow (Pro)
-        return "§7";                        // Gray (Newbie)
+    // -------------------------------------------------------------------------
+    // STAFF CHAT — LOWEST priority, runs async, only touches StaffChatManager
+    // -------------------------------------------------------------------------
+
+    @EventHandler(priority = EventPriority.LOWEST)
+    public void onStaffChatCheck(final AsyncPlayerChatEvent e) {
+        if (plugin.getStaffChatManager() == null) return;
+        if (!plugin.getStaffChatManager().isToggled(e.getPlayer())) return;
+
+        e.setCancelled(true);
+        final Player p = e.getPlayer();
+        final String msg = e.getMessage();
+
+        Bukkit.getScheduler().runTask(plugin, () -> {
+            if (p.isOnline()) {
+                plugin.getStaffChatManager().sendStaffMessage(p, msg);
+            }
+        });
     }
+
+    // -------------------------------------------------------------------------
+    // MAIN CHAT — HIGHEST priority
+    // Strategy: cancel immediately, reschedule everything to main thread.
+    // process() touches Bukkit API (dispatch, permissions, online players) —
+    // it MUST run on the main thread.
+    // -------------------------------------------------------------------------
 
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
-    public void onChat(AsyncPlayerChatEvent e) {
-        Player p = e.getPlayer();
+    public void onChat(final AsyncPlayerChatEvent e) {
+        final Player sender = e.getPlayer();
+        if (sender == null) return;
 
-        // 1. RENAME SESSION CHECK
-        if (plugin.getItemManager().isRenameSession(p)) {
+        // Custom chat pipeline replaces vanilla broadcast — enforce mutes here too
+        if (plugin.getPunishmentManager() != null && plugin.getPunishmentManager().isMuted(sender)) {
             e.setCancelled(true);
-            plugin.getItemManager().handleRename(p, e.getMessage());
+            Bukkit.getScheduler().runTask(plugin, () -> {
+                if (sender.isOnline()) plugin.getPunishmentManager().tryBlockMutedChat(sender);
+            });
             return;
         }
 
-        // =========================================================================
-        // ✅ STEP 0: CHAT FILTER CHECK (INTEGRATED)
-        // =========================================================================
-        gg.theapex.core.managers.ChatFilterManager.FilterResult filterResult =
-                plugin.getChatFilterManager().process(p, e.getMessage());
+        // Snapshot message and recipients while still on the async event thread.
+        // Recipients snapshot is safe here — we copy before cancelling.
+        final String originalMsg = e.getMessage() == null ? "" : e.getMessage();
+        final Set<Player> recipients = new HashSet<>(e.getRecipients());
 
-        if (filterResult.isBlocked()) {
-            e.setCancelled(true);
-            p.sendMessage(ChatColor.translateAlternateColorCodes('&', filterResult.getReason()));
-            return;
-        }
+        // Cancel the original async broadcast — we own all delivery from here.
+        e.setCancelled(true);
 
-        String rawMessage = filterResult.getFilteredMessage();
+        // Reschedule ALL logic to the main thread.
+        // This is the correct pattern for 1.8 CarbonSpigot:
+        // - ChatFilterManager.process() dispatches commands and reads permissions
+        // - Permission checks via Vault/LuckPerms are not async-safe
+        // - Clan/PlayerData lookups are main-thread-only
+        Bukkit.getScheduler().runTask(plugin, () -> {
+            if (!sender.isOnline()) return;
 
-        // =========================================================================
-        // STEP 1: GENERATE THE PREFIX STRING
-        // =========================================================================
-
-        StringBuilder prefixFn = new StringBuilder();
-
-        // A. Active Tag
-        String activeId = plugin.getChatTagManager().getActiveTagId(p);
-        if (activeId != null && !activeId.equalsIgnoreCase("default")) {
-            String display = plugin.getChatTagManager().getActiveTagDisplay(p);
-            if (display != null && !display.isEmpty()) {
-                prefixFn.append(display.trim()).append(" ");
+            // --- Rename session intercept ---
+            if (plugin.getItemManager() != null && plugin.getItemManager().isRenameSession(sender)) {
+                plugin.getItemManager().handleRename(sender, originalMsg);
+                return;
             }
-        }
 
-        // B. Level
-        PlayerData data = plugin.getPlayerDataManager().getData(p.getUniqueId());
-        if (data != null) {
-            int lvl = data.getLevel();
-            String c = getLevelColor(lvl);
-            prefixFn.append("&8[").append(c).append(lvl).append("&8] ");
-        }
+            // --- Length guard (also in FilterManager, but cheap early-exit here) ---
+            if (originalMsg.length() > 256 || originalMsg.isEmpty()) {
+                sender.sendMessage(ChatColor.RED + "Message too long.");
+                return;
+            }
 
-        // C. Clan
-        Clan clan = plugin.getClanManager().getClanByPlayer(p);
-        if (clan != null) {
-            prefixFn.append("&8[&6").append(clan.getName()).append("&8]");
-        }
+            // --- ChatFilter (runs sync, correct) ---
+            ChatFilterManager.FilterResult result = null;
+            if (plugin.getChatFilterManager() != null) {
+                result = plugin.getChatFilterManager().process(sender, originalMsg);
+            }
 
-        // D. Rank Prefix
-        String rankPart = plugin.getChatTagManager().getVaultPrefix(p);
-        if (rankPart != null && !rankPart.isEmpty()) {
-            if (clan != null) {
-                prefixFn.append(" ").append(rankPart.trim());
+            if (result != null && result.isBlocked()) {
+                String reason = result.getReason();
+                if (reason != null && !reason.isEmpty()) {
+                    sender.sendMessage(ChatColor.translateAlternateColorCodes('&', reason));
+                }
+                return;
+            }
+
+            final String filteredMsg = (result != null && result.getFilteredMessage() != null)
+                    ? result.getFilteredMessage()
+                    : originalMsg;
+
+            // --- Color permission ---
+            String finalMsg = filteredMsg;
+            if (sender.hasPermission("apex.chat.color")) {
+                finalMsg = ChatColor.translateAlternateColorCodes('&', finalMsg);
+            }
+
+            // --- JSON token detection ---
+            final boolean wantsJson = containsToken(finalMsg, "[inv]")
+                    || containsToken(finalMsg, "[inventory]")
+                    || containsToken(finalMsg, "[item]");
+
+            if (wantsJson) {
+                sendJsonChat(sender, recipients, finalMsg);
             } else {
-                prefixFn.append(rankPart.trim());
+                sendNormalChat(sender, recipients, finalMsg);
             }
-        }
-
-        // E. Name Color
-        String nameColor = "&7";
-        if (rankPart != null && !rankPart.isEmpty()) {
-            String lastColors = ChatColor.getLastColors(rankPart);
-            if (lastColors != null && !lastColors.isEmpty()) {
-                nameColor = lastColors;
-            }
-        }
-
-        String namePart = nameColor + p.getName() + " ";
-        String fullPrefix = ChatColor.translateAlternateColorCodes('&',
-                prefixFn.toString() + namePart + "&8» &f");
-
-        if (p.hasPermission("apex.chat.color")) {
-            rawMessage = ChatColor.translateAlternateColorCodes('&', rawMessage);
-        }
-
-        // =========================================================================
-        // STEP 2: JSON OR STANDARD?
-        // =========================================================================
-
-        boolean isJsonMsg = rawMessage.toLowerCase().contains("[inv]") ||
-                rawMessage.toLowerCase().contains("[inventory]") ||
-                rawMessage.toLowerCase().contains("[item]");
-
-        if (isJsonMsg) {
-            e.setCancelled(true);
-            sendJsonChat(p, fullPrefix, rawMessage);
-        } else {
-            String safePrefix = fullPrefix.replace("%", "%%");
-            e.setFormat(safePrefix + "%2$s");
-            e.setMessage(rawMessage);
-        }
+        });
     }
 
-    // =========================================================================
-    // HELPER: SEND JSON CHAT
-    // =========================================================================
-    private void sendJsonChat(Player p, String prefix, String message) {
-        String snapshotId = "";
-        if (message.toLowerCase().contains("[inv]") || message.toLowerCase().contains("[inventory]")) {
-            snapshotId = plugin.getShowcaseManager().createSnapshot(p);
+    // -------------------------------------------------------------------------
+    // PLAYER QUIT — clean up filter state immediately
+    // -------------------------------------------------------------------------
+
+    @EventHandler
+    public void onQuit(PlayerQuitEvent e) {
+        UUID uuid = e.getPlayer().getUniqueId();
+        if (plugin.getChatFilterManager() != null) {
+            plugin.getChatFilterManager().handleQuit(uuid);
+        }
+        lastInvShowcase.remove(uuid);
+    }
+
+    // -------------------------------------------------------------------------
+    // CHAT DELIVERY
+    // -------------------------------------------------------------------------
+
+    private void sendNormalChat(Player sender, Set<Player> recipients, String message) {
+        final String prefix = buildPrefixLegacy(sender);
+        final String full = prefix + ChatColor.DARK_GRAY + " \u00BB "
+                + ChatColor.translateAlternateColorCodes('&', resolveMessageColorLegacy(sender))
+                + message;
+
+        for (Player r : recipients) {
+            if (r != null && r.isOnline()) r.sendMessage(full);
+        }
+        Bukkit.getConsoleSender().sendMessage(full);
+    }
+
+    private void sendJsonChat(Player sender, Set<Player> recipients, String message) {
+        final String prefix = buildPrefixLegacy(sender) + ChatColor.DARK_GRAY + " \u00BB "
+                + ChatColor.translateAlternateColorCodes('&', resolveMessageColorLegacy(sender));
+
+        // Inventory snapshot with atomic CAS cooldown — no check-then-act race
+        String snapshotId = null;
+        final boolean needsInv = containsToken(message, "[inv]") || containsToken(message, "[inventory]");
+
+        if (needsInv && plugin.getShowcaseManager() != null) {
+            long now = System.currentTimeMillis();
+            AtomicLong stamp = lastInvShowcase.computeIfAbsent(
+                    sender.getUniqueId(), k -> new AtomicLong(0L));
+
+            long prev = stamp.get();
+            // CAS: only create snapshot if cooldown has elapsed and we win the race
+            if (now - prev >= 7000L && stamp.compareAndSet(prev, now)) {
+                snapshotId = plugin.getShowcaseManager().createSnapshot(sender);
+            }
         }
 
-        TextComponent finalComponent = new TextComponent("");
-
-        // Prefix
+        TextComponent root = new TextComponent("");
         for (BaseComponent b : TextComponent.fromLegacyText(prefix)) {
-            finalComponent.addExtra(b);
+            root.addExtra(b);
         }
 
         String[] parts = message.split(" ");
-
         for (int i = 0; i < parts.length; i++) {
             String word = parts[i];
 
-            // --- 1. INVENTORY ---
             if (word.equalsIgnoreCase("[inv]") || word.equalsIgnoreCase("[inventory]")) {
-                TextComponent invBtn = new TextComponent("[Inventory]");
-                invBtn.setColor(net.md_5.bungee.api.ChatColor.GOLD);
-                invBtn.setBold(true);
-                invBtn.setHoverEvent(new HoverEvent(HoverEvent.Action.SHOW_TEXT,
-                        new ComponentBuilder("§eClick to view " + p.getName() + "'s inventory").create()));
-                invBtn.setClickEvent(new ClickEvent(ClickEvent.Action.RUN_COMMAND, "/#showcase " + snapshotId));
-                finalComponent.addExtra(invBtn);
-            }
-            // --- 2. ITEM (With Clean Enchants/Lore Hover) ---
-            else if (word.equalsIgnoreCase("[item]")) {
-                ItemStack hand = p.getItemInHand();
-                if (hand != null && hand.getType() != Material.AIR) {
-                    String iName = getItemName(hand);
-
-                    TextComponent bracketOpen = new TextComponent("[");
-                    bracketOpen.setColor(net.md_5.bungee.api.ChatColor.DARK_GRAY);
-
-                    TextComponent itemText = new TextComponent(iName);
-                    // Preserve existing colors if custom name, otherwise Aqua
-                    if (!iName.startsWith("§")) {
-                        itemText.setColor(net.md_5.bungee.api.ChatColor.AQUA);
-                    } else {
-                            // If it has colors (e.g. God Sword), we have to parse it legacy style or it breaks
-                            // For simplicity in JSON builder, we just strip or accept it.
-                            // To keep it safe:
-                        itemText = new TextComponent(iName);
-                    }
-
-                    TextComponent bracketClose = new TextComponent("]");
-                    bracketClose.setColor(net.md_5.bungee.api.ChatColor.DARK_GRAY);
-
-                    // BUILD HOVER TEXT (Name + Enchants + Lore)
-                    StringBuilder hoverBuilder = new StringBuilder();
-                    hoverBuilder.append(ChatColor.AQUA).append(iName).append("\n");
-
-                    // Add Enchants (CLEAN FORMAT)
-                    Map<Enchantment, Integer> enchants = hand.getEnchantments();
-                    if (!enchants.isEmpty()) {
-                        for (Map.Entry<Enchantment, Integer> entry : enchants.entrySet()) {
-                            String niceName = getCleanEnchantName(entry.getKey());
-                            String level = toRoman(entry.getValue());
-                            hoverBuilder.append(ChatColor.GRAY).append(niceName).append(" ").append(level).append("\n");
-                        }
-                    }
-
-                    // Add Lore
-                    if (hand.hasItemMeta() && hand.getItemMeta().hasLore()) {
-                        for (String line : hand.getItemMeta().getLore()) {
-                            hoverBuilder.append(line).append("\n");
-                        }
-                    }
-
-                    HoverEvent hoverEvent = new HoverEvent(HoverEvent.Action.SHOW_TEXT,
-                            new ComponentBuilder(hoverBuilder.toString()).create());
-
-                    bracketOpen.setHoverEvent(hoverEvent);
-                    itemText.setHoverEvent(hoverEvent);
-                    bracketClose.setHoverEvent(hoverEvent);
-
-                    finalComponent.addExtra(bracketOpen);
-                    finalComponent.addExtra(itemText);
-                    finalComponent.addExtra(bracketClose);
-
-                } else {
-                    finalComponent.addExtra(new TextComponent(word));
-                }
-            }
-            else {
-                finalComponent.addExtra(new TextComponent(word));
+                root.addExtra(buildInventoryComponent(sender, snapshotId));
+            } else if (word.equalsIgnoreCase("[item]")) {
+                root.addExtra(buildItemComponent(sender));
+            } else {
+                root.addExtra(new TextComponent(word));
             }
 
             if (i < parts.length - 1) {
-                finalComponent.addExtra(" ");
+                root.addExtra(new TextComponent(" "));
             }
         }
 
-        for (Player online : Bukkit.getOnlinePlayers()) {
-            online.spigot().sendMessage(finalComponent);
+        for (Player r : recipients) {
+            if (r != null && r.isOnline()) {
+                r.spigot().sendMessage(root);
+            }
         }
-        Bukkit.getConsoleSender().sendMessage(finalComponent.toLegacyText());
+        Bukkit.getConsoleSender().sendMessage(root.toLegacyText());
     }
+
+    // -------------------------------------------------------------------------
+    // JSON COMPONENTS
+    // -------------------------------------------------------------------------
+
+    private BaseComponent buildInventoryComponent(Player sender, String snapshotId) {
+        TextComponent btn = new TextComponent("[Inventory]");
+
+        if (snapshotId != null && !snapshotId.isEmpty()) {
+            btn.setColor(net.md_5.bungee.api.ChatColor.GOLD);
+            btn.setBold(true);
+            btn.setHoverEvent(new HoverEvent(HoverEvent.Action.SHOW_TEXT,
+                    new ComponentBuilder(ChatColor.YELLOW + "Click to view "
+                            + sender.getName() + "'s inventory").create()));
+            btn.setClickEvent(new ClickEvent(ClickEvent.Action.RUN_COMMAND, "/#showcase " + snapshotId));
+        } else {
+            btn.setColor(net.md_5.bungee.api.ChatColor.DARK_GRAY);
+            btn.setBold(false);
+            btn.setHoverEvent(new HoverEvent(HoverEvent.Action.SHOW_TEXT,
+                    new ComponentBuilder(ChatColor.RED + "Inventory preview is on cooldown.").create()));
+        }
+
+        return btn;
+    }
+
+    private BaseComponent buildItemComponent(Player sender) {
+        ItemStack hand = sender.getItemInHand();
+        if (hand == null || hand.getType() == Material.AIR) {
+            TextComponent none = new TextComponent("[No Item]");
+            none.setColor(net.md_5.bungee.api.ChatColor.DARK_GRAY);
+            return none;
+        }
+
+        String iName = getItemName(hand);
+
+        TextComponent open  = new TextComponent("[");
+        TextComponent item  = new TextComponent(iName);
+        TextComponent close = new TextComponent("]");
+        open.setColor(net.md_5.bungee.api.ChatColor.DARK_GRAY);
+        item.setColor(net.md_5.bungee.api.ChatColor.AQUA);
+        close.setColor(net.md_5.bungee.api.ChatColor.DARK_GRAY);
+
+        StringBuilder hov = new StringBuilder();
+        hov.append(ChatColor.AQUA).append(iName).append("\n");
+
+        Map<Enchantment, Integer> enchants = hand.getEnchantments();
+        if (enchants != null && !enchants.isEmpty()) {
+            for (Map.Entry<Enchantment, Integer> entry : enchants.entrySet()) {
+                if (entry.getKey() == null || entry.getValue() == null) continue;
+                hov.append(ChatColor.GRAY)
+                        .append(getCleanEnchantName(entry.getKey()))
+                        .append(" ")
+                        .append(toRoman(entry.getValue()))
+                        .append("\n");
+            }
+        }
+
+        if (hand.hasItemMeta() && hand.getItemMeta().hasLore()) {
+            for (String line : hand.getItemMeta().getLore()) {
+                hov.append(ChatColor.translateAlternateColorCodes('&', line)).append("\n");
+            }
+        }
+
+        HoverEvent hover = new HoverEvent(HoverEvent.Action.SHOW_TEXT,
+                new ComponentBuilder(hov.toString()).create());
+        open.setHoverEvent(hover);
+        item.setHoverEvent(hover);
+        close.setHoverEvent(hover);
+
+        TextComponent combined = new TextComponent("");
+        combined.addExtra(open);
+        combined.addExtra(item);
+        combined.addExtra(close);
+        return combined;
+    }
+
+    // -------------------------------------------------------------------------
+    // SHADOW COMMAND (showcase viewer)
+    // -------------------------------------------------------------------------
 
     @EventHandler
     public void onShadowCommand(PlayerCommandPreprocessEvent e) {
-        if (e.getMessage().startsWith("/#showcase ")) {
-            e.setCancelled(true);
-            String id = e.getMessage().replace("/#showcase ", "");
-            Player p = e.getPlayer();
-            Inventory snap = plugin.getShowcaseManager().getSnapshot(id);
-            if (snap != null) {
-                p.openInventory(snap);
-            } else {
-                p.sendMessage(ChatColor.RED + "This inventory preview has expired.");
-            }
+        if (e.getMessage() == null || !e.getMessage().startsWith("/#showcase ")) return;
+
+        e.setCancelled(true);
+        String id = e.getMessage().substring("/#showcase ".length()).trim();
+        Player p = e.getPlayer();
+
+        if (id.isEmpty()) {
+            p.sendMessage(ChatColor.RED + "Invalid showcase ID.");
+            return;
+        }
+
+        Inventory snap = plugin.getShowcaseManager() != null
+                ? plugin.getShowcaseManager().getSnapshot(id)
+                : null;
+
+        if (snap != null) {
+            p.openInventory(snap);
+        } else {
+            p.sendMessage(ChatColor.RED + "This inventory preview has expired.");
         }
     }
 
-    private String getItemName(ItemStack item) {
-        if (item.hasItemMeta() && item.getItemMeta().hasDisplayName()) {
-            return item.getItemMeta().getDisplayName();
+    // -------------------------------------------------------------------------
+    // PREFIX BUILDER
+    // -------------------------------------------------------------------------
+
+    private String buildPrefixLegacy(Player p) {
+        StringBuilder sb = new StringBuilder();
+
+        if (plugin.getChatTagManager() != null) {
+            String activeId = plugin.getChatTagManager().getActiveTagId(p);
+            if (activeId != null && !activeId.equalsIgnoreCase("default")) {
+                String display = plugin.getChatTagManager().getActiveTagDisplay(p);
+                if (display != null && !display.trim().isEmpty()) {
+                    sb.append(display.trim()).append(" ");
+                }
+            }
         }
-        String type = item.getType().name().replace("_", " ").toLowerCase();
+
+        PlayerData data = plugin.getPlayerDataManager() != null
+                ? plugin.getPlayerDataManager().getData(p.getUniqueId()) : null;
+        if (data != null) {
+            int lvl = data.getProfileLevel();
+            sb.append("&8[").append(getLevelColor(lvl)).append(lvl).append("&8] ");
+        }
+
+        Clan clan = plugin.getClanManager() != null
+                ? plugin.getClanManager().getClanByPlayer(p) : null;
+        if (clan != null) {
+            String clanColor = clan.getNametagColorCode() != null ? "&" + clan.getNametagColorCode() : "&7";
+            sb.append("&8[").append(clanColor).append(clan.getName()).append("&8] ");
+        }
+
+        String rankPart = plugin.getChatTagManager() != null
+                ? plugin.getChatTagManager().getVaultPrefix(p) : null;
+        String nameColor = "&7";
+
+        if (rankPart != null && !rankPart.trim().isEmpty()) {
+            String trimmed = rankPart.trim();
+            sb.append(trimmed);
+            if (!trimmed.endsWith(" ")) sb.append(" ");
+
+            String translatedRank = ChatColor.translateAlternateColorCodes('&', rankPart);
+            String lastColors = ChatColor.getLastColors(translatedRank);
+            if (lastColors != null && !lastColors.isEmpty()) {
+                nameColor = lastColors.replace(ChatColor.COLOR_CHAR, '&');
+            }
+        }
+
+        sb.append(nameColor).append(p.getName());
+        return ChatColor.translateAlternateColorCodes('&', sb.toString());
+    }
+
+    // -------------------------------------------------------------------------
+    // UTILS
+    // -------------------------------------------------------------------------
+
+    private boolean containsToken(String msg, String token) {
+        if (msg == null || token == null) return false;
+        return msg.toLowerCase(Locale.ROOT).contains(token.toLowerCase(Locale.ROOT));
+    }
+
+    private String getLevelColor(int level) {
+        if (level >= 100) return "&c";
+        if (level >= 75)  return "&d";
+        if (level >= 50)  return "&b";
+        if (level >= 30)  return "&a";
+        if (level >= 10)  return "&6";
+        return "&7";
+    }
+
+    private String resolveMessageColorLegacy(Player player) {
+        String configured = plugin.getPlayerDataManager() != null
+                ? plugin.getPlayerDataManager().getChatColor(player.getUniqueId())
+                : "&f";
+        if (!hasPremiumChatColorAccess(player)) return "&f";
+        return configured == null || configured.isEmpty() ? "&f" : configured;
+    }
+
+    private boolean hasPremiumChatColorAccess(Player player) {
+        return player.hasPermission("apex.rank.serpent")
+                || player.hasPermission("apex.rank.apex")
+                || player.hasPermission("apex.chatcolor");
+    }
+
+    private String getItemName(ItemStack item) {
+        if (item != null && item.hasItemMeta() && item.getItemMeta().hasDisplayName()) {
+            return ChatColor.translateAlternateColorCodes('&', item.getItemMeta().getDisplayName());
+        }
+        String type = (item == null ? "AIR" : item.getType().name())
+                .replace("_", " ").toLowerCase(Locale.ROOT);
         char[] chars = type.toCharArray();
         boolean found = false;
         for (int i = 0; i < chars.length; i++) {
@@ -280,61 +434,65 @@ public class ChatListener implements Listener {
         return String.valueOf(chars);
     }
 
-    // ==========================================
-    // ENCHANTMENT FORMATTING (CLEAN & PREMIUM)
-    // ==========================================
-
     private String getCleanEnchantName(Enchantment ench) {
-        return enchantNames.getOrDefault(ench.getName(), capitalizeFully(ench.getName()));
-    }
-
-    private void initEnchantNames() {
-        enchantNames.put("DAMAGE_ALL", "Sharpness");
-        enchantNames.put("DAMAGE_ARTHROPODS", "Bane of Arthropods");
-        enchantNames.put("DAMAGE_UNDEAD", "Smite");
-        enchantNames.put("DIG_SPEED", "Efficiency");
-        enchantNames.put("DURABILITY", "Unbreaking");
-        enchantNames.put("THORNS", "Thorns");
-        enchantNames.put("FIRE_ASPECT", "Fire Aspect");
-        enchantNames.put("KNOCKBACK", "Knockback");
-        enchantNames.put("LOOT_BONUS_BLOCKS", "Fortune");
-        enchantNames.put("LOOT_BONUS_MOBS", "Looting");
-        enchantNames.put("OXYGEN", "Respiration");
-        enchantNames.put("PROTECTION_ENVIRONMENTAL", "Protection");
-        enchantNames.put("PROTECTION_EXPLOSIONS", "Blast Protection");
-        enchantNames.put("PROTECTION_FALL", "Feather Falling");
-        enchantNames.put("PROTECTION_FIRE", "Fire Protection");
-        enchantNames.put("PROTECTION_PROJECTILE", "Projectile Protection");
-        enchantNames.put("SILK_TOUCH", "Silk Touch");
-        enchantNames.put("WATER_WORKER", "Aqua Affinity");
-        enchantNames.put("ARROW_FIRE", "Flame");
-        enchantNames.put("ARROW_DAMAGE", "Power");
-        enchantNames.put("ARROW_KNOCKBACK", "Punch");
-        enchantNames.put("ARROW_INFINITE", "Infinity");
-        enchantNames.put("LUCK", "Luck of the Sea");
-        enchantNames.put("LURE", "Lure");
-        enchantNames.put("DEPTH_STRIDER", "Depth Strider");
+        if (ench == null) return "Unknown";
+        String mapped = enchantNames.get(ench.getName());
+        return mapped != null ? mapped : capitalizeFully(ench.getName());
     }
 
     private String capitalizeFully(String name) {
-        String[] parts = name.toLowerCase().split("_");
+        if (name == null || name.isEmpty()) return "";
+        String[] parts = name.toLowerCase(Locale.ROOT).split("_");
         StringBuilder sb = new StringBuilder();
         for (String part : parts) {
+            if (part.isEmpty()) continue;
             sb.append(Character.toUpperCase(part.charAt(0))).append(part.substring(1)).append(" ");
         }
         return sb.toString().trim();
     }
 
-    private final TreeMap<Integer, String> map = new TreeMap<>();
-    {
-        map.put(10, "X"); map.put(9, "IX"); map.put(5, "V"); map.put(4, "IV"); map.put(1, "I");
+    private String toRoman(int number) {
+        if (number <= 0) return "0";
+        if (number > 10) return String.valueOf(number);
+        Integer l = romanMap.floorKey(number);
+        if (l == null) return String.valueOf(number);
+        if (number == l) return romanMap.get(number);
+        return romanMap.get(l) + toRoman(number - l);
     }
 
-    private String toRoman(int number) {
-        if (number == 0) return "0";
-        if (number > 10) return String.valueOf(number); // Fallback for crazy levels
-        int l = map.floorKey(number);
-        if (number == l) return map.get(number);
-        return map.get(l) + toRoman(number - l);
+    private void initEnchantNames() {
+        enchantNames.put("DAMAGE_ALL",               "Sharpness");
+        enchantNames.put("DAMAGE_ARTHROPODS",         "Bane of Arthropods");
+        enchantNames.put("DAMAGE_UNDEAD",             "Smite");
+        enchantNames.put("DIG_SPEED",                 "Efficiency");
+        enchantNames.put("DURABILITY",                "Unbreaking");
+        enchantNames.put("THORNS",                    "Thorns");
+        enchantNames.put("FIRE_ASPECT",               "Fire Aspect");
+        enchantNames.put("KNOCKBACK",                 "Knockback");
+        enchantNames.put("LOOT_BONUS_BLOCKS",         "Fortune");
+        enchantNames.put("LOOT_BONUS_MOBS",           "Looting");
+        enchantNames.put("OXYGEN",                    "Respiration");
+        enchantNames.put("PROTECTION_ENVIRONMENTAL",  "Protection");
+        enchantNames.put("PROTECTION_EXPLOSIONS",     "Blast Protection");
+        enchantNames.put("PROTECTION_FALL",           "Feather Falling");
+        enchantNames.put("PROTECTION_FIRE",           "Fire Protection");
+        enchantNames.put("PROTECTION_PROJECTILE",     "Projectile Protection");
+        enchantNames.put("SILK_TOUCH",                "Silk Touch");
+        enchantNames.put("WATER_WORKER",              "Aqua Affinity");
+        enchantNames.put("ARROW_FIRE",                "Flame");
+        enchantNames.put("ARROW_DAMAGE",              "Power");
+        enchantNames.put("ARROW_KNOCKBACK",           "Punch");
+        enchantNames.put("ARROW_INFINITE",            "Infinity");
+        enchantNames.put("LUCK",                      "Luck of the Sea");
+        enchantNames.put("LURE",                      "Lure");
+        enchantNames.put("DEPTH_STRIDER",             "Depth Strider");
+    }
+
+    private void initRomanMap() {
+        romanMap.put(10, "X");
+        romanMap.put(9,  "IX");
+        romanMap.put(5,  "V");
+        romanMap.put(4,  "IV");
+        romanMap.put(1,  "I");
     }
 }

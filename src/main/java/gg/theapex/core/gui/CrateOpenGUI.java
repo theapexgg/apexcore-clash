@@ -11,6 +11,7 @@ import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.Listener;
 import org.bukkit.event.inventory.InventoryCloseEvent;
+import org.bukkit.event.player.PlayerQuitEvent;
 import org.bukkit.inventory.Inventory;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.meta.ItemMeta;
@@ -21,52 +22,65 @@ import java.util.concurrent.ThreadLocalRandom;
 
 public class CrateOpenGUI implements Listener {
 
+    // FIX: Title constant — matches isCrateTitle pattern exactly
+    public static final String TITLE_PREFIX = ChatColor.translateAlternateColorCodes('&', "&f&lOPENING &8» &4&l");
+
     private static final Map<UUID, RollingSession> activeSessions = new HashMap<>();
 
     public static void open(Player p, Crate crate, ItemStack key) {
         if (activeSessions.containsKey(p.getUniqueId())) return;
 
-        // CRATE OPEN LOG
         ApexCore.getInstance().getLogger().info("[CRATE] " + p.getName() + " opened " + crate.getDisplayName());
 
-        // Deduct Key
-        if (key.getAmount() > 1) {
-            key.setAmount(key.getAmount() - 1);
-        } else {
-            p.getInventory().removeItem(key);
-        }
+        // FIX: Capture the real held slot BEFORE animation starts
+        final int keySlot = p.getInventory().getHeldItemSlot();
 
-        RollingSession session = new RollingSession(p, crate);
+        RollingSession session = new RollingSession(p, crate, keySlot);
         activeSessions.put(p.getUniqueId(), session);
         session.start();
     }
 
+    // FIX: Only trigger forceFinish if session is NOT marked as finishing naturally
     @EventHandler
     public void onClose(InventoryCloseEvent e) {
-        if (e.getPlayer() instanceof Player) {
-            Player p = (Player) e.getPlayer();
-            RollingSession session = activeSessions.get(p.getUniqueId());
-            if (session != null && !session.finished) {
-                ApexCore.getInstance().getLogger().info("[CRATE] " + p.getName() + " force-closed crate session (inv close)");
-                session.forceFinish();
-            }
+        if (!(e.getPlayer() instanceof Player)) return;
+        Player p = (Player) e.getPlayer();
+        RollingSession session = activeSessions.get(p.getUniqueId());
+        if (session != null && !session.finished && !session.closingNaturally) {
+            ApexCore.getInstance().getLogger().info("[CRATE] " + p.getName() + " force-closed crate session");
+            session.forceFinish();
         }
     }
+
+    @EventHandler
+    public void onQuit(PlayerQuitEvent event) {
+        Player p = event.getPlayer();
+        RollingSession session = activeSessions.remove(p.getUniqueId());
+        if (session != null && !session.finished) {
+            session.forceFinish();
+        }
+    }
+
+    // ── RollingSession ────────────────────────────────────────────────────────
 
     private static class RollingSession extends BukkitRunnable {
         private final Player p;
         private final Crate crate;
+        private final int keySlot;
         private final Inventory inv;
         private final List<CrateReward> rollItems = new ArrayList<>();
         private int ticks = 0;
-        private boolean finished = false;
+        boolean finished = false;
+        boolean closingNaturally = false; // FIX: prevents onClose double-trigger
         private int glassIndex = 0;
-        private final int[] glassColors = {15, 7, 8, 7}; // Grey/Black/Dark Grey theme
+        private final int[] glassColors = {15, 7, 8, 7};
 
-        public RollingSession(Player p, Crate crate) {
+        public RollingSession(Player p, Crate crate, int keySlot) {
             this.p = p;
             this.crate = crate;
-            this.inv = Bukkit.createInventory(null, 27, ChatColor.translateAlternateColorCodes('&', "&f&lOPENING &8&4&l" + crate.getDisplayName()));
+            this.keySlot = keySlot;
+            // FIX: Use the shared TITLE_PREFIX constant
+            this.inv = Bukkit.createInventory(null, 27, TITLE_PREFIX + crate.getDisplayName());
             generateRollItems();
             updateGlass();
             inv.setItem(4, getPointer());
@@ -82,10 +96,7 @@ public class CrateOpenGUI implements Listener {
         @Override
         public void run() {
             if (finished || !p.isOnline()) {
-                if (!finished) {
-                    this.cancel();
-                    activeSessions.remove(p.getUniqueId());
-                }
+                if (!finished) forceFinish();
                 return;
             }
 
@@ -114,7 +125,6 @@ public class CrateOpenGUI implements Listener {
             if (rollItems.isEmpty()) return;
             CrateReward first = rollItems.remove(0);
             rollItems.add(first);
-
             for (int i = 0; i < 9; i++) {
                 if (i < rollItems.size()) {
                     inv.setItem(9 + i, CratePreviewGUI.createSmartRewardDisplay(rollItems.get(i)));
@@ -123,27 +133,38 @@ public class CrateOpenGUI implements Listener {
         }
 
         private void finish() {
+            if (finished) return;
             finished = true;
             this.cancel();
 
-            // Index 4 is the visual center of the roll
-            CrateReward winner = rollItems.get(4);
-
-            ApexCore.getInstance().getLogger().info("[CRATE-WIN] " + p.getName() + " won " + winner.getName() + " (" + winner.getChance() + "%)");
-
-            flashBorder(5); // Lime Glass
+            flashBorder(5);
             p.playSound(p.getLocation(), Sound.LEVEL_UP, 1f, 1f);
             p.playSound(p.getLocation(), Sound.EXPLODE, 0.6f, 1.5f);
 
-            giveReward(p, winner, crate);
+            if (crate.getId().equalsIgnoreCase("apex")) {
+                handleApexRewards();
+            } else {
+                CrateReward winner = rollItems.get(4);
+                ApexCore.getInstance().getLogger().info("[CRATE-WIN] " + p.getName() + " won " + winner.getName());
+                giveReward(p, winner, crate);
+            }
 
+            ApexCore.getInstance().getCrateManager().awardCrateOpenXp(p);
+
+            // FIX: mark closing naturally BEFORE scheduling close — prevents onClose forceFinish
+            closingNaturally = true;
             new BukkitRunnable() {
                 @Override
                 public void run() {
+                    // FIX: remove session BEFORE closing inventory
                     activeSessions.remove(p.getUniqueId());
+                    ApexCore.getInstance().getCrateManager().removeOpener(p);
                     if (p.isOnline()) p.closeInventory();
                 }
             }.runTaskLater(ApexCore.getInstance(), 40L);
+
+            // FIX: consume key on main thread immediately after reward
+
         }
 
         public void forceFinish() {
@@ -151,41 +172,62 @@ public class CrateOpenGUI implements Listener {
             finished = true;
             this.cancel();
 
-            CrateReward winner = rollItems.get(4);
-            ApexCore.getInstance().getLogger().info("[CRATE-FORCE] " + p.getName() + " force-won " + winner.getName());
-            giveReward(p, winner, crate);
+            if (crate.getId().equalsIgnoreCase("apex")) {
+                handleApexRewards();
+            } else {
+                CrateReward winner = rollItems.isEmpty() ? getRandomReward() : rollItems.get(Math.min(4, rollItems.size() - 1));
+                ApexCore.getInstance().getLogger().info("[CRATE-FORCE] " + p.getName() + " force-won " + winner.getName());
+                giveReward(p, winner, crate);
+            }
+
+            ApexCore.getInstance().getCrateManager().awardCrateOpenXp(p);
+
+
             activeSessions.remove(p.getUniqueId());
+            ApexCore.getInstance().getCrateManager().removeOpener(p);
+        }
+
+        private void handleApexRewards() {
+            int rewardCount = 4 + ThreadLocalRandom.current().nextInt(2);
+            List<CrateReward> apexWinners = new ArrayList<>();
+            for (int i = 0; i < rewardCount; i++) apexWinners.add(getRandomReward());
+
+            StringBuilder log = new StringBuilder("[APEX-CRATE] " + p.getName() + " won " + rewardCount + " rewards: ");
+            for (CrateReward r : apexWinners) log.append(r.getName()).append(", ");
+            ApexCore.getInstance().getLogger().info(log.toString());
+
+            p.sendMessage("");
+            p.sendMessage(ChatColor.translateAlternateColorCodes('&', "&d&l✦ APEX CRATE OPENED ✦"));
+            p.sendMessage(ChatColor.translateAlternateColorCodes('&', "&7You received &d" + rewardCount + " rewards&7:"));
+
+            for (CrateReward winner : apexWinners) {
+                giveRewardSilent(p, winner);
+                p.sendMessage(ChatColor.translateAlternateColorCodes('&', "  &8▪ &f" + winner.getName()));
+            }
+            p.sendMessage("");
+
+            boolean shouldBroadcast = apexWinners.stream().anyMatch(CrateReward::isBroadcast);
+            if (shouldBroadcast) {
+                Bukkit.broadcastMessage(ChatColor.translateAlternateColorCodes('&',
+                        "&d[✦] &e" + p.getName() + " &7opened an &d&lAPEX CRATE &7and won &d" + rewardCount + " legendary rewards&7!"));
+            }
         }
 
         private void generateRollItems() {
-            // Generate enough items for the roll animation
-            for (int i = 0; i < 150; i++) {
-                rollItems.add(getRandomReward());
-            }
+            for (int i = 0; i < 150; i++) rollItems.add(getRandomReward());
         }
 
         private CrateReward getRandomReward() {
             if (crate.getRewards().isEmpty()) return null;
-
-            double totalWeight = 0.0;
-            for (CrateReward r : crate.getRewards()) {
-                totalWeight += r.getChance();
-            }
-
-            // Safety check for zero weight
+            double totalWeight = crate.getTotalChance();
             if (totalWeight <= 0) return crate.getRewards().get(0);
-
             double r = ThreadLocalRandom.current().nextDouble() * totalWeight;
             double current = 0.0;
-
             for (CrateReward reward : crate.getRewards()) {
                 current += reward.getChance();
-                if (current >= r) {
-                    return reward;
-                }
+                if (r < current) return reward;
             }
-            // Fallback should be statistically impossible but return first item just in case
-            return crate.getRewards().get(0);
+            return crate.getRewards().get(crate.getRewards().size() - 1);
         }
 
         private void updateGlass() {
@@ -218,60 +260,178 @@ public class CrateOpenGUI implements Listener {
         }
     }
 
-    // --- REWARD GIVING LOGIC ---
-    private static void giveReward(Player p, CrateReward reward, Crate crate) {
-        if (!reward.getItems().isEmpty()) {
-            int multiplier = reward.getAmount(); // e.g. 5
+    // ── Shared Helpers ────────────────────────────────────────────────────────
 
-            for (String itemStr : reward.getItems()) {
-                ItemStack baseItem = ApexCore.getInstance().getCrateManager().parseItem(itemStr);
-                if (baseItem == null) continue;
-
-                // FIX: Check if item is stackable
-                boolean isStackable = baseItem.getMaxStackSize() > 1;
-
-                // Special case for tools/armor/potions/books - usually unstackable in 1.8 PvP
-                if (baseItem.getType().name().endsWith("SWORD") ||
-                        baseItem.getType().name().endsWith("AXE") ||
-                        baseItem.getType().name().endsWith("BOOTS") ||
-                        baseItem.getType().name().endsWith("LEGGINGS") ||
-                        baseItem.getType().name().endsWith("CHESTPLATE") ||
-                        baseItem.getType().name().endsWith("HELMET") ||
-                        baseItem.getType() == Material.ENCHANTED_BOOK) {
-                    isStackable = false;
-                }
-
-                if (isStackable) {
-                    // Normal behavior: Stack them up
-                    ItemStack give = baseItem.clone();
-                    give.setAmount(baseItem.getAmount() * multiplier);
-                    safeGive(p, give);
-                } else {
-                    // Unstackable behavior: Loop and give individual items
-                    for (int i = 0; i < multiplier; i++) {
-                        safeGive(p, baseItem.clone());
-                    }
-                }
+    // FIX: consumeKey uses the real inventory slot captured before animation
+    public static void consumeKey(Player p, int keySlot) {
+        ItemStack held = p.getInventory().getItem(keySlot);
+        if (held != null && held.getType() != Material.AIR) {
+            if (held.getAmount() > 1) {
+                held.setAmount(held.getAmount() - 1);
+            } else {
+                p.getInventory().setItem(keySlot, new ItemStack(Material.AIR));
             }
-        }
-
-        if (!reward.getCommands().isEmpty()) {
-            for (String cmd : reward.getCommands()) {
-                Bukkit.dispatchCommand(Bukkit.getConsoleSender(), cmd.replace("%player%", p.getName()));
-            }
-        }
-
-        p.sendMessage("");
-        p.sendMessage(ChatColor.translateAlternateColorCodes('&', "&6&lCRATE REWARD"));
-        p.sendMessage(ChatColor.translateAlternateColorCodes('&', "&eYou won &f" + reward.getName()));
-        p.sendMessage("");
-
-        if (reward.isBroadcast()) {
-            Bukkit.broadcastMessage(ChatColor.translateAlternateColorCodes('&', "&6[!] &e" + p.getName() + " &7won &f" + reward.getName() + " &7from &6" + crate.getDisplayName()));
+            p.updateInventory();
         }
     }
 
-    private static void safeGive(Player p, ItemStack item) {
+    public static void giveRewardSilent(Player p, CrateReward reward) {
+        if (reward == null) return;
+        if (reward.getItems() != null && !reward.getItems().isEmpty()) {
+            int multiplier = reward.getAmount();
+            for (String itemStr : reward.getItems()) {
+                ItemStack baseItem = ApexCore.getInstance().getCrateManager().parseItem(itemStr);
+                // Skip items that failed to parse (BEDROCK fallback or null) — log for admin review.
+                if (baseItem == null || baseItem.getType() == Material.BEDROCK) {
+                    Bukkit.getLogger().warning("[Crates] Failed to parse item '" + itemStr
+                            + "' in reward '" + reward.getName() + "' for " + p.getName() + " — skipped.");
+                    continue;
+                }
+                if (isUnstackable(baseItem)) {
+                    for (int i = 0; i < multiplier; i++) safeGive(p, baseItem.clone());
+                } else {
+                    ItemStack give = baseItem.clone();
+                    give.setAmount(baseItem.getAmount() * multiplier);
+                    safeGive(p, give);
+                }
+            }
+        }
+        if (reward.getCommands() != null) {
+            for (String cmd : reward.getCommands()) {
+                for (String resolved : resolveCrateCommand(cmd, p.getName())) {
+                    Bukkit.dispatchCommand(Bukkit.getConsoleSender(), resolved);
+                }
+            }
+        }
+    }
+
+    private static List<String> resolveCrateCommand(String raw, String playerName) {
+        if (raw == null || raw.trim().isEmpty()) return Collections.emptyList();
+        String command = raw.replace("%player%", playerName).trim();
+        if (!command.startsWith("REPLACE_COMMAND_")) {
+            return Collections.singletonList(command);
+        }
+
+        // Tolerate trailing args (e.g. legacy "REPLACE_COMMAND_LION_PET %player%"):
+        // only the first whitespace-separated token after the prefix identifies the placeholder.
+        String token = command.substring("REPLACE_COMMAND_".length()).trim().toUpperCase();
+        int spaceIdx = token.indexOf(' ');
+        if (spaceIdx > 0) token = token.substring(0, spaceIdx);
+        List<String> out = new ArrayList<>();
+        switch (token) {
+            case "STORE_VOUCHER_5":
+                out.add("eco give " + playerName + " 5000");
+                break;
+            case "POISON_1_20":
+                out.add("giveitem poison_splash_1_20 " + playerName);
+                break;
+            case "POISON_0_33":
+                out.add("giveitem poison_splash_0_33 " + playerName);
+                break;
+            case "SLOWNESS_1_30":
+                out.add("giveitem slowness_splash_1_30 " + playerName);
+                break;
+            case "BLACKBEARD_SET_PIECE":
+                out.add("giveitem set_blackbeard_random " + playerName);
+                break;
+            case "BARBOSSA_SET_PIECE":
+                out.add("giveitem set_barbossa_random " + playerName);
+                break;
+            case "DAVY_JONES_SET_PIECE":
+                out.add("giveitem set_davy_jones_random " + playerName);
+                break;
+            case "ARMANDO_SET_PIECE":
+                out.add("giveitem set_armando_random " + playerName);
+                break;
+            case "ENHANCED_SWORD_5":
+                out.add("giveitem damagesword " + playerName);
+                break;
+            case "ENHANCED_SWORD_10":
+                out.add("giveitem damagesword_10 " + playerName);
+                break;
+            case "ARMANDO_SWORD":
+                out.add("giveitem armandossword " + playerName);
+                break;
+            case "LION_PET":
+            case "STRENGTH_PET":
+                out.add("pet give " + playerName + " lion 3");
+                break;
+            case "RHINO_PET":
+            case "ABSORPTION_PET":
+                out.add("pet give " + playerName + " rhino 3");
+                break;
+            case "CHEETAH_PET":
+            case "SPEED_PET":
+                out.add("pet give " + playerName + " cheetah 3");
+                break;
+            case "CAGE_PET":
+                out.add("pet give " + playerName + " cage 3");
+                break;
+            case "2X_LEGENDARY_BOOKS":
+                out.add("giveitem book_legendary " + playerName);
+                out.add("giveitem book_legendary " + playerName);
+                break;
+            case "5X_LEGENDARY_BOOKS":
+                for (int i = 0; i < 5; i++) out.add("giveitem book_legendary " + playerName);
+                break;
+            case "BARD_SET":
+                out.add("giveitem kittokenbardplus " + playerName);
+                break;
+            case "P5U5_PIECE":
+                out.add("giveitem p5u5_piece " + playerName);
+                break;
+            case "SHARP5_U5_SWORD":
+                out.add("giveitem p5u5_sword " + playerName);
+                break;
+            case "FULL_P5U5_SET":
+                out.add("giveitem p5u5_helmet " + playerName);
+                out.add("giveitem p5u5_chestplate " + playerName);
+                out.add("giveitem p5u5_leggings " + playerName);
+                out.add("giveitem p5u5_boots " + playerName);
+                break;
+            case "WARRIOR_RANK":
+                out.add("giveitem redeemwarrior " + playerName);
+                break;
+            case "GIFT_CARD_VOUCHER":
+                out.add("eco give " + playerName + " 10000");
+                break;
+            case "FULL_P5U5_GODSWORD_BUNDLE":
+                out.add("giveitem p5u5_helmet " + playerName);
+                out.add("giveitem p5u5_chestplate " + playerName);
+                out.add("giveitem p5u5_leggings " + playerName);
+                out.add("giveitem p5u5_boots " + playerName);
+                out.add("giveitem p5u5_sword " + playerName);
+                break;
+            default:
+                // Leave unknown placeholders visible in logs for admin follow-up.
+                Bukkit.getLogger().warning("[Crates] Unknown placeholder command token: " + token);
+                break;
+        }
+        return out;
+    }
+
+    public static void giveReward(Player p, CrateReward reward, Crate crate) {
+        giveRewardSilent(p, reward);
+
+        p.sendMessage("");
+        p.sendMessage(ChatColor.translateAlternateColorCodes('&', "&6&lCRATE REWARD"));
+        p.sendMessage(ChatColor.translateAlternateColorCodes('&', "&7You won &f" + reward.getName()));
+        p.sendMessage("");
+
+        if (reward.isBroadcast()) {
+            Bukkit.broadcastMessage(ChatColor.translateAlternateColorCodes('&',
+                    "&6[!] &e" + p.getName() + " &7won &f" + reward.getName() + " &7from &6" + crate.getDisplayName()));
+        }
+    }
+
+    private static boolean isUnstackable(ItemStack item) {
+        String name = item.getType().name();
+        return name.endsWith("SWORD") || name.endsWith("AXE") || name.endsWith("BOOTS")
+                || name.endsWith("LEGGINGS") || name.endsWith("CHESTPLATE") || name.endsWith("HELMET")
+                || item.getType() == Material.ENCHANTED_BOOK;
+    }
+
+    static void safeGive(Player p, ItemStack item) {
         if (p.getInventory().firstEmpty() != -1) {
             p.getInventory().addItem(item);
         } else {

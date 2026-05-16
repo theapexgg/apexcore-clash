@@ -1,146 +1,202 @@
 package gg.theapex.core.lottery;
 
 import gg.theapex.core.ApexCore;
+import gg.theapex.core.utils.ApexTheme;
+import gg.theapex.core.utils.ChatUtil;
 import org.bukkit.Bukkit;
-import org.bukkit.ChatColor;
+import org.bukkit.Sound;
 import org.bukkit.entity.Player;
 import org.bukkit.scheduler.BukkitRunnable;
 
 import java.text.DecimalFormat;
 import java.util.*;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ThreadLocalRandom;
 
 public class LotteryManager {
 
     private final ApexCore plugin;
-    private final Map<UUID, Integer> ticketsByPlayer;
+
+    private final Map<UUID, Integer> ticketsByPlayer = new ConcurrentHashMap<>();
+    private final Map<UUID, String> playerNameCache  = new ConcurrentHashMap<>();
+    private final Map<UUID, Long>   buyCooldowns     = new ConcurrentHashMap<>();
+
     private double pot;
     private long drawAtMillis;
     private BukkitRunnable task;
-    private final Random random;
     private final DecimalFormat df = new DecimalFormat("#,###.##");
+
+    private String lastWinnerName   = "None";
+    private double lastWinnerAmount = 0.0;
+
+    // -----------------------------------------------------------------------
+    // INIT
+    // -----------------------------------------------------------------------
 
     public LotteryManager(ApexCore plugin) {
         this.plugin = plugin;
-        this.ticketsByPlayer = new HashMap<>();
-        this.random = new Random();
-        this.pot = plugin.getConfig().getDouble("lottery.starting-pot", 500);
-
-        // Schedule next draw and start main task
+        this.pot    = plugin.getConfig().getDouble("lottery.starting-pot", 500);
         scheduleNextDraw();
         startTask();
     }
 
     private void scheduleNextDraw() {
-        long minutes = plugin.getConfig().getLong("lottery.interval-minutes", 50);
-        this.drawAtMillis = System.currentTimeMillis() + (minutes * 60 * 1000L);
+        long minutes  = plugin.getConfig().getLong("lottery.interval-minutes", 144);
+        drawAtMillis  = System.currentTimeMillis() + (minutes * 60 * 1000L);
     }
 
+    // -----------------------------------------------------------------------
+    // TASK
+    // -----------------------------------------------------------------------
+
     private void startTask() {
-        if (task != null) {
-            task.cancel();
-        }
+        if (task != null) task.cancel();
 
         task = new BukkitRunnable() {
             @Override
             public void run() {
-                if (!plugin.getConfig().getBoolean("lottery.enabled", true)) {
-                    cancel();
-                    return;
-                }
+                if (!plugin.getConfig().getBoolean("lottery.enabled", true)) { cancel(); return; }
 
-                long timeLeft = drawAtMillis - System.currentTimeMillis();
-                if (timeLeft <= 0) {
-                    drawWinner();
-                    return;
-                }
+                long timeLeft   = drawAtMillis - System.currentTimeMillis();
+                if (timeLeft <= 0) { drawWinner(); return; }
 
                 long secondsLeft = timeLeft / 1000L;
 
-                // Pot broadcast every 7.5 minutes (450 seconds)
-                long intervalSeconds = 450L;
-                if ((drawAtMillis - timeLeft) / 1000L % intervalSeconds == 0 && timeLeft % 1000 < 50) {
-                    broadcastPotStatus();
-                }
-
-                // Countdown broadcasts
-                int countdownStart = plugin.getConfig().getInt("lottery.countdown-seconds", 30);
-                if (secondsLeft <= countdownStart && timeLeft % 1000 < 50) {
-                    if (secondsLeft == 30 || secondsLeft == 10 || secondsLeft <= 5) {
-                        String msg = plugin.getConfig().getString("lottery.messages.draw-in", "&eDraw in %time%s!")
-                                .replace("%time%", String.valueOf(secondsLeft));
-                        broadcast(msg);
-                    }
+                if (secondsLeft == 900 || secondsLeft == 600 || secondsLeft == 300 || secondsLeft == 60) {
+                    announcePotStatus(secondsLeft);
+                } else if (secondsLeft == 30 || secondsLeft == 10) {
+                    if (secondsLeft <= 5) playSoundGlobally(Sound.CLICK, 1f, 1f);
+                    announceCountdown(secondsLeft);
                 }
             }
         };
-        task.runTaskTimer(plugin, 0L, 20L); // Every second (20 ticks)
+        task.runTaskTimer(plugin, 0L, 20L);
     }
 
-    private void broadcastPotStatus() {
-        double ticketPrice = getTicketPrice();
-        String msg = plugin.getConfig().getString("lottery.messages.pot-status",
-                        "&6&lLOTTERY &8» &eCURRENT POT IS &a$%pot% &7• &eBuy tickets &a/lottery")
-                .replace("%pot%", df.format(pot))
-                .replace("%ticket_price%", df.format(ticketPrice));
-        Bukkit.broadcastMessage(ChatColor.translateAlternateColorCodes('&', msg));
+    // -----------------------------------------------------------------------
+    // ANNOUNCEMENTS
+    // -----------------------------------------------------------------------
+
+    /**
+     * Full pot-status announcement (15m / 10m / 5m / 1m marks).
+     * Blank lines separate blocks; no strikethrough borders.
+     */
+    private void announcePotStatus(long secondsLeft) {
+        String timeStr;
+        if (secondsLeft >= 60) {
+            long minutesLeft = secondsLeft / 60;
+            timeStr = minutesLeft + " minute" + (minutesLeft == 1 ? "" : "s");
+        } else {
+            timeStr = secondsLeft + "s";
+        }
+        int totalTickets = getTotalTickets();
+
+        ApexTheme.announce(
+                "&6&lLottery &8— &eDraw Soon",
+                "&7Draw in &f" + timeStr + " &8» &7Pot &a$" + df.format(pot),
+                "&7Entries &8» &f" + totalTickets + " &7ticket" + (totalTickets == 1 ? "" : "s")
+                        + "  &8·  &eRun /lottery to buy"
+        );
     }
 
-    // ==========================================
-    //           CORE BUY LOGIC
-    // ==========================================
+    /**
+     * Compact countdown (30s and 10s–1s). Blank lines only — no border rails.
+     */
+    private void announceCountdown(long secondsLeft) {
+        int totalTickets = getTotalTickets();
+
+        ApexTheme.announce(
+                "&6&lLottery &8— &c" + secondsLeft + "s remaining",
+                "&7Pot &a$" + df.format(pot) + " &8» &f" + totalTickets + " &7entries"
+        );
+    }
+
+    /**
+     * Winner announcement. Blank lines separate blocks; no strikethrough borders.
+     */
+    private void announceWinner(String winnerName, double prize, int winnerTickets, int totalTickets) {
+        double chancePercent = (double) winnerTickets / totalTickets * 100.0;
+
+        ApexTheme.announce(
+                "&6&lLottery &8— &aWinner",
+                "&f" + winnerName + " &7won &a$" + df.format(prize),
+                "&7Odds &f" + String.format("%.1f", chancePercent) + "% &8· &f" + winnerTickets
+                        + "&7/&f" + totalTickets + " &7tickets"
+        );
+    }
+
+    /**
+     * No entries — pot rolls over. Blank lines only — no border rails.
+     */
+    private void announceRollover() {
+        ApexTheme.announce(
+                "&6&lLottery &8— &cNo Entries",
+                "&7Pot rolls over to &a$" + df.format(pot)
+        );
+    }
+
+    // -----------------------------------------------------------------------
+    // BUY TICKETS
+    // -----------------------------------------------------------------------
 
     public void buyTickets(Player p, int requested) {
-        if (requested <= 0) return;
+        UUID uuid = p.getUniqueId();
 
-        int maxTickets = getMaxTicketsPerPlayer();
-        if (maxTickets <= 0) maxTickets = 50; // Fail-safe
+        long now = System.currentTimeMillis();
+        if (buyCooldowns.getOrDefault(uuid, 0L) > now) return;
+        buyCooldowns.put(uuid, now + 500L);
 
-        int currentTickets = getTicketsBought(p.getUniqueId());
-        int remaining = maxTickets - currentTickets;
+        int maxTickets     = getMaxTicketsPerPlayer();
+        int currentTickets = getTicketsBought(uuid);
+        int remaining      = maxTickets - currentTickets;
 
         if (remaining <= 0) {
-            p.sendMessage(ChatColor.RED + "You reached the max of " + maxTickets + " tickets.");
+            p.sendMessage(ChatUtil.color("&6&lLottery &8» &cTicket cap reached &8(&f" + maxTickets + "&8)."));
+            p.playSound(p.getLocation(), Sound.VILLAGER_NO, 1f, 1f);
             return;
         }
 
-        int toBuy = Math.min(requested, remaining);
+        int toBuy       = Math.min(requested, remaining);
         double priceEach = getTicketPrice();
         double totalCost = priceEach * toBuy;
 
         if (!plugin.getEconomyManager().has(p, totalCost)) {
-            p.sendMessage(ChatColor.RED + "Not enough money. Cost: $" + df.format(totalCost));
+            p.sendMessage(ChatUtil.color("&6&lLottery &8» &cInsufficient funds. &7Need &a$" + df.format(totalCost)
+                    + " &7for &f" + toBuy + " &7ticket" + (toBuy == 1 ? "" : "s") + "&7."));
+            p.playSound(p.getLocation(), Sound.VILLAGER_NO, 1f, 1f);
             return;
         }
 
-        // Atomic transaction
         plugin.getEconomyManager().withdraw(p, totalCost);
-        addTickets(p.getUniqueId(), toBuy);
+        playerNameCache.put(uuid, p.getName());
+        ticketsByPlayer.merge(uuid, toBuy, Integer::sum);
         pot += totalCost;
 
-        p.sendMessage(ChatColor.GREEN + "Bought " + toBuy + " ticket(s) for $" + df.format(totalCost) + ".");
-        p.sendMessage(ChatColor.YELLOW + "Pot is now $" + df.format(pot) + "!");
-
-        if (toBuy < requested) {
-            p.sendMessage(ChatColor.YELLOW + "Hit limit! Bought " + toBuy + " more.");
-        }
+        // Compact personal confirmation — no broadcast spam on buy
+        p.sendMessage(ChatUtil.color("&6&lLottery &8» &aPurchased &f" + toBuy + " &7ticket"
+                + (toBuy == 1 ? "" : "s") + " for &a$" + df.format(totalCost) + "&7."));
+        p.sendMessage(ChatUtil.color("&8» &7Your tickets &f" + getTicketsBought(uuid) + "&7/&f" + maxTickets
+                + " &8· &7Pot &a$" + df.format(pot)));
+        p.playSound(p.getLocation(), Sound.NOTE_PLING, 1f, 1.5f);
     }
+
+    // -----------------------------------------------------------------------
+    // DRAW
+    // -----------------------------------------------------------------------
 
     public void drawWinner() {
         int totalTickets = getTotalTickets();
 
         if (totalTickets <= 0) {
-            String msg = plugin.getConfig().getString("lottery.messages.rollover", "&cNo winners! Pot rolls over to $%amount%")
-                    .replace("%amount%", df.format(pot));
-            broadcast(msg);
+            announceRollover();
             scheduleNextDraw();
             startTask();
             return;
         }
 
-        // Weighted random selection (1-based indexing)
-        int winningTicket = random.nextInt(totalTickets) + 1;
-        UUID winnerUUID = null;
-        int cumulative = 0;
+        int  winningTicket = ThreadLocalRandom.current().nextInt(totalTickets) + 1;
+        UUID winnerUUID    = null;
+        int  cumulative    = 0;
 
         for (Map.Entry<UUID, Integer> entry : ticketsByPlayer.entrySet()) {
             cumulative += entry.getValue();
@@ -151,73 +207,61 @@ public class LotteryManager {
         }
 
         if (winnerUUID != null) {
-            Player winnerPlayer = Bukkit.getPlayer(winnerUUID);
-            String winnerName = (winnerPlayer != null ? winnerPlayer : Bukkit.getOfflinePlayer(winnerUUID)).getName();
+            String winnerName    = playerNameCache.getOrDefault(winnerUUID, "Unknown");
+            int    winnerTickets = ticketsByPlayer.get(winnerUUID);
 
-            int winnerTickets = ticketsByPlayer.get(winnerUUID);
-            double chancePercent = (double) winnerTickets / totalTickets * 100.0;
+            lastWinnerName   = winnerName;
+            lastWinnerAmount = pot;
 
-            String msg = plugin.getConfig().getString("lottery.messages.winner",
-                            "&6&lWINNER! &e%player% &6won &a$%amount% &7(%chance%%% chance)")
-                    .replace("%player%", winnerName)
-                    .replace("%amount%", df.format(pot))
-                    .replace("%chance%", String.format("%.1f", chancePercent));
-
-            broadcast(msg);
             plugin.getEconomyManager().deposit(Bukkit.getOfflinePlayer(winnerUUID), pot);
+            announceWinner(winnerName, pot, winnerTickets, totalTickets);
+            playSoundGlobally(Sound.LEVEL_UP, 1f, 0.8f);
+        } else {
+            // Safety fallback — should never hit
+            announceRollover();
         }
 
-        // Reset for next round
         ticketsByPlayer.clear();
+        playerNameCache.clear();
         pot = plugin.getConfig().getDouble("lottery.starting-pot", 500);
         scheduleNextDraw();
         startTask();
     }
 
-    private void broadcast(String msg) {
-        String prefix = plugin.getConfig().getString("lottery.messages.prefix", "&6&lLOTTERY&8 &8» &r");
-        Bukkit.broadcastMessage(ChatColor.translateAlternateColorCodes('&', prefix + msg));
+    // -----------------------------------------------------------------------
+    // HELPERS
+    // -----------------------------------------------------------------------
+
+    private void broadcast(String message) {
+        Bukkit.broadcastMessage(message);
     }
 
-    // ==========================================
-    //           GETTERS & HELPERS
-    // ==========================================
-
-    public int getMaxTicketsPerPlayer() {
-        return plugin.getConfig().getInt("lottery.max-tickets-per-player", 50);
+    private void playSoundGlobally(Sound sound, float volume, float pitch) {
+        for (Player p : Bukkit.getOnlinePlayers()) p.playSound(p.getLocation(), sound, volume, pitch);
     }
 
-    public int getTicketsBought(UUID uuid) {
-        return ticketsByPlayer.getOrDefault(uuid, 0);
-    }
+    // -----------------------------------------------------------------------
+    // PUBLIC API
+    // -----------------------------------------------------------------------
 
-    public double getTicketPrice() {
-        return plugin.getConfig().getDouble("lottery.ticket-price", 100.0);
-    }
+    public int    getMaxTicketsPerPlayer() { return plugin.getConfig().getInt("lottery.max-tickets-per-player", 50); }
+    public double getTicketPrice()         { return plugin.getConfig().getDouble("lottery.ticket-price", 500.0); }
+    public int    getTicketsBought(UUID u) { return ticketsByPlayer.getOrDefault(u, 0); }
+    public double getPot()                 { return pot; }
+    public int    getTotalTickets()        { return ticketsByPlayer.values().stream().mapToInt(Integer::intValue).sum(); }
+    public long   getNextDrawMillis()      { return drawAtMillis; }
+    public String getLastWinnerName()      { return lastWinnerName; }
+    public double getLastWinnerAmount()    { return lastWinnerAmount; }
+    public void   shutdown()               { if (task != null) task.cancel(); }
 
-    public void addTickets(UUID uuid, int amount) {
-        ticketsByPlayer.merge(uuid, amount, Integer::sum);
-    }
-
-    public double getPot() {
-        return pot;
-    }
-
-    public int getPlayerTickets(UUID uuid) {
-        return getTicketsBought(uuid);
-    }
-
-    public int getTotalTickets() {
-        return ticketsByPlayer.values().stream().mapToInt(Integer::intValue).sum();
-    }
-
-    public long getNextDrawMillis() {
-        return drawAtMillis;
-    }
-
-    public void shutdown() {
-        if (task != null) {
-            task.cancel();
-        }
+    /** Clears ticket state and pot after a map season reset (no economy refunds). */
+    public void resetForMapSeason() {
+        ticketsByPlayer.clear();
+        playerNameCache.clear();
+        buyCooldowns.clear();
+        pot = plugin.getConfig().getDouble("lottery.starting-pot", 500);
+        lastWinnerName = "None";
+        lastWinnerAmount = 0.0;
+        scheduleNextDraw();
     }
 }

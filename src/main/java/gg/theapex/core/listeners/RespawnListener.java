@@ -1,72 +1,87 @@
 package gg.theapex.core.listeners;
 
 import gg.theapex.core.ApexCore;
-import org.bukkit.Bukkit;
+import gg.theapex.core.events.GameEvent;
+import gg.theapex.core.managers.EventManager;
+import org.bukkit.GameMode;
 import org.bukkit.Location;
 import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
 import org.bukkit.event.player.PlayerRespawnEvent;
+import org.bukkit.potion.PotionEffect;
+import org.bukkit.scheduler.BukkitRunnable;
 
 public class RespawnListener implements Listener {
 
     private final ApexCore plugin;
+    private final EventManager eventManager;
 
     public RespawnListener(ApexCore plugin) {
         this.plugin = plugin;
+        this.eventManager = plugin.getEventManager();
     }
 
     @EventHandler(priority = EventPriority.HIGHEST)
-    public void onRespawn(PlayerRespawnEvent event) {
-        final Player player = event.getPlayer();
+    public void onRespawn(PlayerRespawnEvent e) {
+        Player player = e.getPlayer();
 
-        // ✅ CRITICAL FIX: Skip logic if player is in a Duel
-        // DuelManager handles its own respawns/spectating
-        if (plugin.getDuelManager().isInDuel(player)) {
-            return;
-        }
-
-        // ✅ CRITICAL FIX: Skip logic if player is in an active Event (TDM, etc.)
-        // EventManager/ArenaEvent handles team respawns
-        if (plugin.getEventManager().isPlayerInEvent(player)) {
-            return;
-        }
-
-        // ✅ CRITICAL FIX: Skip logic if player is Combat Tagged
-        // Prevents bypassing tag restrictions or glitches on death
-        if (plugin.getCombatManager().isTagged(player)) {
-            return;
-        }
-
-        // --- Standard Spawn Logic (Only for normal open-world deaths) ---
-
-        // 1. Force Spawn Location
-        Location spawn = plugin.getSpawnManager().getSpawnLocation();
-        if (spawn != null) {
-            event.setRespawnLocation(spawn);
-        }
-
-        // 2. Reset Status (Health, Food, Potions)
-        player.setMaximumNoDamageTicks(20);
-        player.setNoDamageTicks(20);
-        player.setHealth(player.getMaxHealth());
-        player.setFoodLevel(20);
-
-        for (org.bukkit.potion.PotionEffect effect : player.getActivePotionEffects()) {
+        // [BUG FIX] Clear fire ticks and potion effects immediately upon respawn
+        player.setFireTicks(0);
+        for (PotionEffect effect : player.getActivePotionEffects()) {
             player.removePotionEffect(effect.getType());
         }
 
-        // 3. Equip Kit (Delayed slightly to ensure inventory is ready)
-        // Only run this if we are SURE they are at spawn and not in a special mode
-        Bukkit.getScheduler().runTaskLater(plugin, () -> {
-            if (!player.isOnline()) return;
-
-            // Re-check conditions to be absolutely safe
-            if (!plugin.getDuelManager().isInDuel(player) &&
-                    !plugin.getEventManager().isPlayerInEvent(player)) {
-                plugin.getKitManager().equipPlayer(player);
+        // Double-check one tick later to fix visual fire bug in 1.8 clients, then auto-equip kit
+        new BukkitRunnable() {
+            @Override
+            public void run() {
+                if (!player.isOnline()) return;
+                player.setFireTicks(0);
+                plugin.getPlayerDataManager().applyPrestigeAttributes(player);
+                boolean skipAutoKit = eventManager.consumeSkipNextRespawnKit(player.getUniqueId());
+                // Auto-equip best available kit on respawn (not in events)
+                if (!eventManager.isPlayerInEvent(player) && !skipAutoKit) {
+                    plugin.getKitManager().autoEquipRespawnKit(player);
+                }
             }
-        }, 5L);
+        }.runTaskLater(plugin, 1L);
+
+        if (eventManager.isPlayerInEvent(player)) {
+            GameEvent ev = eventManager.getCurrentEvent();
+            if (ev != null && !ev.useSpectatorRespawnOnDeath()) {
+                // OITC-style: stay in survival, respawn inside the arena (event provides location).
+                Location inGame = ev.getInGameRespawnLocation(player);
+                if (inGame != null) {
+                    e.setRespawnLocation(inGame);
+                } else {
+                    Location spawn = plugin.getSpawnManager().getSpawnLocation();
+                    if (spawn != null) {
+                        e.setRespawnLocation(spawn);
+                    } else {
+                        e.setRespawnLocation(plugin.getServer().getWorlds().get(0).getSpawnLocation());
+                    }
+                }
+                player.setGameMode(GameMode.SURVIVAL);
+            } else {
+                // Elimination-style events (FFA/TDM/…): spectator hub until match ends.
+                e.setRespawnLocation(getSpectatorLocation());
+                player.setGameMode(GameMode.SPECTATOR);
+            }
+        } else {
+            // Normal Respawn logic
+            Location spawn = plugin.getSpawnManager().getSpawnLocation();
+            if (spawn != null) {
+                e.setRespawnLocation(spawn);
+            } else {
+                e.setRespawnLocation(plugin.getServer().getWorlds().get(0).getSpawnLocation());
+            }
+        }
+    }
+
+    private Location getSpectatorLocation() {
+        // Fallback to world spawn for now
+        return plugin.getServer().getWorlds().get(0).getSpawnLocation();
     }
 }

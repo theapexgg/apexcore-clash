@@ -27,6 +27,36 @@ public class CoinflipCommand implements CommandExecutor {
 
         Player player = (Player) sender;
 
+        if (args.length > 0 && args[0].equalsIgnoreCase("item")) {
+            if (args.length == 1) {
+                plugin.getItemCoinflipManager().openGui(player);
+                return true;
+            }
+            if (args[1].equalsIgnoreCase("create")) {
+                plugin.getItemCoinflipManager().createGame(player);
+                return true;
+            }
+            if (args[1].equalsIgnoreCase("cancel")) {
+                plugin.getItemCoinflipManager().cancelOwnGame(player);
+                return true;
+            }
+            if (args[1].equalsIgnoreCase("join")) {
+                if (args.length >= 3) {
+                    try {
+                        int id = Integer.parseInt(args[2]);
+                        plugin.getItemCoinflipManager().joinById(player, id);
+                    } catch (NumberFormatException ex) {
+                        player.sendMessage(ChatColor.RED + "Use /cf item join <id>");
+                    }
+                } else {
+                    plugin.getItemCoinflipManager().joinFirstAvailable(player);
+                }
+                return true;
+            }
+            player.sendMessage(ChatColor.YELLOW + "Item CF: /cf item, /cf item create, /cf item join [id], /cf item cancel");
+            return true;
+        }
+
         if (args.length == 0) {
             // OPEN GUI
             new CoinflipGUI(plugin).open(player);
@@ -42,6 +72,10 @@ public class CoinflipCommand implements CommandExecutor {
         // CREATE GAME
         try {
             double amount = Double.parseDouble(args[0]);
+            if (!Double.isFinite(amount)) {
+                player.sendMessage(ChatColor.RED + "Invalid amount.");
+                return true;
+            }
             if (amount < 100 || amount > 1000000) {
                 player.sendMessage(ChatColor.RED + "Amount must be between $100 - $1,000,000!");
                 return true;

@@ -23,8 +23,7 @@ public class LotteryCommand implements CommandExecutor {
         }
 
         Player p = (Player) sender;
-        // Open the GUI [web:27][web:48]
-        p.openInventory(new LotteryGUI(plugin.getLotteryManager(), p).getInventory());
+        new LotteryGUI(plugin.getLotteryManager(), p).open(p);
         return true;
     }
 }

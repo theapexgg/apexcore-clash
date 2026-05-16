@@ -3,16 +3,21 @@ package gg.theapex.core.listeners;
 import gg.theapex.core.ApexCore;
 import gg.theapex.core.auction.AuctionItem;
 import gg.theapex.core.gui.AuctionGUI;
-import gg.theapex.core.managers.AuctionManager;
+import gg.theapex.core.utils.ChatUtil;
 import org.bukkit.ChatColor;
 import org.bukkit.Material;
 import org.bukkit.Sound;
 import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
+import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
+import org.bukkit.event.inventory.ClickType;
 import org.bukkit.event.inventory.InventoryClickEvent;
+import org.bukkit.event.inventory.InventoryDragEvent;
 import org.bukkit.inventory.ItemStack;
 
+import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 
 public class AuctionListener implements Listener {
@@ -23,122 +28,126 @@ public class AuctionListener implements Listener {
         this.plugin = plugin;
     }
 
-    @EventHandler
-    public void onMenuClick(InventoryClickEvent e) {
+    // High priority to override other plugins interfering
+    @EventHandler(priority = EventPriority.HIGH)
+    public void onDrag(InventoryDragEvent e) {
+        String title = ChatColor.stripColor(e.getView().getTitle());
+        if (title.contains("Auctions - Page") || title.contains("Collection Bin")) {
+            e.setCancelled(true); // Stop all dragging
+        }
+    }
+
+    @EventHandler(priority = EventPriority.HIGH)
+    public void onClick(InventoryClickEvent e) {
         if (!(e.getWhoClicked() instanceof Player)) return;
-
-        String rawTitle = e.getView().getTitle();
-        if (rawTitle == null) return;
-        String cleanTitle = ChatColor.stripColor(rawTitle);
-
-        if (!cleanTitle.startsWith("Auctions - Page")) return;
-
-        e.setCancelled(true);
         Player p = (Player) e.getWhoClicked();
-        ItemStack current = e.getCurrentItem();
 
-        if (current == null || current.getType() == Material.AIR) return;
+        // Strip colors to ensure clean matching
+        String title = ChatColor.stripColor(e.getView().getTitle());
 
-        int page = 1;
-        try {
-            page = Integer.parseInt(cleanTitle.split("Page ")[1].trim());
-        } catch (Exception ignored) {}
+        // --- MATCH EITHER MAIN GUI OR BIN ---
+        if (title.contains("Auctions - Page") || title.contains("Collection Bin")) {
 
-        // --- Navigation ---
-        if (current.getType() == Material.PAPER) {
-            if (current.hasItemMeta()) {
-                String name = current.getItemMeta().getDisplayName();
-                if (name.contains("Next")) {
-                    playSound(p, Sound.CLICK);
-                    AuctionGUI.open(p, page + 1);
-                } else if (name.contains("Previous")) {
-                    playSound(p, Sound.CLICK);
-                    AuctionGUI.open(p, page - 1);
+            // 1. SECURITY: CANCEL EVERYTHING IMMEDIATELY
+            e.setCancelled(true);
+
+            // 2. Prevent Hotbar Swapping (Number keys)
+            if (e.getClick() == ClickType.NUMBER_KEY || e.getClick() == ClickType.UNKNOWN) {
+                return;
+            }
+
+            // 3. Prevent clicking outside or null items
+            if (e.getClickedInventory() == null) return;
+            // Only allow logic if clicking the Top Inventory (The GUI), not player inventory
+            if (!e.getClickedInventory().equals(e.getView().getTopInventory())) return;
+
+            ItemStack clicked = e.getCurrentItem();
+            if (clicked == null || clicked.getType() == Material.AIR || clicked.getType() == Material.STAINED_GLASS_PANE) return;
+
+            // --- LOGIC FOR COLLECTION BIN ---
+            if (title.contains("Collection Bin")) {
+                // Claim Logic
+                if (plugin.getAuctionManager().claimItem(p, clicked)) {
+                    p.playSound(p.getLocation(), Sound.ORB_PICKUP, 1f, 1f);
+
+                    // Refresh view
+                    List<ItemStack> items = plugin.getAuctionManager().getCollectionBin(p.getUniqueId());
+                    e.getInventory().clear();
+                    for (ItemStack item : items) {
+                        if (e.getInventory().firstEmpty() != -1) e.getInventory().addItem(item);
+                    }
+                }
+                return;
+            }
+
+            // --- LOGIC FOR MAIN AUCTION PAGE ---
+            int slot = e.getSlot();
+            int page = getPageFromTitle(title);
+
+            // Navigation: Previous Page
+            if (slot == 45 && clicked.getType() == Material.PAPER) {
+                AuctionGUI.open(p, page - 1);
+                p.playSound(p.getLocation(), Sound.CLICK, 1f, 1f);
+                return;
+            }
+
+            // Navigation: Next Page
+            if (slot == 53 && clicked.getType() == Material.PAPER) {
+                AuctionGUI.open(p, page + 1);
+                p.playSound(p.getLocation(), Sound.CLICK, 1f, 1f);
+                return;
+            }
+
+            // Button: Collection Bin
+            if (slot == 52 && clicked.getType() == Material.CHEST) {
+                p.closeInventory();
+                p.performCommand("ah bin"); // Trigger the command logic for bin
+                p.playSound(p.getLocation(), Sound.CLICK, 1f, 1f);
+                return;
+            }
+
+            // Button: Refresh (Skull or middle button)
+            if (slot == 49) {
+                AuctionGUI.open(p, page);
+                p.playSound(p.getLocation(), Sound.CLICK, 1f, 1f);
+                return;
+            }
+
+            // Item Interaction (Slots 0-44)
+            if (slot < 45) {
+                List<AuctionItem> allItems = new ArrayList<>(plugin.getAuctionManager().getActiveAuctions());
+                Collections.reverse(allItems); // Sync sort with GUI
+
+                int startIndex = (page - 1) * 45;
+                int itemIndex = startIndex + slot;
+
+                if (itemIndex < allItems.size()) {
+                    AuctionItem target = allItems.get(itemIndex);
+
+                    // Seller Cancel Logic
+                    if (target.getSeller().equals(p.getUniqueId())) {
+                        plugin.getAuctionManager().expireAuction(target);
+                        p.sendMessage(ChatUtil.color("&aAuction cancelled. Item moved to &f/ah bin"));
+                        p.playSound(p.getLocation(), Sound.NOTE_PLING, 1f, 2f);
+                        AuctionGUI.open(p, page);
+                    }
+                    // Buyer Purchase Logic
+                    else {
+                        plugin.getAuctionManager().purchase(p, target);
+                        // Sound and msg handled in manager
+                        AuctionGUI.open(p, page);
+                    }
                 }
             }
-            return;
-        }
-
-        // --- Collection Bin ---
-        if (current.getType() == Material.CHEST && current.hasItemMeta() &&
-                current.getItemMeta().getDisplayName().contains("Collection Bin")) {
-            playSound(p, Sound.CHEST_OPEN);
-            p.closeInventory();
-            p.performCommand("ah bin");
-            return;
-        }
-
-        // --- Buying / Cancelling ---
-        // Optimization: Don't create new objects in loop
-        List<AuctionItem> allItems = plugin.getAuctionManager().getActiveAuctions();
-        AuctionItem target = null;
-
-        for (AuctionItem auction : allItems) {
-            if (matches(auction, current)) {
-                target = auction;
-                break;
-            }
-        }
-
-        if (target != null) {
-            if (target.getSeller().equals(p.getUniqueId())) {
-                plugin.getAuctionManager().cancelAuction(p, target);
-                playSound(p, Sound.NOTE_PLING);
-                p.closeInventory();
-                AuctionGUI.open(p, page); // Refresh
-            } else {
-                plugin.getAuctionManager().buyItem(p, target);
-                p.closeInventory();
-            }
         }
     }
 
-    @EventHandler
-    public void onBinClick(InventoryClickEvent e) {
-        if (!(e.getWhoClicked() instanceof Player)) return;
-        if (!e.getView().getTitle().equals("Collection Bin")) return;
-
-        e.setCancelled(true);
-        ItemStack clicked = e.getCurrentItem();
-        if (clicked == null || clicked.getType() == Material.AIR) return;
-
-        Player p = (Player) e.getWhoClicked();
-
-        boolean success = plugin.getAuctionManager().claimItem(p, clicked);
-        if (success) {
-            playSound(p, Sound.NOTE_PLING);
-            p.closeInventory();
-            if (!plugin.getAuctionManager().getCollectionItems(p.getUniqueId()).isEmpty()) {
-                p.performCommand("ah bin");
-            }
-        } else {
-            playSound(p, Sound.VILLAGER_NO);
-            p.closeInventory();
+    private int getPageFromTitle(String title) {
+        try {
+            // Title is already stripped of color: "Auctions - Page 1"
+            return Integer.parseInt(title.replace("Auctions - Page ", ""));
+        } catch (Exception e) {
+            return 1;
         }
-    }
-
-    // Optimization: Use the static formatter from Manager
-    private boolean matches(AuctionItem auction, ItemStack clicked) {
-        if (auction.getItem().getType() != clicked.getType()) return false;
-        if (!clicked.hasItemMeta() || !clicked.getItemMeta().hasLore()) return false;
-
-        List<String> lore = clicked.getItemMeta().getLore();
-        boolean sellerMatch = false;
-        boolean priceMatch = false;
-
-        // Fast format without new DecimalFormat creation
-        String targetPrice = AuctionManager.formatCurrency(auction.getPrice());
-
-        for (String line : lore) {
-            String cleanLine = ChatColor.stripColor(line);
-            if (!sellerMatch && cleanLine.contains("Seller: " + auction.getSellerName())) sellerMatch = true;
-            if (!priceMatch && cleanLine.contains("Price: $" + targetPrice)) priceMatch = true;
-            if (sellerMatch && priceMatch) return true;
-        }
-        return false;
-    }
-
-    private void playSound(Player p, Sound sound) {
-        p.playSound(p.getLocation(), sound, 1f, 1f);
     }
 }

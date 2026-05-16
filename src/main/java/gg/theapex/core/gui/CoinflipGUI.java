@@ -2,7 +2,6 @@ package gg.theapex.core.gui;
 
 import gg.theapex.core.ApexCore;
 import gg.theapex.core.data.CoinflipGame;
-import gg.theapex.core.data.PlayerData;
 import gg.theapex.core.managers.CoinflipManager;
 import org.bukkit.Bukkit;
 import org.bukkit.ChatColor;
@@ -11,6 +10,7 @@ import org.bukkit.Sound;
 import org.bukkit.entity.Player;
 import org.bukkit.event.Listener;
 import org.bukkit.inventory.Inventory;
+import org.bukkit.inventory.InventoryHolder;
 import org.bukkit.inventory.ItemFlag;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.meta.ItemMeta;
@@ -21,14 +21,14 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 
-public class CoinflipGUI implements Listener {
+public class CoinflipGUI implements Listener, InventoryHolder {
 
     public static final String TITLE = ChatColor.DARK_GRAY + "High Stakes Coinflip";
     private final ApexCore plugin;
     private final CoinflipManager manager;
     private final DecimalFormat df = new DecimalFormat("#,##0");
+    private Inventory inventory;
 
-    // Inner slots for games
     private final int[] innerSlots = {
             10, 11, 12, 13, 14, 15, 16,
             19, 20, 21, 22, 23, 24, 25,
@@ -42,12 +42,50 @@ public class CoinflipGUI implements Listener {
     }
 
     public void open(Player player) {
-        Inventory inv = Bukkit.createInventory(null, 54, TITLE);
+        this.inventory = Bukkit.createInventory(this, 54, TITLE);
+        fillBackground(inventory);
 
-        // 1. Premium Background
-        fillBackground(inv);
+        double totalPot = manager.getActiveGames().stream().mapToDouble(CoinflipGame::getAmount).sum();
+        inventory.setItem(4, createItem(Material.BOOK, "&e&lHow to Play",
+                "&8&m------------------",
+                " &f1. Type &6/cf <amount> <heads|tails> &fto host.",
+                " &f2. Click a head to challenge.",
+                " &f3. Winner takes all!",
+                "",
+                " &fItem mode: &6/cf item",
+                "",
+                " &7Current Active Pot: &a$" + df.format(totalPot),
+                "&8&m------------------"
+        ));
 
-        // 2. Info Book (Slot 4)
+        inventory.setItem(48, createItem(Material.NETHER_STAR, "&a&lREFRESH", "&7Click to update list."));
+        inventory.setItem(49, createItem(Material.BARRIER, "&c&lCLOSE", "&7Click to exit."));
+
+        List<CoinflipGame> games = new ArrayList<>(manager.getActiveGames());
+        games.sort((g1, g2) -> Double.compare(g2.getAmount(), g1.getAmount()));
+
+        int slotIndex = 0;
+        for (CoinflipGame game : games) {
+            if (slotIndex >= innerSlots.length) break;
+            inventory.setItem(innerSlots[slotIndex], createGameIcon(game, player));
+            slotIndex++;
+        }
+
+        player.openInventory(inventory);
+        player.playSound(player.getLocation(), Sound.CHEST_OPEN, 1f, 1f);
+    }
+
+    @Override
+    public Inventory getInventory() {
+        return this.inventory;
+    }
+
+    public void updateContents(Inventory inv, Player viewer) {
+        // Clear old skulls safely
+        for (int slot : innerSlots) {
+            inv.setItem(slot, new ItemStack(Material.AIR));
+        }
+
         double totalPot = manager.getActiveGames().stream().mapToDouble(CoinflipGame::getAmount).sum();
         inv.setItem(4, createItem(Material.BOOK, "&e&lHow to Play",
                 "&8&m------------------",
@@ -55,28 +93,23 @@ public class CoinflipGUI implements Listener {
                 " &f2. Click a head to challenge.",
                 " &f3. Winner takes all!",
                 "",
+                " &fItem mode: &6/cf item",
+                "",
                 " &7Current Active Pot: &a$" + df.format(totalPot),
                 "&8&m------------------"
         ));
 
-        // 3. Controls (Bottom Row)
-        inv.setItem(48, createItem(Material.NETHER_STAR, "&a&lREFRESH", "&7Click to update list."));
-        inv.setItem(49, createItem(Material.BARRIER, "&c&lCLOSE", "&7Click to exit."));
-        // inv.setItem(50, createStatsItem(player));
-
-        // 4. Populate Games
-        List<CoinflipGame> games = manager.getActiveGames();
+        List<CoinflipGame> games = new ArrayList<>(manager.getActiveGames());
         games.sort((g1, g2) -> Double.compare(g2.getAmount(), g1.getAmount()));
 
         int slotIndex = 0;
         for (CoinflipGame game : games) {
             if (slotIndex >= innerSlots.length) break;
-            inv.setItem(innerSlots[slotIndex], createGameIcon(game, player));
+            inv.setItem(innerSlots[slotIndex], createGameIcon(game, viewer));
             slotIndex++;
         }
 
-        player.openInventory(inv);
-        player.playSound(player.getLocation(), Sound.CHEST_OPEN, 1f, 1f);
+        viewer.updateInventory(); // Forces the Spigot 1.8 client packet to align without dropping cursor
     }
 
     private ItemStack createGameIcon(CoinflipGame game, Player viewer) {
@@ -106,32 +139,6 @@ public class CoinflipGUI implements Listener {
         return item;
     }
 
-   /* private ItemStack createStatsItem(Player p) {
-        ItemStack item = new ItemStack(Material.SKULL_ITEM, 1, (short) 3);
-        SkullMeta meta = (SkullMeta) item.getItemMeta();
-        meta.setOwner(p.getName());
-        meta.setDisplayName(ChatColor.translateAlternateColorCodes('&', "&6&lYOUR STATS"));
-
-        PlayerData data = plugin.getPlayerDataManager().getData(p.getUniqueId());
-        int wins = data != null ? data.getCfWins() : 0;
-        int losses = data != null ? data.getCfLosses() : 0;
-        double profit = data != null ? data.getCfProfit() : 0;
-
-        String profitColor = (profit >= 0) ? "&a+$" : "&c-$";
-
-        List<String> lore = new ArrayList<>();
-        lore.add("&8&m------------------");
-        lore.add(" &fWins &8» &a" + wins);
-        lore.add(" &fLosses &8» &c" + losses);
-        lore.add(" &fNet Profit &8» " + profitColor + df.format(Math.abs(profit)));
-        lore.add("&8&m------------------");
-
-        meta.setLore(colorList(lore));
-        item.setItemMeta(meta);
-        return item;
-    }*/
-
-    // --- VISUAL HELPERS ---
     private void fillBackground(Inventory inv) {
         ItemStack gray = createGlass(7);
         ItemStack black = createGlass(15);

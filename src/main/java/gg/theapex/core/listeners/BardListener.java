@@ -2,10 +2,15 @@ package gg.theapex.core.listeners;
 
 import gg.theapex.core.ApexCore;
 import org.bukkit.Material;
+import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
+import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
 import org.bukkit.event.block.Action;
+import org.bukkit.event.inventory.InventoryClickEvent;
+import org.bukkit.event.inventory.InventoryType;
 import org.bukkit.event.player.PlayerInteractEvent;
+import org.bukkit.event.player.PlayerQuitEvent;
 import org.bukkit.inventory.ItemStack;
 
 public class BardListener implements Listener {
@@ -14,6 +19,33 @@ public class BardListener implements Listener {
 
     public BardListener(ApexCore plugin) {
         this.plugin = plugin;
+    }
+
+    /**
+     * PERFORMANCE FIX: Invalidate Bard cache when armor changes
+     */
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
+    public void onInventoryClick(InventoryClickEvent e) {
+        if (!(e.getWhoClicked() instanceof Player)) return;
+        Player p = (Player) e.getWhoClicked();
+
+        // Check if armor slot was modified
+        if (e.getSlotType() == InventoryType.SlotType.ARMOR || isArmorSlot(e.getSlot())) {
+            plugin.getBardManager().invalidateCache(p.getUniqueId());
+        }
+    }
+
+    @EventHandler
+    public void onPlayerQuit(PlayerQuitEvent e) {
+        // Cleanup cache on quit
+        plugin.getBardManager().invalidateCache(e.getPlayer().getUniqueId());
+    }
+
+    /**
+     * Check if slot is an armor slot in player inventory (5-8)
+     */
+    private boolean isArmorSlot(int slot) {
+        return slot >= 5 && slot <= 8;
     }
 
     @EventHandler

@@ -1,6 +1,7 @@
 package gg.theapex.core.commands;
 
 import gg.theapex.core.ApexCore;
+import gg.theapex.core.gui.FilterGUI;
 import gg.theapex.core.managers.FilterManager;
 import org.bukkit.ChatColor;
 import org.bukkit.command.Command;
@@ -28,11 +29,20 @@ public class FilterCommand implements CommandExecutor {
         FilterManager filter = plugin.getFilterManager();
 
         if (args.length == 0) {
-            filter.toggleFilter(player);
+            // Open the GUI
+            plugin.getFilterGUI().open(player);
             return true;
         }
 
         switch (args[0].toLowerCase()) {
+            case "gui":
+                plugin.getFilterGUI().open(player);
+                break;
+
+            case "toggle":
+                filter.toggleFilter(player);
+                break;
+
             case "list":
                 filter.listFilter(player);
                 break;
@@ -60,7 +70,7 @@ public class FilterCommand implements CommandExecutor {
                 break;
 
             default:
-                player.sendMessage("§c/filter [toggle|list|add|remove|guide]");
+                player.sendMessage("§c/filter [gui|toggle|list|add|remove|guide]");
         }
         return true;
     }

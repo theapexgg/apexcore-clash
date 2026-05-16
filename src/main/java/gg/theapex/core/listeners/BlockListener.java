@@ -2,59 +2,142 @@ package gg.theapex.core.listeners;
 
 import gg.theapex.core.ApexCore;
 import gg.theapex.core.crates.Crate;
-import gg.theapex.core.gui.CrateOpenGUI;
-import gg.theapex.core.gui.CratePreviewGUI;
+import gg.theapex.core.managers.CrateManager;
+
 import org.bukkit.ChatColor;
 import org.bukkit.Material;
 import org.bukkit.block.Block;
 import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
+import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
 import org.bukkit.event.block.Action;
+import org.bukkit.event.block.BlockBreakEvent;
+import org.bukkit.event.block.BlockDamageEvent;
+import org.bukkit.event.block.BlockPlaceEvent;
+import org.bukkit.event.entity.EntityExplodeEvent;
 import org.bukkit.event.player.PlayerInteractEvent;
+import org.bukkit.event.player.PlayerQuitEvent;
 import org.bukkit.inventory.ItemStack;
 
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.Map;
+import java.util.Set;
+import java.util.UUID;
+
 public class BlockListener implements Listener {
+
+    private final Map<UUID, Long> cooldownMap    = new HashMap<>();
+    private final Set<UUID> processedThisTick    = new HashSet<>();
+
     private final ApexCore plugin;
 
     public BlockListener(ApexCore plugin) {
         this.plugin = plugin;
     }
 
-    @EventHandler
+    @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
+    public void onBlockDamage(BlockDamageEvent event) {
+        if (plugin.getCrateManager().getCrateAt(event.getBlock().getLocation()) != null)
+            event.setCancelled(true);
+    }
+
+    @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
+    public void onBlockBreak(BlockBreakEvent event) {
+        if (plugin.getCrateManager().getCrateAt(event.getBlock().getLocation()) != null) {
+            event.setCancelled(true);
+            event.getPlayer().sendMessage(ChatColor.RED + "You cannot break a Crate! Use /crate remove instead.");
+        }
+    }
+
+    @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
+    public void onEntityExplode(EntityExplodeEvent event) {
+        event.blockList().removeIf(b -> plugin.getCrateManager().getCrateAt(b.getLocation()) != null);
+    }
+
+    @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
+    public void onBlockPlace(BlockPlaceEvent event) {
+        ItemStack item = event.getItemInHand();
+        if (item != null
+                && item.getType() == Material.TRIPWIRE_HOOK
+                && item.hasItemMeta()
+                && item.getItemMeta().hasDisplayName()
+                && plugin.getCrateManager().getCrateByKey(item) != null) {
+            event.setCancelled(true);
+            event.getPlayer().sendMessage(ChatColor.RED + "You cannot place a Crate Key!");
+        }
+    }
+
+    @EventHandler(priority = EventPriority.HIGHEST)
     public void onBlockInteract(PlayerInteractEvent event) {
-        if (!event.hasBlock() || event.getClickedBlock() == null) return;
+        if (event.getAction() != Action.RIGHT_CLICK_BLOCK
+                && event.getAction() != Action.LEFT_CLICK_BLOCK) return;
 
-        Player p = event.getPlayer();
         Block block = event.getClickedBlock();
-        Action action = event.getAction();
+        if (block == null) return;
 
-        // 1. Check if the block is a crate
-        Crate crate = plugin.getCrateManager().getCrateAt(block.getLocation());
-        if (crate == null) return;
-
-        event.setCancelled(true);
-
-        // 2. Left Click = Preview
-        if (action == Action.LEFT_CLICK_BLOCK) {
-            CratePreviewGUI.open(p, crate);
+        CrateManager crateManager = plugin.getCrateManager();
+        Crate crate = crateManager.getCrateAt(block.getLocation());
+        if (crate == null) {
+            if (event.getAction() == Action.RIGHT_CLICK_BLOCK
+                    && crateManager.getCrateByKey(event.getPlayer().getItemInHand()) != null) {
+                event.setCancelled(true);
+                event.getPlayer().sendMessage(ChatColor.RED + "Use crate keys on their matching crate block.");
+            }
             return;
         }
 
-        // 3. Right Click = Open
-        if (action == Action.RIGHT_CLICK_BLOCK) {
+        // Always cancel interaction with crate blocks
+        event.setCancelled(true);
 
-            // FIX: Get the item actually in the hand
-            ItemStack itemInHand = p.getItemInHand();
+        Player player = event.getPlayer();
+        UUID uuid = player.getUniqueId();
 
-            // Check if hand is empty or not the correct key
-            if (!plugin.getCrateManager().isKey(itemInHand, crate)) {
-                p.sendMessage(ChatColor.RED + "You must hold a " + crate.getDisplayName() + " Key to open this!");
+        // ── FIX 1: 1.8 double-fire deduplication ─────────────────────────────
+        // 1.8 fires PlayerInteractEvent twice per click on certain block types.
+        // Block the second event for 2 ticks (not 1 — lag can delay the second fire).
+        if (processedThisTick.contains(uuid)) return;
+        processedThisTick.add(uuid);
+        org.bukkit.Bukkit.getScheduler().runTaskLater(plugin, () -> processedThisTick.remove(uuid), 2L);
+        // ─────────────────────────────────────────────────────────────────────
+
+        // ── FIX 2: Silent early-exit if already in animation ─────────────────
+        // Prevents spam message and any edge-case double-open on lag spikes.
+        if (crateManager.isOpening(player)) return;
+        // ─────────────────────────────────────────────────────────────────────
+
+        if (isCooldown(uuid)) return;
+        setCooldown(uuid);
+
+        if (event.getAction() == Action.LEFT_CLICK_BLOCK) {
+            crateManager.preview(player, crate);
+        } else {
+            ItemStack key = player.getItemInHand();
+            if (!crateManager.isKey(key, crate)) {
+                player.sendMessage(ChatColor.RED + "You must hold a "
+                        + crate.getDisplayName() + ChatColor.RED + " Key to open this!");
                 return;
             }
-
-            // Open with the item in hand
-            CrateOpenGUI.open(p, crate, itemInHand);
+            crateManager.open(player, crate, key);
         }
+    }
+
+    @EventHandler
+    public void onQuit(PlayerQuitEvent event) {
+        UUID uuid = event.getPlayer().getUniqueId();
+        cooldownMap.remove(uuid);
+        processedThisTick.remove(uuid);
+    }
+
+    private boolean isCooldown(UUID uuid) {
+        Long expiry = cooldownMap.get(uuid);
+        if (expiry == null) return false;
+        if (System.currentTimeMillis() >= expiry) { cooldownMap.remove(uuid); return false; }
+        return true;
+    }
+
+    private void setCooldown(UUID uuid) {
+        cooldownMap.put(uuid, System.currentTimeMillis() + 500L);
     }
 }

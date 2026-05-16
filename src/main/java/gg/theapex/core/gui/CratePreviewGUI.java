@@ -38,11 +38,12 @@ public class CratePreviewGUI {
         for (int slot : borderSlots) inv.setItem(slot, border);
 
         // Populate Rewards
+        double totalWeight = crate.getTotalChance();
         int[] slots = {10,11,12,13,14,15,16, 19,20,21,22,23,24,25, 28,29,30,31,32,33,34, 37,38,39,40,41,42,43};
         int index = 0;
         for (CrateReward reward : crate.getRewards()) {
             if (index >= slots.length) break;
-            inv.setItem(slots[index],createSmartRewardDisplay(reward));
+            inv.setItem(slots[index], createSmartRewardDisplay(reward, totalWeight));
             index++;
         }
 
@@ -51,9 +52,16 @@ public class CratePreviewGUI {
     }
 
     public static ItemStack createSmartRewardDisplay(CrateReward reward) {
+        return createSmartRewardDisplay(reward, 0);
+    }
+
+    public static ItemStack createSmartRewardDisplay(CrateReward reward, double totalWeight) {
         ItemStack item;
 
-        if (reward.getDisplayMaterial() != null) {
+        if (reward.getPreviewItem() != null) {
+            // Rich override — e.g. a real pet skull set by CrateManager
+            item = reward.getPreviewItem().clone();
+        } else if (reward.getDisplayMaterial() != null) {
             // FIXED: Simple Material → no parseItem needed
             item = new ItemStack(reward.getDisplayMaterial());
         } else if (!reward.getItems().isEmpty()) {
@@ -100,7 +108,14 @@ public class CratePreviewGUI {
             if (reward.getItems().isEmpty()) lore.add(color("&7Spin to win this reward!"));
             lore.add("");
             // FIXED: Force NON-ITALIC lore lines with &r reset
-            lore.add(color("&r&7Chance: " + getRarityColor(reward.getChance()) + df.format(reward.getChance()) + "%"));
+            // Show effective probability when total weight != ~100 so players see true odds
+            if (totalWeight > 0 && Math.abs(totalWeight - 100.0) > 1.0) {
+                double effectivePct = (reward.getChance() / totalWeight) * 100.0;
+                lore.add(color("&r&7Chance: " + getRarityColor(effectivePct) + df.format(effectivePct) + "%"));
+                lore.add(color("&r&8(weight &7" + df.format(reward.getChance()) + " &8/ " + df.format(totalWeight) + "&8)"));
+            } else {
+                lore.add(color("&r&7Chance: " + getRarityColor(reward.getChance()) + df.format(reward.getChance()) + "%"));
+            }
             lore.add(color("&r&7Rarity: " + getRarityName(reward.getChance())));
             meta.setLore(lore);
             item.setItemMeta(meta);

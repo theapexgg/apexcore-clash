@@ -1,7 +1,6 @@
 package gg.theapex.core.commands;
 
 import gg.theapex.core.ApexCore;
-import gg.theapex.core.menus.ApexPassMenu;
 import org.bukkit.Bukkit;
 import org.bukkit.ChatColor;
 import org.bukkit.command.Command;
@@ -22,9 +21,19 @@ public class ApexPassCommand implements CommandExecutor {
         if (!(sender instanceof Player)) return true;
         Player p = (Player) sender;
 
-        // Open GUI by default
         if (args.length == 0 || args[0].equalsIgnoreCase("gui")) {
-            new ApexPassMenu(plugin).open(p);
+            plugin.getApexPassMenu().open(p);
+            return true;
+        }
+
+        // --- ADMIN: RELOAD YAML CONFIG ---
+        if (args.length > 0 && args[0].equalsIgnoreCase("reload")) {
+            if (!p.hasPermission("apex.admin")) {
+                p.sendMessage(ChatColor.RED + "No permission.");
+                return true;
+            }
+            plugin.getApexPassManager().loadRewardsConfig();
+            p.sendMessage(ChatColor.GREEN + "Successfully reloaded season1_rewards.yml!");
             return true;
         }
 
@@ -58,7 +67,7 @@ public class ApexPassCommand implements CommandExecutor {
             return true;
         }
 
-        // --- FALLBACK INFO (FIXED) ---
+        // --- FALLBACK INFO ---
         int level = plugin.getPlayerDataManager().getApexLevel(p.getUniqueId());
         boolean hasPlus = plugin.getPlayerDataManager().hasApexPlus(p.getUniqueId());
 
@@ -70,6 +79,9 @@ public class ApexPassCommand implements CommandExecutor {
         p.sendMessage("");
         p.sendMessage(ChatColor.YELLOW + " /pass " + ChatColor.GRAY + "- Open Pass Menu");
         p.sendMessage(ChatColor.YELLOW + " /pass claim " + ChatColor.GRAY + "- Quick Claim All");
+        if (p.hasPermission("apex.admin")) {
+            p.sendMessage(ChatColor.RED + " /pass reload " + ChatColor.GRAY + "- Reload config");
+        }
         p.sendMessage(color("&8&m----------------------------"));
 
         return true;

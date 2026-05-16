@@ -1,7 +1,10 @@
 package gg.theapex.core.managers;
 
 import gg.theapex.core.ApexCore;
+import gg.theapex.core.events.GameEvent;
 import gg.theapex.core.events.KothEvent;
+import gg.theapex.core.utils.ChatUtil;
+import gg.theapex.core.utils.KothRegionUtil;
 import org.bukkit.*;
 import org.bukkit.configuration.ConfigurationSection;
 import org.bukkit.entity.Player;
@@ -20,35 +23,126 @@ public class KothManager {
 
     private final ApexCore plugin;
     private final List<KothSchedule> schedules = new ArrayList<>();
+
     private KothEvent activeKoth = null;
+    private BukkitTask kothTask = null;
     private BukkitTask schedulerTask;
 
-    // Configurable Settings
     private String kothRegion = "koth1_cap";
-    private int captureTime = 300; // seconds
+    private String conquestRegion = "conquest_cap";
+    /** If null/empty after load, fall back to {@link KothEvent#buildDisplayName(String)}. */
+    private String kothDisplayNameOverride = "Snow KoTH";
+    private int captureTime = 300;
 
-    // SPAWN LOCATIONS (Hardcoded per request)
-    // 792, 33, 2177 | 613, 33, 2357 | 434, 33, 2176 | 613, 33, 1997
     private final List<Location> spawnPoints = new ArrayList<>();
-
-
     private final Map<UUID, BukkitTask> pendingTeleports = new HashMap<>();
 
     public KothManager(ApexCore plugin) {
         this.plugin = plugin;
         loadConfig();
-        initSpawns();
+        loadSpawnPoints();
         startScheduler();
     }
 
-    private void initSpawns() {
+    // -----------------------------------------------------------------------
+    // Spawn points — load from config, fall back to hardcoded defaults
+    // -----------------------------------------------------------------------
+
+    private void loadSpawnPoints() {
+        spawnPoints.clear();
+        List<String> saved = plugin.getConfig().getStringList("koth.spawn-points");
+        if (!saved.isEmpty()) {
+            for (String entry : saved) {
+                Location loc = parseLocationString(entry);
+                if (loc != null) spawnPoints.add(loc);
+            }
+            return;
+        }
+        // Default hardcoded spawn points (used until admin configures via /koth setspawn)
         World w = Bukkit.getWorld("world");
         if (w != null) {
-            spawnPoints.add(new Location(w, 792.5, 33, 2177.5, 90,  0));
+            spawnPoints.add(new Location(w, 792.5, 33, 2177.5, 90, 0));
             spawnPoints.add(new Location(w, 613.5, 33, 2357.5, -180, 0));
             spawnPoints.add(new Location(w, 434.5, 33, 2176.5, -94, 0));
             spawnPoints.add(new Location(w, 613.5, 33, 1997.5, -180, 0));
         }
+    }
+
+    public void addSpawnPoint(Location loc) {
+        spawnPoints.add(loc.clone());
+        saveSpawnPoints();
+    }
+
+    public void clearSpawnPoints() {
+        spawnPoints.clear();
+        plugin.getConfig().set("koth.spawn-points", new ArrayList<>());
+        plugin.saveConfig();
+    }
+
+    /** 1-based index, same as {@code /koth setspawn list}. */
+    public void removeSpawnPoint(int oneBasedIndex) {
+        int i = oneBasedIndex - 1;
+        if (i < 0 || i >= spawnPoints.size()) return;
+        spawnPoints.remove(i);
+        saveSpawnPoints();
+    }
+
+    /**
+     * Sets {@code koth.region} from the highest-priority WG region at the player's block.
+     * @return false if no usable region
+     */
+    public boolean setKothRegionFromFeet(Player p) {
+        String id = KothRegionUtil.highestPriorityRegionIdAt(p.getLocation());
+        if (id == null) {
+            p.sendMessage(ChatColor.RED + "No WorldGuard region here (excluding __global__). Stand inside the capture poly.");
+            return false;
+        }
+        setKothRegion(id);
+        p.sendMessage(ChatColor.GREEN + "KoTH capture zone set to " + ChatColor.WHITE + id);
+        return true;
+    }
+
+    /**
+     * Sets {@code koth.conquest-region} from WG at feet (single Conquest zone).
+     */
+    public boolean setConquestRegionFromFeet(Player p) {
+        String id = KothRegionUtil.highestPriorityRegionIdAt(p.getLocation());
+        if (id == null) {
+            p.sendMessage(ChatColor.RED + "No WorldGuard region here (excluding __global__).");
+            return false;
+        }
+        setConquestRegion(id);
+        p.sendMessage(ChatColor.DARK_PURPLE + "Conquest capture zone set to " + ChatColor.WHITE + id);
+        return true;
+    }
+
+    public List<Location> getSpawnPoints() { return spawnPoints; }
+
+    private void saveSpawnPoints() {
+        List<String> serialized = new ArrayList<>();
+        for (Location loc : spawnPoints) serialized.add(serializeLocation(loc));
+        plugin.getConfig().set("koth.spawn-points", serialized);
+        plugin.saveConfig();
+    }
+
+    private String serializeLocation(Location loc) {
+        return loc.getWorld().getName() + ":"
+                + loc.getX() + ":" + loc.getY() + ":" + loc.getZ() + ":"
+                + loc.getYaw() + ":" + loc.getPitch();
+    }
+
+    private Location parseLocationString(String s) {
+        try {
+            String[] parts = s.split(":");
+            World w = Bukkit.getWorld(parts[0]);
+            if (w == null) return null;
+            double x = Double.parseDouble(parts[1]);
+            double y = Double.parseDouble(parts[2]);
+            double z = Double.parseDouble(parts[3]);
+            float yaw   = parts.length > 4 ? Float.parseFloat(parts[4]) : 0f;
+            float pitch = parts.length > 5 ? Float.parseFloat(parts[5]) : 0f;
+            return new Location(w, x, y, z, yaw, pitch);
+        } catch (Exception ignored) { return null; }
     }
 
     public void teleportToKoth(Player player) {
@@ -57,7 +151,6 @@ public class KothManager {
             return;
         }
 
-        // 1. Cancel any existing teleport attempt to prevent stacking
         if (pendingTeleports.containsKey(player.getUniqueId())) {
             pendingTeleports.get(player.getUniqueId()).cancel();
             pendingTeleports.remove(player.getUniqueId());
@@ -65,25 +158,20 @@ public class KothManager {
 
         player.sendMessage(ChatColor.YELLOW + "Teleporting to KOTH in " + ChatColor.RED + "5 seconds" + ChatColor.YELLOW + "... Do not move!");
 
-        // 2. Snapshot location to detect movement
         final Location startLoc = player.getLocation();
         final UUID uuid = player.getUniqueId();
 
-        // 3. Schedule the timer (runs every 20 ticks = 1 second)
         BukkitTask task = new BukkitRunnable() {
             int secondsLeft = 5;
 
             @Override
             public void run() {
-                // Safety: Player logged out
                 if (!player.isOnline()) {
                     pendingTeleports.remove(uuid);
                     this.cancel();
                     return;
                 }
 
-                // Logic: Cancel if moved (Ignore head rotation, detect walking/jumping)
-                // 0.1 allows tiny jitters but catches actual movement
                 if (startLoc.distanceSquared(player.getLocation()) > 0.1) {
                     player.sendMessage(ChatColor.RED + "Teleport cancelled due to movement.");
                     player.playSound(player.getLocation(), Sound.NOTE_BASS, 1f, 0.5f);
@@ -92,143 +180,140 @@ public class KothManager {
                     return;
                 }
 
-                // Logic: Teleport on 0
                 if (secondsLeft <= 0) {
                     Location randomSpawn = spawnPoints.get(ThreadLocalRandom.current().nextInt(spawnPoints.size()));
                     player.teleport(randomSpawn);
-
                     player.playSound(player.getLocation(), Sound.ENDERMAN_TELEPORT, 1f, 1f);
                     player.sendMessage(ChatColor.GREEN + "Teleported to KOTH!");
-
                     pendingTeleports.remove(uuid);
                     this.cancel();
                     return;
                 }
-
-                // Optional: Countdown Message (Uncomment if you want chat spam)
-                // player.sendMessage(ChatColor.YELLOW + "Teleporting in " + secondsLeft + "...");
-
                 secondsLeft--;
             }
         }.runTaskTimer(plugin, 0L, 20L);
 
-        // 4. Track the task
         pendingTeleports.put(uuid, task);
     }
 
-
-    // --- API METHODS ---
-
     public boolean isRunning() {
-        return activeKoth != null && activeKoth.isActive();
+        return activeKoth != null && activeKoth.getState() == GameEvent.GameState.RUNNING;
     }
 
-    public void startEvent( int seconds) {
-        if (isRunning()) {
-            activeKoth.stop();
-        }
-        activeKoth = new KothEvent(plugin, seconds);
-        plugin.getEventManager().startEvent(activeKoth);
+    public void startEvent(KothEvent.KothType type) {
+        if (isRunning()) stopKoth();
+
+        int time = (type == KothEvent.KothType.CONQUEST) ? 35 * 60 : captureTime;
+        activeKoth = new KothEvent(plugin, time, type);
+        activeKoth.forceActiveState();
+        activeKoth.onStart();
+
+        kothTask = new BukkitRunnable() {
+            @Override
+            public void run() {
+                if (activeKoth != null && activeKoth.getState() == GameEvent.GameState.RUNNING) {
+                    activeKoth.tick();
+                } else {
+                    this.cancel();
+                }
+            }
+        }.runTaskTimer(plugin, 20L, 20L);
     }
+
 
     public void startKoth() {
-        startEvent(this.captureTime);
+        startEvent(KothEvent.KothType.STANDARD);
+    }
+
+    public void startConquest() {
+        startEvent(KothEvent.KothType.CONQUEST);
     }
 
     public void stopKoth() {
         if (activeKoth != null) {
-            activeKoth.stop();
+            activeKoth.onStop();
             activeKoth = null;
+        }
+        if (kothTask != null) {
+            kothTask.cancel();
+            kothTask = null;
         }
     }
 
+
+
+
     public void shutdown() {
-        if (schedulerTask != null) {
-            schedulerTask.cancel();
-        }
-        for (BukkitTask task : pendingTeleports.values()) {
-            task.cancel();
-        }
+        if (schedulerTask != null) schedulerTask.cancel();
+        if (kothTask != null) kothTask.cancel();
+        for (BukkitTask task : pendingTeleports.values()) task.cancel();
         pendingTeleports.clear();
     }
 
-    // --- GUI HELPERS ---
-
-    public String getActiveKoth() {
+    public KothEvent getActiveKoth() {
         if (!isRunning()) return null;
-        String name = activeKoth.getName();
-        return name.substring(0, 1).toUpperCase() + name.substring(1);
-    }
-
-    public List<String> getArenaNames() {
-        List<String> list = new ArrayList<>();
-        String name = kothRegion.substring(0, 1).toUpperCase() + kothRegion.substring(1);
-        list.add(name);
-        return list;
+        return activeKoth;
     }
 
     /**
-     * Teleports player to a random KOTH entrance.
+     * Returns a human-readable countdown to the next event of the given type.
+     * Used by GUI and PAPI expansion.
      */
-    public void teleportToKoth(Player p, String arenaName) {
-        if (spawnPoints.isEmpty()) {
-            p.performCommand("warp " + arenaName.toLowerCase());
-            return;
+    public String getNextEventFormatted(KothEvent.KothType type) {
+        if (isRunning() && activeKoth != null && activeKoth.getType() == type) {
+            return type == KothEvent.KothType.CONQUEST ? "&d&lACTIVE NOW!" : "&a&lACTIVE NOW!";
         }
 
-        Location loc = spawnPoints.get(ThreadLocalRandom.current().nextInt(spawnPoints.size()));
-        p.teleport(loc);
-        p.sendMessage("§e§lWARP §8» §7Teleported to KOTH entrance.");
-    }
+        long totalSeconds = secondsUntilNearestOccurrence(type);
+        if (totalSeconds == Long.MAX_VALUE) return "&cNone scheduled";
+        long hours   = totalSeconds / 3600;
+        long minutes = (totalSeconds % 3600) / 60;
 
-    // --- TAB LIST IMPLEMENTATION (Formatted Time) ---
-
-    public String getNextKothFormatted() {
-        if (isRunning()) return "&aActive!";
-        if (schedules.isEmpty()) return "&cNone";
-
-        LocalDateTime now = LocalDateTime.now();
-        LocalDateTime nearestKoth = null;
-
-        for (KothSchedule schedule : schedules) {
-            for (DayOfWeek day : schedule.getDays()) {
-                LocalDateTime next = calculateNextOccurrence(now, day, schedule.getTime());
-                if (nearestKoth == null || next.isBefore(nearestKoth)) {
-                    nearestKoth = next;
-                }
-            }
-        }
-
-        if (nearestKoth == null) return "&cUnknown";
-
-        Duration duration = Duration.between(now, nearestKoth);
-        long seconds = Math.max(0, duration.getSeconds());
-        long hours = seconds / 3600;
-        long minutes = (seconds % 3600) / 60;
-
-        if (hours == 0 && minutes == 0) return "<1m";
-
+        if (hours == 0 && minutes == 0) return "&e<1m";
         StringBuilder sb = new StringBuilder();
         if (hours > 0) sb.append(hours).append("h ");
         sb.append(minutes).append("m");
-
         return sb.toString();
+    }
+
+    // Keep the old one as a delegate for backwards compat
+    public String getNextKothFormatted() {
+        return getNextEventFormatted(KothEvent.KothType.STANDARD);
+    }
+
+    /**
+     * Seconds until the next scheduled start of this KoTH type, {@code 0} if one is live,
+     * or {@link Long#MAX_VALUE} if nothing is configured.
+     */
+    public long getSecondsUntilNext(KothEvent.KothType type) {
+        return secondsUntilNearestOccurrence(type);
+    }
+
+    private long secondsUntilNearestOccurrence(KothEvent.KothType type) {
+        if (isRunning() && activeKoth != null && activeKoth.getType() == type) return 0L;
+        if (schedules.isEmpty()) return Long.MAX_VALUE;
+
+        LocalDateTime now = LocalDateTime.now();
+        LocalDateTime nearest = null;
+
+        for (KothSchedule schedule : schedules) {
+            if (schedule.getType() != type) continue;
+            for (DayOfWeek day : schedule.getDays()) {
+                LocalDateTime next = calculateNextOccurrence(now, day, schedule.getTime());
+                if (nearest == null || next.isBefore(nearest)) nearest = next;
+            }
+        }
+
+        if (nearest == null) return Long.MAX_VALUE;
+        return Math.max(0L, Duration.between(now, nearest).getSeconds());
     }
 
     private LocalDateTime calculateNextOccurrence(LocalDateTime now, DayOfWeek day, LocalTime time) {
         LocalDateTime candidate = now.with(TemporalAdjusters.nextOrSame(day))
-                .withHour(time.getHour())
-                .withMinute(time.getMinute())
-                .withSecond(0)
-                .withNano(0);
-
-        if (candidate.isBefore(now)) {
-            candidate = candidate.plusWeeks(1);
-        }
+                .withHour(time.getHour()).withMinute(time.getMinute()).withSecond(0).withNano(0);
+        if (candidate.isBefore(now)) candidate = candidate.plusWeeks(1);
         return candidate;
     }
-
-    // --- CONFIG & SCHEDULER ---
 
     private void loadConfig() {
         ConfigurationSection section = plugin.getConfig().getConfigurationSection("koth");
@@ -240,40 +325,40 @@ public class KothManager {
             return;
         }
 
-        this.kothRegion = section.getString("region", "koth1_cap");
-        this.captureTime = section.getInt("capture-time", 300);
+        this.kothRegion     = section.getString("region", "koth1_cap");
+        this.conquestRegion = section.getString("conquest-region", kothRegion);
+        this.captureTime    = section.getInt("capture-time", 300);
+        String dn = section.getString("display-name", "Snow KoTH");
+        if (dn != null) dn = dn.trim();
+        this.kothDisplayNameOverride = (dn == null || dn.isEmpty()) ? null : dn;
 
         schedules.clear();
-
-        // Your YAML is a list of maps: - time: "09:00"  days: [MONDAY,...]
-        // getMapList() is the correct way to read that. [web:258][web:257]
         List<Map<?, ?>> list = section.getMapList("schedules");
         if (list == null || list.isEmpty()) return;
 
         for (Map<?, ?> map : list) {
             if (map == null) continue;
-
             Object timeObj = map.get("time");
+            Object typeObj = map.get("type");
             Object daysObj = map.get("days");
-
             if (timeObj == null || daysObj == null) continue;
 
             String timeStr = String.valueOf(timeObj).trim();
+            KothEvent.KothType parsedType = KothEvent.KothType.STANDARD;
+
+            if (typeObj != null && String.valueOf(typeObj).equalsIgnoreCase("CONQUEST")) {
+                parsedType = KothEvent.KothType.CONQUEST;
+            }
 
             List<String> dayStrs = new ArrayList<>();
             if (daysObj instanceof List) {
-                for (Object o : (List<?>) daysObj) {
-                    if (o != null) dayStrs.add(String.valueOf(o));
-                }
+                for (Object o : (List<?>) daysObj) if (o != null) dayStrs.add(String.valueOf(o));
             }
 
             if (dayStrs.isEmpty()) continue;
-
             try {
-                schedules.add(new KothSchedule(timeStr, dayStrs));
-            } catch (Exception ignored) {
-                // If someone misconfigured time format, skip entry safely
-            }
+                schedules.add(new KothSchedule(timeStr, dayStrs, parsedType));
+            } catch (Exception ignored) {}
         }
     }
 
@@ -282,56 +367,65 @@ public class KothManager {
             @Override
             public void run() {
                 if (isRunning()) return;
-
                 LocalTime now = LocalTime.now().truncatedTo(ChronoUnit.MINUTES);
                 DayOfWeek today = LocalDate.now().getDayOfWeek();
 
                 for (KothSchedule schedule : schedules) {
                     if (schedule.shouldStart(now, today)) {
-                        startKoth();
+                        startEvent(schedule.getType());
                         break;
                     }
                 }
             }
-        }.runTaskTimer(plugin, 1200L, 1200L); // checks every 60s
+        }.runTaskTimer(plugin, 1200L, 1200L);
     }
 
-    // --- GETTERS ---
-    public int getWeekdayCount() { return schedules.stream().mapToInt(KothSchedule::getWeekdayOccurrences).sum(); }
-    public int getWeekendCount() { return schedules.stream().mapToInt(KothSchedule::getWeekendOccurrences).sum(); }
-    public String getScheduleInfo() { return "§7Weekdays: §f" + getWeekdayCount() + " §7| Weekends: §f" + getWeekendCount(); }
-    public void setKothRegion(String region) { this.kothRegion = region; plugin.getConfig().set("koth.region", region); plugin.saveConfig(); }
+    public void setKothRegion(String region) {
+        this.kothRegion = region;
+        plugin.getConfig().set("koth.region", region);
+        plugin.saveConfig();
+    }
+
+    public void setConquestRegion(String region) {
+        this.conquestRegion = region;
+        plugin.getConfig().set("koth.conquest-region", region);
+        plugin.saveConfig();
+    }
+
     public List<KothSchedule> getSchedules() { return schedules; }
     public String getKothRegion() { return kothRegion; }
-    public int getCaptureTime() { return captureTime; }
+    public String getConquestRegion() { return (conquestRegion != null && !conquestRegion.isEmpty()) ? conquestRegion : kothRegion; }
+    /** Clean player-facing label for the configured KoTH region. Admin-safe (no WG IDs leaked). */
+    public String getKothDisplayName() {
+        if (kothDisplayNameOverride != null && !kothDisplayNameOverride.isEmpty()) {
+            return ChatUtil.color(kothDisplayNameOverride);
+        }
+        return KothEvent.buildDisplayName(kothRegion);
+    }
+    /** Clean player-facing label for the configured Conquest region. Admin-safe (no WG IDs leaked). */
+    public String getConquestDisplayName() { return KothEvent.buildDisplayName(getConquestRegion()); }
     public static KothManager getInstance() { return ApexCore.getInstance().getKothManager(); }
 
-    // Inner Class
+    // -----------------------------------------------------------------------
+    // KothSchedule
+    // -----------------------------------------------------------------------
     public static class KothSchedule {
         private final LocalTime time;
         private final List<DayOfWeek> days;
+        private final KothEvent.KothType type;
         private LocalTime lastStartTime = null;
 
-        public KothSchedule(String timeStr, List<String> dayStrs) {
-            // Accept "9:00" and normalize to "09:00"
+        public KothSchedule(String timeStr, List<String> dayStrs, KothEvent.KothType type) {
+            this.type = type;
             if (timeStr.split(":").length == 2 && timeStr.split(":")[0].length() == 1) timeStr = "0" + timeStr;
-
             this.time = LocalTime.parse(timeStr, DateTimeFormatter.ofPattern("HH:mm"));
-            this.days = dayStrs.stream()
-                    .map(d -> {
-                        try {
-                            return DayOfWeek.valueOf(d.toUpperCase());
-                        } catch (Exception e) {
-                            return null;
-                        }
-                    })
-                    .filter(Objects::nonNull)
-                    .collect(Collectors.toList());
+            this.days = dayStrs.stream().map(d -> {
+                try { return DayOfWeek.valueOf(d.toUpperCase()); } catch (Exception e) { return null; }
+            }).filter(Objects::nonNull).collect(Collectors.toList());
         }
 
         public boolean shouldStart(LocalTime now, DayOfWeek today) {
             if (!days.contains(today)) return false;
-
             if (now.getHour() == time.getHour() && now.getMinute() == time.getMinute()) {
                 LocalTime nowMinute = now.truncatedTo(ChronoUnit.MINUTES);
                 if (lastStartTime != null && lastStartTime.equals(nowMinute)) return false;
@@ -351,5 +445,6 @@ public class KothManager {
 
         public LocalTime getTime() { return time; }
         public List<DayOfWeek> getDays() { return days; }
+        public KothEvent.KothType getType() { return type; }
     }
 }

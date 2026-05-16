@@ -4,171 +4,724 @@ import com.sk89q.worldguard.bukkit.WGBukkit;
 import com.sk89q.worldguard.protection.managers.RegionManager;
 import com.sk89q.worldguard.protection.regions.ProtectedRegion;
 import gg.theapex.core.ApexCore;
-import gg.theapex.core.classes.Clan;
+import gg.theapex.core.data.Clan;
+import gg.theapex.core.quests.QuestType;
+import gg.theapex.core.utils.ActionBar;
+import gg.theapex.core.utils.BroadcastUtil;
+import gg.theapex.core.utils.ChatUtil;
 import org.bukkit.Bukkit;
 import org.bukkit.ChatColor;
+import org.bukkit.GameMode;
 import org.bukkit.entity.Player;
 
-import java.util.ArrayList;
-import java.util.List;
+import java.util.*;
+import java.util.concurrent.ThreadLocalRandom;
 
 public class KothEvent extends GameEvent {
 
-    private final ApexCore plugin;
     private final String regionName;
     private final int maxTime;
+    private final KothType type;
 
-    private Player dominantPlayer = null;  // 👑 FIRST player who entered
-    private Clan cappingClan = null;       // Clan gets rewards
+    // --- STANDARD KoTH State ---
+    private String cappingId = null;
+    private String cappingName = "None";
+    private Player dominantPlayer = null;
+    private Clan cappingClan = null;
     private int timer;
-    private final String prefix = "&6&lKing of The Hill &8» &r";
 
-    public KothEvent(ApexCore plugin, int maxTime) {
-        super("KOTH");
-        this.plugin = plugin;
-        this.regionName = "koth1_cap";
+    // Standard KoTH time leaderboard — tracks cumulative seconds per clan/player
+    private final Map<String, Integer> kothTimeHeld = new LinkedHashMap<>();
+    private final Map<String, String> kothClanNames = new LinkedHashMap<>();
+    private final Map<String, UUID> kothRepresentatives = new LinkedHashMap<>();
+
+    // --- CONQUEST State (single WorldGuard capture zone) ---
+    private List<String> conquestCapRegions = new ArrayList<>();
+    private final Map<String, Integer> conquestPoints       = new LinkedHashMap<>();
+    private final Map<String, String>  conquestFactionNames = new LinkedHashMap<>();
+    private final Map<String, Long>    conquestLastOnCap    = new HashMap<>();
+    private final Map<String, Integer> conquestIdleSecs     = new HashMap<>();
+
+    // Per-cap arrays — sized to conquestCapRegions.size() on start
+    private String[] capHolder;
+    private String[] capHolderName;
+    private int[]    capProgress;
+
+    // Config-driven values (loaded in onStart)
+    private int  conquestWinPoints        = 250;
+    private int  conquestCaptureSeconds   = 30;
+    private int  conquestDeathPenalty     = 5;
+    private long conquestIdleGraceMs      = 5 * 60 * 1000L;
+    private int  conquestIdleDeductEvery  = 60; // seconds per -1 deduction
+
+    // Legacy fields still used by handleConquestEnd rewards path
+    private Player conquestDominantPlayer = null;
+    private Clan   conquestCappingClan    = null;
+    public enum KothType { STANDARD, CONQUEST }
+    public enum KothStatus { IDLE, ACTIVE, CONTESTED, GRACE }
+
+    private KothStatus kothStatus = KothStatus.IDLE;
+    private String prefix = "&6&lKoTH &8» &r";
+
+    /** Human-readable name derived from the region key (underscores → spaces, title-cased). */
+    private final String displayName;
+
+    public KothEvent(ApexCore plugin, int maxTime, KothType type) {
+        super(plugin, plugin.getEventManager());
+        this.regionName = (type == KothType.CONQUEST)
+                ? plugin.getKothManager().getConquestRegion()
+                : plugin.getKothManager().getKothRegion();
         this.maxTime = maxTime;
         this.timer = maxTime;
-    }
+        this.type = type;
+        this.displayName = (type == KothType.STANDARD)
+                ? plugin.getKothManager().getKothDisplayName()
+                : buildDisplayName(regionName);
 
-    @Override
-    public void start() {
-        this.active = true;
-        this.timer = maxTime;
-        this.dominantPlayer = null;
-        this.cappingClan = null;
-
-        Bukkit.broadcastMessage(ChatColor.translateAlternateColorCodes('&',
-                prefix + "&eKing of the Hill &7has started!"));
-        Bukkit.broadcastMessage(ChatColor.translateAlternateColorCodes('&',
-                prefix + "&7First clan to hold the zone for &e" + (maxTime / 60) + " minutes &7wins for their clan!"));
-    }
-
-    @Override
-    public void stop() {
-        this.active = false;
-        if (cappingClan != null && dominantPlayer != null) { // Ensure dominantPlayer exists
-            Bukkit.broadcastMessage(ChatColor.translateAlternateColorCodes('&',
-                    prefix + "&6" + cappingClan.getName() + " &7(&f" + dominantPlayer.getName() + "&7) &7has captured the &eKoTH&7!"));
-
-            // REWARDS LOGIC
-            int points = 500;
-            int cashPrize = 5000;
-            int keyAmount = 3;
-
-            // 1. Give Cash to PLAYER directly
-            plugin.getEconomyManager().deposit(dominantPlayer, cashPrize);
-
-            // 2. Give Points to CLAN
-            plugin.getClanManager().addCompetitivePoints(cappingClan, points, true);
-            plugin.getClanManager().saveClan(cappingClan);
-
-            // 3. Give Keys to PLAYER
-            giveKothKey(dominantPlayer, keyAmount);
-
-            Bukkit.broadcastMessage(ChatColor.translateAlternateColorCodes('&',
-                    prefix + "&7Rewards: &a$" + cashPrize + " &7| &e" + keyAmount + "x KoTH Keys &7| &6" + points + " Points"));
-
-        } else {
-            Bukkit.broadcastMessage(ChatColor.translateAlternateColorCodes('&', prefix + "&cEvent cancelled."));
+        if (this.type == KothType.CONQUEST) {
+            this.prefix = "&5&lCONQUEST &8» &r";
         }
+    }
+
+    /**
+     * Converts a WorldGuard region key to a clean player-facing label.
+     * <pre>
+     *   koth_highlands_1  → "Highlands 1"
+     *   koth1_cap         → "Hill 1" (unless overridden by {@code koth.display-name})
+     *   conquest_cap      → "Capture Zone"
+     * </pre>
+     * Strips leading {@code koth}/{@code conquest} prefixes and trailing
+     * {@code _cap}/{@code _zone}/{@code _arena} suffixes, then title-cases.
+     */
+    public static String buildDisplayName(String regionName) {
+        if (regionName == null || regionName.trim().isEmpty()) return "Hill";
+        String s = regionName.toLowerCase().trim()
+                .replaceAll("^(koth|conquest)[_-]?", "")
+                .replaceAll("[_-]?(cap|zone|capture|arena|region)$", "")
+                .replace('_', ' ')
+                .replace('-', ' ')
+                .trim();
+        if (s.isEmpty()) {
+            return regionName.toLowerCase().startsWith("conquest") ? "Capture Zone" : "Hill";
+        }
+        // Numeric suffix only (e.g. "1" leftover from koth1_cap)
+        if (s.matches("\\d+")) {
+            return (regionName.toLowerCase().startsWith("conquest") ? "Zone " : "Hill ") + s;
+        }
+        StringBuilder sb = new StringBuilder();
+        for (String word : s.split(" ")) {
+            if (!word.isEmpty()) {
+                sb.append(Character.toUpperCase(word.charAt(0)));
+                if (word.length() > 1) sb.append(word.substring(1));
+                sb.append(' ');
+            }
+        }
+        return sb.toString().trim();
+    }
+
+    public void forceActiveState() {
+        this.kothStatus = KothStatus.ACTIVE;
+        this.state = GameState.RUNNING;
+    }
+
+    @Override
+    public String getName() {
+        return type == KothType.CONQUEST ? "Conquest" : "KoTH";
+    }
+
+    @Override
+    public void onStart() {
+        this.state = GameState.RUNNING;
+        resetCapData();
+
+        if (type == KothType.CONQUEST) {
+            // Single capture zone: always koth.conquest-region (KothManager), never multi-cap list
+            conquestCapRegions = new ArrayList<>();
+            String cap = plugin.getKothManager().getConquestRegion();
+            if (cap != null && !cap.isEmpty()) {
+                conquestCapRegions.add(cap);
+            } else if (regionName != null && !regionName.isEmpty()) {
+                conquestCapRegions.add(regionName);
+            }
+            conquestWinPoints       = plugin.getConfig().getInt("koth.conquest-win-points",       250);
+            conquestCaptureSeconds  = plugin.getConfig().getInt("koth.conquest-capture-seconds",  30);
+            conquestDeathPenalty    = plugin.getConfig().getInt("koth.conquest-death-penalty",     5);
+            int graceMin            = plugin.getConfig().getInt("koth.conquest-idle-grace-minutes",5);
+            conquestIdleGraceMs     = graceMin * 60 * 1000L;
+            int deductRate          = plugin.getConfig().getInt("koth.conquest-idle-deduct-per-minute", 1);
+            conquestIdleDeductEvery = deductRate > 0 ? (60 / deductRate) : 60;
+
+            int caps = Math.max(1, conquestCapRegions.size());
+            capHolder     = new String[caps];
+            capHolderName = new String[caps];
+            capProgress   = new int[caps];
+
+            conquestPoints.clear();
+            conquestFactionNames.clear();
+            conquestLastOnCap.clear();
+            conquestIdleSecs.clear();
+            conquestDominantPlayer = null;
+            conquestCappingClan    = null;
+
+            BroadcastUtil.frame(
+                "&5&lCONQUEST &8— &f" + displayName,
+                "&7Hold the capture zone uncontested to score points.",
+                "&8┃ &7Win at &d" + conquestWinPoints + " pts &8┃ &7Capture &d+1 &8┃ &7Death &c-" + conquestDeathPenalty,
+                "&8┃ &7Rewards &8» &d#1 &7$20k + 8 Keys  &8·  &d#2 &7$10k + 4 Keys  &8·  &d#3 &7$5k + 2 Keys",
+                "",
+                "&eHead to the &cWarzone &eto fight for the zone!"
+            );
+            if (conquestCapRegions.isEmpty()) {
+                BroadcastUtil.inline("&cConquest has no zone configured — admins: &f/koth setup");
+            }
+        } else {
+            kothTimeHeld.clear();
+            kothClanNames.clear();
+            kothRepresentatives.clear();
+
+            BroadcastUtil.frame(
+                "&8\u2500\u2500\u2500 &6&lKING OF THE HILL &8\u2500\u2500\u2500",
+                "&7Capture and hold the hill to win.",
+                "&8\u2503 &7Hold for &e" + (maxTime / 60) + " min &8\u2503 &7Scored by time held",
+                "&8\u2503 &7Money and crate keys for top &63",
+                "&eHead to the &cWarzone &eto take the hill!"
+            );
+        }
+    }
+
+    @Override
+    public void onStop() {
+        this.state = GameState.ENDING;
+        this.kothStatus = KothStatus.IDLE;
+
+        if (type == KothType.CONQUEST) {
+            handleConquestEnd(false);
+        } else {
+            handleStandardEnd();
+        }
+    }
+
+    // ── CONQUEST END ─────────────────────────────────────────────────────────
+
+    private void handleConquestEnd(boolean naturalEnd) {
+        if (conquestPoints.isEmpty()) {
+            BroadcastUtil.frame("&5&lCONQUEST ENDED", "&cNo factions scored any points.");
+            return;
+        }
+
+        List<Map.Entry<String, Integer>> sorted = new ArrayList<>(conquestPoints.entrySet());
+        sorted.sort((a, b) -> b.getValue() - a.getValue());
+
+        String winnerKey  = sorted.get(0).getKey();
+        String winnerName = conquestFactionNames.getOrDefault(winnerKey, "Unknown");
+
+        StringBuilder lb = new StringBuilder();
+        for (int i = 0; i < Math.min(3, sorted.size()); i++) {
+            String cName = conquestFactionNames.getOrDefault(sorted.get(i).getKey(), "Unknown");
+            if (i > 0) lb.append("  ");
+            lb.append(cc("&8#" + (i + 1) + " &5")).append(cName).append(cc(" &8— &d")).append(sorted.get(i).getValue()).append("pts");
+        }
+
+        BroadcastUtil.frame(
+            "&5&lCONQUEST OVER",
+            "&6" + winnerName + " &7wins with &d" + sorted.get(0).getValue() + " points&7!",
+            lb.toString()
+        );
+
+        // Tiered rewards: #1 $20k + 8 keys | #2 $10k + 4 keys | #3 $5k + 2 keys
+        int[] keyAmounts   = {8, 4, 2};
+        double[] deposits  = {20000, 10000, 5000};
+        double[] points    = {2500, 1000, 500};
+        String[] placements = {"#1", "#2", "#3"};
+
+        for (int rank = 0; rank < Math.min(3, sorted.size()); rank++) {
+            String clanKey   = sorted.get(rank).getKey();
+            String clanName  = conquestFactionNames.getOrDefault(clanKey, "Unknown");
+
+            // Resolve clan (handles both "CLAN_<id>" and "SOLO_<uuid>" keys)
+            Clan clan = null;
+            String resolvedKey = clanKey.startsWith("CLAN_") ? clanKey.substring(5) : clanKey;
+            if (clanKey.startsWith("CLAN_")) {
+                clan = plugin.getClanManager().getClanById(resolvedKey);
+            }
+
+            // Find representative player
+            Player rep = (rank == 0 && conquestDominantPlayer != null && conquestDominantPlayer.isOnline())
+                    ? conquestDominantPlayer : findClanRepresentative(clan);
+
+            // Clan bank deposit (falls back to personal if no clan)
+            if (clan != null) {
+                clan.deposit(deposits[rank], "Conquest " + placements[rank]);
+                plugin.getClanManager().addCompetitivePoints(clan, points[rank], true);
+                if (rank == 0) {
+                    // Record actual Conquest win for clan top/papi stats.
+                    clan.addKothWin();
+                }
+                plugin.getClanManager().saveClan(clan);
+            } else if (rep != null) {
+                plugin.getEconomyManager().deposit(rep, deposits[rank]);
+            }
+
+            // Keys + progression XP to representative
+            if (rep != null && rep.isOnline()) {
+                for (int k = 0; k < keyAmounts[rank]; k++) {
+                    plugin.getCrateManager().giveKey(rep, "conquest", 1);
+                }
+                if (plugin.getCompetitiveQuestManager() != null) {
+                    plugin.getCompetitiveQuestManager().addProgress(rep, QuestType.PLACE_TOP_3, 1);
+                }
+                if (rank == 0) {
+                    int xp = plugin.getConfig().getInt("progression-xp.koth-capture", 120);
+                    plugin.getPlayerDataManager().addProgressionXp(rep, xp);
+                    if (plugin.getCompetitiveQuestManager() != null) {
+                        plugin.getCompetitiveQuestManager().addProgress(rep, QuestType.WIN_KOTH, 1);
+                    }
+                }
+            }
+
+            BroadcastUtil.inline("&5" + placements[rank] + " &8— &f" + clanName
+                    + " &8» &e" + keyAmounts[rank] + "x Keys &7+ &a$" + String.format("%,.0f", deposits[rank])
+                    + (points[rank] > 0 ? " &7+ &6" + (int) points[rank] + " Pts" : ""));
+        }
+
+        if (plugin.getCompetitiveQuestManager() != null) {
+            Set<UUID> countedParticipation = new HashSet<>();
+            for (Map.Entry<String, Integer> e : conquestPoints.entrySet()) {
+                if (e.getValue() <= 0) continue;
+                Player part = null;
+                String key = e.getKey();
+                if (key.startsWith("CLAN_")) {
+                    Clan c = plugin.getClanManager().getClanById(key.substring(5));
+                    part = findClanRepresentative(c);
+                } else if (key.startsWith("SOLO_")) {
+                    try {
+                        part = Bukkit.getPlayer(java.util.UUID.fromString(key.substring(5)));
+                    } catch (IllegalArgumentException ignored) { }
+                }
+                if (part == null || !part.isOnline()) continue;
+                if (!countedParticipation.add(part.getUniqueId())) continue;
+                plugin.getCompetitiveQuestManager().addProgress(part, QuestType.PARTICIPATE_EVENTS, 1);
+            }
+        }
+
+        // Refresh clan top cache immediately after payouts so GUI/NPCs reflect results right away.
+        if (plugin.getClanTopCache() != null) {
+            Bukkit.getScheduler().runTaskAsynchronously(plugin, () -> plugin.getClanTopCache().run());
+        }
+    }
+
+    // ── STANDARD KOTH END — tiered #1 / #2 / #3 ─────────────────────────────
+
+    private void handleStandardEnd() {
+        if (kothTimeHeld.isEmpty()) {
+            BroadcastUtil.frame("&6&lKOTH ENDED", "&cNobody held the zone.");
+            return;
+        }
+
+        List<Map.Entry<String, Integer>> sorted = new ArrayList<>(kothTimeHeld.entrySet());
+        sorted.sort((a, b) -> b.getValue() - a.getValue());
+
+        String winnerName = kothClanNames.getOrDefault(sorted.get(0).getKey(), "Unknown");
+        StringBuilder lbKoth = new StringBuilder();
+        for (int i = 0; i < Math.min(3, sorted.size()); i++) {
+            String cName = kothClanNames.getOrDefault(sorted.get(i).getKey(), "Unknown");
+            if (i > 0) lbKoth.append("  ");
+            lbKoth.append(cc("&8#" + (i + 1) + " &e")).append(cName).append(cc(" &8— &f")).append(formatTime(sorted.get(i).getValue()));
+        }
+
+        BroadcastUtil.frame(
+            "&6&lKOTH CAPTURED",
+            "&6" + winnerName + " &7holds the hill!",
+            lbKoth.toString()
+        );
+
+        // Reward tiers — top money reads from config (economy.koth-win-payout)
+        // #1: 3-5 basic/rare keys + configurable $ clan bank + 500 pts
+        // #2: 2 basic/rare keys + 50% of #1
+        // #3: 1-2 basic/rare keys + 25% of #1
+        int[] minKeys = {3, 2, 1};
+        int[] maxKeys = {5, 2, 2};
+        double first = plugin.getConfig().getDouble("economy.koth-win-payout", 5000.0);
+        double[] deposits = {first, first * 0.5, first * 0.25};
+        double[] pts      = {500, 0, 0};
+        String[] places   = {"#1", "#2", "#3"};
+
+        for (int rank = 0; rank < Math.min(3, sorted.size()); rank++) {
+            String clanKey  = sorted.get(rank).getKey();
+            String clanName = kothClanNames.getOrDefault(clanKey, "Unknown");
+            UUID repUuid    = kothRepresentatives.get(clanKey);
+            Player rep      = (repUuid != null) ? Bukkit.getPlayer(repUuid) : null;
+
+            // Resolve clan
+            Clan clan = null;
+            if (!clanKey.startsWith("SOLO_")) {
+                clan = plugin.getClanManager().getClanById(clanKey);
+            }
+            if (rep == null || !rep.isOnline()) rep = findClanRepresentative(clan);
+
+            int keyCount = minKeys[rank] + ThreadLocalRandom.current().nextInt(maxKeys[rank] - minKeys[rank] + 1);
+
+            // Clan bank deposit
+            if (clan != null) {
+                clan.deposit(deposits[rank], "KoTH " + places[rank]);
+                if (pts[rank] > 0) plugin.getClanManager().addCompetitivePoints(clan, pts[rank], true);
+                if (rank == 0) {
+                    // Record actual KoTH win for clan top/papi stats.
+                    clan.addKothWin();
+                }
+                plugin.getClanManager().saveClan(clan);
+            } else if (rep != null && rep.isOnline()) {
+                plugin.getEconomyManager().deposit(rep, deposits[rank]);
+            } else if (clanKey.startsWith("SOLO_")) {
+                // Offline solo winner: queue money for when they next log in by dispatching a command,
+                // or store for deposit. We log it for now and give keys via the pending queue.
+                try {
+                    UUID soloUuid = UUID.fromString(clanKey.substring(5));
+                    plugin.getLogger().info("[KoTH] Offline solo winner " + soloUuid
+                            + " — queuing " + keyCount + " keys + $" + String.format("%.0f", deposits[rank]));
+                } catch (IllegalArgumentException ignored) {}
+            }
+
+            // Keys to representative (randomly basic or rare each key)
+            if (rep != null && rep.isOnline()) {
+                for (int k = 0; k < keyCount; k++) {
+                    String keyType = "koth";
+                    plugin.getCrateManager().giveKey(rep, keyType, 1);
+                }
+                if (plugin.getCompetitiveQuestManager() != null) {
+                    plugin.getCompetitiveQuestManager().addProgress(rep, QuestType.PLACE_TOP_3, 1);
+                }
+                if (rank == 0) {
+                    int xp = plugin.getConfig().getInt("progression-xp.koth-capture", 120);
+                    plugin.getPlayerDataManager().addProgressionXp(rep, xp);
+                    if (plugin.getCompetitiveQuestManager() != null) {
+                        plugin.getCompetitiveQuestManager().addProgress(rep, QuestType.WIN_KOTH, 1);
+                    }
+                }
+            } else if (clanKey.startsWith("SOLO_") && plugin.getEventManager() != null) {
+                // Offline solo winner: queue keys so they are delivered on next login
+                try {
+                    UUID soloUuid = UUID.fromString(clanKey.substring(5));
+                    plugin.getEventManager().queuePendingKeys(soloUuid, keyCount);
+                } catch (IllegalArgumentException ignored) {}
+            }
+
+            BroadcastUtil.inline("&6" + places[rank] + " &8— &f" + clanName
+                    + " &8» &e" + keyCount + "x Keys &7+ &a$" + String.format("%,.0f", deposits[rank])
+                    + (pts[rank] > 0 ? " &7+ &6" + (int) pts[rank] + " Pts" : ""));
+        }
+
+        if (plugin.getCompetitiveQuestManager() != null) {
+            Set<UUID> countedParticipation = new HashSet<>();
+            for (Map.Entry<String, Integer> e : kothTimeHeld.entrySet()) {
+                if (e.getValue() < 30) continue;
+                String clanKey = e.getKey();
+                UUID ru = kothRepresentatives.get(clanKey);
+                Player part = (ru != null) ? Bukkit.getPlayer(ru) : null;
+                if (part == null || !part.isOnline()) {
+                    Clan c = !clanKey.startsWith("SOLO_") ? plugin.getClanManager().getClanById(clanKey) : null;
+                    part = findClanRepresentative(c);
+                }
+                if (part == null || !part.isOnline()) continue;
+                if (!countedParticipation.add(part.getUniqueId())) continue;
+                plugin.getCompetitiveQuestManager().addProgress(part, QuestType.PARTICIPATE_EVENTS, 1);
+            }
+        }
+
+        // Refresh clan top cache immediately after payouts so GUI/NPCs reflect results right away.
+        if (plugin.getClanTopCache() != null) {
+            Bukkit.getScheduler().runTaskAsynchronously(plugin, () -> plugin.getClanTopCache().run());
+        }
+    }
+
+    /** Finds any online representative player for a given clan. */
+    private Player findClanRepresentative(Clan clan) {
+        if (clan == null) return null;
+        for (UUID member : clan.getMembers().keySet()) {
+            Player mp = Bukkit.getPlayer(member);
+            if (mp != null && mp.isOnline()) return mp;
+        }
+        return null;
     }
 
     @Override
     public void tick() {
-        if (!active) return;
+        if (state != GameState.RUNNING) return;
 
-        Player dominant = getDominantPlayer();
+        if (type == KothType.CONQUEST) {
+            tickConquest();
+        } else {
+            tickStandard();
+        }
+    }
 
-        // 1. NOBODY IN ZONE
-        if (dominant == null) {
-            if (dominantPlayer != null) {
-                Bukkit.broadcastMessage(ChatColor.translateAlternateColorCodes('&',
-                        prefix + "&c" + dominantPlayer.getName() + " &7left the zone! Timer Reset."));
-                dominantPlayer = null;
-                cappingClan = null;
-                timer = maxTime;
+    // -----------------------------------------------------------------------
+    // CONQUEST TICK — single WG zone, race to win-points
+    // -----------------------------------------------------------------------
+    private void tickConquest() {
+        if (conquestCapRegions.isEmpty()) return;
+        final int i = 0;
+        String wgRegion = conquestCapRegions.get(i);
+        if (wgRegion == null || wgRegion.isEmpty()) return;
+
+        long now = System.currentTimeMillis();
+
+        Set<String> zone = new HashSet<>();
+        Map<String, String> resolvedNames = new HashMap<>();
+        for (Player p : getPlayersInZone(wgRegion)) {
+            Clan clan = plugin.getClanManager().getClanByPlayer(p);
+            String key  = clan != null ? "CLAN_" + clan.getId() : "SOLO_" + p.getUniqueId();
+            String name = clan != null ? clan.getName() : p.getName();
+            zone.add(key);
+            resolvedNames.put(key, name);
+            conquestFactionNames.put(key, name);
+            conquestLastOnCap.put(key, now);
+        }
+
+        if (zone.size() > 1) {
+            capProgress[i] = 0;
+        } else if (zone.size() == 1) {
+            String holder = zone.iterator().next();
+            if (!holder.equals(capHolder[i])) {
+                capHolder[i]     = holder;
+                capHolderName[i] = resolvedNames.getOrDefault(holder, "Unknown");
+                capProgress[i]   = 0;
+            }
+            capProgress[i]++;
+            if (capProgress[i] >= conquestCaptureSeconds) {
+                conquestPoints.merge(holder, 1, Integer::sum);
+                conquestFactionNames.put(holder, capHolderName[i]);
+                capProgress[i] = 0;
+                BroadcastUtil.inline("&5" + capHolderName[i] + " &7scored &d+1 &8— &d" + conquestPoints.get(holder)
+                        + " pts &8| &7" + displayName);
+            }
+        }
+
+        // Idle decay — if a faction hasn't been in the zone for > grace period, deduct points
+        for (String key : new HashSet<>(conquestPoints.keySet())) {
+            long lastOn  = conquestLastOnCap.getOrDefault(key, now);
+            long idleMs  = now - lastOn;
+            if (idleMs > conquestIdleGraceMs) {
+                int sec = conquestIdleSecs.getOrDefault(key, 0) + 1;
+                if (sec >= conquestIdleDeductEvery) {
+                    int pts = conquestPoints.getOrDefault(key, 0);
+                    if (pts > 0) {
+                        conquestPoints.put(key, pts - 1);
+                        sec = 0;
+                    }
+                }
+                conquestIdleSecs.put(key, sec);
+            } else {
+                conquestIdleSecs.put(key, 0);
+            }
+        }
+
+        // Win check
+        for (Map.Entry<String, Integer> e : conquestPoints.entrySet()) {
+            if (e.getValue() >= conquestWinPoints) {
+                plugin.getKothManager().stopKoth();
+                return;
+            }
+        }
+
+        String zoneStatus;
+        if (zone.size() > 1) {
+            zoneStatus = "&c&lCONTESTED";
+        } else if (capHolder[i] != null && zone.size() == 1) {
+            int pct = (capProgress[i] * 100) / Math.max(1, conquestCaptureSeconds);
+            zoneStatus = "&a" + capHolderName[i] + " &8(" + pct + "%)";
+        } else if (capHolder[i] != null) {
+            zoneStatus = "&6" + capHolderName[i];
+        } else {
+            zoneStatus = "&7Open";
+        }
+
+        StringBuilder ab = new StringBuilder("&5&lCONQUEST &8| &7Zone: ").append(zoneStatus);
+        // Top 2 scores
+        if (!conquestPoints.isEmpty()) {
+            List<Map.Entry<String, Integer>> top = new ArrayList<>(conquestPoints.entrySet());
+            top.sort((a, b) -> b.getValue() - a.getValue());
+            ab.append(" &8—");
+            for (int j = 0; j < Math.min(2, top.size()); j++) {
+                String n = conquestFactionNames.getOrDefault(top.get(j).getKey(), "?");
+                ab.append(" &f").append(n).append("&8:&d").append(top.get(j).getValue());
+            }
+        }
+        sendActionBarToAll(ab.toString());
+    }
+
+    /**
+     * Called by the death listener when a player dies during an active Conquest.
+     * Subtracts death-penalty points from the victim's faction, floored at 0.
+     */
+    public void notifyConquestDeath(Player victim) {
+        if (type != KothType.CONQUEST || state != GameState.RUNNING || conquestDeathPenalty <= 0) return;
+        Clan clan = plugin.getClanManager().getClanByPlayer(victim);
+        String key = clan != null ? "CLAN_" + clan.getId() : "SOLO_" + victim.getUniqueId();
+        if (!conquestPoints.containsKey(key)) return; // not a scoring faction yet
+        int current = conquestPoints.get(key);
+        if (current <= 0) return;
+        int newPts = Math.max(0, current - conquestDeathPenalty);
+        conquestPoints.put(key, newPts);
+        String name = conquestFactionNames.getOrDefault(key, victim.getName());
+        BroadcastUtil.inline("&c-" + conquestDeathPenalty + " pts &8— &f" + name + " &7(" + newPts + " pts)");
+    }
+
+    // -----------------------------------------------------------------------
+    // STANDARD KOTH TICK — capture = consecutive hold
+    // -----------------------------------------------------------------------
+    private void tickStandard() {
+        List<Player> playersInZone = getPlayersInZone();
+        Set<String> entitiesInZone = buildEntitySet(playersInZone);
+
+        if (entitiesInZone.isEmpty()) {
+            if (cappingId != null) {
+                Bukkit.broadcastMessage(cc(prefix + "&c" + cappingName + " &7lost control!"));
+                resetCapData();
+            } else {
+                kothStatus = KothStatus.IDLE;
             }
             return;
         }
 
-        Clan playerClan = plugin.getClanManager().getClanByPlayer(dominant);
-
-        // 2. NEW KING (first player or old king left)
-        if (dominantPlayer == null || !dominantPlayer.equals(dominant)) {
-            dominantPlayer = dominant;
-            cappingClan = playerClan;
-            Bukkit.broadcastMessage(ChatColor.translateAlternateColorCodes('&',
-                    prefix + "&6" + dominant.getName() + " &7is capturing KoTH for &e" + playerClan.getName()));
-            timer = maxTime;
+        if (entitiesInZone.size() > 1) {
+            kothStatus = KothStatus.CONTESTED;
+            sendActionBarToAll("&c&lCONTESTED! Timer Paused.");
             return;
         }
 
-        // 3. SAME KING → Continue countdown
+        String currentEntityId = entitiesInZone.iterator().next();
+
+        if (cappingId == null || !cappingId.equals(currentEntityId)) {
+            cappingId = currentEntityId;
+            dominantPlayer = playersInZone.get(0);
+            cappingClan = plugin.getClanManager().getClanByPlayer(dominantPlayer);
+            cappingName = (cappingClan != null) ? cappingClan.getName() : dominantPlayer.getName();
+            timer = maxTime;
+            kothStatus = KothStatus.ACTIVE;
+            Bukkit.broadcastMessage(cc(prefix + "&6" + dominantPlayer.getName()
+                    + " &7is capturing &e" + displayName + " &7for &e" + cappingName + "!"));
+            return;
+        }
+
+        kothStatus = KothStatus.ACTIVE;
+        if (!playersInZone.contains(dominantPlayer)) dominantPlayer = playersInZone.get(0);
+
+        // Accumulate time held for leaderboard rewards
+        String timeKey  = (cappingClan != null) ? cappingClan.getId() : "SOLO_" + (dominantPlayer != null ? dominantPlayer.getUniqueId().toString() : "UNKNOWN");
+        String timeName = (cappingClan != null) ? cappingClan.getName() : (dominantPlayer != null ? dominantPlayer.getName() : "Unknown");
+        kothTimeHeld.merge(timeKey, 1, Integer::sum);
+        kothClanNames.put(timeKey, timeName);
+        kothRepresentatives.putIfAbsent(timeKey, dominantPlayer != null ? dominantPlayer.getUniqueId() : null);
+
         timer--;
 
-        // Broadcast warnings
-        if (timer > 0 && (timer == 180 || timer == 60 || timer == 30 || timer == 3 || timer == 2 || timer == 1)) {
-            Bukkit.broadcastMessage(ChatColor.translateAlternateColorCodes('&',
-                    prefix + " &e" + cappingClan.getName() + " &7captures in &c" + formatTime(timer)));
+        int held = kothTimeHeld.getOrDefault(timeKey, 0);
+        sendActionBarToAll("&6&l" + cappingName + " &7capturing &8| &e" + formatTime(timer)
+                + " &8| &f" + formatTime(held));
+
+        if (timer == 180 || timer == 60 || timer == 30 || timer <= 3) {
+            Bukkit.broadcastMessage(cc(prefix + "&e" + cappingName + " &7captures in &c" + formatTime(timer)));
         }
 
-        // 4. KING WINS
         if (timer <= 0) {
-            stop();
-            plugin.getEventManager().stopEvent();
+            plugin.getKothManager().stopKoth();
         }
     }
 
-    // 👑 NEW: Track FIRST player in zone
-    private Player getDominantPlayer() {
-        List<Player> playersInRegion = new ArrayList<>();
+    // -----------------------------------------------------------------------
+    // SHARED UTILITIES
+    // -----------------------------------------------------------------------
 
-        // Get ALL clan players in region
+    private List<Player> getPlayersInZone() {
+        return getPlayersInZone(regionName);
+    }
+
+    private List<Player> getPlayersInZone(String wgRegion) {
+        List<Player> result = new ArrayList<>();
+        if (wgRegion == null) return result;
         for (Player p : Bukkit.getOnlinePlayers()) {
-            if (isInRegion(p, regionName)) {
-                Clan c = plugin.getClanManager().getClanByPlayer(p);
-                if (c != null) {
-                    playersInRegion.add(p);
-                }
+            if (!isValid(p)) continue;
+            RegionManager rm = WGBukkit.getRegionManager(p.getWorld());
+            if (rm == null) continue;
+            ProtectedRegion region = rm.getRegion(wgRegion);
+            if (region != null && region.contains(
+                    p.getLocation().getBlockX(),
+                    p.getLocation().getBlockY(),
+                    p.getLocation().getBlockZ())) {
+                result.add(p);
             }
         }
+        return result;
+    }
 
-        if (playersInRegion.isEmpty()) return null;
-
-        // Current king still here? → He stays king
-        if (dominantPlayer != null && playersInRegion.contains(dominantPlayer)) {
-            return dominantPlayer;
+    private Set<String> buildEntitySet(List<Player> playersInZone) {
+        Set<String> entities = new HashSet<>();
+        for (Player p : playersInZone) {
+            Clan c = plugin.getClanManager().getClanByPlayer(p);
+            if (c != null) {
+                entities.add("CLAN_" + c.getId());
+            } else {
+                entities.add("SOLO_" + p.getUniqueId().toString());
+            }
         }
-
-        // King left → First remaining player becomes new king
-        return playersInRegion.get(0);
+        return entities;
     }
 
-    private boolean isInRegion(Player p, String regionId) {
-        RegionManager manager = WGBukkit.getRegionManager(p.getWorld());
-        if (manager == null) return false;
-        ProtectedRegion region = manager.getRegion(regionId);
-        if (region == null) return false;
-        return region.contains(p.getLocation().getBlockX(), p.getLocation().getBlockY(), p.getLocation().getBlockZ());
+    private void resetCapData() {
+        this.timer = maxTime;
+        this.cappingId = null;
+        this.cappingName = "None";
+        this.dominantPlayer = null;
+        this.cappingClan = null;
+        this.kothStatus = KothStatus.IDLE;
     }
 
-    private void giveKothKey(Player player, int amount) {
-        if (plugin.getCrateManager() != null) {
-            plugin.getCrateManager().giveKey(player, "koth", amount);
+    private boolean isValid(Player p) {
+        if (p.isDead()) return false;
+        if (p.getGameMode() == GameMode.SPECTATOR || p.getGameMode() == GameMode.CREATIVE) return false;
+        if (p.hasMetadata("vanished")) return false;
+        return true;
+    }
+
+    private String cc(String s) {
+        return ChatColor.translateAlternateColorCodes('&', s);
+    }
+
+    private void sendActionBarToAll(String message) {
+        String colored = ChatUtil.color(message);
+        for (Player p : Bukkit.getOnlinePlayers()) {
+            ActionBar.send(p, colored);
         }
     }
 
     private String formatTime(int seconds) {
-        if (seconds >= 60) {
-            return (seconds / 60) + "m " + (seconds % 60) + "s";
-        }
+        if (seconds >= 60) return (seconds / 60) + "m " + (seconds % 60) + "s";
         return seconds + "s";
     }
 
-    public Clan getCapper() { return cappingClan; }
-    public Player getKing() { return dominantPlayer; }
-    public int getTimer() { return this.timer; }
-    public int getMaxTime() { return this.maxTime; }
-    public String getName() { return "KoTH"; }
+    // -----------------------------------------------------------------------
+    // GETTERS
+    // -----------------------------------------------------------------------
+    public Clan getCapper() { return type == KothType.CONQUEST ? conquestCappingClan : cappingClan; }
+    public String getCapperName() { return type == KothType.CONQUEST ? "N/A" : cappingName; }
+    public Player getKing() { return type == KothType.CONQUEST ? conquestDominantPlayer : dominantPlayer; }
+    public int getTimer() { return timer; }
+    public int getMaxTime() { return maxTime; }
+    public String getRegionName() { return regionName; }
+    public String getDisplayName() { return displayName; }
+    public KothStatus getKothStatus() { return kothStatus; }
+    public KothType getType() { return type; }
+
+    // Conquest-specific getters for GUI/scoreboard
+    public Map<String, Integer> getConquestPoints()      { return conquestPoints; }
+    public Map<String, String>  getConquestFactionNames(){ return conquestFactionNames; }
+    public int  getConquestWinPoints()                   { return conquestWinPoints; }
+    // Legacy aliases kept for any existing scoreboard code
+    public Map<String, Integer> getConquestTimeHeld()    { return conquestPoints; }
+    public Map<String, String>  getConquestClanNames()   { return conquestFactionNames; }
+
+    // Standard KoTH leaderboard getters
+    public Map<String, Integer> getKothTimeHeld() { return kothTimeHeld; }
+    public Map<String, String> getKothClanNames() { return kothClanNames; }
 }

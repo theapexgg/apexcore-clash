@@ -2,7 +2,6 @@ package gg.theapex.core.commands;
 
 import gg.theapex.core.ApexCore;
 import org.bukkit.ChatColor;
-import org.bukkit.Location;
 import org.bukkit.command.Command;
 import org.bukkit.command.CommandExecutor;
 import org.bukkit.command.CommandSender;
@@ -24,14 +23,17 @@ public class GorlockCommand implements CommandExecutor {
 
         Player p = (Player) sender;
 
-        // Status Logic
-        if (plugin.getDtbManager().isActive()) {
+        // Public status for the scheduled Juggernaut encounter.
+        if (plugin.getBossManager().isActive()) {
             p.sendMessage(ChatColor.translateAlternateColorCodes('&',
-                    "&c&lBOSS &8» &7Gorlock is &aACTIVE &7He is fighting under spawn"));
-            p.sendMessage(ChatColor.translateAlternateColorCodes('&', "&cFight him to claim rewards!"));
+                    "&6&lAPEX &8» &4&lThe Juggernaut &8» &aACTIVE"));
+            p.sendMessage(ChatColor.translateAlternateColorCodes('&', 
+                    "&8» &7Enter the &cWarzone &7and deal damage for rewards."));
         } else {
-            p.sendMessage(ChatColor.translateAlternateColorCodes('&', "&c&lBOSS &8» &7No active boss event."));
-            // You can add your "Next Event" countdown code here if you have the list of times
+            p.sendMessage(ChatColor.translateAlternateColorCodes('&', 
+                    "&6&lAPEX &8» &4&lThe Juggernaut &8» &7Inactive"));
+            p.sendMessage(ChatColor.translateAlternateColorCodes('&', 
+                    "&8» &7Scheduled windows: &e14:00 &7and &e20:00 &7daily."));
         }
 
         return true;

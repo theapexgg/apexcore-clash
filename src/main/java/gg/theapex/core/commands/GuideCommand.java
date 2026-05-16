@@ -1,8 +1,10 @@
 package gg.theapex.core.commands;
 
 import gg.theapex.core.ApexCore;
+import gg.theapex.core.data.Clan;
+import gg.theapex.core.data.PlayerData;
+import gg.theapex.core.utils.ChatUtil;
 import org.bukkit.Bukkit;
-import org.bukkit.ChatColor;
 import org.bukkit.Material;
 import org.bukkit.Sound;
 import org.bukkit.command.Command;
@@ -14,17 +16,34 @@ import org.bukkit.event.EventHandler;
 import org.bukkit.event.Listener;
 import org.bukkit.event.inventory.InventoryClickEvent;
 import org.bukkit.inventory.Inventory;
+import org.bukkit.inventory.InventoryHolder;
 import org.bukkit.inventory.ItemFlag;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.meta.ItemMeta;
+import org.bukkit.inventory.meta.SkullMeta;
 
+import java.text.DecimalFormat;
 import java.util.ArrayList;
 import java.util.List;
 
+/**
+ * /help, /guide, /wiki, /info — network-style guide (InvadedLands / Snapcraft inspired layout).
+ */
 public class GuideCommand implements CommandExecutor, Listener {
 
+    /** Must match {@link gg.theapex.core.listeners.GUIListener} protection entry. */
+    public static final String GUI_MENU_TITLE = ChatUtil.color("&8▎ &6&lTHE APEX &8▎ &7Guide");
+
     private final ApexCore plugin;
-    private final String GUI_TITLE = ChatColor.DARK_GRAY + "The Apex Wiki";
+    private static final DecimalFormat MONEY = new DecimalFormat("#,##0.00");
+    private static final DecimalFormat KD = new DecimalFormat("0.00");
+
+    public static final class GuideMenuHolder implements InventoryHolder {
+        @Override
+        public Inventory getInventory() {
+            return null;
+        }
+    }
 
     public GuideCommand(ApexCore plugin) {
         this.plugin = plugin;
@@ -33,232 +52,219 @@ public class GuideCommand implements CommandExecutor, Listener {
     @Override
     public boolean onCommand(CommandSender sender, Command command, String label, String[] args) {
         if (!(sender instanceof Player)) {
-            sender.sendMessage("Players only.");
+            sender.sendMessage(ChatUtil.color("&cPlayers only."));
             return true;
         }
         openGuideMenu((Player) sender);
         return true;
     }
 
-    // --- LISTENER (Prevents Stealing) ---
     @EventHandler
     public void onInventoryClick(InventoryClickEvent e) {
-        if (!e.getView().getTitle().equals(GUI_TITLE)) return;
-        e.setCancelled(true); // Block all interaction
-
-        if (e.getCurrentItem() != null && e.getCurrentItem().getType() != Material.AIR) {
-            Player p = (Player) e.getWhoClicked();
-            // Optional: Add click sounds
-            p.playSound(p.getLocation(), Sound.CLICK, 0.5f, 1f);
+        if (!(e.getWhoClicked() instanceof Player)) return;
+        if (e.getView().getTopInventory().getHolder() instanceof GuideMenuHolder
+                || GUI_MENU_TITLE.equals(e.getView().getTitle())) {
+            e.setCancelled(true);
+            if (e.getCurrentItem() != null && e.getCurrentItem().getType() != Material.AIR) {
+                ((Player) e.getWhoClicked()).playSound(e.getWhoClicked().getLocation(), Sound.CLICK, 0.4f, 1.25f);
+            }
         }
     }
 
     private void openGuideMenu(Player p) {
-        Inventory inv = Bukkit.createInventory(null, 54, GUI_TITLE);
+        Inventory inv = Bukkit.createInventory(new GuideMenuHolder(), 54, GUI_MENU_TITLE);
+        fillFrame(inv);
 
-        // 1. Background & Frame (Premium Look)
-        fillBackground(inv);
+        inv.setItem(4, icon(Material.NETHER_STAR, "&6&lTHE APEX",
+                "&7Competitive KitPvP network.",
+                "&8▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬",
+                "&7Use this menu as a quick reference.",
+                "&7Aliases: &f/help &7· &f/guide &7· &f/wiki"));
 
-        // --- ROW 2: ECONOMY (Slots 11, 13, 15) ---
+        inv.setItem(13, buildPlayerCard(p));
 
-        // 1. MAKING MONEY
-        inv.setItem(11, createItem(Material.GOLD_INGOT, "&6&lMAKING MONEY", true,
-                "&7Cash fuels your domination.",
+        inv.setItem(19, icon(Material.COMPASS, "&a&lSTART HERE",
+                "&7New to the server? Do this first:",
                 "",
-                "&6&lINCOME SOURCES:",
-                "&8» &ePvP Kills: &7Kill players for loot & gold.",
-                "&8» &eFishing: &7Sell rare fish to the Merchant.",
-                "&8» &eBounties: &7Hunt wanted players.",
-                "&8» &eEvents: &7Win KoTH & Targets, and Control Outposts.",
+                "&8┃ &f1. &7Grab a kit: &e/kit",
+                "&8┃ &f2. &7Use &e/spawn &7then fight in the &cwarzone &7for gold",
+                "&8┃ &f3. &7Gear up: &e/shop &7· &e/ah &7· &e/fix",
+                "&8┃ &f4. &7Team up: &e/clan &7(create / vault / top)",
+                "&8┃ &f5. &7Rewards: &e/rewards &7· &e/pass &7· &e/vote",
                 "",
-                "&7Use cash for &fGear&7, &fUtilities&7, and &fClan Upgrades&7."
-        ));
+                "&8▸ &7Staff / appeals: &9/discord"));
 
-        // 2. THE MARKET (Shop/AH)
-        inv.setItem(13, createItem(Material.EMERALD, "&a&lTHE MARKET", true,
-                "&7Upgrade your arsenal.",
+        inv.setItem(20, icon(Material.GOLD_INGOT, "&6&lEconomy",
+                "&7Gold from kills, events, fishing & more.",
                 "",
-                "&a&lSERVER SHOP:",
-                "&8» &f/shop &7- Purchase blocks, pots & gear.",
-                "",
-                "&6&lAUCTION HOUSE:",
-                "&8» &f/ah &7- Player driven economy.",
-                "&8» &f/ah sell <price> &7- Sell your rare items."
-        ));
+                "&8┃ &e/shop &7— server shop",
+                "&8┃ &e/ah &7— player auctions",
+                "&8┃ &e/baltop &7— richest players"));
 
-        // 3. THE FISHERMAN
-        inv.setItem(15, createItem(Material.FISHING_ROD, "&b&lTHE FISHERMAN", true,
-                "&7Loot from the depths.",
+        inv.setItem(21, icon(Material.EMERALD, "&a&lMarket",
+                "&7Buy gear and sell loot.",
                 "",
-                "&b&lHOW TO FISH:",
-                "&7Fish in the &3Warzone Lake &7for loot.",
-                "&7Sell your catch to the Merchant at Spawn.",
-                "",
-                "&d&lRARE CATCHES:",
-                "&8» &eCrate Keys &7(Vote/Kill/Legendary)",
-                "&8» &fEnchanting Books &7(Sharpness/Protection)",
-                "&8» &bDiamond Gear &7(Damaged)",
-                "&8» &6Rare Fish &7(High Value)"
-        ));
+                "&8┃ &fShift-click &7listings in &e/ah",
+                "&8┃ &7Fish rare drops → sell or use"));
 
-        // --- ROW 3: CLANS & PVP (Slots 29, 30, 31, 32, 33) ---
+        inv.setItem(22, icon(Material.FISHING_ROD, "&b&lFishing",
+                "&7Fish only in the &3WorldGuard fishing region&7.",
+                "&8┃ &7Sell fish: &bFish Merchant NPC &8(&7only at NPC&8)",
+                "&8┃ &e/fc &7— fishing contest (scheduled)",
+                "&8┃ &7Keys, books & gear can drop from catches"));
 
-        // 1. CLANS
-        inv.setItem(29, createItem(Material.BANNER, 1, "&e&lCLANS & TEAMS", true, // Orange Banner
-                "&7Team up. Dominate. Win.",
+        inv.setItem(23, icon(Material.BANNER, (short) 1, "&e&lClans",
+                "&7Roster, vault, season ladder.",
                 "",
-                "&e&lCOMMANDS:",
-                "&8» &f/clan create &7- Start a Team",
-                "&8» &f/clan vault &7- Access Shared Storage",
-                "&8» &f/clan top &7- View Season Rankings",
-                "",
-                "&6&lSEASON REWARDS:",
-                "&7Top 3 Clans secure &6&nPayPal/Buycraft&7 rewards."
-        ));
+                "&8┃ &e/clan &7— main menu",
+                "&8┃ &e/clan top &7— season standings"));
 
-        // 2. BOUNTIES & HEADS
-        inv.setItem(30, createItem(Material.SKULL_ITEM, 3, "&c&lHEAD HUNTING", true,
-                "&7Trophies of war.",
+        inv.setItem(24, icon(Material.SKULL_ITEM, (short) 3, "&c&lCombat & Bounties",
+                "&7Bounties, heads, duels & teams.",
                 "",
-                "&c&lPLAYER HEADS:",
-                "&7Enemies have a chance to drop their",
-                "&eHead &7upon death in PvP.",
-                "",
-                "&a&lHEAD MERCHANT:",
-                "&7Sell heads at Spawn for instant cash.",
-                "&7Higher Rank Victims = &a$$$ More Money"
-        ));
+                "&8┃ &e/bounty &7— open menu (or &e/bounty <player> <amt>&7)",
+                "&8┃ &7Minimum bounty: &c$500",
+                "&8┃ &e/duel &7· &e/ct &7(combat tag)",
+                "&8┃ &7Head drops from kills — sell where configured"));
 
-        // 3. OUTPOSTS (Centerpiece)
-        inv.setItem(31, createItem(Material.BEACON, "&3&lTHE OUTPOSTS", true,
-                "&7Capture points for Global Buffs.",
-                "",
-                "&3&lHOW TO CAPTURE:",
-                "&7Stand on the capture plate in the Warzone.",
-                "&7Control the point to unlock Clan Perks.",
-                "",
-                "&6&lACTIVE OUTPOSTS:",
-                "&aThe Mint: &7+Money Rewards",
-                "&bThe Forge: &7+Random Keys",
-                "&eThe Shrine: &7+25% Clan Points",
-                "&cThe Arsenal: &7Restocks Clan Vault w/ Loot"
-        ));
+        inv.setItem(25, icon(Material.BEACON, "&3&lOutposts",
+                "&7Capture plates in the warzone.",
+                "&8┃ &7Buffs for your clan when held"));
 
-        // 4. KOTH
-        inv.setItem(32, createItem(Material.GOLD_SWORD, "&e&lK.O.T.H EVENT", true,
-                "&7King of the Hill",
-                "",
-                "&e&lSCHEDULE:",
-                "&7Runs every &f4 Hours&7 daily.",
-                "",
-                "&6&lREWARDS:",
-                "&7$500 Cash, &eKoTH Keys&7, and Clan Points."
-        ));
+        inv.setItem(28, icon(Material.CHEST, "&6&lSupply Drops & Envoy",
+                "&7Timed &6Supply Drop &7crates spawn in the envoy region.",
+                "&8┃ &7Punch a crate to pop it — loot drops at your feet",
+                "&8┃ &7Listen for broadcast when an envoy starts"));
 
-        // 5. BOUNTIES
-        inv.setItem(33, createItem(Material.PAPER, "&c&lBOUNTY SYSTEM", true,
-                "&7Put a price on their head.",
+        inv.setItem(29, icon(Material.GOLD_SWORD, "&e&lKoTH & Minigames",
+                "&7Scheduled PvP events & server games.",
                 "",
-                "&c&lCOMMANDS:",
-                "&8» &f/bounty <player> <amount>",
-                "&8» &f/bounties &7- View Active Hits",
-                "",
-                "&7Kill a player with a bounty to claim",
-                "&7the cash reward immediately."
-        ));
+                "&8┃ &e/koth &7— King of the Hill",
+                "&8┃ &e/event &7— mini games (staff / auto)",
+                "&8┃ &e/parkour &7· &e/tournament"));
 
+        inv.setItem(30, icon(Material.PAPER, "&c&lBounties",
+                "&8┃ &e/bounty &7— open GUI &8(&7no args&8)",
+                "&8┃ &e/bounty <player> <amount> &7— set ($500+)",
+                "&8┃ &e/bounties &7— alias / same family"));
 
-        // --- ROW 4: EXTRAS (Slots 48, 50) ---
+        inv.setItem(31, icon(Material.ENDER_CHEST, "&5&lStorage & Trade",
+                "&8┃ &e/pv &7— personal vaults",
+                "&8┃ &e/ec &7— ender chest",
+                "&8┃ &e/trade <player> &7— safe trade window"));
 
-        // 1. GAMBLING
-        inv.setItem(48, createItem(Material.DOUBLE_PLANT, "&5&lCASINO", true,
-                "&7High Stakes Wagers.",
-                "",
-                "&5&lGAMES:",
-                "&8» &d/cf <amount>  <heads|tails> &7- Coinflip (50/50)",
-                "&8» &d/rps <amount> &7- Rock Paper Scissors",
-                "&8» &d/jackpot &7- Server Lottery"
-        ));
+        inv.setItem(32, icon(Material.DOUBLE_PLANT, "&d&lCoinflip / RPS",
+                "&8┃ &e/cf &7· &e/coinflip &7— heads/tails & item CF",
+                "&8┃ &e/rps &7— rock paper scissors wagers"));
 
-        // 2. CRATES
-        inv.setItem(50, createItem(Material.TRIPWIRE_HOOK, "&6&lCRATES", true,
-                "&7Open Keys for Premium Loot.",
-                "",
-                "&6&lKEYS:",
-                "&7Keys can be found via &bFishing",
-                "&7or won in &cEvents & Outposts&7.",
-                "",
-                "&eUse /warp crates to open them."
-        ));
+        inv.setItem(33, icon(Material.TRIPWIRE_HOOK, "&6&lCrates & Keys",
+                "&7Open &fphysical crate blocks &7with the right key in hand.",
+                "&8┃ &7Keys: fishing, events, votes, mob drops…",
+                "&8┃ &c/crate &7is &4admin &7— players do not use it to open"));
 
-        // --- FOOTER (Slot 49) ---
-        inv.setItem(49, createItem(Material.BOOK, "&6&lLINKS & SUPPORT", true,
-                "&7Our staff is always happy to help.",
-                "",
-                "&9&lDISCORD:",
-                "&fdiscord.gg/theapex",
-                "",
-                "&6&lSTORE:",
-                "&fstore.theapex.gg"
-        ));
+        inv.setItem(34, icon(Material.GOLD_NUGGET, "&e&lMobCoins",
+                "&7Earn from grinding / PvE routes on the network.",
+                "&8┃ &e/mobcoins &7· &e/mc &7— balance & info",
+                "&8┃ &e/mobshop &7— spend MobCoins"));
+
+        inv.setItem(42, icon(Material.BOOK_AND_QUILL, "&f&lStats & Enchants",
+                "&8┃ &e/stats &7— your stats & leaderboards",
+                "&8┃ &e/tinker &7— read custom enchants on held item",
+                "&8┃ &e/enchants &7— enchant list / reference"));
+
+        inv.setItem(37, icon(Material.RED_ROSE, "&d&lGifts & Grind",
+                "&8┃ &e/gift <player> &7— place items, send bundle",
+                "&8┃ &e/gifts &7— claim inbox",
+                "&8┃ &6Star Merchant NPC &7— sell grind nether stars"));
+
+        inv.setItem(38, icon(Material.WATCH, "&7&lOther",
+                "&8┃ &e/quests &7— dailies & clan missions",
+                "&8┃ &e/lottery &7· &e/itemfilter &7· &e/nightvision",
+                "&8┃ &e/vote &7· &e/namemc &7(reward) · &e/outpost"));
+
+        inv.setItem(40, icon(Material.BOOK, "&6&lLinks",
+                "&9Discord &8┃ &fdiscord.gg/theapex",
+                "&6Store &8┃ &f/store &7· &fstore.theapex.gg",
+                "&aSite &8┃ &ftheapex.gg"));
 
         p.openInventory(inv);
+        p.playSound(p.getLocation(), Sound.LEVEL_UP, 0.15f, 1.4f);
     }
 
-    private void fillBackground(Inventory inv) {
-        ItemStack gray = createGlass(7); // Gray Stained Glass
-        ItemStack black = createGlass(15); // Black Stained Glass
+    private ItemStack buildPlayerCard(Player p) {
+        ItemStack skull = new ItemStack(Material.SKULL_ITEM, 1, (short) 3);
+        SkullMeta sm = (SkullMeta) skull.getItemMeta();
+        sm.setOwner(p.getName());
+        sm.setDisplayName(ChatUtil.color("&f&l" + p.getName()));
 
-        // Fill all with Gray
-        for (int i = 0; i < inv.getSize(); i++) {
-            inv.setItem(i, gray);
-        }
+        double bal = plugin.getEconomyManager().getBalance(p);
+        PlayerData d = plugin.getPlayerDataManager().getData(p);
+        int kills = d != null ? d.getKills() : 0;
+        int deaths = d != null ? d.getDeaths() : 0;
+        double kdr = deaths <= 0 ? kills : (double) kills / Math.max(1, deaths);
 
-        // Create "TheArchon" Border Style (Top/Bottom Black, Sides Black)
-        int[] blackSlots = {
-                0, 1, 2, 3, 4, 5, 6, 7, 8, // Top Row
-                45, 46, 47, 48, 50, 51, 52, 53, // Bottom Row (Excluding 49)
-                9, 18, 27, 36, // Left Column
-                17, 26, 35, 44 // Right Column
-        };
-
-        for (int slot : blackSlots) {
-            inv.setItem(slot, black);
-        }
-    }
-
-    private ItemStack createGlass(int durability) {
-        ItemStack item = new ItemStack(Material.STAINED_GLASS_PANE, 1, (short) durability);
-        ItemMeta meta = item.getItemMeta();
-        meta.setDisplayName(" ");
-        item.setItemMeta(meta);
-        return item;
-    }
-
-    private ItemStack createItem(Material mat, String name, boolean glow, String... lore) {
-        return createItem(mat, 0, name, glow, lore);
-    }
-
-    private ItemStack createItem(Material mat, int data, String name, boolean glow, String... lore) {
-        ItemStack item = new ItemStack(mat, 1, (short) data);
-        ItemMeta meta = item.getItemMeta();
-
-        meta.setDisplayName(ChatColor.translateAlternateColorCodes('&', name));
-
-        if (lore != null) {
-            List<String> finalLore = new ArrayList<>();
-            for (String line : lore) {
-                finalLore.add(ChatColor.translateAlternateColorCodes('&', line));
+        String clanLine = "&8┃ &7Clan: &7—";
+        Clan clan = plugin.getClanManager().getClanByPlayer(p);
+        if (clan != null) {
+            String tag = clan.getTag();
+            if (tag != null && !tag.isEmpty()) {
+                clanLine = "&8┃ &7Clan: &f[" + tag.toUpperCase() + "] &7" + clan.getName();
+            } else {
+                clanLine = "&8┃ &7Clan: &f" + clan.getName();
             }
-            meta.setLore(finalLore);
         }
 
-        if (glow) {
-            meta.addEnchant(Enchantment.DURABILITY, 1, true);
-            meta.addItemFlags(ItemFlag.HIDE_ENCHANTS);
-        }
+        List<String> lore = new ArrayList<>();
+        lore.add(ChatUtil.color("&8▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬"));
+        lore.add(ChatUtil.color("&8┃ &7Balance: &a$" + MONEY.format(bal)));
+        lore.add(ChatUtil.color("&8┃ &7Kills: &f" + kills + " &8┃ &7Deaths: &f" + deaths));
+        lore.add(ChatUtil.color("&8┃ &7KDR: &e" + KD.format(kdr)));
+        lore.add(ChatUtil.color(clanLine));
+        lore.add(ChatUtil.color("&8▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬"));
+        lore.add(ChatUtil.color("&7This card updates each time you open /help."));
+        sm.setLore(lore);
+        skull.setItemMeta(sm);
+        return skull;
+    }
 
-        item.setItemMeta(meta);
-        return item;
+    private void fillFrame(Inventory inv) {
+        ItemStack filler = pane((short) 7);
+        ItemStack edge = pane((short) 15);
+        for (int i = 0; i < 54; i++) {
+            inv.setItem(i, filler);
+        }
+        for (int i = 0; i < 9; i++) inv.setItem(i, edge);
+        for (int i = 45; i < 54; i++) inv.setItem(i, edge);
+        for (int r = 1; r <= 4; r++) {
+            inv.setItem(r * 9, edge);
+            inv.setItem(r * 9 + 8, edge);
+        }
+    }
+
+    private static ItemStack pane(short data) {
+        ItemStack g = new ItemStack(Material.STAINED_GLASS_PANE, 1, data);
+        ItemMeta m = g.getItemMeta();
+        m.setDisplayName(" ");
+        g.setItemMeta(m);
+        return g;
+    }
+
+    private static ItemStack icon(Material mat, String name, String... lore) {
+        return icon(mat, (short) 0, name, lore);
+    }
+
+    private static ItemStack icon(Material mat, short data, String name, String... lore) {
+        ItemStack it = new ItemStack(mat, 1, data);
+        ItemMeta meta = it.getItemMeta();
+        meta.setDisplayName(ChatUtil.color(name));
+        List<String> lines = new ArrayList<>();
+        for (String s : lore) {
+            lines.add(ChatUtil.color(s));
+        }
+        meta.setLore(lines);
+        meta.addEnchant(Enchantment.DURABILITY, 1, true);
+        meta.addItemFlags(ItemFlag.HIDE_ENCHANTS);
+        it.setItemMeta(meta);
+        return it;
     }
 }

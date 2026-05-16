@@ -22,63 +22,47 @@ public class VaultCommand implements CommandExecutor {
     @Override
     public boolean onCommand(CommandSender sender, Command command, String label, String[] args) {
         if (!(sender instanceof Player)) {
-            sender.sendMessage(ChatColor.RED + "Only players can use this command!");
+            sender.sendMessage(ChatColor.RED + "Console cannot open vaults.");
             return true;
         }
 
         Player player = (Player) sender;
 
-        // /pv <number>
-        if (args.length <= 1) {
-            int max = vaultManager.getMaxVaults(player);
-            int vaultId = 1;
-            if (args.length == 1) {
-                try {
-                    vaultId = Integer.parseInt(args[0]);
-                } catch (NumberFormatException e) {
-                    player.sendMessage(ChatColor.RED + "Invalid vault number.");
-                    return true;
-                }
-            }
-
-            if (vaultId < 1 || vaultId > 6) {
-                player.sendMessage(ChatColor.RED + "Invalid vault ID. 1-6.");
-                return true;
-            }
-
-            if (vaultId > max) {
-                player.sendMessage(ChatColor.RED + "Upgrade rank for more vaults!");
-                return true;
-            }
-
-            vaultManager.openVault(player, vaultId);
+        // Command: /pv -> OPEN THE VISUAL HUB GUI!
+        if (args.length == 0) {
+            // REQUIRES plugin.getVaultHubGUI() to be initialized in ApexCore.java
+            plugin.getVaultHubGUI().openHub(player);
             return true;
         }
 
-        // /pv <number> <player> (ADMIN)
+        // Command: /pv <id> -> Bypass GUI and open directly (Good for power users/macros)
+        if (args.length == 1) {
+            try {
+                int vaultId = Integer.parseInt(args[0]);
+                vaultManager.openVault(player, vaultId);
+            } catch (NumberFormatException e) {
+                player.sendMessage(ChatColor.RED + "Usage: /pv <1-6>");
+            }
+            return true;
+        }
+
+        // Command: /pv <id> <player> (ADMIN)
         if (args.length == 2) {
             if (!player.hasPermission("apex.admin.vault")) {
-                player.sendMessage(ChatColor.RED + "No permission.");
+                player.sendMessage(ChatColor.RED + "You lack the permissions to view other vaults.");
                 return true;
             }
 
-            int vaultId;
             try {
-                vaultId = Integer.parseInt(args[0]);
+                int vaultId = Integer.parseInt(args[0]);
+                OfflinePlayer target = Bukkit.getOfflinePlayer(args[1]);
+                vaultManager.openOtherVault(player, target, vaultId);
             } catch (NumberFormatException e) {
-                player.sendMessage(ChatColor.RED + "Invalid vault number.");
-                return true;
+                player.sendMessage(ChatColor.RED + "Usage: /pv <1-6> <player>");
             }
-
-            OfflinePlayer target = Bukkit.getOfflinePlayer(args[1]);
-            if (!target.hasPlayedBefore() && !target.isOnline()) {
-                player.sendMessage(ChatColor.RED + "Player not found.");
-                return true;
-            }
-
-            vaultManager.openOtherVault(player, target, vaultId);
             return true;
         }
+
         return true;
     }
 }

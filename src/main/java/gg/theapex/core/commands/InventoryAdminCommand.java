@@ -81,8 +81,9 @@ public class InventoryAdminCommand implements CommandExecutor {
 
         // ONLINE
         if (target != null) {
-            admin.openInventory(target.getEnderChest());
-            admin.sendMessage(ChatColor.GREEN + "Opened Ender Chest of " + target.getName());
+            int size = getEnderChestSize(target);
+            plugin.getAdminInventoryListener().openOfflineEnderChest(admin, target.getUniqueId(), target.getName(), size);
+            admin.sendMessage(ChatColor.GREEN + "Opened Ender Chest of " + target.getName() + " (" + size + " slots)");
             LogUtil.logAdminAction(admin.getName(), "EnderSee (Online)", target.getName());
             return;
         }
@@ -94,7 +95,17 @@ public class InventoryAdminCommand implements CommandExecutor {
             return;
         }
 
-        plugin.getAdminInventoryListener().openOfflineEnderChest(admin, offline.getUniqueId(), offline.getName());
+        plugin.getAdminInventoryListener().openOfflineEnderChest(admin, offline.getUniqueId(), offline.getName(), 54);
         LogUtil.logAdminAction(admin.getName(), "EnderSee (Offline)", offline.getName());
+    }
+
+    private int getEnderChestSize(Player player) {
+        if (player.hasPermission("apex.rank.apex")
+                || player.hasPermission("apex.rank.serpent")
+                || player.hasPermission("apex.rank.vanguard")
+                || player.hasPermission("apex.rank.warrior")) {
+            return 54;
+        }
+        return 27;
     }
 }

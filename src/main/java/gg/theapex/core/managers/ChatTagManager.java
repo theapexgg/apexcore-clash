@@ -31,6 +31,9 @@ public class ChatTagManager {
 
     // Everyone has these by default
     private final List<String> defaultTags = Arrays.asList("default", "player");
+    
+    // UUID -> filter state (true = owned only, false = all tags)
+    private final Map<UUID, Boolean> filterOwnedOnly = new HashMap<>();
 
     public ChatTagManager(ApexCore plugin) {
         this.plugin = plugin;
@@ -145,30 +148,45 @@ public class ChatTagManager {
     // PURCHASE
     // ============================================================
 
+    /**
+     * Attempts to purchase a tag with in-game currency.
+     * Only works if tag.purchaseable is true.
+     */
     public boolean purchaseTag(Player player, String tagId) {
         if (tagId == null) return false;
         tagId = tagId.toLowerCase();
 
         ChatTag tag = availableTags.get(tagId);
         if (tag == null) {
-            player.sendMessage(ChatColor.RED + "Tag not found.");
+            player.sendMessage(ChatColor.translateAlternateColorCodes('&', 
+                    "&6&lAPEX &8» &cTag not found."));
             return false;
         }
 
         PlayerData data = plugin.getPlayerDataManager().getData(player.getUniqueId());
         if (data == null) {
-            player.sendMessage(ChatColor.RED + "Data not loaded.");
+            player.sendMessage(ChatColor.translateAlternateColorCodes('&', 
+                    "&6&lAPEX &8» &cData not loaded."));
             return false;
         }
 
         if (getOwnedTags(player).contains(tagId)) {
-            player.sendMessage(ChatColor.RED + "You already own this tag!");
+            player.sendMessage(ChatColor.translateAlternateColorCodes('&', 
+                    "&6&lAPEX &8» &cYou already own this tag!"));
+            return false;
+        }
+
+        // Check if tag can be purchased
+        if (!tag.purchaseable) {
+            player.sendMessage(ChatColor.translateAlternateColorCodes('&', 
+                    "&6&lAPEX &8» &cThis tag requires a voucher to unlock!"));
             return false;
         }
 
         double balance = plugin.getEconomyManager().getBalance(player);
         if (tag.costDollars > 0 && balance < tag.costDollars) {
-            player.sendMessage(ChatColor.RED + "Need $" + tag.costDollars + " (you have $" + (int)balance + ")");
+            player.sendMessage(ChatColor.translateAlternateColorCodes('&', 
+                    "&6&lAPEX &8» &cNeed &a$" + tag.costDollars + " &c(you have &a$" + (int)balance + "&c)"));
             return false;
         }
 
@@ -182,7 +200,50 @@ public class ChatTagManager {
 
         setActiveTag(player, tagId);
         openTagsGUI(player, 1); // Refresh GUI (Page 1 or keep current if passed)
-        player.sendMessage(ChatColor.GREEN + "Purchased " + ChatColor.stripColor(tag.displayName) + "!");
+        player.sendMessage(ChatColor.translateAlternateColorCodes('&', 
+                "&6&lAPEX &8» &aUnlocked " + ChatColor.stripColor(tag.displayName) + " &atag!"));
+        return true;
+    }
+
+    /**
+     * Unlocks a tag via voucher. Bypasses purchase requirements.
+     * Used when redeeming tag voucher items.
+     */
+    public boolean unlockTagViaVoucher(Player player, String tagId) {
+        if (tagId == null) return false;
+        tagId = tagId.toLowerCase();
+
+        ChatTag tag = availableTags.get(tagId);
+        if (tag == null) {
+            player.sendMessage(ChatColor.translateAlternateColorCodes('&', 
+                    "&6&lAPEX &8» &cTag not found."));
+            return false;
+        }
+
+        PlayerData data = plugin.getPlayerDataManager().getData(player.getUniqueId());
+        if (data == null) {
+            player.sendMessage(ChatColor.translateAlternateColorCodes('&', 
+                    "&6&lAPEX &8» &cData not loaded."));
+            return false;
+        }
+
+        if (getOwnedTags(player).contains(tagId)) {
+            player.sendMessage(ChatColor.translateAlternateColorCodes('&', 
+                    "&6&lAPEX &8» &cYou already own this tag!"));
+            return false;
+        }
+
+        data.addOwnedTag(tagId);
+        plugin.getPlayerDataManager().savePlayer(player.getUniqueId());
+
+        setActiveTag(player, tagId);
+        player.sendMessage(ChatColor.translateAlternateColorCodes('&', 
+                "&6&lAPEX &8» &aSuccessfully unlocked " + tag.displayName + " &atag!"));
+        player.sendMessage(ChatColor.translateAlternateColorCodes('&', 
+                "&6&lAPEX &8» &7Use &f/tags &7to manage your tags."));
+        player.playSound(player.getLocation(), org.bukkit.Sound.LEVEL_UP, 1f, 2f);
+        
+        plugin.getLogger().info(player.getName() + " unlocked tag '" + tagId + "' via voucher");
         return true;
     }
 
@@ -197,28 +258,36 @@ public class ChatTagManager {
     public void openTagsGUI(Player player, int page) {
         List<String> owned = getOwnedTags(player);
         String activeId = getActiveTagId(player);
+        boolean showOwnedOnly = filterOwnedOnly.getOrDefault(player.getUniqueId(), false);
 
-        List<String> allTagIds = new ArrayList<>(availableTags.keySet());
+        // Filter tags based on owned-only setting
+        List<String> allTagIds = new ArrayList<>();
+        for (String id : availableTags.keySet()) {
+            if (!showOwnedOnly || owned.contains(id)) {
+                allTagIds.add(id);
+            }
+        }
 
-        // 45 tags per page (Rows 1-5), Row 6 is nav
-        int pageSize = 45;
+        // 36 tags per page (Rows 1-4), Rows 5-6 for nav/filter
+        int pageSize = 36;
         int totalTags = allTagIds.size();
-        int totalPages = (int) Math.ceil((double) totalTags / pageSize);
+        int totalPages = Math.max(1, (int) Math.ceil((double) totalTags / pageSize));
 
         // Clamp page
         if (page < 1) page = 1;
         if (page > totalPages) page = totalPages;
 
+        String filterMode = showOwnedOnly ? "OWNED" : "ALL";
         Inventory gui = Bukkit.createInventory(
                 null, 54,
                 ChatColor.translateAlternateColorCodes('&',
-                        "&6&lCHAT TAGS &8(" + page + "/" + totalPages + ")")
+                        "&6&lAPEX TAGS &8(" + page + "/" + totalPages + ") &7[" + filterMode + "]")
         );
 
         int startIndex = (page - 1) * pageSize;
         int endIndex = Math.min(startIndex + pageSize, totalTags);
 
-        // Fill Tags
+        // Fill Tags (rows 1-4)
         int slot = 0;
         for (int i = startIndex; i < endIndex; i++) {
             String id = allTagIds.get(i);
@@ -231,7 +300,10 @@ public class ChatTagManager {
             gui.setItem(slot++, createTagItem(id, tag, status, isOwned, player));
         }
 
-        // Navigation Items
+        // Row 5: Filter & Info (slots 36-44)
+        gui.setItem(40, createFilterButton(showOwnedOnly, owned.size(), availableTags.size()));
+
+        // Row 6: Navigation (slots 45-53)
         if (page > 1) {
             gui.setItem(45, createNavItem("&e« Previous Page", page - 1));
         }
@@ -258,7 +330,31 @@ public class ChatTagManager {
     private ItemStack createCloseItem() {
         ItemStack item = new ItemStack(Material.BARRIER);
         ItemMeta meta = item.getItemMeta();
-        meta.setDisplayName(ChatColor.RED + "Close");
+        meta.setDisplayName(ChatColor.translateAlternateColorCodes('&', "&c&lClose"));
+        item.setItemMeta(meta);
+        return item;
+    }
+
+    private ItemStack createFilterButton(boolean ownedOnly, int ownedCount, int totalCount) {
+        ItemStack item = new ItemStack(ownedOnly ? Material.EMERALD : Material.REDSTONE);
+        ItemMeta meta = item.getItemMeta();
+        meta.setDisplayName(ChatColor.translateAlternateColorCodes('&', 
+                "&6&lFilter: " + (ownedOnly ? "&aOwned Only" : "&7All Tags")));
+        
+        List<String> lore = new ArrayList<>();
+        lore.add(ChatColor.translateAlternateColorCodes('&', "&8&m─────────────────"));
+        lore.add(ChatColor.translateAlternateColorCodes('&', "  &7You own: &e" + ownedCount + " &8/ &7" + totalCount));
+        lore.add(ChatColor.translateAlternateColorCodes('&', ""));
+        if (ownedOnly) {
+            lore.add(ChatColor.translateAlternateColorCodes('&', "  &aShowing only owned tags"));
+        } else {
+            lore.add(ChatColor.translateAlternateColorCodes('&', "  &7Showing all tags"));
+        }
+        lore.add(ChatColor.translateAlternateColorCodes('&', "&8&m─────────────────"));
+        lore.add(ChatColor.translateAlternateColorCodes('&', "  &eClick to toggle filter"));
+        lore.add(ChatColor.BLACK + "FILTER");
+        
+        meta.setLore(lore);
         item.setItemMeta(meta);
         return item;
     }
@@ -270,21 +366,36 @@ public class ChatTagManager {
             meta.setDisplayName(ChatColor.translateAlternateColorCodes('&', tag.displayName));
 
             List<String> lore = new ArrayList<>();
+            lore.add(ChatColor.translateAlternateColorCodes('&', "&8&m─────────────────"));
             lore.add(ChatColor.GRAY + "Status: " + ChatColor.translateAlternateColorCodes('&', status));
 
             if (!tag.description.isEmpty()) {
-                lore.add(ChatColor.translateAlternateColorCodes('&', tag.description));
+                lore.add(ChatColor.translateAlternateColorCodes('&', "  " + tag.description));
             }
 
             if (!owned) {
-                double balance = plugin.getEconomyManager().getBalance(player);
-                if (tag.costDollars > 0) {
-                    String canAfford = (balance >= tag.costDollars) ? ChatColor.GREEN + "$" : ChatColor.RED + "$";
-                    lore.add(canAfford + "" + tag.costDollars);
-                } else {
-                    lore.add(ChatColor.GREEN + "FREE");
+                lore.add(ChatColor.translateAlternateColorCodes('&', ""));
+                
+                if (tag.voucherRequired) {
+                    lore.add(ChatColor.translateAlternateColorCodes('&', "  &d&l⚡ &7Requires &dVoucher"));
+                    lore.add(ChatColor.translateAlternateColorCodes('&', "  &7Obtain from events/crates"));
+                } else if (tag.purchaseable) {
+                    double balance = plugin.getEconomyManager().getBalance(player);
+                    if (tag.costDollars > 0) {
+                        String canAfford = (balance >= tag.costDollars) ? "&a" : "&c";
+                        lore.add(ChatColor.translateAlternateColorCodes('&', 
+                                "  &7Price: " + canAfford + "$" + tag.costDollars));
+                    } else {
+                        lore.add(ChatColor.translateAlternateColorCodes('&', "  &a&lFREE"));
+                    }
+                    lore.add(ChatColor.translateAlternateColorCodes('&', "  &eClick to purchase"));
                 }
+            } else {
+                lore.add(ChatColor.translateAlternateColorCodes('&', ""));
+                lore.add(ChatColor.translateAlternateColorCodes('&', "  &a&l» &fClick to equip"));
             }
+            
+            lore.add(ChatColor.translateAlternateColorCodes('&', "&8&m─────────────────"));
 
             // IMPORTANT: Add ID back invisibly for the Listener to identify the tag
             lore.add(ChatColor.BLACK + "ID:" + id);
@@ -298,5 +409,14 @@ public class ChatTagManager {
             item.setItemMeta(meta);
         }
         return item;
+    }
+    
+    /**
+     * Toggles the filter state for a player between "owned only" and "all tags".
+     */
+    public void toggleFilter(Player player) {
+        boolean current = filterOwnedOnly.getOrDefault(player.getUniqueId(), false);
+        filterOwnedOnly.put(player.getUniqueId(), !current);
+        openTagsGUI(player, 1); // Reset to page 1 when toggling filter
     }
 }

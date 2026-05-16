@@ -1,58 +1,61 @@
 package gg.theapex.core.enums;
 
+import java.util.ArrayList;
+import java.util.List;
+
 public enum ApexEnchant {
 
     // ===================================
-    // TIER 1: COMMON (15 Levels)
+    // TIER 1: COMMON
     // ===================================
-
-    BLEED("Bleed", "bleed", 3, EnchantType.WEAPON, EnchantRarity.COMMON,
-            "Inflicts damage over time", 75),
-
-    BUNNY("Bunny", "bunny", 2, EnchantType.ARMOR, EnchantRarity.COMMON,
-            "Grants jump boost", 55),
-
-    WELL_FED("Well-Fed", "well_fed", 1, EnchantType.ARMOR, EnchantRarity.COMMON,
-            "Permanent saturation", 65),
-
-    // ===================================
-    // TIER 2: RARE (25 Levels)
-    // ===================================
-
-    GUILLOTINE("Guillotine", "guillotine", 3, EnchantType.WEAPON, EnchantRarity.RARE,
-            "Extra chance for critical hits on enemies with low HP", 55),
-
-    ARMORED("Armored", "armored", 3, EnchantType.ARMOR, EnchantRarity.RARE,
-            "Reduces melee damage", 60),
-
-    REINFORCED("Reinforced", "reinforced", 3, EnchantType.ARMOR, EnchantRarity.RARE,
-            "Reduces critical damage", 40),
-
-    FLASH("Flash", "flash", 2, EnchantType.ARMOR, EnchantRarity.RARE,
-            "Grants speed boost", 50),
+    POISON("Poison", "poison", 3, EnchantType.WEAPON, EnchantRarity.COMMON,
+            "Chance to inflict Poison II on your enemy", 80),
+    CRIPPLE("Cripple", "cripple", 3, EnchantType.BOW, EnchantRarity.COMMON,
+            "Chance to slow enemies hit by your arrow", 70),
+    AUTOSPEED("AutoSpeed", "autospeed", 2, EnchantType.BOOTS, EnchantRarity.COMMON,
+            "Grants Speed I/II while equipped (T1=Speed I, T2=Speed II)", 50),
+    JUMPBOOST("JumpBoost", "jumpboost", 3, EnchantType.BOOTS, EnchantRarity.COMMON,
+            "Grants Jump Boost while equipped (T1=I, T2=II, T3=III)", 60),
+    MULTI_CATCH("Multi-Catch", "multicatch", 3, EnchantType.FISHING_ROD, EnchantRarity.COMMON,
+            "Chance to reel in multiple fish per catch", 75),
 
     // ===================================
-    // TIER 3: LEGENDARY (35 Levels)
+    // TIER 2: RARE
     // ===================================
+    WITHER("Wither", "wither", 3, EnchantType.WEAPON, EnchantRarity.RARE,
+            "Chance to inflict Wither II on your enemy", 55),
+    EXECUTE("Execute", "execute", 3, EnchantType.WEAPON, EnchantRarity.RARE,
+            "Deal bonus damage to enemies below 20% HP", 50),
+    WEB("Web", "web", 3, EnchantType.BOW, EnchantRarity.RARE,
+            "Chance to trap enemies in cobwebs on arrow hit", 45),
+    BLAZE("Blaze", "blaze", 1, EnchantType.ARMOR, EnchantRarity.RARE,
+            "Grants permanent Fire Resistance while equipped", 60),
+    REPULSE("Repulse", "repulse", 3, EnchantType.ARMOR, EnchantRarity.RARE,
+            "Chance to knock back attackers when hit", 40),
+    LOOTER("Looter", "looter", 3, EnchantType.FISHING_ROD, EnchantRarity.RARE,
+            "Increases chance to fish rare loot", 50),
 
+    // ===================================
+    // TIER 3: LEGENDARY
+    // ===================================
+    LIFE_LEECH("Life Leech", "life_leech", 3, EnchantType.WEAPON, EnchantRarity.LEGENDARY,
+            "Leech 0.5/0.75/1.0 hearts from your enemy on hit", 20),
     PLASMA("Plasma", "plasma", 3, EnchantType.WEAPON, EnchantRarity.LEGENDARY,
-            "Deals additional true damage", 15),
+            "Chance to deal 0.5/1.0/1.5 true damage (half-hearts)", 15),
+    THUNDERSTRIKE("Thunderstrike", "thunderstrike", 3, EnchantType.WEAPON, EnchantRarity.LEGENDARY,
+            "Chance to strike lightning and blind enemies", 25),
+    EXPLOSIVE("Explosive", "explosive", 3, EnchantType.BOW, EnchantRarity.LEGENDARY,
+            "Chance to create a small explosion on arrow impact", 30),
+    BERSERKER("Berserker", "berserker", 3, EnchantType.ARMOR, EnchantRarity.LEGENDARY,
+            "Full set required: rare chance for Strength II when hit", 15),
+    QUICK_BITE("QuickBite", "quickbite", 3, EnchantType.FISHING_ROD, EnchantRarity.LEGENDARY,
+            "Drastically reduces fishing wait time", 40),
+    COMBO("Combo", "combo", 3, EnchantType.WEAPON, EnchantRarity.LEGENDARY,
+            "Bonus damage on multi-hits (4th+).", 25);
 
-    LIFESTEAL("Lifesteal", "lifesteal", 3, EnchantType.WEAPON, EnchantRarity.LEGENDARY,
-            "Heals on hit", 20),
-
-    TRAPPED("Trapped", "trapped", 3, EnchantType.WEAPON, EnchantRarity.LEGENDARY,
-            "Chance to encase enemy in obsidian", 35),
-
-    REFLECTIVE("Reflective", "reflective", 2, EnchantType.ARMOR, EnchantRarity.LEGENDARY,
-            "Reflects damage", 40),
-
-    INSULATION("Insulation", "insulation", 3, EnchantType.ARMOR, EnchantRarity.LEGENDARY,
-            "Reduces all damage", 30),
-
-    OVERLOAD("Overload", "overload", 3, EnchantType.ARMOR, EnchantRarity.LEGENDARY,
-            "Increases max health", 15);
-
+    // ===================================
+    // FIELDS
+    // ===================================
     private final String displayName;
     private final String name;
     private final int maxLevel;
@@ -64,63 +67,105 @@ public enum ApexEnchant {
     ApexEnchant(String displayName, String name, int maxLevel, EnchantType type,
                 EnchantRarity rarity, String description, int weight) {
         this.displayName = displayName;
-        this.name = name;
-        this.maxLevel = maxLevel;
-        this.type = type;
-        this.rarity = rarity;
+        this.name        = name;
+        this.maxLevel    = maxLevel;
+        this.type        = type;
+        this.rarity      = rarity;
         this.description = description;
-        this.weight = weight;
+        this.weight      = weight;
     }
 
-    // ===== GETTERS =====
+    public String getDisplayName()          { return displayName; }
+    public String getName()                 { return name; }
+    public int    getMaxLevel()             { return maxLevel; }
+    public EnchantType getType()            { return type; }
+    public EnchantRarity getRarity()        { return rarity; }
+    public String getDescription()          { return description; }
+    public int    getWeight()               { return weight; }
 
-    public String getDisplayName() { return displayName; }
-    public String getName() { return name; }
-    public int getMaxLevel() { return maxLevel; }
-    public EnchantType getType() { return type; }
-    public EnchantRarity getRarity() { return rarity; }
-    public String getDescription() { return description; }
-    public int getWeight() { return weight; }
-
-    /**
-     * Returns the numeric tier of the enchant.
-     * 1 = Common, 2 = Rare, 3 = Legendary
-     */
-    public int getTier() {
-        return rarity.ordinal() + 1;
+    /** Player-facing gear slot (books, help GUIs); not the enum constant name. */
+    public String getTypeDisplayName() {
+        return getEnchantTypeDisplayName(type);
     }
 
-    // Kept for compatibility if listener calls this
-    public int getRarityTier() {
-        return getTier();
+    /** Same labels as {@link #getTypeDisplayName()} for grouping in GUIs. */
+    public static String getEnchantTypeDisplayName(EnchantType t) {
+        if (t == null) return "Gear";
+        switch (t) {
+            case WEAPON:      return "Sword / Axe";
+            case ARMOR:       return "All Armor";
+            case BOOTS:       return "Boots";
+            case BOW:         return "Bow";
+            case FISHING_ROD: return "Fishing Rod";
+            case TOOL:        return "Tool";
+            default:          return "Gear";
+        }
     }
+
+    /** 1 = Common, 2 = Rare, 3 = Legendary */
+    public int getTier()        { return rarity.ordinal() + 1; }
+    public int getRarityTier()  { return getTier(); }
 
     public String getDisplayName(int level) {
         return displayName + " " + getRomanNumeral(level);
     }
 
     public String[] getDescriptionLines() {
-        return new String[]{description};
+        return wrapLore(description, 34);
     }
 
-    // ===== COMPETITIVELY BALANCED VALUES (1.8 Pot PvP / Gap PvP) =====
+    /** Word-wrap for item lore (client line length). */
+    private static String[] wrapLore(String text, int maxLen) {
+        text = text.trim();
+        if (text.isEmpty()) return new String[]{""};
+        if (text.length() <= maxLen) return new String[]{text};
+        List<String> lines = new ArrayList<>();
+        String rest = text;
+        while (!rest.isEmpty()) {
+            if (rest.length() <= maxLen) {
+                lines.add(rest);
+                break;
+            }
+            int cut = maxLen;
+            int space = rest.lastIndexOf(' ', maxLen);
+            if (space > maxLen / 3) cut = space;
+            lines.add(rest.substring(0, cut).trim());
+            rest = rest.substring(cut).trim();
+        }
+        return lines.toArray(new String[lines.size()]);
+    }
 
-    public int getValue(int level) {
+    /**
+     * Canonical values used by BOTH the listener and documentation.
+     * All values synced to match CombatEnchantListener exactly.
+     */
+    public double getValue(int level) {
         switch (this) {
-            case PLASMA: return level; // 1/2 HP true damage per level
-            case LIFESTEAL: return 8 + (level * 2); // 10%/12%/14%
-            case GUILLOTINE: return 6 + (level * 2); // Threshold: 8HP/10HP/12HP
-            case BLEED: return level; // 1s/2s/3s duration of Wither II
-            case TRAPPED: return level; // 1%/1.5%/2% (Logic in Manager)
-            case INSULATION: return 2 + level; // temp
-            case ARMORED: return 3 + (level * 2); // 5%/7%/9% per piece
-            case REINFORCED: return 4 + (level * 3); // 7%/10%/13% per piece
-            case REFLECTIVE: return level == 1 ? 5 : 10; // 5%/10% Chance
-            case OVERLOAD: return (int) (level * 1.5); // +1.5/+3/+4.5 HP (full set)
-            case FLASH: return level; // Speed level
-            case BUNNY: return level; // Jump level
-            case WELL_FED: return 1;
-            default: return 0;
+            // WEAPON
+            case LIFE_LEECH:    return level == 1 ? 1.0 : level == 2 ? 1.5 : 2.0; // half-hearts leeched
+            case PLASMA:        return level == 1 ? 1.0 : level == 2 ? 2.0 : 3.0; // true dmg half-hearts
+            case THUNDERSTRIKE: return level * 20;   // blind ticks (1s/2s/3s)
+            case EXECUTE:       return 1.5 * level;  // flat bonus half-hearts (+1.5/3.0/4.5)
+            case POISON:        return level * 20;   // ticks: 20/40/60 (= 1s/2s/3s of Poison II)
+            case WITHER:        return level * 15;   // ticks: 15/30/45
+            case COMBO:         return level * 0.5;  // bonus per hit above 3-chain (+0.5/1.0/1.5)
+            // BOW
+            case CRIPPLE:       return level * 20;   // slow ticks: 20/40/60
+            case WEB:           return 3 + level;    // seconds: 4/5/6
+            case EXPLOSIVE:     return 0.6 + level * 0.1; // Y launch velocity
+            // ARMOR
+
+            case REPULSE:       return 1.2 + level * 0.3; // knockback: 1.5/1.8/2.1
+
+            case BERSERKER:     return level == 1 ? 20 : level == 2 ? 50 : 100; // str II ticks
+            // BOOTS
+            case AUTOSPEED:     return (level >= 2) ? 1 : 0; // speed amp: 0/1
+            case JUMPBOOST:     return level - 1;    // jump amp: 0/1/2
+            // FISHING
+            case MULTI_CATCH:   return level;
+            case LOOTER:        return 0.5 + level * 0.25;
+            case QUICK_BITE:    return level * 0.10;
+            default:            return 0;
         }
     }
 
@@ -136,23 +181,23 @@ public enum ApexEnchant {
     }
 
     public enum EnchantType {
-        WEAPON, ARMOR, TOOL
+        WEAPON, ARMOR, BOOTS, BOW, FISHING_ROD, TOOL
     }
 
     public enum EnchantRarity {
-        COMMON("§a", "Common"),
-        RARE("§e", "Rare"),
-        LEGENDARY("§6", "Legendary");
+        COMMON(org.bukkit.ChatColor.GREEN + "",    "Common"),
+        RARE(org.bukkit.ChatColor.YELLOW + "",     "Rare"),
+        LEGENDARY(org.bukkit.ChatColor.GOLD + "",  "Legendary");
 
         private final String color;
         private final String displayName;
 
         EnchantRarity(String color, String displayName) {
-            this.color = color;
+            this.color       = color;
             this.displayName = displayName;
         }
 
-        public String getColor() { return color; }
+        public String getColor()       { return color; }
         public String getDisplayName() { return displayName; }
     }
 }

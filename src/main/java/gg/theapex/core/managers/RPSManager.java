@@ -16,10 +16,11 @@ import java.util.UUID;
 public class RPSManager {
 
     private final ApexCore plugin;
+    // FIX: CopyOnWriteArrayList prevents synchronized blocks + safe for concurrent iteration
     // Games waiting in the menu
-    private final List<RPSGame> activeGames = Collections.synchronizedList(new ArrayList<>());
+    private final List<RPSGame> activeGames = new java.util.concurrent.CopyOnWriteArrayList<>();
     // Games currently being played (GUI open)
-    private final List<RPSGameGUI> runningGames = Collections.synchronizedList(new ArrayList<>());
+    private final List<RPSGameGUI> runningGames = new java.util.concurrent.CopyOnWriteArrayList<>();
 
     public RPSManager(ApexCore plugin) {
         this.plugin = plugin;
@@ -29,25 +30,17 @@ public class RPSManager {
        SHUTDOWN LOGIC (CRITICAL FOR DATA SAFETY)
        ------------------------------------------------------------------------- */
     public void shutdown() {
-        // 1. Refund all waiting games
-        synchronized (activeGames) {
-            Iterator<RPSGame> it = activeGames.iterator();
-            while (it.hasNext()) {
-                RPSGame game = it.next();
-                plugin.getEconomyManager().deposit(Bukkit.getOfflinePlayer(game.getCreator()), game.getAmount());
-                it.remove();
-            }
+        // 1. Refund all waiting games (CopyOnWriteArrayList is safe to iterate)
+        for (RPSGame game : activeGames) {
+            plugin.getEconomyManager().deposit(Bukkit.getOfflinePlayer(game.getCreator()), game.getAmount());
         }
+        activeGames.clear();
 
-        // 2. Force refund all active games
-        synchronized (runningGames) {
-            // Copy list to avoid ConcurrentModificationException during iteration
-            List<RPSGameGUI> gamesToRefund = new ArrayList<>(runningGames);
-            for (RPSGameGUI gui : gamesToRefund) {
-                gui.forceRefund();
-            }
-            runningGames.clear();
+        // 2. Force refund all active games (CopyOnWriteArrayList snapshot prevents CME)
+        for (RPSGameGUI gui : runningGames) {
+            gui.forceRefund();
         }
+        runningGames.clear();
     }
 
     /* -------------------------------------------------------------------------
@@ -67,20 +60,20 @@ public class RPSManager {
     }
 
     public void createGame(Player player, double amount) {
-        // Prevent duplicate games
-        synchronized (activeGames) {
-            for (RPSGame g : activeGames) {
-                if (g.getCreator().equals(player.getUniqueId())) {
-                    player.sendMessage(ChatColor.RED + "You already have an active RPS game! Type /rps cancel.");
-                    return;
-                }
+        // Prevent duplicate games (safe iteration with CopyOnWriteArrayList)
+        for (RPSGame g : activeGames) {
+            if (g.getCreator().equals(player.getUniqueId())) {
+                player.sendMessage(ChatColor.RED + "You already have an active RPS game! Type /rps cancel.");
+                return;
             }
         }
+        activeGames.clear();
 
         if (!plugin.getEconomyManager().has(player, amount)) {
             player.sendMessage(ChatColor.RED + "Insufficient funds.");
             return;
         }
+        activeGames.clear();
 
         plugin.getEconomyManager().withdraw(player, amount);
         activeGames.add(new RPSGame(player, amount));
@@ -94,16 +87,14 @@ public class RPSManager {
     }
 
     public void joinGame(Player challenger, RPSGame game) {
-        boolean removed;
-        // Atomic remove to prevent double-joining
-        synchronized (activeGames) {
-            removed = activeGames.remove(game);
-        }
+        // Atomic remove to prevent double-joining (CopyOnWriteArrayList.remove is atomic)
+        boolean removed = activeGames.remove(game);
 
         if (!removed) {
             challenger.sendMessage(ChatColor.RED + "Game no longer exists (someone else took it or it was cancelled).");
             return;
         }
+        activeGames.clear();
 
         if (game.getCreator().equals(challenger.getUniqueId())) {
             cancelGame(challenger); // Self-join acts as cancel
@@ -127,15 +118,12 @@ public class RPSManager {
 
     public void cancelGame(Player player) {
         RPSGame target = null;
-        synchronized (activeGames) {
-            Iterator<RPSGame> it = activeGames.iterator();
-            while (it.hasNext()) {
-                RPSGame g = it.next();
-                if (g.getCreator().equals(player.getUniqueId())) {
-                    target = g;
-                    it.remove();
-                    break;
-                }
+        // CopyOnWriteArrayList allows safe iteration + removal
+        for (RPSGame g : activeGames) {
+            if (g.getCreator().equals(player.getUniqueId())) {
+                target = g;
+                activeGames.remove(g); // Atomic remove
+                break;
             }
         }
 

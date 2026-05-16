@@ -5,6 +5,7 @@ import net.milkbowl.vault.economy.Economy;
 import org.bukkit.Bukkit;
 import org.bukkit.OfflinePlayer;
 import org.bukkit.entity.Player;
+import org.bukkit.scheduler.BukkitTask;
 
 import java.util.*;
 
@@ -14,6 +15,7 @@ public class BalanceTopManager {
     public final List<PlayerBalance> topPlayers = new ArrayList<>();
     private long lastUpdate = 0;
     private final long UPDATE_INTERVAL = 120000L; // 2min
+    private BukkitTask updateTask;
 
     public BalanceTopManager(ApexCore plugin) {
         this.plugin = plugin;
@@ -22,10 +24,20 @@ public class BalanceTopManager {
         startUpdateTask();
     }
 
+    /** Stop periodic updates (call from {@link ApexCore#onDisable()} before Mongo shutdown). */
+    public void shutdown() {
+        if (updateTask != null) {
+            updateTask.cancel();
+            updateTask = null;
+        }
+    }
+
     public void updateTop() {
+        if (!plugin.isEnabled()) return;
         if (System.currentTimeMillis() - lastUpdate < UPDATE_INTERVAL) return;
 
         Bukkit.getScheduler().runTaskAsynchronously(plugin, () -> {
+            if (!plugin.isEnabled()) return;
             try {
                 Set<UUID> processedUUIDs = new HashSet<>(); // ✅ UNIQUE UUIDs only
                 List<PlayerBalance> allPlayers = new ArrayList<>();
@@ -54,13 +66,16 @@ public class BalanceTopManager {
 
                 // 4. Main thread update (top 100 only)
                 Bukkit.getScheduler().runTask(plugin, () -> {
-                    topPlayers.clear();
-                    int limit = Math.min(100, allPlayers.size());
-                    for (int i = 0; i < limit; i++) {
-                        topPlayers.add(allPlayers.get(i));
+                    if (!plugin.isEnabled()) return;
+                    synchronized (topPlayers) {
+                        topPlayers.clear();
+                        int limit = Math.min(100, allPlayers.size());
+                        for (int i = 0; i < limit; i++) {
+                            topPlayers.add(allPlayers.get(i));
+                        }
                     }
                     lastUpdate = System.currentTimeMillis();
-                    plugin.getLogger().info("BalanceTop updated: " + limit + "/100 unique players");
+                    plugin.getLogger().info("BalanceTop updated: " + Math.min(100, allPlayers.size()) + "/100 unique players");
                 });
 
             } catch (Exception e) {
@@ -70,36 +85,53 @@ public class BalanceTopManager {
     }
 
     private void startUpdateTask() {
-        Bukkit.getScheduler().runTaskTimerAsynchronously(plugin, this::updateTop, 20L, UPDATE_INTERVAL / 50L);
+        updateTask = Bukkit.getScheduler().runTaskTimerAsynchronously(plugin, () -> {
+            if (!plugin.isEnabled()) return;
+            updateTop();
+        }, 20L, UPDATE_INTERVAL / 50L);
     }
 
     // ===== PREMIUM FORMATTING =====
+    /** 1-based rank on the cached leaderboard (up to 100). */
     public String getTopLine(int position) {
-        if (position - 1 >= topPlayers.size()) {
-            return " §6#" + position + " §8» §7§oVacant";
+        synchronized (topPlayers) {
+            if (position < 1 || position - 1 >= topPlayers.size()) {
+                return " §7#" + position + " §8| §7§o-";
+            }
+
+            PlayerBalance pb = topPlayers.get(position - 1);
+            String color = getPositionColor(position);
+            String formattedBalance = formatBalance(pb.balance);
+            String name = pb.name != null ? pb.name : "?";
+
+            return String.format(" %s§l#%d §8| §e%s §8| %s",
+                    color, position, name, formattedBalance);
         }
+    }
 
-        PlayerBalance pb = topPlayers.get(position - 1);
-        String color = getPositionColor(position);
-        String formattedBalance = formatBalance(pb.balance);
-
-        return String.format(" %s§l#%d §8» §e%s §8• §f%s",
-                color, position, pb.name, formattedBalance);
+    public int getListedCount() {
+        synchronized (topPlayers) {
+            return topPlayers.size();
+        }
     }
 
     public String getPlayerPosition(UUID uuid) {
-        for (int i = 0; i < topPlayers.size(); i++) {
-            if (topPlayers.get(i).uuid.equals(uuid)) {
-                return "#" + (i + 1);
+        synchronized (topPlayers) {
+            for (int i = 0; i < topPlayers.size(); i++) {
+                if (topPlayers.get(i).uuid.equals(uuid)) {
+                    return "#" + (i + 1);
+                }
             }
         }
         return "-";
     }
 
     public double getPlayerBalance(UUID uuid) {
-        for (PlayerBalance pb : topPlayers) {
-            if (pb.uuid.equals(uuid)) {
-                return pb.balance;
+        synchronized (topPlayers) {
+            for (PlayerBalance pb : topPlayers) {
+                if (pb.uuid.equals(uuid)) {
+                    return pb.balance;
+                }
             }
         }
         OfflinePlayer offline = Bukkit.getOfflinePlayer(uuid);
@@ -124,6 +156,13 @@ public class BalanceTopManager {
         updateTop();
     }
 
+    public void clearCachedTop() {
+        synchronized (topPlayers) {
+            topPlayers.clear();
+        }
+        lastUpdate = 0L;
+    }
+
     private static class PlayerBalance {
         final UUID uuid;
         String name;
@@ -138,8 +177,13 @@ public class BalanceTopManager {
         @Override
         public boolean equals(Object o) {
             if (this == o) return true;
-            if (!(o instanceof PlayerBalance)) return true;
+            if (!(o instanceof PlayerBalance)) return false;
             return uuid.equals(((PlayerBalance) o).uuid);
+        }
+
+        @Override
+        public int hashCode() {
+            return uuid.hashCode();
         }
     }
 }

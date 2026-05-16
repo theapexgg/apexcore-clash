@@ -12,6 +12,7 @@ import org.bukkit.event.EventHandler;
 import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
 import org.bukkit.event.inventory.InventoryClickEvent;
+import org.bukkit.event.inventory.InventoryDragEvent;
 import org.bukkit.event.inventory.InventoryType;
 import org.bukkit.inventory.Inventory;
 import org.bukkit.inventory.ItemStack;
@@ -26,67 +27,118 @@ public class AnvilListener implements Listener {
 
     private final ApexCore plugin;
 
+    // =========================================================================
+    // CONFLICT MAP — Enchants that cannot coexist on the same item.
+    // Checked at merge time; blocks application silently at anvil.
+    // =========================================================================
+    private static final Map<ApexEnchant, ApexEnchant> CONFLICTS = new HashMap<>();
+    static {
+        CONFLICTS.put(ApexEnchant.POISON,  ApexEnchant.WITHER);
+        CONFLICTS.put(ApexEnchant.WITHER,  ApexEnchant.POISON);
+    }
+
+    // =========================================================================
+    // MAX CUSTOM ENCHANTS PER ITEM (swords, axes, bow, rod, armor pieces)
+    // =========================================================================
+    private static final int MAX_CUSTOM_ENCHANTS = 5;
+
+    private int getMaxCustomEnchants(Material mat) {
+        String type = mat.toString();
+        if (type.endsWith("_SWORD") || type.endsWith("_AXE")) return MAX_CUSTOM_ENCHANTS;
+        if (type.equals("BOW") || type.equals("FISHING_ROD")) return MAX_CUSTOM_ENCHANTS;
+        if (type.endsWith("_HELMET") || type.endsWith("_CHESTPLATE")
+                || type.endsWith("_LEGGINGS") || type.endsWith("_BOOTS")) return MAX_CUSTOM_ENCHANTS;
+        return MAX_CUSTOM_ENCHANTS;
+    }
+
     public AnvilListener(ApexCore plugin) {
         this.plugin = plugin;
     }
 
+    // =========================================================================
+    // EVENT HANDLER
+    // =========================================================================
     @EventHandler(priority = EventPriority.HIGH)
     public void onAnvilInteract(InventoryClickEvent e) {
-        if (e.getInventory() == null || e.getInventory().getType() != InventoryType.ANVIL) return;
+        if (e.getView() == null || e.getView().getTopInventory().getType() != InventoryType.ANVIL) return;
 
-        // Clicking result slot (Taking item)
         if (e.getRawSlot() == 2) {
             handleResultClick(e);
             return;
         }
 
-        // Run calculation 1 tick later when items change to ensure input slots update
+        scheduleAnvilRefresh(e.getView().getTopInventory());
+    }
+
+    @EventHandler(priority = EventPriority.HIGH)
+    public void onAnvilDrag(InventoryDragEvent e) {
+        if (e.getView() == null || e.getView().getTopInventory().getType() != InventoryType.ANVIL) return;
+        scheduleAnvilRefresh(e.getView().getTopInventory());
+    }
+
+    private void scheduleAnvilRefresh(Inventory anvilInv) {
         new BukkitRunnable() {
             @Override
             public void run() {
-                updateAnvilResult(e.getInventory());
+                updateAnvilResult(anvilInv);
             }
         }.runTaskLater(plugin, 1L);
     }
 
+    // =========================================================================
+    // UPDATE RESULT SLOT
+    // =========================================================================
     private void updateAnvilResult(Inventory inv) {
-        ItemStack first = inv.getItem(0);
+        ItemStack first  = inv.getItem(0);
         ItemStack second = inv.getItem(1);
 
-        if (first == null || second == null || first.getType() == Material.AIR || second.getType() == Material.AIR) {
+        if (first == null || second == null ||
+                first.getType() == Material.AIR || second.getType() == Material.AIR) {
+            inv.setItem(2, null);
             return;
         }
 
-        // --- VALIDITY CHECKS ---
-        boolean isBookMerge = second.getType() == Material.ENCHANTED_BOOK;
-        boolean isSameItem = first.getType() == second.getType();
-
-        // Must be Same Item OR Book Merge to proceed
-        if (!isSameItem && !isBookMerge) {
+        // Block crate keys (tripwire hooks) from being combined with anything except enchanted books.
+        // Enchanted books are allowed for renaming/enchanting only — but since crate keys are
+        // custom display-named TripwireHooks with no valid enchant targets, we block both slots.
+        if (isCrateKey(first) || isCrateKey(second)) {
+            inv.setItem(2, null);
             return;
         }
 
-        // Create Result
-        ItemStack result = createMergedItem(first, second);
+        boolean firstIsBook  = first.getType() == Material.ENCHANTED_BOOK;
+        boolean secondIsBook = second.getType() == Material.ENCHANTED_BOOK;
+        boolean isSameItem   = first.getType() == second.getType();
+
+        if (!isSameItem && !firstIsBook && !secondIsBook) {
+            inv.setItem(2, null);
+            return;
+        }
+
+        ItemStack result;
+        if (firstIsBook ^ secondIsBook) {
+            // Accept book in either slot — target is always the gear piece
+            ItemStack target    = firstIsBook ? second : first;
+            ItemStack sacrifice = firstIsBook ? first : second;
+            result = createMergedItem(target, sacrifice);
+        } else {
+            result = createMergedItem(first, second);
+        }
 
         if (result != null) {
-            // Apply cost to lore for visibility (Visual Only)
-            int cost = calculateRepairCost(first, second);
-            ItemMeta meta = result.getItemMeta();
-            List<String> lore = meta.hasLore() ? meta.getLore() : new ArrayList<>();
-            meta.setLore(lore);
-            result.setItemMeta(meta);
-
             inv.setItem(2, result);
-
-            // Sync inventory to client to prevent ghost items
             if (!inv.getViewers().isEmpty()) {
                 plugin.getServer().getScheduler().runTask(plugin, () ->
                         ((Player) inv.getViewers().get(0)).updateInventory());
             }
+        } else {
+            inv.setItem(2, null);
         }
     }
 
+    // =========================================================================
+    // HANDLE RESULT CLICK (XP Deduction + Item Give)
+    // =========================================================================
     private void handleResultClick(InventoryClickEvent e) {
         ItemStack result = e.getCurrentItem();
         if (result == null || result.getType() == Material.AIR) return;
@@ -94,44 +146,35 @@ public class AnvilListener implements Listener {
 
         Player p = (Player) e.getWhoClicked();
 
-        // Prevent placing items into result slot (exploit prevention)
         if (e.getCursor() != null && e.getCursor().getType() != Material.AIR) {
             e.setCancelled(true);
             return;
         }
 
-        Inventory inv = e.getInventory();
-        ItemStack left = inv.getItem(0);
+        Inventory inv   = e.getInventory();
+        ItemStack left  = inv.getItem(0);
         ItemStack right = inv.getItem(1);
 
         if (left != null && right != null) {
             e.setCancelled(true);
 
-            // --- XP COST CHECK ---
             int cost = calculateRepairCost(left, right);
 
             if (p.getLevel() < cost && p.getGameMode() != org.bukkit.GameMode.CREATIVE) {
-                p.sendMessage(ChatColor.RED + "You need " + cost + " XP levels to repair this!");
+                p.sendMessage(ChatColor.RED + "You need " + cost + " XP levels to use the anvil!");
                 p.playSound(p.getLocation(), Sound.VILLAGER_NO, 1f, 1f);
                 return;
             }
 
-            // --- GIVE ITEM LOGIC (Fixes "Eating" Bug) ---
-
-            // Remove the temporary XP lore we added in updateAnvilResult
+            // Clean up any temporary lore we may have added
             ItemStack finalResult = result.clone();
             ItemMeta meta = finalResult.getItemMeta();
-            List<String> lore = meta.getLore();
-
-            if (lore != null && !lore.isEmpty()) {
-                // Remove last 2 lines (Spacer + Cost) safely
-                // Iterate backwards or check specifically for your cost format
+            List<String> lore = meta != null ? meta.getLore() : null;
+            if (meta != null && lore != null) {
                 for (int i = 0; i < 2; i++) {
                     if (!lore.isEmpty()) {
-                        String lastLine = lore.get(lore.size() - 1);
-                        if (lastLine.contains("XP Cost") || lastLine.isEmpty()) {
-                            lore.remove(lore.size() - 1);
-                        }
+                        String last = lore.get(lore.size() - 1);
+                        if (last.contains("XP Cost") || last.isEmpty()) lore.remove(lore.size() - 1);
                     }
                 }
                 meta.setLore(lore);
@@ -141,399 +184,323 @@ public class AnvilListener implements Listener {
             boolean success = false;
 
             if (e.isShiftClick()) {
-                // Try to add to inventory directly
                 HashMap<Integer, ItemStack> leftover = p.getInventory().addItem(finalResult);
-                if (leftover.isEmpty()) {
-                    success = true;
-                } else {
-                    p.sendMessage(ChatColor.RED + "Inventory full!");
-                }
+                if (leftover.isEmpty()) success = true;
+                else p.sendMessage(ChatColor.RED + "Inventory full!");
             } else {
-                // Cursor click
                 p.setItemOnCursor(finalResult);
                 success = true;
             }
 
             if (success) {
-                // Deduct XP
                 if (p.getGameMode() != org.bukkit.GameMode.CREATIVE) {
                     p.setLevel(p.getLevel() - cost);
                     p.playSound(p.getLocation(), Sound.ANVIL_USE, 1f, 1f);
                 }
 
-                // --- SMART CONSUMPTION LOGIC ---
-                // Check if this was a material repair (e.g. Diamond Sword + Diamond)
-                // Logic: Right item is NOT a book/tool, Left IS a tool, and we repaired durability.
                 boolean isMaterialRepair = right.getType() != Material.ENCHANTED_BOOK
-                        && !isRepairable(right.getType()) // Ensure right input isn't a weapon/armor
+                        && !isRepairable(right.getType())
                         && left.getType().getMaxDurability() > 0;
 
                 if (isMaterialRepair) {
-                    // Calculate how many materials were used
-                    // Vanilla 1.8: 1 Material = 25% of Max Durability
-                    int damageRepaired = left.getDurability() - result.getDurability();
-                    // If damageRepaired is positive, we used materials
+                    int damageRepaired  = left.getDurability() - result.getDurability();
                     if (damageRepaired > 0) {
-                        int maxDurability = left.getType().getMaxDurability();
-                        double durabilityPerMaterial = maxDurability * 0.25;
-
-                        // Ceil ensures we take 1 item for 1-25%, 2 for 26-50%, etc.
-                        int materialsNeeded = (int) Math.ceil(damageRepaired / durabilityPerMaterial);
-
-                        // Clamp to stack size (shouldn't happen in valid vanilla logic but safe to do)
-                        materialsNeeded = Math.min(materialsNeeded, right.getAmount());
-
+                        int maxDurability          = left.getType().getMaxDurability();
+                        double durabilityPerMat    = maxDurability * 0.25;
+                        int materialsNeeded        = (int) Math.ceil(damageRepaired / durabilityPerMat);
+                        materialsNeeded            = Math.min(materialsNeeded, right.getAmount());
                         if (right.getAmount() > materialsNeeded) {
                             right.setAmount(right.getAmount() - materialsNeeded);
-                            inv.setItem(1, right); // Update slot with remaining items
+                            inv.setItem(1, right);
                         } else {
-                            inv.setItem(1, null); // Consumed all
+                            inv.setItem(1, null);
                         }
                     } else {
-                        // If no durability changed (e.g. just renaming with material present?), clear it to be safe or keep it?
-                        // Vanilla usually doesn't allow material presence without repair.
-                        // We will consume 1 if uncertain to prevent infinite renaming exploits with 1 diamond.
                         inv.setItem(1, null);
                     }
                 } else {
-                    // Standard Merge (Sword + Sword) or Book (Sword + Book) -> Consume both fully
                     inv.setItem(1, null);
                 }
 
-                inv.setItem(0, null); // Input item always consumed
-                inv.setItem(2, null); // Result taken
-
-                // Final sync for 1.8 clients
+                inv.setItem(0, null);
+                inv.setItem(2, null);
                 p.updateInventory();
             }
         }
     }
 
-
+    // =========================================================================
+    // XP COST CALCULATION
+    // Scales by tier: T1 (Common) = level*2, T2 (Rare) = level*5, T3 (Legendary) = level*10
+    // Capped at vanilla 40 level limit.
+    // =========================================================================
     private int calculateRepairCost(ItemStack target, ItemStack sacrifice) {
-        int cost = 0;
-        // Base cost for using anvil
-        cost += 1;
+        int cost = 1; // Base anvil fee
 
-        // Cost for repair amount
-        if (isRepairable(target.getType()) && target.getDurability() > 0) {
-            cost += 2;
-        }
+        if (isRepairable(target.getType()) && target.getDurability() > 0) cost += 2;
 
-        // Cost for enchants
         Map<Object, Integer> sacrificeEnchants = new HashMap<>();
         loadEnchants(sacrifice, sacrificeEnchants);
 
         for (Map.Entry<Object, Integer> entry : sacrificeEnchants.entrySet()) {
-            int level = entry.getValue();
-            Object enchant = entry.getKey();
+            int level   = entry.getValue();
+            Object key  = entry.getKey();
 
-            // Higher cost for higher tier enchants
-            if (enchant instanceof ApexEnchant) {
-                ApexEnchant ae = (ApexEnchant) enchant;
-                cost += (level * ae.getTier());
+            if (key instanceof ApexEnchant) {
+                ApexEnchant ae = (ApexEnchant) key;
+                int tierCost;
+                switch (ae.getRarityTier()) {
+                    case 1: tierCost = level * 2;  break; // Common   — cheap
+                    case 2: tierCost = level * 5;  break; // Rare     — mid
+                    case 3: tierCost = level * 10; break; // Legendary — expensive
+                    default: tierCost = level * 2;
+                }
+                cost += tierCost;
             } else {
-                cost += level;
+                cost += level; // Vanilla enchants stay cheap
             }
         }
 
-        return Math.min(cost, 40); // Vanilla cap is 40
+        return Math.min(cost, 40);
     }
 
-    /**
-     * CORE LOGIC: Repairs durability AND merges enchants
-     */
+    // =========================================================================
+    // CORE MERGE LOGIC
+    // =========================================================================
     private ItemStack createMergedItem(ItemStack target, ItemStack sacrifice) {
         ItemStack result = target.clone();
 
         // --- 1. REPAIR DURABILITY ---
         if (target.getType() == sacrifice.getType() && isRepairable(target.getType())) {
-            short maxDurability = target.getType().getMaxDurability();
-            int damageTarget = target.getDurability();
-            int damageSacrifice = sacrifice.getDurability();
-
-            int sacrificeRemaining = maxDurability - damageSacrifice;
-            int bonus = (int) (maxDurability * 0.12); // 12% repair bonus (Vanilla behavior)
-
-            int newDamage = damageTarget - (sacrificeRemaining + bonus);
+            short maxDurability     = target.getType().getMaxDurability();
+            int bonus               = (int) (maxDurability * 0.12);
+            int sacrificeRemaining  = maxDurability - sacrifice.getDurability();
+            int newDamage           = target.getDurability() - (sacrificeRemaining + bonus);
             if (newDamage < 0) newDamage = 0;
-
             result.setDurability((short) newDamage);
         }
 
-        // --- 2. MERGE ENCHANTS ---
-        // Using Object key to handle both Enchantment (Vanilla) and ApexEnchant (Custom)
-        Map<Object, Integer> targetEnchants = new HashMap<>();
+        // --- 2. LOAD ENCHANTS FROM BOTH INPUTS ---
+        Map<Object, Integer> targetEnchants   = new HashMap<>();
         Map<Object, Integer> sacrificeEnchants = new HashMap<>();
 
-        loadEnchants(target, targetEnchants);
+        loadEnchants(target,   targetEnchants);
         loadEnchants(sacrifice, sacrificeEnchants);
 
-        // Merge Sacrifice -> Target (Logic: I + I = II)
+        // --- 3. MERGE WITH CONFLICT + CAP CHECKS ---
         for (Map.Entry<Object, Integer> entry : sacrificeEnchants.entrySet()) {
-            Object enchant = entry.getKey();
-            int level = entry.getValue();
+            Object key  = entry.getKey();
+            int level   = entry.getValue();
 
-            // Check Compatibility
-            if (!canApply(enchant, result.getType())) continue;
+            // 3a. Item slot compatibility
+            if (!canApply(key, result.getType())) continue;
 
-            mergeIntoMap(targetEnchants, enchant, level);
+            // 3b. Conflict check (e.g. Poison blocks Wither)
+            if (key instanceof ApexEnchant) {
+                ApexEnchant incoming = (ApexEnchant) key;
+                ApexEnchant conflict = CONFLICTS.get(incoming);
+                if (conflict != null && targetEnchants.containsKey(conflict)) continue; // Blocked
+            }
+
+            // 3c. Max custom enchant cap per item type
+            if (key instanceof ApexEnchant && result.getType() != Material.ENCHANTED_BOOK) {
+                int cap         = getMaxCustomEnchants(result.getType());
+                long current    = targetEnchants.keySet().stream()
+                        .filter(k -> k instanceof ApexEnchant)
+                        .count();
+                // Only block if the key is NEW (not an upgrade)
+                if (!targetEnchants.containsKey(key) && current >= cap) continue;
+            }
+
+            mergeIntoMap(targetEnchants, key, level);
         }
 
-        // --- 3. APPLY TO RESULT ---
+        // --- 4. APPLY TO RESULT ITEM ---
         ItemMeta meta = result.getItemMeta();
 
-        // Clear old NBT enchants to prevent duplicates
-        for (Enchantment e : meta.getEnchants().keySet()) {
-            meta.removeEnchant(e);
-        }
-
+        // Clear existing enchants from NBT to prevent duplicates
+        for (Enchantment enc : meta.getEnchants().keySet()) meta.removeEnchant(enc);
         if (meta instanceof EnchantmentStorageMeta) {
-            for (Enchantment e : ((EnchantmentStorageMeta) meta).getStoredEnchants().keySet()) {
-                ((EnchantmentStorageMeta) meta).removeStoredEnchant(e);
-            }
+            for (Enchantment enc : ((EnchantmentStorageMeta) meta).getStoredEnchants().keySet())
+                ((EnchantmentStorageMeta) meta).removeStoredEnchant(enc);
         }
 
-        // Clear old Lore (rebuild from map)
-        meta.setLore(new ArrayList<>());
         List<String> newLore = new ArrayList<>();
 
-        // A. Apply Vanilla Enchants to NBT
+        // 4a. Apply vanilla enchants (books via meta; gear via unsafe on stack for Prot V / Unb V on 1.8)
+        List<Map.Entry<Enchantment, Integer>> vanillaToApply = new ArrayList<>();
         for (Map.Entry<Object, Integer> entry : targetEnchants.entrySet()) {
-            if (entry.getKey() instanceof Enchantment) {
-                Enchantment ench = (Enchantment) entry.getKey();
-                int level = entry.getValue();
-
-                if (result.getType() == Material.ENCHANTED_BOOK) {
-                    ((EnchantmentStorageMeta) meta).addStoredEnchant(ench, level, true);
-                } else {
-                    meta.addEnchant(ench, level, true);
-                }
+            if (!(entry.getKey() instanceof Enchantment)) continue;
+            Enchantment enc = (Enchantment) entry.getKey();
+            int level = entry.getValue();
+            if (result.getType() == Material.ENCHANTED_BOOK) {
+                ((EnchantmentStorageMeta) meta).addStoredEnchant(enc, level, true);
+            } else {
+                vanillaToApply.add(new AbstractMap.SimpleEntry<>(enc, level));
             }
         }
 
-        // B. Rebuild Lore (Custom Enchants + Formatting)
+        // 4b. Sort custom enchants: Legendary → Rare → Common
         List<ApexEnchant> sortedCustoms = new ArrayList<>();
         for (Object key : targetEnchants.keySet()) {
             if (key instanceof ApexEnchant) sortedCustoms.add((ApexEnchant) key);
         }
+        sortedCustoms.sort((a, b) -> Integer.compare(b.getRarityTier(), a.getRarityTier()));
 
-        // Sort Tier 3 -> Tier 1 (Legendary enchants at top)
-        sortedCustoms.sort((a, b) -> Integer.compare(b.getTier(), a.getTier()));
-
-        // --- SPECIAL HANDLING FOR BOOKS ---
+        // 4c. Build Lore
         if (result.getType() == Material.ENCHANTED_BOOK && !sortedCustoms.isEmpty()) {
-            // Rebuild "Official Book" Format
+            // Book Format — show primary enchant in title
             ApexEnchant primary = sortedCustoms.get(0);
-            int lvl = targetEnchants.get(primary);
-
-            // 1. Set Title with Color!
-            // Format: "§aFlash I Book"
-            String rarityColor = getRarityColor(primary);
-            meta.setDisplayName(rarityColor + primary.getDisplayName(lvl) + " Book");
-
-            // 2. Add Description (Simulate EnchantManager format)
+            int lvl             = targetEnchants.get(primary);
+            meta.setDisplayName(getRarityColor(primary) + primary.getDisplayName(lvl) + " Book");
             newLore.add(ChatColor.DARK_GRAY + "" + ChatColor.STRIKETHROUGH + "------------------");
-            for (String line : primary.getDescriptionLines()) {
-                newLore.add(ChatColor.GOLD + line);
-            }
+            for (String line : primary.getDescriptionLines()) newLore.add(ChatColor.GOLD + line);
             newLore.add("");
-            newLore.add(ChatColor.YELLOW + "Drag 'n Drop to Apply!");
+            newLore.add(ChatColor.YELLOW + "Drag & Drop to Apply!");
             newLore.add(ChatColor.DARK_GRAY + "" + ChatColor.STRIKETHROUGH + "------------------");
-
         } else {
-            // --- STANDARD ITEM FORMAT ---
+            // Gear Format — list all custom enchants by tier
             for (ApexEnchant ae : sortedCustoms) {
-                int level = targetEnchants.get(ae);
-                String color = getRarityColor(ae);
-                newLore.add(color + ae.getDisplayName(level));
+                newLore.add(getRarityColor(ae) + ae.getDisplayName(targetEnchants.get(ae)));
             }
-            // Preserve extra lore (Soulbound, Stats, Kill counters, etc.)
-            List<String> originalExtras = extractExtraLore(target);
-            newLore.addAll(originalExtras);
+            // Preserve non-enchant lore (kill counters, item names, etc.)
+            newLore.addAll(extractExtraLore(target));
         }
 
-        // Reset Repair Cost to keep anvil usage cheap (Competitive standard)
-        if (meta instanceof Repairable) {
-            ((Repairable) meta).setRepairCost(0);
-        }
-
+        if (meta instanceof Repairable) ((Repairable) meta).setRepairCost(0); // Keep anvil reuse cheap
         meta.setLore(newLore);
         result.setItemMeta(meta);
-
+        for (Map.Entry<Enchantment, Integer> entry : vanillaToApply) {
+            result.addUnsafeEnchantment(entry.getKey(), entry.getValue());
+        }
         return result;
     }
 
-    /**
-     * ✅ ROBUST UPGRADE LOGIC
-     * I + I = II
-     * I + II = II
-     * II + I = II
-     */
-    /**
-     * ✅ ROBUST UPGRADE LOGIC (PREMIUM FIX)
-     * Respects existing "God" levels (P5, U5) while maintaining vanilla limits for new creations.
-     */
+    // =========================================================================
+    // MERGE LEVEL LOGIC — I+I=II, I+II=II, also respects existing over-cap levels
+    // =========================================================================
     private void mergeIntoMap(Map<Object, Integer> map, Object key, int incomingLevel) {
-        int vanillaMax = getMaxLevel(key); // e.g., 4 for Protection
-        int current = map.getOrDefault(key, 0);
-
-        // KEY FIX: If the item already has P5, or we are merging P5, the limit becomes 5.
-        // This prevents the "Clamp Down" that was ruining your boots.
+        int vanillaMax     = getMaxLevel(key);
+        int current        = map.getOrDefault(key, 0);
         int effectiveLimit = Math.max(vanillaMax, Math.max(current, incomingLevel));
+        int newLevel       = current;
 
-        int newLevel = current;
+        if (incomingLevel > current)       newLevel = incomingLevel;
+        else if (incomingLevel == current) newLevel = current + 1;
 
-        // 1. Upgrade if incoming is higher
-        if (incomingLevel > current) {
-            newLevel = incomingLevel;
-        }
-        // 2. Upgrade if equal (Combine)
-        else if (incomingLevel == current) {
-            newLevel = current + 1;
-        }
-
-        // 3. Cap at Effective Limit
-        // If we have P5 (current) + Air, limit is 5. P5 remains P5.
-        // If we have P4 (current) + P4 (incoming), limit is 4 (vanilla). P5 is blocked (unless you want P5 craftable).
-        if (newLevel > effectiveLimit) {
-            newLevel = effectiveLimit;
-        }
-
-        // 4. Update Map
-        if (newLevel > 0) {
-            map.put(key, newLevel);
-        }
+        if (newLevel > effectiveLimit) newLevel = effectiveLimit;
+        if (newLevel > 0) map.put(key, newLevel);
     }
 
-
+    // =========================================================================
+    // canApply — Updated for all new EnchantTypes
+    // =========================================================================
     private boolean canApply(Object enchant, Material mat) {
-        if (mat == Material.ENCHANTED_BOOK) return true; // Books hold everything
+        if (mat == Material.ENCHANTED_BOOK) return true; // Books hold anything
 
         if (enchant instanceof ApexEnchant) {
             ApexEnchant ae = (ApexEnchant) enchant;
-            String type = mat.toString();
+            String type    = mat.toString();
 
-            if (ae.getType() == EnchantType.ARMOR) {
-                return type.endsWith("_HELMET") || type.endsWith("_CHESTPLATE") ||
-                        type.endsWith("_LEGGINGS") || type.endsWith("_BOOTS");
-            }
-
-            if (ae.getType() == EnchantType.WEAPON) {
-                return type.endsWith("_SWORD") || type.endsWith("_AXE") || type.equals("BOW");
-            }
-
-            if (ae.getType() == EnchantType.TOOL) {
-                return type.endsWith("_PICKAXE") || type.endsWith("_SPADE") ||
-                        type.endsWith("_AXE") || type.endsWith("_HOE");
+            switch (ae.getType()) {
+                case WEAPON:
+                    return type.endsWith("_SWORD") || type.endsWith("_AXE");
+                case ARMOR:
+                    return type.endsWith("_HELMET") || type.endsWith("_CHESTPLATE") ||
+                            type.endsWith("_LEGGINGS") || type.endsWith("_BOOTS");
+                case BOOTS:
+                    return type.endsWith("_BOOTS");
+                case BOW:
+                    return type.equals("BOW");
+                case FISHING_ROD:
+                    return type.equals("FISHING_ROD");
+                default:
+                    return false;
             }
         }
-        return true;
+        if (enchant instanceof Enchantment) {
+            return ((Enchantment) enchant).canEnchantItem(new ItemStack(mat));
+        }
+        return false;
     }
 
+    // =========================================================================
+    // UTILS
+    // =========================================================================
     private boolean isRepairable(Material type) {
-        short max = type.getMaxDurability();
-        return max > 0 && type != Material.ENCHANTED_BOOK;
+        return type.getMaxDurability() > 0 && type != Material.ENCHANTED_BOOK;
     }
-
-    // --- UTILS ---
 
     private int getMaxLevel(Object key) {
         if (key instanceof ApexEnchant) return ((ApexEnchant) key).getMaxLevel();
-        if (key instanceof Enchantment) return ((Enchantment) key).getMaxLevel();
+        if (key instanceof Enchantment)  return ((Enchantment)  key).getMaxLevel();
         return 5;
+    }
+
+    private String getRarityColor(ApexEnchant ae) {
+        switch (ae.getRarityTier()) {
+            case 1: return "§a";
+            case 2: return "§e";
+            case 3: return "§6";
+            default: return "§7";
+        }
     }
 
     private void loadEnchants(ItemStack item, Map<Object, Integer> map) {
         if (item == null || !item.hasItemMeta()) return;
         ItemMeta meta = item.getItemMeta();
 
-        // 1. Vanilla Enchants (Item NBT)
         if (meta.hasEnchants()) {
-            for (Map.Entry<Enchantment, Integer> entry : meta.getEnchants().entrySet()) {
-                mergeIntoMap(map, entry.getKey(), entry.getValue());
-            }
+            for (Map.Entry<Enchantment, Integer> e : meta.getEnchants().entrySet())
+                mergeIntoMap(map, e.getKey(), e.getValue());
         }
 
-        // 2. Stored Enchants (Book NBT)
         if (meta instanceof EnchantmentStorageMeta) {
-            for (Map.Entry<Enchantment, Integer> entry : ((EnchantmentStorageMeta) meta).getStoredEnchants().entrySet()) {
-                mergeIntoMap(map, entry.getKey(), entry.getValue());
-            }
+            for (Map.Entry<Enchantment, Integer> e : ((EnchantmentStorageMeta) meta).getStoredEnchants().entrySet())
+                mergeIntoMap(map, e.getKey(), e.getValue());
         }
 
-        // 3. Custom Enchants (Lore)
         if (meta.hasLore()) {
             for (String line : meta.getLore()) {
                 ApexEnchant ae = parseEnchantFromLore(line);
-                if (ae != null) {
-                    int level = parseLevelFromLore(line, ae);
-                    if (!map.containsKey(ae)) {
-                        // Trust the item's lore level. If it says "Overdrive X" and max is V, keep X.
-                        map.put(ae, level);
-                    } else {
-                        mergeIntoMap(map, ae, level);
-                    }
-                }
+                if (ae == null) continue;
+                int level = parseLevelFromLore(line, ae);
+                if (!map.containsKey(ae)) map.put(ae, level);
+                else mergeIntoMap(map, ae, level);
             }
         }
 
-        // 4. Custom Enchants (Display Name - SPECIAL CASE FOR BOOKS)
+        // Special: Enchanted Books store primary enchant in DisplayName
         if (item.getType() == Material.ENCHANTED_BOOK && meta.hasDisplayName()) {
             String dn = meta.getDisplayName();
-            // Clean suffix " Book" if present
-            if (dn.endsWith(" Book")) {
-                dn = dn.substring(0, dn.length() - 5);
-            }
-
+            if (dn.endsWith(" Book")) dn = dn.substring(0, dn.length() - 5);
             ApexEnchant ae = parseEnchantFromLore(dn);
             if (ae != null) {
                 int level = parseLevelFromLore(dn, ae);
-                if (!map.containsKey(ae)) {
-                    // Trust the item's lore level. If it says "Overdrive X" and max is V, keep X.
-                    map.put(ae, level);
-                } else {
-                    mergeIntoMap(map, ae, level);
-                }
+                if (!map.containsKey(ae)) map.put(ae, level);
+                else mergeIntoMap(map, ae, level);
             }
         }
     }
 
     private ApexEnchant parseEnchantFromLore(String line) {
-        String stripped = ChatColor.stripColor(line).trim();
+        String stripped = ChatColor.stripColor(line).trim().toLowerCase();
         if (stripped.isEmpty()) return null;
-
-        String lowerStripped = stripped.toLowerCase();
-
         for (ApexEnchant ae : ApexEnchant.values()) {
-            String display = ChatColor.stripColor(ae.getDisplayName()).trim();
-            if (lowerStripped.startsWith(display.toLowerCase())) return ae;
-
-            String name = ae.getName().trim();
-            if (lowerStripped.startsWith(name.toLowerCase())) return ae;
+            if (stripped.startsWith(ae.getDisplayName().toLowerCase())) return ae;
+            if (stripped.startsWith(ae.getName().toLowerCase())) return ae;
         }
         return null;
     }
 
     private int parseLevelFromLore(String line, ApexEnchant ae) {
         String stripped = ChatColor.stripColor(line).trim();
-        String lowerStripped = stripped.toLowerCase();
-
-        String display = ChatColor.stripColor(ae.getDisplayName()).trim();
-        String name = ae.getName().trim();
-
-        String suffix = "";
-
-        if (lowerStripped.startsWith(display.toLowerCase())) {
-            if (stripped.length() > display.length()) {
-                suffix = stripped.substring(display.length()).trim();
-            }
-        } else if (lowerStripped.startsWith(name.toLowerCase())) {
-            if (stripped.length() > name.length()) {
-                suffix = stripped.substring(name.length()).trim();
-            }
-        }
-
+        String display  = ae.getDisplayName();
+        String suffix   = "";
+        if (stripped.toLowerCase().startsWith(display.toLowerCase()) && stripped.length() > display.length())
+            suffix = stripped.substring(display.length()).trim();
+        else if (stripped.toLowerCase().startsWith(ae.getName().toLowerCase()) && stripped.length() > ae.getName().length())
+            suffix = stripped.substring(ae.getName().length()).trim();
         if (suffix.isEmpty()) return 1;
         return parseRoman(suffix);
     }
@@ -541,34 +508,31 @@ public class AnvilListener implements Listener {
     private List<String> extractExtraLore(ItemStack item) {
         List<String> extra = new ArrayList<>();
         if (!item.hasItemMeta() || !item.getItemMeta().hasLore()) return extra;
-
         for (String line : item.getItemMeta().getLore()) {
-            if (parseEnchantFromLore(line) == null) {
-                // If it is NOT a custom enchant, we check if it is part of the "Book Format"
-                // If it IS book format (drag 'n drop text), we skip it so we don't duplicate it
-                if (item.getType() == Material.ENCHANTED_BOOK) {
-                    String s = ChatColor.stripColor(line).trim();
-                    if (s.contains("Drag 'n Drop") || s.contains("-----") || s.isEmpty()) continue;
-                }
-                extra.add(line);
+            if (parseEnchantFromLore(line) != null) continue;
+            if (item.getType() == Material.ENCHANTED_BOOK) {
+                String s = ChatColor.stripColor(line).trim();
+                if (s.contains("Drag") || s.contains("-----") || s.isEmpty()) continue;
             }
+            extra.add(line);
         }
         return extra;
     }
 
-    private String getRarityColor(ApexEnchant ae) {
-        if (ae.getTier() == 1) return "§a";
-        if (ae.getTier() == 2) return "§e";
-        return "§6";
+    private boolean isCrateKey(ItemStack item) {
+        return item != null
+                && item.getType() == Material.TRIPWIRE_HOOK
+                && item.hasItemMeta()
+                && item.getItemMeta().hasDisplayName();
     }
 
     private int parseRoman(String roman) {
         roman = roman.trim();
-        if (roman.equalsIgnoreCase("I")) return 1;
-        if (roman.equalsIgnoreCase("II")) return 2;
+        if (roman.equalsIgnoreCase("I"))   return 1;
+        if (roman.equalsIgnoreCase("II"))  return 2;
         if (roman.equalsIgnoreCase("III")) return 3;
-        if (roman.equalsIgnoreCase("IV")) return 4;
-        if (roman.equalsIgnoreCase("V")) return 5;
+        if (roman.equalsIgnoreCase("IV"))  return 4;
+        if (roman.equalsIgnoreCase("V"))   return 5;
         try { return Integer.parseInt(roman); } catch (NumberFormatException e) { return 1; }
     }
 }

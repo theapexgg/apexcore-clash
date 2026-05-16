@@ -2,102 +2,122 @@ package gg.theapex.core.commands;
 
 import gg.theapex.core.ApexCore;
 import gg.theapex.core.events.FishingContest;
-import org.bukkit.Bukkit;
-import org.bukkit.ChatColor;
-import org.bukkit.OfflinePlayer;
+import gg.theapex.core.managers.FishingManager;
+import gg.theapex.core.utils.ChatUtil;
 import org.bukkit.command.Command;
 import org.bukkit.command.CommandExecutor;
 import org.bukkit.command.CommandSender;
+import org.bukkit.command.TabCompleter;
 import org.bukkit.entity.Player;
 
+import java.util.Arrays;
 import java.util.List;
-import java.util.Map;
-import java.util.UUID;
 
-public class FishingContestCommand implements CommandExecutor {
+public class FishingContestCommand implements CommandExecutor, TabCompleter {
 
-    private final ApexCore plugin;
+    private static final String PREFIX    = ChatUtil.color("&a&lFISHING CONTEST &8» &f");
+    private static final String NO_PERM   = ChatUtil.color("&cYou don't have permission to do that.");
+    private static final String SEPARATOR = ChatUtil.color("&8&m━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━");
+
+    private final FishingManager manager;
 
     public FishingContestCommand(ApexCore plugin) {
-        this.plugin = plugin;
+        this.manager = plugin.getFishingManager();
     }
 
     @Override
-    public boolean onCommand(CommandSender sender, Command command, String label, String[] args) {
-        if (!(sender instanceof Player)) {
-            sender.sendMessage(ChatColor.RED + "Player only.");
+    public boolean onCommand(CommandSender sender, Command cmd, String label, String[] args) {
+
+        // ── /fishing start [seconds] ──────────────────────────────────────────
+        if (args.length >= 1 && args[0].equalsIgnoreCase("start")) {
+            if (!sender.hasPermission("apex.fishing.start")) {
+                sender.sendMessage(NO_PERM);
+                return true;
+            }
+
+            int duration = 1200;
+            if (args.length >= 2) {
+                try {
+                    duration = Integer.parseInt(args[1]);
+                    if (duration < 60 || duration > 7200) {
+                        sender.sendMessage(PREFIX + ChatUtil.color("&cDuration must be between 60 and 7200 seconds."));
+                        return true;
+                    }
+                } catch (NumberFormatException e) {
+                    sender.sendMessage(PREFIX + ChatUtil.color("&cInvalid number: &f" + args[1]));
+                    return true;
+                }
+            }
+
+            if (manager.getFishingContest() != null && manager.getFishingContest().isActive()) {
+                sender.sendMessage(PREFIX + ChatUtil.color("&cA contest is already running!"));
+                return true;
+            }
+
+            manager.startContest(duration);
+            sender.sendMessage(PREFIX + ChatUtil.color("&fContest started for &a"
+                    + FishingContest.formatTime(duration) + "&f."));
             return true;
         }
 
-        Player player = (Player) sender;
-        FishingContest contest = plugin.getFishingContest();
-
-        sendSeparator(player);
-        player.sendMessage(center("&a&lFISHING CONTEST"));
-        player.sendMessage("");
-
-        if (contest != null && contest.isActive()) {
-            // Status & Time
-            player.sendMessage(formatInfo("Status", "&a&lACTIVE"));
-            player.sendMessage(formatInfo("Time Left", "&f" + getTimeLeft(contest)));
-            player.sendMessage(formatInfo("Your Fish", "&a" + contest.getPlayerFishCount(player)));
-            player.sendMessage("");
-
-            // --- LIVE LEADERBOARD ---
-            player.sendMessage(center("&e&lTOP 5 FISHERMEN"));
-            List<Map.Entry<UUID, Integer>> top = contest.getTop(5); // You need to add getTop(int) to FishingContest class
-
-            if (top.isEmpty()) {
-                player.sendMessage(center("&7No fish caught yet!"));
-            } else {
-                for (int i = 0; i < top.size(); i++) {
-                    UUID uuid = top.get(i).getKey();
-                    int count = top.get(i).getValue();
-                    String name = Bukkit.getOfflinePlayer(uuid).getName();
-                    if (name == null) name = "Unknown";
-
-                    String prefix = (i == 0) ? "&a&l#1" : (i == 1) ? "&e&l#2" : (i == 2) ? "&6&l#3" : "&7#" + (i + 1);
-                    player.sendMessage(center(prefix + " &f" + name + " &8- &a" + count));
-                }
+        // ── /fishing stop ─────────────────────────────────────────────────────
+        if (args.length >= 1 && args[0].equalsIgnoreCase("stop")) {
+            if (!sender.hasPermission("apex.fishing.stop")) {
+                sender.sendMessage(NO_PERM);
+                return true;
             }
-            player.sendMessage("");
-            player.sendMessage(center("&7Head to the lake and start fishing!"));
-        } else {
-            player.sendMessage(formatInfo("Status", "&c&lINACTIVE"));
-            player.sendMessage(formatInfo("Next Event", "&fRandom / Scheduled"));
-            player.sendMessage(formatInfo("Rewards", "&a$1000 &8/ &a$500 &8/ &a$250"));
-            player.sendMessage("");
-            player.sendMessage(center("&7Prepare your rod, event starts soon."));
+
+            FishingContest contest = manager.getFishingContest();
+            if (contest == null || !contest.isActive()) {
+                sender.sendMessage(PREFIX + ChatUtil.color("&cNo contest is currently running."));
+                return true;
+            }
+            contest.stop();
+            sender.sendMessage(PREFIX + ChatUtil.color("&fContest force-stopped."));
+            return true;
         }
 
-        sendSeparator(player);
+        // ── /fishing (no args / top / info) ──────────────────────────────────
+        FishingContest contest = manager.getFishingContest();
+
+        if (contest == null || !contest.isActive()) {
+            sender.sendMessage(PREFIX + ChatUtil.color("&cNo fishing contest is currently running."));
+            return true;
+        }
+
+        sender.sendMessage(SEPARATOR);
+        sender.sendMessage(PREFIX + ChatUtil.color("&fTime remaining: &a"
+                + FishingContest.formatTime(contest.getTimer())));
+
+        if (sender instanceof Player) {
+            Player p = (Player) sender;
+            int mine = contest.getPlayerFishCount(p);
+            sender.sendMessage(PREFIX + ChatUtil.color("&fYour catch: &a" + mine + " fish"));
+        }
+
+        sender.sendMessage(PREFIX + ChatUtil.color("&fTop Fishermen:"));
+
+        String[] rankColors = {"&6&l#1", "&e&l#2", "&7#3", "&8#4", "&8#5"};
+        List<FishingContest.PlayerScore> top = contest.getTop(5);
+
+        if (top.isEmpty()) {
+            sender.sendMessage(ChatUtil.color("  &7No catches yet — be the first!"));
+        } else {
+            for (int i = 0; i < top.size(); i++) {
+                FishingContest.PlayerScore score = top.get(i);
+                String rank = rankColors[Math.min(i, rankColors.length - 1)];
+                sender.sendMessage(ChatUtil.color(
+                        "  " + rank + " &f" + score.getName()
+                                + " &8- &a" + score.getScore() + " fish"));
+            }
+        }
+        sender.sendMessage(SEPARATOR);
         return true;
     }
 
-    private String formatInfo(String key, String value) {
-        return ChatColor.translateAlternateColorCodes('&', " &a&l* &f" + key + " &8» " + value);
-    }
-
-    private String getTimeLeft(FishingContest contest) {
-        int timeLeft = contest.getTimer();
-        if (timeLeft <= 0) return "Ending...";
-        int minutes = timeLeft / 60;
-        int seconds = timeLeft % 60;
-        return String.format("%02d:%02d", minutes, seconds);
-    }
-
-    private void sendSeparator(Player p) {
-        p.sendMessage(ChatColor.DARK_GRAY + "" + ChatColor.STRIKETHROUGH + "---------------------------------------------");
-    }
-
-    private String center(String message) {
-        message = ChatColor.translateAlternateColorCodes('&', message);
-        int maxWidth = 64;
-        int stringLength = ChatColor.stripColor(message).length();
-        int spaces = (maxWidth - stringLength) / 2;
-        StringBuilder sb = new StringBuilder();
-        for (int i = 0; i < spaces; i++) sb.append(" ");
-        sb.append(message);
-        return sb.toString();
+    @Override
+    public List<String> onTabComplete(CommandSender sender, Command cmd, String label, String[] args) {
+        if (args.length == 1) return Arrays.asList("start", "stop");
+        return null;
     }
 }

@@ -62,6 +62,11 @@ public class BountyCommand implements CommandExecutor {
             return true;
         }
 
+        if (!Double.isFinite(amount) || amount > 100_000_000D) {
+            p.sendMessage(ChatColor.RED + "Invalid amount.");
+            return true;
+        }
+
         if (amount < 500) {
             p.sendMessage(ChatColor.RED + "Minimum bounty is $500.");
             return true;

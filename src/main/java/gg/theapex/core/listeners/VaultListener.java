@@ -28,20 +28,22 @@ public class VaultListener implements Listener {
         if (title == null || !title.startsWith(ChatColor.GOLD + "Vault #")) return;
 
         try {
-            // "Vault #1", "Vault #2" -> split by '#' -> "1", "2"
             String[] parts = title.split("#");
-            if (parts.length < 2) return;
+            if (parts.length < 2) {
+                vaultManager.forceCloseVault(player); // Failsafe
+                return;
+            }
 
             int vaultId = Integer.parseInt(parts[1].trim());
             vaultManager.saveVault(player, vaultId, event.getInventory());
-        } catch (NumberFormatException ignored) {
+        } catch (Exception e) {
+            plugin.getLogger().severe("Error saving vault for " + player.getName() + ": " + e.getMessage());
+            vaultManager.forceCloseVault(player); // Release lock to prevent player getting stuck
         }
     }
 
     @EventHandler
     public void onPlayerQuit(PlayerQuitEvent event) {
-        Player player = event.getPlayer();
-        vaultManager.forceCloseVault(player);
-        // Clean up any cooldowns if necessary, though cooldowns usually persist
+        vaultManager.forceCloseVault(event.getPlayer());
     }
 }

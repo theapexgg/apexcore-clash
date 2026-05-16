@@ -21,12 +21,11 @@ public class LeaderboardGUI {
     private final ApexCore plugin;
     private final DecimalFormat df = new DecimalFormat("0.00");
 
-    // Titles (Public for Listener checks)
-    public static final String TITLE_MAIN = ChatColor.DARK_GRAY + "Leaderboards";
-    public static final String TITLE_KILLS = ChatColor.DARK_GRAY + "Top Kills";
-    public static final String TITLE_KDR = ChatColor.DARK_GRAY + "Top K/D Ratio";
-    public static final String TITLE_STREAK = ChatColor.DARK_GRAY + "Top Streaks";
-    public static final String TITLE_TARGET = ChatColor.DARK_GRAY + "Top Target Kills";
+    public static final String TITLE_MAIN = ChatColor.DARK_GRAY + "Network Leaderboards";
+    public static final String TITLE_KILLS = ChatColor.DARK_GRAY + "Top 10: Kills";
+    public static final String TITLE_KDR = ChatColor.DARK_GRAY + "Top 10: K/D Ratio";
+    public static final String TITLE_STREAK = ChatColor.DARK_GRAY + "Top 10: Killstreaks";
+    public static final String TITLE_TARGET = ChatColor.DARK_GRAY + "Top 10: Target Kills";
 
     public LeaderboardGUI(ApexCore plugin) {
         this.plugin = plugin;
@@ -35,27 +34,26 @@ public class LeaderboardGUI {
     // ========================
     // MAIN MENU
     // ========================
-
     public void openMainMenu(Player p) {
-        Inventory inv = Bukkit.createInventory(null, 36, TITLE_MAIN);
+        Inventory inv = Bukkit.createInventory(null, 45, TITLE_MAIN);
 
-        fillBorder(inv);
+        fillPremiumBorder(inv);
 
-        // Category Buttons (Center Row)
-        inv.setItem(10, createCategoryItem(Material.DIAMOND_SWORD, "&6&lTOP KILLS",
-                "&7Dominate the arena with", "&7the most confirmed kills."));
-        inv.setItem(12, createCategoryItem(Material.GOLDEN_APPLE, "&e&lTOP K/D",
-                "&7Efficiency is key.", "&7Highest Kill/Death ratio."));
-        inv.setItem(14, createCategoryItem(Material.BLAZE_POWDER, "&c&lBEST STREAK",
-                "&7Survive the longest.", "&7Highest single-life killstreak."));
-        inv.setItem(16, createCategoryItem(Material.BOW, "&a&lTARGET HUNTER",
-                "&7Complete the most", "&7Target Events."));
+        // Center display items
+        inv.setItem(19, createCategoryItem(Material.DIAMOND_SWORD, "&6&lKILLS LEADERBOARD",
+                "&7See who dominates the arena", "&7with the most confirmed kills.", "kills"));
 
-        // Personal Stats (Bottom Center)
-        inv.setItem(31, createPersonalStats(p));
+        inv.setItem(21, createCategoryItem(Material.GOLDEN_APPLE, "&e&lKDR LEADERBOARD",
+                "&7The most efficient assassins", "&7with the highest Kill/Death ratio.", "kdr"));
 
-        // Close
-        inv.setItem(35, createItem(Material.BARRIER, "&c&lCLOSE", "&7Click to close."));
+        inv.setItem(23, createCategoryItem(Material.BLAZE_POWDER, "&c&lSTREAK LEADERBOARD",
+                "&7Survivors who achieved the", "&7highest single-life killstreaks.", "streak"));
+
+        inv.setItem(25, createCategoryItem(Material.BOW, "&a&lTARGET LEADERBOARD",
+                "&7The best bounty hunters who", "&7completed the most Target Events.", "target"));
+
+        // Player Stats Profile (Bottom Center)
+        inv.setItem(40, createPersonalStats(p));
 
         p.openInventory(inv);
     }
@@ -63,12 +61,11 @@ public class LeaderboardGUI {
     // ========================
     // SPECIFIC LEADERBOARD
     // ========================
-
     public void openLeaderboard(Player p, String type) {
         List<PlayerData> leaderboard;
         String title;
 
-        switch (type) {
+        switch (type.toLowerCase()) {
             case "kdr":
                 leaderboard = plugin.getLeaderboardManager().getTopKDR();
                 title = TITLE_KDR;
@@ -87,52 +84,59 @@ public class LeaderboardGUI {
                 break;
         }
 
-        Inventory inv = Bukkit.createInventory(null, 45, title);
-        fillBorder(inv);
+        Inventory inv = Bukkit.createInventory(null, 54, title);
+        fillPremiumBorder(inv);
 
-        // Back Button (Slot 36) FIX AFTER LAUNCH
-        // inv.setItem(36, createItem(Material.ARROW, "&c&lBACK", "&7Return to categories."));
+        // Podium Setup (1st, 2nd, 3rd)
+        if (leaderboard.size() > 0) inv.setItem(13, createPodiumHead(leaderboard.get(0), 1, type)); // #1 Top Center
+        if (leaderboard.size() > 1) inv.setItem(21, createPodiumHead(leaderboard.get(1), 2, type)); // #2 Left Mid
+        if (leaderboard.size() > 2) inv.setItem(23, createPodiumHead(leaderboard.get(2), 3, type)); // #3 Right Mid
 
-        // --- PODIUM SETUP ---
-        // #1 (Slot 4 - Top Center)
-        if (!leaderboard.isEmpty())
-            inv.setItem(4, createPodiumHead(leaderboard.get(0), 1, type));
-
-        // #2 (Slot 12 - Left)
-        if (leaderboard.size() > 1)
-            inv.setItem(12, createPodiumHead(leaderboard.get(1), 2, type));
-
-        // #3 (Slot 14 - Right)
-        if (leaderboard.size() > 2)
-            inv.setItem(14, createPodiumHead(leaderboard.get(2), 3, type));
-
-        // The Rest (Row 3: Slots 19-25)
-        int[] slots = {19, 20, 21, 22, 23, 24, 25};
+        // Ranks 4-10
+        int[] slots = {37, 38, 39, 40, 41, 42, 43};
         for (int i = 3; i < Math.min(leaderboard.size(), 10); i++) {
             if ((i - 3) < slots.length) {
                 inv.setItem(slots[i - 3], createEntryHead(leaderboard.get(i), i + 1, type));
             }
         }
 
+        // Back Button
+        inv.setItem(49, createItem(Material.ARROW, "&c&lBACK", "&7Return to categories."));
+
         p.openInventory(inv);
     }
 
     // ========================
-    // ITEM BUILDERS
+    // UI BUILDERS
     // ========================
+    private void fillPremiumBorder(Inventory inv) {
+        ItemStack blackGlass = createItem(Material.STAINED_GLASS_PANE, 15, " ");
+        ItemStack grayGlass = createItem(Material.STAINED_GLASS_PANE, 7, " ");
 
-    private ItemStack createCategoryItem(Material mat, String name, String... desc) {
+        int size = inv.getSize();
+        for (int i = 0; i < size; i++) {
+            if (i < 9 || i >= size - 9 || i % 9 == 0 || i % 9 == 8) {
+                inv.setItem(i, blackGlass);
+            } else {
+                inv.setItem(i, grayGlass);
+            }
+        }
+    }
+
+    private ItemStack createCategoryItem(Material mat, String name, String line1, String line2, String typeID) {
         ItemStack item = new ItemStack(mat);
         ItemMeta meta = item.getItemMeta();
         meta.setDisplayName(ChatColor.translateAlternateColorCodes('&', name));
 
-        List<String> lore = new ArrayList<>();
-        lore.add("&8&m------------------");
-        for (String s : desc) lore.add(ChatColor.translateAlternateColorCodes('&', s));
-        lore.add("");
-        lore.add("&e&lCLICK TO VIEW");
-        lore.add("&8&m------------------");
-
+        List<String> lore = Arrays.asList(
+                "&8&m------------------------",
+                line1,
+                line2,
+                "",
+                "&e&l▶ CLICK TO VIEW",
+                "&8&m------------------------",
+                "&0ID:" + typeID // Hidden ID for click handler
+        );
         meta.setLore(colorLore(lore));
         item.setItemMeta(meta);
         return item;
@@ -143,30 +147,23 @@ public class LeaderboardGUI {
         SkullMeta meta = (SkullMeta) head.getItemMeta();
         meta.setOwner(data.getName());
 
-        String rankTitle = (rank == 1) ? "&6&l#1 KING" : ((rank == 2) ? "&e&l#2 PRINCE" : "&f&l#3 DUKE");
-        meta.setDisplayName(ChatColor.translateAlternateColorCodes('&', rankTitle + " &7- &f" + data.getName()));
+        String color = (rank == 1) ? "&6" : (rank == 2) ? "&b" : "&c";
+        String suffix = (rank == 1) ? "st" : (rank == 2) ? "nd" : "rd";
 
-        List<String> lore = buildStatsLore(data, type);
+        meta.setDisplayName(ChatColor.translateAlternateColorCodes('&', color + "&l" + rank + suffix + " Place &8- &f" + data.getName()));
 
-        // ADD REWARD LORE FOR #1 RANKS
-        if (rank == 1) {
-            switch (type) {
-                case "kills":
-                    lore.addAll(colorLore(Arrays.asList(
-                            "Season Reward",
-                            "&6&l$20 PayPal"
-                    )));
-                    break;
-                case "streak":
-                    lore.addAll(colorLore(Arrays.asList(
-                            "Season Reward",
-                            "&6&l$20 PayPal"
-                    )));
-                    break;
-            }
+        List<String> lore = new ArrayList<>();
+        lore.add("&8&m------------------------");
+        lore.addAll(buildStatsLines(data, type));
+        lore.add("&8&m------------------------");
+
+        if (rank == 1 && (type.equals("kills") || type.equals("streak"))) {
+            lore.add("&6&lSEASON REWARD:");
+            lore.add("&f▶ &a&l$20 PayPal");
+            lore.add("&8&m------------------------");
         }
 
-        meta.setLore(lore);
+        meta.setLore(colorLore(lore));
         head.setItemMeta(meta);
         return head;
     }
@@ -176,65 +173,53 @@ public class LeaderboardGUI {
         SkullMeta meta = (SkullMeta) head.getItemMeta();
         meta.setOwner(data.getName());
 
-        meta.setDisplayName(ChatColor.translateAlternateColorCodes('&', "&7#" + rank + " &f" + data.getName()));
-        meta.setLore(buildStatsLore(data, type));
+        meta.setDisplayName(ChatColor.translateAlternateColorCodes('&', "&7&l#" + rank + " &8- &f" + data.getName()));
+
+        List<String> lore = new ArrayList<>();
+        lore.add("&8&m------------------------");
+        lore.addAll(buildStatsLines(data, type));
+        lore.add("&8&m------------------------");
+
+        meta.setLore(colorLore(lore));
         head.setItemMeta(meta);
         return head;
     }
 
-    private List<String> buildStatsLore(PlayerData data, String highlightType) {
-        List<String> lore = new ArrayList<>();
-        lore.add("&8&m------------------");
-
-        lore.add(formatLine("Kills", String.valueOf(data.getKills()), highlightType.equals("kills")));
-        lore.add(formatLine("K/D Ratio", df.format(data.getKDR()), highlightType.equals("kdr")));
-        lore.add(formatLine("Best Streak", String.valueOf(data.getBestStreak()), highlightType.equals("streak")));
-        lore.add(formatLine("Target Kills", String.valueOf(data.getTargetKills()), highlightType.equals("target")));
-
-        lore.add("&8&m------------------");
-        return colorLore(lore);
+    private List<String> buildStatsLines(PlayerData data, String highlightType) {
+        return Arrays.asList(
+                formatLine("Kills", String.valueOf(data.getKills()), highlightType.equals("kills")),
+                formatLine("K/D Ratio", df.format(data.getKDR()), highlightType.equals("kdr")),
+                formatLine("Best Streak", String.valueOf(data.getBestStreak()), highlightType.equals("streak"))
+        );
     }
 
     private String formatLine(String label, String value, boolean highlight) {
-        if (highlight) return " &6" + label + " &8» &e&l" + value;
-        return " &f" + label + " &8» &7" + value;
+        if (highlight) return " &e▶ &f" + label + " &8» &6&l" + value;
+        return " &7▶ " + label + " &8» &f" + value;
     }
 
     private ItemStack createPersonalStats(Player p) {
         ItemStack item = new ItemStack(Material.SKULL_ITEM, 1, (short) 3);
         SkullMeta meta = (SkullMeta) item.getItemMeta();
         meta.setOwner(p.getName());
-        meta.setDisplayName(ChatColor.translateAlternateColorCodes('&', "&6&lYOUR STATS"));
+        meta.setDisplayName(ChatColor.translateAlternateColorCodes('&', "&a&lYOUR STATISTICS"));
 
         PlayerData data = plugin.getPlayerDataManager().getData(p.getUniqueId());
-
-        // Safety check if data is null
         int kills = (data != null) ? data.getKills() : 0;
         int deaths = (data != null) ? data.getDeaths() : 0;
         double kdr = (data != null) ? data.getKDR() : 0.0;
         int streak = (data != null) ? data.getCurrentStreak() : 0;
 
         meta.setLore(colorLore(Arrays.asList(
-                "&8&m------------------",
-                " &fKills &8» &e" + kills,
-                " &fDeaths &8» &e" + deaths,
-                " &fK/D Ratio &8» &e" + df.format(kdr),
-                " &fCurrent Streak &8» &e" + streak,
-                "&8&m------------------"
+                "&8&m------------------------",
+                " &7▶ Kills &8» &f" + kills,
+                " &7▶ Deaths &8» &f" + deaths,
+                " &7▶ K/D Ratio &8» &f" + df.format(kdr),
+                " &7▶ Current Streak &8» &f" + streak,
+                "&8&m------------------------"
         )));
-
         item.setItemMeta(meta);
         return item;
-    }
-
-    private void fillBorder(Inventory inv) {
-        ItemStack glass = createItem(Material.STAINED_GLASS_PANE, 15, " "); // Black Glass
-        int size = inv.getSize();
-        for (int i = 0; i < size; i++) {
-            if (i < 9 || i >= size - 9 || i % 9 == 0 || i % 9 == 8) {
-                inv.setItem(i, glass);
-            }
-        }
     }
 
     private ItemStack createItem(Material mat, int data, String name) {

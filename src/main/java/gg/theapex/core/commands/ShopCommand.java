@@ -1,6 +1,7 @@
 package gg.theapex.core.commands;
 
 import gg.theapex.core.ApexCore;
+import gg.theapex.core.utils.ChatUtil;
 import org.bukkit.command.Command;
 import org.bukkit.command.CommandExecutor;
 import org.bukkit.command.CommandSender;
@@ -20,9 +21,17 @@ public class ShopCommand implements CommandExecutor {
 
         Player p = (Player) sender;
 
-        // Always open the real paged shop.
-        plugin.getShopManager().openShop(p, 1);
+        if (args.length > 0 && args[0].equalsIgnoreCase("reload")) {
+            if (!p.hasPermission("apex.staff")) {
+                p.sendMessage(ChatUtil.channel("SHOP") + ChatUtil.color("&cNo permission."));
+                return true;
+            }
+            plugin.getShopManager().reloadShopFromFile();
+            p.sendMessage(ChatUtil.channel("SHOP") + ChatUtil.color("&ashop.yml reloaded. Re-open the GUI to see changes."));
+            return true;
+        }
 
+        plugin.getShopManager().openShop(p, 1);
         return true;
     }
 }

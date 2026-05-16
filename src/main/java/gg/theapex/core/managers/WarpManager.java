@@ -1,9 +1,12 @@
 package gg.theapex.core.managers;
 
 import gg.theapex.core.ApexCore;
-import org.bukkit.ChatColor;
+import gg.theapex.core.utils.ChatUtil;
+import gg.theapex.core.utils.TitleUtils;
+import org.bukkit.Bukkit;
 import org.bukkit.Location;
 import org.bukkit.Sound;
+import org.bukkit.World;
 import org.bukkit.configuration.ConfigurationSection;
 import org.bukkit.configuration.file.FileConfiguration;
 import org.bukkit.entity.Player;
@@ -18,10 +21,10 @@ import java.util.concurrent.ConcurrentHashMap;
 
 public class WarpManager {
 
+    private static final int WARMUP_SECONDS = 5;
+
     private final ApexCore plugin;
     private final Map<String, Location> warps = new HashMap<>();
-
-    // --- Teleport State Maps ---
     private final Map<UUID, BukkitTask> pendingTeleports = new ConcurrentHashMap<>();
     private final Map<UUID, Location> startLocations = new ConcurrentHashMap<>();
 
@@ -30,102 +33,26 @@ public class WarpManager {
         loadWarps();
     }
 
-    /**
-     * Centralized teleport logic with warmup, movement check, and permission bypass.
-     */
-    public void teleportWithWarmup(Player player, Location target, String warpName) {
-        UUID uuid = player.getUniqueId();
-
-        if (pendingTeleports.containsKey(uuid)) {
-            player.sendMessage(ChatColor.RED + "Teleport is already in progress!");
-            return;
-        }
-
-        // 1. Instant Teleport (Bypass)
-        if (player.hasPermission("apex.warp.bypass")) {
-            player.teleport(target);
-            player.sendMessage(ChatColor.GREEN + "Teleported to " + ChatColor.YELLOW + warpName.toUpperCase());
-            player.playSound(player.getLocation(), Sound.ENDERMAN_TELEPORT, 1f, 1f);
-            return;
-        }
-
-        // 2. Start Warmup
-        Location startLoc = player.getLocation();
-        startLocations.put(uuid, startLoc);
-
-        player.sendMessage(ChatColor.GREEN + "Teleporting to " + ChatColor.YELLOW + warpName.toUpperCase() + ChatColor.GREEN + " in 5 seconds...");
-        player.sendMessage(ChatColor.GRAY + "Don't move!");
-
-        BukkitTask task = new BukkitRunnable() {
-            int seconds = 5;
-
-            @Override
-            public void run() {
-                // Safety Check: Player Offline
-                if (!player.isOnline()) {
-                    cancelTeleport(uuid);
-                    return;
-                }
-
-                // Movement Check
-                Location current = player.getLocation();
-                Location initial = startLocations.get(uuid);
-
-                if (initial == null ||
-                        current.getBlockX() != initial.getBlockX() ||
-                        current.getBlockY() != initial.getBlockY() ||
-                        current.getBlockZ() != initial.getBlockZ()) {
-
-                    player.sendMessage(ChatColor.RED + "Teleport cancelled! You moved.");
-                    cancelTeleport(uuid);
-                    return;
-                }
-
-                // Countdown finished
-                if (seconds <= 0) {
-                    player.teleport(target);
-                    player.playSound(player.getLocation(), Sound.ENDERMAN_TELEPORT, 1f, 1.2f);
-                    player.sendMessage(ChatColor.GOLD + "Warped to " + ChatColor.YELLOW + warpName.toUpperCase());
-                    cancelTeleport(uuid);
-                } else {
-                    seconds--;
-                }
-            }
-        }.runTaskTimer(plugin, 0L, 20L); // 20 ticks = 1 second
-
-        pendingTeleports.put(uuid, task);
-    }
-
-    public void cancelTeleport(UUID uuid) {
-        BukkitTask task = pendingTeleports.remove(uuid);
-        if (task != null) task.cancel();
-        startLocations.remove(uuid);
-    }
-
-    // --- Storage & Config Logic ---
+    // ── Persistence ──────────────────────────────────────────────────────────
 
     public void loadWarps() {
         warps.clear();
         FileConfiguration config = plugin.getWarpsConfig();
-        if (!config.contains("warps")) return;
-
-        ConfigurationSection warpsSection = config.getConfigurationSection("warps");
-        for (String warpName : warpsSection.getKeys(false)) {
-            ConfigurationSection warp = warpsSection.getConfigurationSection(warpName);
-            if (plugin.getServer().getWorld(warp.getString("world")) == null) {
-                plugin.getLogger().warning("Skipping warp '" + warpName + "' - World not loaded.");
-                continue;
-            }
-
-            Location loc = new Location(
-                    plugin.getServer().getWorld(warp.getString("world")),
-                    warp.getDouble("x"),
-                    warp.getDouble("y"),
-                    warp.getDouble("z"),
-                    (float) warp.getDouble("yaw"),
-                    (float) warp.getDouble("pitch")
-            );
-            warps.put(warpName.toLowerCase(), loc);
+        if (config == null || !config.contains("warps")) return;
+        ConfigurationSection section = config.getConfigurationSection("warps");
+        if (section == null) return;
+        for (String name : section.getKeys(false)) {
+            String worldName = section.getString(name + ".world");
+            if (worldName == null) continue;
+            World world = Bukkit.getWorld(worldName);
+            if (world == null) continue;
+            Location loc = new Location(world,
+                    section.getDouble(name + ".x"),
+                    section.getDouble(name + ".y"),
+                    section.getDouble(name + ".z"),
+                    (float) section.getDouble(name + ".yaw"),
+                    (float) section.getDouble(name + ".pitch"));
+            warps.put(name.toLowerCase(), loc);
         }
     }
 
@@ -136,8 +63,8 @@ public class WarpManager {
         config.set("warps." + name + ".x", loc.getX());
         config.set("warps." + name + ".y", loc.getY());
         config.set("warps." + name + ".z", loc.getZ());
-        config.set("warps." + name + ".yaw", loc.getYaw());
-        config.set("warps." + name + ".pitch", loc.getPitch());
+        config.set("warps." + name + ".yaw", (double) loc.getYaw());
+        config.set("warps." + name + ".pitch", (double) loc.getPitch());
         plugin.saveWarpsConfig();
         warps.put(name, loc.clone());
     }
@@ -150,15 +77,93 @@ public class WarpManager {
         plugin.saveWarpsConfig();
     }
 
-    public Location getWarp(String name) {
-        return warps.get(name.toLowerCase());
+    // ── Teleport ─────────────────────────────────────────────────────────────
+
+    public void teleportWithWarmup(Player player, Location target, String warpName) {
+        UUID uuid = player.getUniqueId();
+
+        // Already pending
+        if (pendingTeleports.containsKey(uuid)) {
+            player.sendMessage(ChatUtil.channel("WARP") + ChatUtil.color("&7A teleport is already in progress."));
+            return;
+        }
+
+        // Combat block
+        if (plugin.getCombatManager().isTagged(player)) {
+            player.sendMessage(ChatUtil.channel("WARP") + ChatUtil.color("&cYou cannot warp while in combat."));
+            return;
+        }
+
+        // Staff bypass — instant warp
+        if (player.hasPermission("apex.warp.bypass")) {
+            doTeleport(player, target, warpName);
+            return;
+        }
+
+        startLocations.put(uuid, player.getLocation().clone());
+        String displayName = warpName.substring(0, 1).toUpperCase() + warpName.substring(1);
+
+        player.sendMessage(ChatUtil.channel("WARP") + ChatUtil.color("&7Warping to &f" + displayName + " &7in &e"
+                + WARMUP_SECONDS + "s&7. Don't move."));
+        TitleUtils.sendActionBar(player, ChatUtil.color("&6&lWARP &8» &e" + displayName + " &8| &f" + WARMUP_SECONDS + "s"));
+
+        BukkitTask task = new BukkitRunnable() {
+            int remaining = WARMUP_SECONDS;
+
+            @Override
+            public void run() {
+                if (!player.isOnline()) {
+                    cancelTeleport(uuid);
+                    return;
+                }
+
+                Location start = startLocations.get(uuid);
+                if (start != null && player.getLocation().distanceSquared(start) > 1.0) {
+                    cancelTeleport(uuid);
+                    player.sendMessage(ChatUtil.channel("WARP") + ChatUtil.color("&cWarp cancelled &7— you moved."));
+                    TitleUtils.sendActionBar(player, ChatUtil.color("&6&lWARP &8» &cWarmup cancelled &8| &7moved"));
+                    return;
+                }
+
+                if (plugin.getCombatManager().isTagged(player)) {
+                    cancelTeleport(uuid);
+                    player.sendMessage(ChatUtil.channel("WARP") + ChatUtil.color("&cWarp cancelled &7— you entered combat."));
+                    TitleUtils.sendActionBar(player, ChatUtil.color("&6&lWARP &8» &cWarmup cancelled &8| &7combat"));
+                    return;
+                }
+
+                remaining--;
+
+                if (remaining <= 0) {
+                    cancelTeleport(uuid);
+                    doTeleport(player, target, warpName);
+                } else {
+                    TitleUtils.sendActionBar(player, ChatUtil.color("&6&lWARP &8» &e" + displayName + " &8| &f" + remaining + "s"));
+                }
+            }
+        }.runTaskTimer(plugin, 20L, 20L);
+
+        pendingTeleports.put(uuid, task);
     }
 
-    public Set<String> getWarpNames() {
-        return warps.keySet();
+    private void doTeleport(Player player, Location target, String warpName) {
+        player.teleport(target);
+        player.playSound(player.getLocation(), Sound.ENDERMAN_TELEPORT, 1f, 1.2f);
+        String displayName = warpName.substring(0, 1).toUpperCase() + warpName.substring(1);
+        player.sendMessage(ChatUtil.channel("WARP") + ChatUtil.color("&aWarped to &f" + displayName + "&7."));
+        TitleUtils.sendActionBar(player, ChatUtil.color("&6&lWARP &8» &aAt &f" + displayName));
     }
 
-    public boolean hasWarp(String name) {
-        return warps.containsKey(name.toLowerCase());
+    public void cancelTeleport(UUID uuid) {
+        BukkitTask task = pendingTeleports.remove(uuid);
+        if (task != null) task.cancel();
+        startLocations.remove(uuid);
     }
+
+    // ── Accessors ────────────────────────────────────────────────────────────
+
+    public Location getWarp(String name) { return warps.get(name.toLowerCase()); }
+    public Set<String> getWarpNames() { return warps.keySet(); }
+    public boolean hasWarp(String name) { return warps.containsKey(name.toLowerCase()); }
+    public boolean isPending(UUID uuid) { return pendingTeleports.containsKey(uuid); }
 }

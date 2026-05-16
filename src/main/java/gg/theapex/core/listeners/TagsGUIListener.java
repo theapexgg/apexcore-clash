@@ -23,8 +23,9 @@ public class TagsGUIListener implements Listener {
     @EventHandler
     public void onTagsGUI(InventoryClickEvent event) {
         if (event.getView() == null || event.getView().getTitle() == null) return;
-        // Check "starts with" because title now contains page numbers
-        if (!ChatColor.stripColor(event.getView().getTitle()).startsWith("CHAT TAGS")) return;
+        // Check "starts with" because title now contains page numbers + filter mode
+        String title = ChatColor.stripColor(event.getView().getTitle());
+        if (!title.startsWith("APEX TAGS")) return;
 
         if (event.getClickedInventory() == null || event.getClickedInventory() != event.getView().getTopInventory()) return;
 
@@ -46,6 +47,7 @@ public class TagsGUIListener implements Listener {
         // 2. PARSE LORE FOR HIDDEN DATA
         String tagId = null;
         int pageTarget = -1;
+        boolean isFilter = false;
 
         if (lore != null) {
             for (String line : lore) {
@@ -60,26 +62,34 @@ public class TagsGUIListener implements Listener {
                         pageTarget = Integer.parseInt(stripped.substring(5)); // Remove "Page " prefix
                     } catch (NumberFormatException ignored) {}
                 }
+                else if (stripped.equals("FILTER")) {
+                    isFilter = true;
+                }
             }
         }
 
-        // 3. HANDLE PAGINATION (If Page found)
+        // 3. HANDLE FILTER BUTTON
+        if (isFilter) {
+            plugin.getChatTagManager().toggleFilter(player);
+            return;
+        }
+
+        // 4. HANDLE PAGINATION (If Page found)
         if (pageTarget != -1) {
             plugin.getChatTagManager().openTagsGUI(player, pageTarget);
             return;
         }
 
-        // 4. HANDLE TAG CLICK (If ID found)
+        // 5. HANDLE TAG CLICK (If ID found)
         if (tagId != null) {
             // Logic (Own vs Buy)
             if (plugin.getChatTagManager().getOwnedTags(player).contains(tagId)) {
                 plugin.getChatTagManager().setActiveTag(player, tagId);
 
                 // Refresh current page to update "ACTIVE" status visually
-                // We need to find the current page from title to stay on same page
                 int currentPage = 1;
                 try {
-                    String title = ChatColor.stripColor(event.getView().getTitle()); // "CHAT TAGS (1/3)"
+                    // Title format: "APEX TAGS (1/3) [OWNED]"
                     String pagePart = title.substring(title.indexOf('(') + 1, title.indexOf('/'));
                     currentPage = Integer.parseInt(pagePart);
                 } catch (Exception ignored) {}
@@ -88,9 +98,6 @@ public class TagsGUIListener implements Listener {
 
             } else {
                 // Purchase handles reopening GUI automatically on success
-                // Note: purchaseTag resets to Page 1 in your manager code.
-                // You might want to change purchaseTag to accept a page number too,
-                // but for now this works safely.
                 boolean success = plugin.getChatTagManager().purchaseTag(player, tagId);
                 if (!success) player.closeInventory();
             }

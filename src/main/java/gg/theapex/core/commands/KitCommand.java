@@ -2,6 +2,8 @@ package gg.theapex.core.commands;
 
 import gg.theapex.core.ApexCore;
 import gg.theapex.core.managers.KitManager;
+import gg.theapex.core.utils.ChatUtil;
+import org.bukkit.Bukkit;
 import org.bukkit.ChatColor;
 import org.bukkit.command.Command;
 import org.bukkit.command.CommandExecutor;
@@ -10,50 +12,82 @@ import org.bukkit.entity.Player;
 
 public class KitCommand implements CommandExecutor {
 
+    private static final String PREFIX = ChatUtil.channel("KITS");
+
     private final ApexCore plugin;
-    private final KitManager kitManager;
 
     public KitCommand(ApexCore plugin) {
         this.plugin = plugin;
-        this.kitManager = plugin.getKitManager();
     }
 
     @Override
     public boolean onCommand(CommandSender sender, Command command, String label, String[] args) {
-        if (!(sender instanceof Player)) {
-            sender.sendMessage(ChatColor.RED + "Only players can use this command!");
-            return true;
-        }
+        // ── Staff sub-commands (runnable from console too) ────────────────────
+        if (args.length >= 1) {
+            String sub = args[0].toLowerCase();
 
-        Player player = (Player) sender;
-
-        // Check if player is in combat/death zone (optional PvP protection)
-        if (!canAccessKits(player)) {
-            player.sendMessage(ChatColor.RED + "You cannot access kits right now!");
-            return true;
-        }
-
-        // Open Kit GUI
-        try {
-            kitManager.openKitGUI(player);
-            player.sendMessage(ChatColor.GREEN + "Opened Kit Selection!");
-        } catch (Exception e) {
-            player.sendMessage(ChatColor.RED + "Failed to open kit menu!");
-            plugin.getLogger().severe("Kit GUI error for " + player.getName() + ": " + e.getMessage());
-            e.printStackTrace();
-        }
-        return true;
-    }
-
-    private boolean canAccessKits(Player player) {
-        try {
-            if (plugin.getCombatManager() != null && plugin.getCombatManager().isTagged(player)) {
-                return false;
+            if (sub.equals("admin") || sub.equals("a")) {
+                if (!sender.hasPermission("apex.admin")) {
+                    sender.sendMessage(PREFIX + ChatColor.RED + "No permission.");
+                    return true;
+                }
+                if (!(sender instanceof Player)) {
+                    sender.sendMessage(PREFIX + ChatColor.RED + "Run in-game.");
+                    return true;
+                }
+                plugin.getKitManager().openAdminGUI((Player) sender, 1);
+                return true;
             }
-        } catch (Exception e) {
-            // CombatManager not loaded or error - allow access
+
+            if (sub.equals("give")) {
+                if (!sender.hasPermission("apex.admin")) {
+                    sender.sendMessage(PREFIX + ChatColor.RED + "No permission.");
+                    return true;
+                }
+                if (args.length < 3) {
+                    sender.sendMessage(PREFIX + ChatColor.RED + "Usage: /kit give <player> <kitId>");
+                    return true;
+                }
+                Player target = Bukkit.getPlayerExact(args[1]);
+                if (target == null) {
+                    sender.sendMessage(PREFIX + ChatColor.RED + "Player not found: " + args[1]);
+                    return true;
+                }
+                String kitId = args[2].toLowerCase();
+                KitManager.Kit kit = plugin.getKitManager().getKit(kitId);
+                if (kit == null) {
+                    sender.sendMessage(PREFIX + ChatColor.RED + "Unknown kit: " + kitId);
+                    return true;
+                }
+                // claimVoucherKit bypasses cooldown/rank/level — admin override.
+                plugin.getKitManager().claimVoucherKit(target, kitId);
+                sender.sendMessage(PREFIX + ChatColor.GREEN + "Gave " + kit.getDisplayName()
+                        + ChatColor.GREEN + " to " + ChatColor.WHITE + target.getName() + ChatColor.GREEN + ".");
+                return true;
+            }
         }
-        // if (plugin.getWorldManager().isNotSpawn(player.getLocation())) return false;
-        return true; // Always allow for now
+
+        if (!(sender instanceof Player)) return true;
+        Player p = (Player) sender;
+
+        if (plugin.getCombatManager() != null && plugin.getCombatManager().isTagged(p)) {
+            p.sendMessage(ChatUtil.channel("KITS") + ChatUtil.color("&cYou cannot change kits while in combat."));
+            return true;
+        }
+
+        // /kit <id> — direct equip shortcut
+        if (args.length >= 1) {
+            String id = args[0].toLowerCase();
+            KitManager.Kit kit = plugin.getKitManager().getKit(id);
+            if (kit == null) {
+                p.sendMessage(ChatUtil.channel("KITS") + ChatUtil.color("&cKit &f" + id + " &cnot found. Use &f/kit &cto browse."));
+                return true;
+            }
+            plugin.getKitManager().claimKitByExternal(p, id);
+            return true;
+        }
+
+        plugin.getKitManager().openHubGUI(p);
+        return true;
     }
 }

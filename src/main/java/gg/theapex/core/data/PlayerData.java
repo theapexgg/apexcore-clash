@@ -1,415 +1,516 @@
 package gg.theapex.core.data;
 
-import gg.theapex.core.quests.Quest;
+import gg.theapex.core.ApexCore;
+import gg.theapex.core.crates.CrateCosmeticType;
+import gg.theapex.core.managers.CrateManager;
+
+import org.bukkit.Bukkit;
 import org.bukkit.Location;
 import org.bukkit.Material;
+import org.bukkit.entity.Player;
 
 import java.util.*;
+import java.util.concurrent.CopyOnWriteArrayList;
 
 public class PlayerData {
-    private UUID uuid; // Removed final to allow setter
+
+    private final UUID uuid;
     private String name;
 
-    private String inventoryData;
-    private String armorData;
-
-    private Location lastLocation;
-
-    // PvP Stats
-    private int kills;
-    private int deaths;
-    private int currentStreak;
-    private int bestStreak;
-    private double bounty;
-
-    // Target Event Stats
-    private int targetKills = 0;
+    // ── Combat ──────────────────────────────────────────────────────────────
+    private int kills           = 0;
+    private int deaths          = 0;
+    private int assists         = 0;
+    private int currentStreak   = 0;
+    private int bestStreak      = 0;
+    private int targetKills     = 0;
     private int targetSurvivals = 0;
 
-    // Duel Stats
-    private int duelWins = 0;
-    private int duelLosses = 0;
+    // ── Profile XP (permanent, never resets — 1000 XP per level) ───────────
+    private int profileXp = 0;
 
-    // Progression
-    private int xp;
-    private long lastParkourClaim = 0;
+    // ── Duels / CoinFlip ────────────────────────────────────────────────────
+    private int    cfWins    = 0;
+    private int    cfLosses  = 0;
+    private double cfProfit  = 0;
+    private int    duelWins  = 0;
+    private int    duelLosses = 0;
 
-    // --- APEX PASS FIELDS ---
-    private boolean apexPlus = false;
-    private Set<Integer> claimedFreeRewards = new HashSet<>();
+    // ── Flags / location ────────────────────────────────────────────────────
+    private boolean  apexPlus           = false;
+    private boolean  hasPlayed          = false;
+    private boolean  nightVisionEnabled = false;
+    private Location lastLocation;
+
+    // ── Inventory serialization ─────────────────────────────────────────────
+    private String inventoryData;
+    private String armorData;
+    private String enderChestData;
+
+    // ── Vault ────────────────────────────────────────────────────────────────
+    private Map<Integer, String> vaultContents   = new HashMap<>();
+    private Map<Integer, String> vaultHashes     = new HashMap<>();
+    private Map<Integer, Long>   vaultLastAccess = new HashMap<>();
+
+    // ── Discord link ─────────────────────────────────────────────────────────
+    private boolean discordLinked             = false;
+    private long    discordLinkedAt           = 0;
+    private boolean discordVerifyRewardClaimed = false;
+
+    // ── Tags ─────────────────────────────────────────────────────────────────
+    private boolean claimedNameMC    = false;
+    private long    lastParkourClaim = 0;
+
+    private Set<String> ownedTags = new HashSet<>();
+    private String      activeTag;
+
+    // ── Junk filter ──────────────────────────────────────────────────────────
+    private boolean     filterEnabled = true;
+    private Set<String> junkFilter    = new HashSet<>();
+
+    // ── Playtime & daily streak ──────────────────────────────────────────────
+    private int         playtimeSeconds        = 0;
+    private Set<String> claimedPlaytimeRewards = new HashSet<>();
+    private int         dailyStreak            = 0;
+    private long        lastDailyClaim         = 0;
+
+    // ── Jail ─────────────────────────────────────────────────────────────────
+    private boolean     jailed            = false;
+    private int         jailCredits       = 0;
+    private boolean     jailTaskFinished  = false;
+    private Set<String> jailFlags         = new HashSet<>();
+    private String      jailInventoryBackup;
+    private String      jailArmorBackup;
+
+    // ── Staff mode backup (crash-safe inventory restore) ─────────────────────
+    // Written when a staff member enters staff mode, cleared on disable/restore.
+    // If populated on login, JoinListener will restore and wipe.
+    private String      staffInventoryBackup;
+    private String      staffArmorBackup;
+    private boolean     staffModePersisted = false;
+
+    // ── Bounty ───────────────────────────────────────────────────────────────
+    private double bounty               = 0;
+    private int    bountiesClaimedCount = 0;
+    private double totalBountyEarned    = 0;
+
+    // ── Battle Pass reward tracking (manager map is source of truth) ─────────
+    private Set<Integer> claimedFreeRewards    = new HashSet<>();
     private Set<Integer> claimedPremiumRewards = new HashSet<>();
 
-    // --- BOUNTY STATS ---
-    private int bountiesClaimedCount = 0;
-    private double totalBountyEarned = 0.0;
-
-    // --- QUESTS ---
-    private List<Quest> dailyQuests = new ArrayList<>();
-    private long lastQuestReset = 0;
-
-    // --- NAME MC LIKE REWARD ---
-    private boolean claimedNameMC = false;
-
-    // --- CHAT TAGS ---
-    private Set<String> ownedTags = new HashSet<>();
-
-    // --- PLAYER VAULTS ---
-    private Map<Integer, String> vaultContents = new HashMap<>();
-    private Map<Integer, String> vaultHashes = new HashMap<>();
-    private Map<Integer, Long> vaultLastAccess = new HashMap<>();
-
-    // --- KIT COOLDOWNS ---
+    // ── Kit cooldowns (local copy — manager map is source of truth) ──────────
     private Map<String, Long> kitCooldowns = new HashMap<>();
 
-    // DAILY STREAK + PLAYTIME
-    private int dailyStreak = 0;
-    private long lastDailyClaim = 0;
-    private long playtimeSeconds = 0;
-    private List<String> claimedPlaytimeRewards = new ArrayList<>();
+    // ── Daily quests (legacy clan missions only; competitive quests use competitiveDailyMs + Mongo list) ──
+    private List<Object> dailyQuests   = new ArrayList<>();
+    private long         lastQuestReset = 0;
+    /** Epoch ms when this player's competitive daily quests were last rolled. */
+    private long         competitiveDailyMs = 0;
 
-    // NIGHT VISION
-    private boolean nightVisionEnabled = true;
+    /** Consecutive days all dailies (Easy+Normal+Hard) were finished before reset. */
+    private int          questDailyStreak = 0;
+    /** One streak-save charge per ISO week — consumes on a missed day to preserve {@link #questDailyStreak}. */
+    private boolean      questStreakFreezeAvailable = true;
+    /** ISO week key ({@code year * 100 + week}) when a freeze charge was last granted. */
+    private int          questStreakFreezeWeekKey = 0;
 
-    // ITEM FILTER
-    private boolean filterEnabled = true;
-    private List<String> junkFilter = new ArrayList<>();
+    // ── Apex Coins (AC) — staff-managed real-money balance ──────────────────
+    private int    apexCoins      = 0;
+    private List<AwardedBalanceEntry> awardedBalances = new CopyOnWriteArrayList<>();
 
-    // COINFLIP STATS
-    private int cfWins = 0;
-    private int cfLosses = 0;
-    private double cfProfit = 0.0;
+    // ── AFK pool claim tracking ──────────────────────────────────────────────
+    private String afkPoolRewardDay   = "";   // YYYY-MM-DD of last claim day
+    private int    afkPoolRewardsToday = 0;   // claims made today (max 2)
 
-    // Constructor
+    // ── Crate cosmetic (permission-driven, 15s cache) ────────────────────────
+    private long              ccCooldown    = -1L;
+    private CrateCosmeticType crateCosmetic = null;
+
+    // ─────────────────────────────────────────────────────────────────────────
+    // Constructors
+    // ─────────────────────────────────────────────────────────────────────────
+
+    public PlayerData(UUID uuid) {
+        this.uuid = uuid;
+        this.name = "Unknown";
+    }
+
     public PlayerData(UUID uuid, String name) {
         this.uuid = uuid;
         this.name = name;
-        this.initCollections();
-
-        this.kills = 0;
-        this.deaths = 0;
-        this.currentStreak = 0;
-        this.bestStreak = 0;
-        this.nightVisionEnabled = false;
-        this.filterEnabled = true;
     }
+
+    // ─────────────────────────────────────────────────────────────────────────
+    // Null-safety init (call after Mongo deserialization)
+    // ─────────────────────────────────────────────────────────────────────────
 
     public void initCollections() {
-        if (this.claimedFreeRewards == null) this.claimedFreeRewards = new HashSet<>();
-        if (this.claimedPremiumRewards == null) this.claimedPremiumRewards = new HashSet<>();
-        if (this.dailyQuests == null) this.dailyQuests = new ArrayList<>();
-        if (this.ownedTags == null) this.ownedTags = new HashSet<>();
-        if (this.vaultContents == null) this.vaultContents = new HashMap<>();
-        if (this.vaultHashes == null) this.vaultHashes = new HashMap<>();
-        if (this.vaultLastAccess == null) this.vaultLastAccess = new HashMap<>();
-        if (this.kitCooldowns == null) this.kitCooldowns = new HashMap<>();
-        if (this.claimedPlaytimeRewards == null) this.claimedPlaytimeRewards = new ArrayList<>();
-        if (this.junkFilter == null) this.junkFilter = new ArrayList<>();
+        if (vaultContents          == null) vaultContents          = new HashMap<>();
+        if (vaultHashes            == null) vaultHashes            = new HashMap<>();
+        if (vaultLastAccess        == null) vaultLastAccess        = new HashMap<>();
+        if (ownedTags              == null) ownedTags              = new HashSet<>();
+        if (junkFilter             == null) junkFilter             = new HashSet<>();
+        if (claimedPlaytimeRewards == null) claimedPlaytimeRewards = new HashSet<>();
+        if (jailFlags              == null) jailFlags              = new HashSet<>();
+        if (claimedFreeRewards     == null) claimedFreeRewards     = new HashSet<>();
+        if (claimedPremiumRewards  == null) claimedPremiumRewards  = new HashSet<>();
+        if (kitCooldowns           == null) kitCooldowns           = new HashMap<>();
+        if (dailyQuests            == null) dailyQuests            = new ArrayList<>();
+        if (awardedBalances        == null) awardedBalances        = new CopyOnWriteArrayList<>();
     }
 
-    // --- CORE GETTERS & SETTERS ---
-    public UUID getUuid() { return uuid; }
+    // ─────────────────────────────────────────────────────────────────────────
+    // Identity
+    // ─────────────────────────────────────────────────────────────────────────
 
-    // ✅ ADDED THIS METHOD TO FIX COMPILATION ERROR
-    public void setUuid(UUID uuid) { this.uuid = uuid; }
-
+    public UUID   getUuid() { return uuid; }
     public String getName() { return name; }
-    public void setName(String name) { this.name = name; }
+    public void   setName(String name) { this.name = name; }
 
-    // --- PVP LOGIC ---
-    public int getKills() { return kills; }
+    // ─────────────────────────────────────────────────────────────────────────
+    // Combat stats
+    // ─────────────────────────────────────────────────────────────────────────
 
-    public void addKill() {
-        this.kills++;
-        this.currentStreak++;
-        if (this.currentStreak > this.bestStreak) this.bestStreak = this.currentStreak;
-    }
-
-    public void addKills(int amount) {
-        this.kills += amount;
-        this.currentStreak += amount;
-        if (this.currentStreak > this.bestStreak) this.bestStreak = this.currentStreak;
-    }
-
+    public int  getKills()  { return kills; }
     public void setKills(int kills) { this.kills = kills; }
+    public void addKill() {
+        kills++;
+        currentStreak++;
+        if (currentStreak > bestStreak) bestStreak = currentStreak;
+    }
 
-    public int getDeaths() { return deaths; }
+    public int  getDeaths() { return deaths; }
+    public void setDeaths(int d) { this.deaths = d; }
 
+    public int  getAssists() { return assists; }
+    public void setAssists(int a) { this.assists = Math.max(0, a); }
+    public void addAssist() { assists++; }
     public void addDeath() {
-        this.deaths++;
-        this.currentStreak = 0;
+        deaths++;
+        currentStreak = 0;
     }
-
-    public void addDeaths(int amount) {
-        this.deaths += amount;
-        this.currentStreak = 0;
-    }
-
-    public void setDeaths(int deaths) {
-        this.deaths = deaths;
-        this.currentStreak = 0;
-    }
-
-    private boolean hasPlayed = false;
-    public boolean isHasPlayed() { return hasPlayed; }
-    public void setHasPlayed(boolean hasPlayed) { this.hasPlayed = hasPlayed; }
-
-    public int getCurrentStreak() { return currentStreak; }
-    public void setCurrentStreak(int streak) { this.currentStreak = streak; }
-    public int getBestStreak() { return bestStreak; }
-    public void setBestStreak(int streak) { this.bestStreak = streak; }
 
     public double getKDR() {
-        if (deaths == 0) return kills;
-        return (double) kills / deaths;
+        return deaths == 0 ? kills : (double) kills / deaths;
     }
 
-    public double getBounty() { return bounty; }
-    public void setBounty(double bounty) { this.bounty = bounty; }
+    // ─────────────────────────────────────────────────────────────────────────
+    // Profile XP & Level  (permanent — 1000 XP per level, never resets)
+    //
+    //  USE THIS for: scoreboard level display, tab level, profile GUIs
+    //  DO NOT use this for Battle Pass tiers — use PlayerDataManager.getApexLevel()
 
-    // Duel Stats
-    public int getDuelWins() { return duelWins; }
-    public void addDuelWin() { this.duelWins++; }
-    public void setDuelWins(int wins) { this.duelWins = wins; }
+    // mob shop ?
+    // ─────────────────────────────────────────────────────────────────────────
 
-    public int getDuelLosses() { return duelLosses; }
-    public void addDuelLoss() { this.duelLosses++; }
-    public void setDuelLosses(int losses) { this.duelLosses = losses; }
+    public int  getProfileXp()           { return profileXp; }
+    public void setProfileXp(int xp)     { this.profileXp = Math.max(0, xp); }
+    public void addProfileXp(int amount) { this.profileXp += Math.max(0, amount); }
+
+    /** Level derived from profileXp. Always consistent — never stored separately. */
+    public int getProfileLevel() {
+        return (profileXp / 1000) + 1;
+    }
+
+    /**
+     * Prestige steps are derived from profile level (no extra persistence).
+     * 100 => 1 step, 200 => 2 steps, etc.
+     */
+    public int getPrestigeSteps() {
+        return getProfileLevel() / 100;
+    }
+
+    /**
+     * +1.0 damage per 100 profile levels.
+     * 100 => +1.0, 200 => +2.0
+     */
+    public double getPrestigeDamageBonus() {
+        return getPrestigeSteps() * 1.0D;
+    }
+
+    /**
+     * +1.0 hearts max health per 100 profile levels.
+     * 100 => +1.0 hearts, 200 => +2.0 hearts
+     */
+    public double getPrestigeHealthBonusHearts() {
+        return getPrestigeSteps() * 1.0D;
+    }
+
+    /** XP accumulated within the current level (0–999). */
+    public int getXpIntoCurrentLevel() {
+        return profileXp % 1000;
+    }
+
+    /** XP required to reach the next level (always 1000 flat). */
+    public int getXpForNextLevel() {
+        return 1000;
+    }
+
+    /**
+     * 10-segment progress bar.
+     * Green (§a|) = filled segments, Gray (§7|) = empty segments.
+     * Example at 73%: §a|§a|§a|§a|§a|§a|§a|§7|§7|§7|
+     */
+    public String getProgressBar() {
+        int filled = (int) ((getXpIntoCurrentLevel() / (double) getXpForNextLevel()) * 10);
+        // Each segment = 3 chars (color + pipe), 10 segments = 30 chars max
+        StringBuilder sb = new StringBuilder(30);
+        for (int i = 0; i < filled; i++)      sb.append("§a|");
+        for (int i = filled; i < 10; i++)     sb.append("§7|");
+        return sb.toString();
+    }
+
+    /** e.g. "73%" */
+    public String getProgressPercent() {
+        int pct = (int) ((getXpIntoCurrentLevel() / (double) getXpForNextLevel()) * 100);
+        return pct + "%";
+    }
+
+    // ─────────────────────────────────────────────────────────────────────────
+    // Streaks & quest targets
+    // ─────────────────────────────────────────────────────────────────────────
+
+    public int  getCurrentStreak()      { return currentStreak; }
+    public void setCurrentStreak(int s) { this.currentStreak = s; }
+    public int  getBestStreak()         { return bestStreak; }
+    public void setBestStreak(int s)    { this.bestStreak = s; }
+    public int  getTargetKills()        { return targetKills; }
+    public void setTargetKills(int k)   { this.targetKills = k; }
+    public void addTargetKill()         { targetKills++; }
+    public int  getTargetSurvivals()    { return targetSurvivals; }
+    public void addTargetSurvival()     { targetSurvivals++; }
+
+    // ─────────────────────────────────────────────────────────────────────────
+    // Duels / CoinFlip
+    // ─────────────────────────────────────────────────────────────────────────
 
     public double getDuelWinRate() {
         int total = duelWins + duelLosses;
-        return total == 0 ? 0 : (double) duelWins / total * 100;
+        return total == 0 ? 0.0 : (double) duelWins / total * 100.0;
+    }
+    public int    getDuelWins()              { return duelWins; }
+    public void   addDuelWin()               { duelWins++; }
+    public int    getDuelLosses()            { return duelLosses; }
+    public void   addDuelLoss()              { duelLosses++; }
+    public int    getCfWins()                { return cfWins; }
+    public void   addCfWin()                 { cfWins++; }
+    public int    getCfLosses()              { return cfLosses; }
+    public void   addCfLoss()                { cfLosses++; }
+    public double getCfProfit()              { return cfProfit; }
+    public void   addCfProfit(double amount) { cfProfit += amount; }
+
+    // ─────────────────────────────────────────────────────────────────────────
+    // Flags / location
+    // ─────────────────────────────────────────────────────────────────────────
+
+    public boolean  isApexPlus()                    { return apexPlus; }
+    public void     setApexPlus(boolean v)          { apexPlus = v; }
+    public boolean  hasPlayed()                     { return hasPlayed; }
+    public void     setHasPlayed(boolean v)         { hasPlayed = v; }
+    public boolean  isNightVisionEnabled()          { return nightVisionEnabled; }
+    public void     setNightVisionEnabled(boolean v){ nightVisionEnabled = v; }
+    public Location getLastLocation()               { return lastLocation; }
+    public void     setLastLocation(Location l)     { lastLocation = l; }
+
+    // ─────────────────────────────────────────────────────────────────────────
+    // Inventory serialization
+    // ─────────────────────────────────────────────────────────────────────────
+
+    public String getInventoryData()           { return inventoryData; }
+    public void   setInventoryData(String d)   { inventoryData = d; }
+    public String getArmorData()               { return armorData; }
+    public void   setArmorData(String d)       { armorData = d; }
+    public String getEnderChestData()          { return enderChestData; }
+    public void   setEnderChestData(String d)  { enderChestData = d; }
+
+    // ─────────────────────────────────────────────────────────────────────────
+    // Vault
+    // ─────────────────────────────────────────────────────────────────────────
+
+    public String getVaultContents(int id)           { return vaultContents.get(id); }
+    public void   setVaultContents(int id, String c) { vaultContents.put(id, c); }
+    public String getVaultHash(int id)               { return vaultHashes.get(id); }
+    public void   setVaultHash(int id, String h)     { vaultHashes.put(id, h); }
+    public void   setVaultLastAccess(int id, long t) { vaultLastAccess.put(id, t); }
+
+    // ─────────────────────────────────────────────────────────────────────────
+    // Tags
+    // ─────────────────────────────────────────────────────────────────────────
+
+    public Set<String> getOwnedTags()         { return ownedTags; }
+    public void        addOwnedTag(String t)  { ownedTags.add(t); }
+    public String      getActiveTag()         { return activeTag; }
+    public void        setActiveTag(String t) { activeTag = t; }
+
+    // ─────────────────────────────────────────────────────────────────────────
+    // Junk filter
+    // ─────────────────────────────────────────────────────────────────────────
+
+    public boolean     isFilterEnabled()            { return filterEnabled; }
+    public void        setFilterEnabled(boolean v)  { filterEnabled = v; }
+    public Set<String> getJunkFilter()              { return junkFilter; }
+    public void        addJunkItem(String mat)      { junkFilter.add(mat); }
+    public void        removeJunkItem(String mat)   { junkFilter.remove(mat); }
+    public boolean     isJunkItem(Material mat)     { return junkFilter.contains(mat.name()); }
+
+    // ─────────────────────────────────────────────────────────────────────────
+    // Playtime & daily streak
+    // ─────────────────────────────────────────────────────────────────────────
+
+    public int         getPlaytimeSeconds()          { return playtimeSeconds; }
+    public void        addPlaytime(int secs)         { playtimeSeconds += secs; }
+    public Set<String> getClaimedPlaytimeRewards()   { return claimedPlaytimeRewards; }
+    public boolean     hasClaimedPlaytime(String id) { return claimedPlaytimeRewards.contains(id); }
+    public void        addClaimedPlaytime(String id) { claimedPlaytimeRewards.add(id); }
+    public int         getDailyStreak()              { return dailyStreak; }
+    public void        setDailyStreak(int s)         { dailyStreak = s; }
+    public long        getLastDailyClaim()           { return lastDailyClaim; }
+    public void        setLastDailyClaim(long t)     { lastDailyClaim = t; }
+
+    // ─────────────────────────────────────────────────────────────────────────
+    // Discord link
+    // ─────────────────────────────────────────────────────────────────────────
+
+    public boolean isDiscordLinked()                        { return discordLinked; }
+    public void    setDiscordLinked(boolean v)              { discordLinked = v; }
+    public long    getDiscordLinkedAt()                     { return discordLinkedAt; }
+    public void    setDiscordLinkedAt(long t)               { discordLinkedAt = t; }
+    public boolean isDiscordVerifyRewardClaimed()           { return discordVerifyRewardClaimed; }
+    public void    setDiscordVerifyRewardClaimed(boolean v) { discordVerifyRewardClaimed = v; }
+
+    // ─────────────────────────────────────────────────────────────────────────
+    // NameMC / Parkour
+    // ─────────────────────────────────────────────────────────────────────────
+
+    public boolean hasClaimedNameMC()          { return claimedNameMC; }
+    public void    setClaimedNameMC(boolean v) { claimedNameMC = v; }
+    public long    getLastParkourClaim()       { return lastParkourClaim; }
+    public void    setLastParkourClaim(long t) { lastParkourClaim = t; }
+
+    // ─────────────────────────────────────────────────────────────────────────
+    // Jail
+    // ─────────────────────────────────────────────────────────────────────────
+
+    public boolean     isJailed()                       { return jailed; }
+    public void        setJailed(boolean v)             { jailed = v; }
+    public int         getJailCredits()                 { return jailCredits; }
+    public void        setJailCredits(int c)            { jailCredits = c; }
+    public void        addJailCredit()                  { jailCredits++; }
+    public boolean     isJailTaskFinished()             { return jailTaskFinished; }
+    public void        setJailTaskFinished(boolean v)   { jailTaskFinished = v; }
+    public Set<String> getJailFlags()                   { return jailFlags; }
+    public String      getJailInventoryBackup()         { return jailInventoryBackup; }
+    public void        setJailInventoryBackup(String d) { jailInventoryBackup = d; }
+    public String      getJailArmorBackup()             { return jailArmorBackup; }
+    public void        setJailArmorBackup(String d)     { jailArmorBackup = d; }
+
+    public String      getStaffInventoryBackup()         { return staffInventoryBackup; }
+    public void        setStaffInventoryBackup(String d) { staffInventoryBackup = d; }
+    public String      getStaffArmorBackup()             { return staffArmorBackup; }
+    public void        setStaffArmorBackup(String d)     { staffArmorBackup = d; }
+    public boolean     isStaffModePersisted()            { return staffModePersisted; }
+    public void        setStaffModePersisted(boolean b)  { staffModePersisted = b; }
+
+    // ─────────────────────────────────────────────────────────────────────────
+    // Bounty
+    // ─────────────────────────────────────────────────────────────────────────
+
+    public double getBounty()                { return bounty; }
+    public void   setBounty(double v)        { bounty = v; }
+    public int    getBountiesClaimedCount()  { return bountiesClaimedCount; }
+    public void   addBountyClaimedCount()    { bountiesClaimedCount++; }
+    public double getTotalBountyEarned()     { return totalBountyEarned; }
+    public void   addBountyEarned(double a)  { totalBountyEarned += a; }
+
+    // ─────────────────────────────────────────────────────────────────────────
+    // Battle Pass reward tracking  (manager map is source of truth)
+    // ─────────────────────────────────────────────────────────────────────────
+
+    public void         addClaimedFreeReward(int level)    { claimedFreeRewards.add(level); }
+    public void         addClaimedPremiumReward(int level) { claimedPremiumRewards.add(level); }
+    public Set<Integer> getClaimedFreeRewards()            { return claimedFreeRewards; }
+    public Set<Integer> getClaimedPremiumRewards()         { return claimedPremiumRewards; }
+
+    // ─────────────────────────────────────────────────────────────────────────
+    // Kit cooldowns (local copy — manager map is source of truth)
+    // ─────────────────────────────────────────────────────────────────────────
+
+    public Map<String, Long> getKitCooldowns() { return kitCooldowns; }
+
+    // ─────────────────────────────────────────────────────────────────────────
+    // Daily quests
+    // ─────────────────────────────────────────────────────────────────────────
+
+    @SuppressWarnings("unchecked")
+    public <T> List<T> getDailyQuests()        { return (List<T>) dailyQuests; }
+
+    public void setDailyQuests(List<?> quests) {
+        dailyQuests.clear();
+        if (quests != null) dailyQuests.addAll(quests);
     }
 
-    // Coinflip Stats
-    public int getCfWins() { return cfWins; }
-    public void addCfWin(double amountWon) {
-        this.cfWins++;
-        this.cfProfit += amountWon;
-    }
-    public void setCfWins(int wins) { this.cfWins = wins; }
+    public long getLastQuestReset()       { return lastQuestReset; }
+    public void setLastQuestReset(long t) { lastQuestReset = t; }
 
-    public int getCfLosses() { return cfLosses; }
-    public void addCfLoss(double amountLost) {
-        this.cfLosses++;
-        this.cfProfit -= amountLost;
-    }
-    public void setCfLosses(int losses) { this.cfLosses = losses; }
+    public long getCompetitiveDailyMs()       { return competitiveDailyMs; }
+    public void setCompetitiveDailyMs(long t) { this.competitiveDailyMs = t; }
 
-    public double getCfProfit() { return cfProfit; }
-    public void setCfProfit(double profit) { this.cfProfit = profit; }
+    public int  getQuestDailyStreak()                  { return questDailyStreak; }
+    public void setQuestDailyStreak(int v)             { this.questDailyStreak = Math.max(0, v); }
+    public boolean isQuestStreakFreezeAvailable()      { return questStreakFreezeAvailable; }
+    public void setQuestStreakFreezeAvailable(boolean v) { this.questStreakFreezeAvailable = v; }
+    public int  getQuestStreakFreezeWeekKey()          { return questStreakFreezeWeekKey; }
+    public void setQuestStreakFreezeWeekKey(int v)     { this.questStreakFreezeWeekKey = v; }
 
-    public double getCfWinRate() {
-        int total = cfWins + cfLosses;
-        return total == 0 ? 0 : (double) cfWins / total * 100;
-    }
+    // ─────────────────────────────────────────────────────────────────────────
+    // Apex Coins (AC)
+    // ─────────────────────────────────────────────────────────────────────────
 
-    // Kits
-    public Map<String, Long> getKitCooldowns() {
-        if (kitCooldowns == null) kitCooldowns = new HashMap<>();
-        return kitCooldowns;
-    }
+    public int  getApexCoins()          { return apexCoins; }
+    public void setApexCoins(int v)     { apexCoins = Math.max(0, v); }
+    public void addApexCoins(int v)     { apexCoins = Math.max(0, apexCoins + v); }
 
-    public void setKitCooldowns(Map<String, Long> kitCooldowns) {
-        this.kitCooldowns = kitCooldowns != null ? kitCooldowns : new HashMap<>();
+    public List<AwardedBalanceEntry> getAwardedBalances() { return awardedBalances; }
+
+    public void addAwardedBalance(AwardedBalanceEntry entry) {
+        if (awardedBalances == null) awardedBalances = new CopyOnWriteArrayList<>();
+        awardedBalances.add(entry);
     }
 
-    // NIGHT VISION
-    public boolean isNightVisionEnabled() { return nightVisionEnabled; }
-    public void setNightVisionEnabled(boolean enabled) { this.nightVisionEnabled = enabled; }
+    // ─────────────────────────────────────────────────────────────────────────
+    // AFK pool
+    // ─────────────────────────────────────────────────────────────────────────
 
-    // --- TARGET EVENT ---
-    public int getTargetKills() { return targetKills; }
-    public void addTargetKill() { this.targetKills++; }
-    public void setTargetKills(int k) { this.targetKills = k; }
+    public String getAfkPoolRewardDay()        { return afkPoolRewardDay; }
+    public void   setAfkPoolRewardDay(String d) { afkPoolRewardDay = d; }
+    public int    getAfkPoolRewardsToday()      { return afkPoolRewardsToday; }
+    public void   setAfkPoolRewardsToday(int n) { afkPoolRewardsToday = n; }
 
-    public int getTargetSurvivals() { return targetSurvivals; }
-    public void addTargetSurvival() { this.targetSurvivals++; }
-    public void setTargetSurvivals(int s) { this.targetSurvivals = s; }
+    // ─────────────────────────────────────────────────────────────────────────
+    // Crate cosmetic (permission-driven, 15s cache)
+    // ─────────────────────────────────────────────────────────────────────────
 
-    // --- PARKOUR ---
-    public long getLastParkourClaim() { return lastParkourClaim; }
-    public void setLastParkourClaim(long time) { this.lastParkourClaim = time; }
+    public CrateCosmeticType getCrateCosmetic() {
+        CrateManager crateManager = ApexCore.getInstance().getCrateManager();
+        CrateCosmeticType defaultCosmetic = crateManager.getDefaultCosmetic();
 
-    // --- XP & LEVELING ---
-    public int getXp() { return xp; }
-    public void addXp(int amount) { this.xp += amount; }
-    public void setXp(int xp) { this.xp = xp; }
+        Player player = Bukkit.getPlayer(uuid);
+        if (player == null || !player.isOnline()) return defaultCosmetic;
 
-    public int getLevel() { return 1 + (this.xp / 2500); }
-    public int getXpIntoCurrentLevel() { return this.xp % 2500; }
-    public int getXpForNextLevel() { return 2500; }
+        long now = System.currentTimeMillis();
+        if (now >= ccCooldown) {
+            ccCooldown = now + 15_000L;
+            crateCosmetic = defaultCosmetic; // reset before re-checking
 
-    public String getProgressBar() {
-        int current = getXpIntoCurrentLevel();
-        int max = getXpForNextLevel();
-        int totalBars = 20;
-        double percent = Math.min(1.0, (double) current / max);
-        int filled = (int) (percent * totalBars);
-
-        StringBuilder bar = new StringBuilder("&a");
-        for (int i = 0; i < filled; i++) bar.append(":");
-        bar.append("&7");
-        for (int i = filled; i < totalBars; i++) bar.append(":");
-        return bar.toString();
-    }
-
-    public String getProgressPercent() {
-        int current = getXpIntoCurrentLevel();
-        int max = getXpForNextLevel();
-        return String.format("%.1f%%", ((double) current / max) * 100);
-    }
-
-    // --- APEX PASS ---
-    public boolean isApexPlus() { return apexPlus; }
-    public void setApexPlus(boolean apexPlus) { this.apexPlus = apexPlus; }
-
-    public Set<Integer> getClaimedFreeRewards() {
-        if (claimedFreeRewards == null) claimedFreeRewards = new HashSet<>();
-        return claimedFreeRewards;
-    }
-    public void addClaimedFreeReward(int level) { getClaimedFreeRewards().add(level); }
-    public void setClaimedFreeRewards(Set<Integer> set) {
-        this.claimedFreeRewards = (set == null) ? new HashSet<>() : new HashSet<>(set);
-    }
-
-    public Set<Integer> getClaimedPremiumRewards() {
-        if (claimedPremiumRewards == null) claimedPremiumRewards = new HashSet<>();
-        return claimedPremiumRewards;
-    }
-    public void addClaimedPremiumReward(int level) { getClaimedPremiumRewards().add(level); }
-    public void setClaimedPremiumRewards(Set<Integer> set) {
-        this.claimedPremiumRewards = (set == null) ? new HashSet<>() : new HashSet<>(set);
-    }
-
-    // --- BOUNTY ---
-    public int getBountiesClaimedCount() { return bountiesClaimedCount; }
-    public void addBountyClaimedCount() { this.bountiesClaimedCount++; }
-    public void setBountiesClaimedCount(int count) { this.bountiesClaimedCount = count; }
-
-    public double getTotalBountyEarned() { return totalBountyEarned; }
-    public void addBountyEarned(double amount) { this.totalBountyEarned += amount; }
-    public void setTotalBountyEarned(double amount) { this.totalBountyEarned = amount; }
-
-    // --- QUESTS ---
-    public List<Quest> getDailyQuests() {
-        if (dailyQuests == null) dailyQuests = new ArrayList<>();
-        return dailyQuests;
-    }
-    public void setDailyQuests(List<Quest> quests) {
-        this.dailyQuests = (quests == null) ? new ArrayList<>() : quests;
-    }
-    public long getLastQuestReset() { return lastQuestReset; }
-    public void setLastQuestReset(long lastQuestReset) { this.lastQuestReset = lastQuestReset; }
-
-    // --- NAME MC LIKE REWARD ---
-    public boolean hasClaimedNameMC() { return claimedNameMC; }
-    public void setClaimedNameMC(boolean claimed) { this.claimedNameMC = claimed; }
-
-    // --- CHAT TAGS ---
-    public Set<String> getOwnedTags() {
-        if (ownedTags == null) ownedTags = new HashSet<>();
-        return ownedTags;
-    }
-    public void setOwnedTags(Set<String> ownedTags) {
-        this.ownedTags = (ownedTags == null) ? new HashSet<>() : new HashSet<>(ownedTags);
-    }
-    public boolean hasTag(String id) {
-        if (id == null) return false;
-        return getOwnedTags().contains(id.toLowerCase());
-    }
-    public void addOwnedTag(String id) {
-        if (id != null) getOwnedTags().add(id.toLowerCase());
-    }
-
-    // --- ITEM FILTER ---
-    public boolean isFilterEnabled() { return filterEnabled; }
-    public void setFilterEnabled(boolean enabled) { this.filterEnabled = enabled; }
-    public List<String> getJunkFilter() {
-        if (junkFilter == null) junkFilter = new ArrayList<>();
-        return junkFilter;
-    }
-    public boolean addJunkItem(String materialName) {
-        if (junkFilter == null) junkFilter = new ArrayList<>();
-        if (!junkFilter.contains(materialName)) {
-            junkFilter.add(materialName);
-            return true;
+            for (Map.Entry<CrateCosmeticType, String> entry : crateManager.getLoadedCosmetics().entrySet()) {
+                CrateCosmeticType type = entry.getKey();
+                if (type == defaultCosmetic) continue;
+                if (!player.hasPermission(entry.getValue())) continue;
+                crateCosmetic = type;
+                return crateCosmetic;
+            }
         }
-        return false;
+
+        return crateCosmetic != null ? crateCosmetic : defaultCosmetic;
     }
-    public boolean removeJunkItem(String materialName) {
-        if (junkFilter == null) junkFilter = new ArrayList<>();
-        return junkFilter.remove(materialName);
-    }
-    public boolean isJunkItem(Material material) {
-        if (junkFilter == null) junkFilter = new ArrayList<>();
-        return junkFilter.contains(material.name());
-    }
-
-    public String getVaultContents(int vaultId) {
-        if (vaultContents == null) vaultContents = new HashMap<>();
-        return vaultContents.get(vaultId);
-    }
-    public void setVaultContents(int vaultId, String contents) {
-        if (vaultContents == null) vaultContents = new HashMap<>();
-        this.vaultContents.put(vaultId, contents);
-    }
-
-    public String getVaultHash(int vaultId) {
-        if (vaultHashes == null) vaultHashes = new HashMap<>();
-        return vaultHashes.get(vaultId);
-    }
-    public void setVaultHash(int vaultId, String hash) {
-        if (vaultHashes == null) vaultHashes = new HashMap<>();
-        this.vaultHashes.put(vaultId, hash);
-    }
-
-    public long getVaultLastAccess(int vaultId) {
-        if (vaultLastAccess == null) vaultLastAccess = new HashMap<>();
-        return vaultLastAccess.getOrDefault(vaultId, 0L);
-    }
-    public void setVaultLastAccess(int vaultId, long timestamp) {
-        if (vaultLastAccess == null) vaultLastAccess = new HashMap<>();
-        this.vaultLastAccess.put(vaultId, timestamp);
-    }
-
-    // DAILY STREAK + PLAYTIME
-    public int getDailyStreak() { return dailyStreak; }
-    public void setDailyStreak(int streak) { this.dailyStreak = streak; }
-
-    public long getLastDailyClaim() { return lastDailyClaim; }
-    public void setLastDailyClaim(long time) { this.lastDailyClaim = time; }
-
-    public long getPlaytimeSeconds() { return playtimeSeconds; }
-    public void addPlaytime(long seconds) { this.playtimeSeconds += seconds; }
-
-    public boolean hasClaimedPlaytime(String id) {
-        return claimedPlaytimeRewards != null && claimedPlaytimeRewards.contains(id);
-    }
-    public void addClaimedPlaytime(String id) {
-        if (claimedPlaytimeRewards == null) {
-            claimedPlaytimeRewards = new ArrayList<>();
-        }
-        if (!claimedPlaytimeRewards.contains(id)) {
-            claimedPlaytimeRewards.add(id);
-        }
-    }
-
-    public Location getLastLocation() { return lastLocation; }
-    public void setLastLocation(Location lastLocation) { this.lastLocation = lastLocation; }
-
-    // INVENTORY MANAGEMENT
-    public String getInventoryData() { return inventoryData; }
-    public void setInventoryData(String inventoryData) { this.inventoryData = inventoryData; }
-
-    public String getArmorData() { return armorData; }
-    public void setArmorData(String armorData) { this.armorData = armorData; }
-
-    private String potionEffectsData;
-    private String enderChestData;
-
-    public String getPotionEffectsData() { return potionEffectsData; }
-    public void setPotionEffectsData(String data) { this.potionEffectsData = data; }
-
-    public String getEnderChestData() { return enderChestData; }
-    public void setEnderChestData(String data) { this.enderChestData = data; }
 }

@@ -9,9 +9,8 @@ public class TournamentMatch {
     private final TournamentTeam teamB;
     private final boolean isBO3;
     private final Map<TournamentTeam, Integer> wins = new HashMap<>();
-    private long startTime;
 
-    // Add to TournamentMatch.java
+    private long startTime;
     private String arenaName;
 
     public TournamentMatch(TournamentTeam teamA, TournamentTeam teamB, boolean isBO3) {
@@ -24,9 +23,9 @@ public class TournamentMatch {
 
     public void start() {
         this.startTime = System.currentTimeMillis();
-        // Logic handled in Manager, this is just a timestamp marker
     }
 
+    public long getStartTime() { return startTime; }
     public boolean isBO3() { return isBO3; }
     public Map<TournamentTeam, Integer> getWins() { return wins; }
 

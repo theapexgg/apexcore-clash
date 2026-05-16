@@ -1,9 +1,9 @@
 package gg.theapex.core.events;
 
 import gg.theapex.core.ApexCore;
+import gg.theapex.core.utils.ChatUtil;
+import gg.theapex.core.utils.TitleUtils;
 import org.bukkit.Bukkit;
-import org.bukkit.ChatColor;
-import org.bukkit.OfflinePlayer;
 import org.bukkit.Sound;
 import org.bukkit.entity.Player;
 import org.bukkit.scheduler.BukkitRunnable;
@@ -11,242 +11,257 @@ import org.bukkit.scheduler.BukkitTask;
 
 import java.text.DecimalFormat;
 import java.util.*;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.stream.Collectors;
 
-public class FishingContest extends GameEvent {
+public class FishingContest {
 
+    // ── Constants ─────────────────────────────────────────────────────────────
+    private static final String PREFIX       = ChatUtil.color("&a&lFISHING CONTEST &8» &f");
+    private static final String SEPARATOR    = ChatUtil.color("&8&m━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━");
+    private static final DecimalFormat MONEY = new DecimalFormat("#,##0");
+
+    /** Announce remaining time at these second marks. */
+    private static final int[] ANNOUNCE_AT = {300, 180, 60, 30, 10};
+
+    /** Economy rewards per placement (index 0 = 1st place). */
+    private static final double[] REWARDS = {5000.0, 2500.0, 1000.0, 500.0, 250.0};
+
+    /** Title timing (ticks). */
+    private static final int TITLE_FADE_IN  = 5;
+    private static final int TITLE_STAY     = 50;
+    private static final int TITLE_FADE_OUT = 10;
+
+    // ── State ─────────────────────────────────────────────────────────────────
     private final ApexCore plugin;
     private final int maxTime;
     private int timer;
     private BukkitTask task;
+    private boolean active = false;
 
-    // Data
-    private UUID leaderUUID = null;
-    private int leaderScore = 0;
-    private final Map<UUID, Integer> leaderboard = new HashMap<>();
+    /** Tracks UUID of the current leader to avoid re-announcing the same player. */
+    private UUID leaderUUID  = null;
+    private int  leaderScore = 0;
 
-    // Formatting
-    private final String PREFIX = ChatColor.translateAlternateColorCodes('&', "&a&lFISHING CONTEST &8» &f");
-    private final DecimalFormat moneyFormat = new DecimalFormat("#,##0");
+    /**
+     * ConcurrentHashMap — addFish() can be called from the main thread
+     * (PlayerFishEvent) and the heartbeat timer reads from it, so we want
+     * thread-safe access without manual synchronisation.
+     */
+    private final Map<UUID, PlayerScore> leaderboard = new ConcurrentHashMap<>();
+
+    // ─────────────────────────────────────────────────────────────────────────
 
     public FishingContest(ApexCore plugin, int maxTime) {
-        super("FishingContest");
-        this.plugin = plugin;
+        this.plugin  = plugin;
         this.maxTime = maxTime;
-        this.timer = maxTime;
+        this.timer   = maxTime;
     }
 
-    @Override
+    // ── Lifecycle ─────────────────────────────────────────────────────────────
+
     public void start() {
         if (active) return;
-        this.active = true;
-        this.timer = maxTime;
-        this.leaderUUID = null;
-        this.leaderScore = 0;
+        active      = true;
+        timer       = maxTime;
+        leaderUUID  = null;
+        leaderScore = 0;
         leaderboard.clear();
 
-        // MMC / Archon Style Start Announcement
-        broadcastSeparator();
-        broadcastCentered("&a&lFISHING CONTEST START");
-        broadcast("");
-        broadcastCentered("&fCatch the most fish to win prizes!");
-        broadcastCentered("&fTime Limit: &a" + formatTime(maxTime));
-        broadcast("");
-        broadcastSeparator();
+        broadcastStart();
+        playGlobalSound(Sound.NOTE_PLING, 1.0f, 1.5f);
 
-        playSound(Sound.NOTE_PLING, 1.0f, 1.0f); // Attention grabber
-
-        this.task = new BukkitRunnable() {
-            @Override
-            public void run() {
+        if (task != null) task.cancel();
+        task = new BukkitRunnable() {
+            @Override public void run() {
                 if (!active) { cancel(); return; }
                 tick();
             }
         }.runTaskTimer(plugin, 20L, 20L);
     }
 
-    @Override
     public void stop() {
         if (!active) return;
-        this.active = false;
-        if (this.task != null) { this.task.cancel(); this.task = null; }
+        active = false;
+        if (task != null) { task.cancel(); task = null; }
 
         if (!leaderboard.isEmpty()) {
-            List<Map.Entry<UUID, Integer>> top3 = getTop3();
-            announceTop3(top3);
-            rewardTop3(top3);
+            List<PlayerScore> top = getTop(5);
+            announceResults(top);
+            rewardTop(top);
         } else {
-            Bukkit.broadcastMessage(PREFIX + ChatColor.RED + "Contest ended. No fish were caught.");
+            broadcast(PREFIX + ChatUtil.color("&cContest ended with no catches."));
         }
-
         leaderboard.clear();
     }
 
-    @Override
-    public void tick() {
+    /** Called once per second by the BukkitRunnable task. */
+    void tick() {
         if (!active) return;
-
         timer--;
 
-        // Clean, Prefixed Interval Messages
-        if (timer == 300 || timer == 180 || timer == 60 || timer == 30 || timer == 10) {
-            Bukkit.broadcastMessage(PREFIX + "Ending in " + formatTime(timer) + ".");
-            if (timer <= 10) playSound(Sound.CLICK, 1.0f, 2.0f); // Ticking sound at end
-        }
-
-        if (timer <= 0) {
-            stop();
-        }
-    }
-
-    public void addFish(Player player) {
-        if (!isActive()) return;
-
-        UUID uuid = player.getUniqueId();
-        int count = leaderboard.getOrDefault(uuid, 0) + 1;
-        leaderboard.put(uuid, count);
-
-        // Leader Feedback - Global Hype
-        if (count > leaderScore) {
-            leaderScore = count;
-            if (!uuid.equals(leaderUUID)) {
-                leaderUUID = uuid;
-                Bukkit.broadcastMessage(PREFIX + "&a" + player.getName() + " &ftook the lead with &a" + count + " &ffish!");
+        for (int mark : ANNOUNCE_AT) {
+            if (timer == mark) {
+                broadcast(PREFIX + ChatUtil.color("&fEnding in &a" + formatTime(timer) + "&f!"));
+                if (timer <= 30) playGlobalSound(Sound.CLICK, 1.0f, timer <= 10 ? 2.0f : 1.5f);
+                break;
             }
         }
 
-        // Action Bar is better than Chat Spam for personal progress (Archon Style)
-        // If you don't have an ActionBar util, fallback to message:
-        // player.sendMessage(ChatColor.GREEN + "+1 Fish " + ChatColor.GRAY + "(" + count + ")");
-
-        // Assuming typical 1.8 NMS/ProtocolLib usage or your Utils:
-        // TitleUtils.sendActionBar(player, "&a+1 Fish &8(&7Total: " + count + "&8)");
-        player.sendMessage(ChatColor.translateAlternateColorCodes('&', "&a+1 Fish &8(&7Total: " + count + "&8)"));
-        player.playSound(player.getLocation(), Sound.ORB_PICKUP, 0.5f, 1.5f);
+        if (timer <= 0) stop();
     }
 
-    public int getTimer() { return timer; }
-    public int getPlayerFishCount(Player player) { return leaderboard.getOrDefault(player.getUniqueId(), 0); }
+    // ── Fish Submission ───────────────────────────────────────────────────────
 
-    private List<Map.Entry<UUID, Integer>> getTop3() {
-        return leaderboard.entrySet().stream()
-                .sorted(Map.Entry.comparingByValue(Comparator.reverseOrder()))
-                .limit(3)
-                .collect(Collectors.toList());
+    /**
+     * Called by FishingManager.handleCatch() every time a player lands a fish.
+     * Thread-safe — ConcurrentHashMap.computeIfAbsent is atomic.
+     */
+    public void addFish(Player player) {
+        if (!active) return;
+
+        UUID uuid = player.getUniqueId();
+        PlayerScore score = leaderboard.computeIfAbsent(uuid,
+                k -> new PlayerScore(uuid, player.getName(), 0));
+        score.addScore(1);
+
+        player.sendMessage(PREFIX + ChatUtil.color(
+                "&a+1 Fish &8(&7Total: &a" + score.getScore() + " &7fish&8)"));
+
+        // Only broadcast a leader change when the player actually takes the lead.
+        if (score.getScore() > leaderScore) {
+            leaderScore = score.getScore();
+            if (!uuid.equals(leaderUUID)) {
+                leaderUUID = uuid;
+                broadcast(PREFIX + ChatUtil.color(
+                        "&e" + player.getName() + " &ftook the lead with &a"
+                                + leaderScore + " &ffish!"));
+                playGlobalSound(Sound.NOTE_PLING, 1.0f, 1.8f);
+            }
+        }
     }
 
-    public List<Map.Entry<UUID, Integer>> getTop(int limit) {
-        return leaderboard.entrySet().stream()
-                .sorted(Map.Entry.comparingByValue(Comparator.reverseOrder()))
+    // ── Leaderboard Queries ───────────────────────────────────────────────────
+
+    public boolean isActive()               { return active; }
+    public int  getTimer()                  { return timer; }
+    public int  getPlayerFishCount(Player p){ PlayerScore s = leaderboard.get(p.getUniqueId()); return s != null ? s.getScore() : 0; }
+
+    public List<PlayerScore> getTop(int limit) {
+        return leaderboard.values().stream()
+                .sorted(Comparator.comparingInt(PlayerScore::getScore).reversed())
                 .limit(limit)
                 .collect(Collectors.toList());
     }
 
+    // ── Broadcast Helpers ─────────────────────────────────────────────────────
 
-    private void announceTop3(List<Map.Entry<UUID, Integer>> top3) {
-        broadcastSeparator();
-        broadcastCentered("&a&lFISHING CONTEST ENDED");
-        broadcast("");
+    private void broadcastStart() {
+        broadcast(SEPARATOR);
+        broadcast(ChatUtil.color("           &a&lFISHING CONTEST &a&l⚡ STARTED"));
+        broadcast(SEPARATOR);
+        broadcast(PREFIX + ChatUtil.color("&fCast your rod to compete!"));
+        broadcast(PREFIX + ChatUtil.color("&fTime limit: &a" + formatTime(maxTime)));
+        broadcast(PREFIX + ChatUtil.color("&fHead to the &afishing pond &fto participate."));
+        broadcast(SEPARATOR);
 
-        if (top3.isEmpty()) {
-            broadcastCentered("&cNo participants.");
-        } else {
-            // Gold/Silver/Bronze Formatting
-            for (int i = 0; i < top3.size(); i++) {
-                UUID uuid = top3.get(i).getKey();
-                int fish = top3.get(i).getValue();
-                String name = getPlayerName(uuid);
-
-                String rankPrefix = (i == 0) ? "&6&l#1" : (i == 1) ? "&e&l#2" : "&7&l#3";
-                broadcastCentered(rankPrefix + " &f" + name + " &7- &a" + fish + " fish");
-            }
-        }
-
-        broadcast("");
-        broadcastSeparator();
-    }
-
-    private void rewardTop3(List<Map.Entry<UUID, Integer>> top3) {
-        // Updated Rewards: Higher stakes for competitive feel
-        double[] rewards = {5000.0, 2500.0, 1000.0};
-
-        for (int i = 0; i < top3.size(); i++) {
-            if (i >= rewards.length) break;
-
-            UUID uuid = top3.get(i).getKey();
-            double reward = rewards[i];
-
-            OfflinePlayer op = Bukkit.getOfflinePlayer(uuid);
-            plugin.getEconomyManager().deposit(op, reward);
-
-            Player player = op.getPlayer();
-            if (player != null) {
-                player.playSound(player.getLocation(), Sound.LEVEL_UP, 1f, 1.0f);
-                player.sendMessage(PREFIX + "You placed &a#" + (i + 1) + " &fand won &a$" + moneyFormat.format(reward) + "&f!");
-            }
+        // Title to all online players so it pops even for those not at the pond
+        for (Player p : Bukkit.getOnlinePlayers()) {
+            TitleUtils.sendTitle(p,
+                    "&a&lFISHING CONTEST",
+                    "&fCatch the most fish to win prizes!",
+                    TITLE_FADE_IN, TITLE_STAY, TITLE_FADE_OUT);
         }
     }
 
-    // --- Utils ---
+    private void announceResults(List<PlayerScore> top) {
+        broadcast(SEPARATOR);
+        broadcast(ChatUtil.color("           &a&lFISHING CONTEST &8» &f&lRESULTS"));
+        broadcast(SEPARATOR);
 
-    private String getPlayerName(UUID uuid) {
-        OfflinePlayer op = Bukkit.getOfflinePlayer(uuid);
-        return (op.getName() != null) ? op.getName() : "Unknown";
+        String[] rankFormats = {"&6&l#1", "&e&l#2", "&7&l#3", "&8#4", "&8#5"};
+        for (int i = 0; i < top.size(); i++) {
+            PlayerScore s = top.get(i);
+            String rank  = rankFormats[Math.min(i, rankFormats.length - 1)];
+            String reward = (i < REWARDS.length)
+                    ? ChatUtil.color(" &8(&a+$" + MONEY.format(REWARDS[i]) + "&8)")
+                    : "";
+            broadcast(ChatUtil.color(
+                    "  " + rank + " &f" + s.getName()
+                            + " &8- &a" + s.getScore() + " fish" + reward));
+        }
+        broadcast(SEPARATOR);
     }
 
-    private String formatTime(int seconds) {
+    private void rewardTop(List<PlayerScore> top) {
+        for (int i = 0; i < top.size() && i < REWARDS.length; i++) {
+            PlayerScore s   = top.get(i);
+            double reward   = REWARDS[i];
+            int placement   = i + 1;
+
+            plugin.getEconomyManager().deposit(
+                    Bukkit.getOfflinePlayer(s.getUuid()), reward);
+            plugin.getStatsManager().addStat(s.getUuid(), "fishing_wins", placement == 1 ? 1 : 0);
+
+            Player online = Bukkit.getPlayer(s.getUuid());
+            if (online != null && online.isOnline()) {
+                online.playSound(online.getLocation(), Sound.LEVEL_UP, 1f, 1.0f);
+                online.sendMessage(PREFIX + ChatUtil.color(
+                        "You placed &a#" + placement + " &fand won &a$"
+                                + MONEY.format(reward) + "&f! &8(Deposited to balance)"));
+
+                // Fancy title for winner only
+                if (placement == 1) {
+                    TitleUtils.sendTitle(online,
+                            "&6&l⭐ WINNER!",
+                            "&fYou won the Fishing Contest!",
+                            TITLE_FADE_IN, TITLE_STAY * 2, TITLE_FADE_OUT);
+                    playGlobalSound(Sound.LEVEL_UP, 1.0f, 1.2f);
+                }
+            }
+        }
+    }
+
+    // ── Utility ───────────────────────────────────────────────────────────────
+
+    private void broadcast(String msg) {
+        Bukkit.broadcastMessage(msg);
+    }
+
+    private void playGlobalSound(Sound sound, float volume, float pitch) {
+        for (Player p : Bukkit.getOnlinePlayers())
+            p.playSound(p.getLocation(), sound, volume, pitch);
+    }
+
+    public static String formatTime(int seconds) {
+        if (seconds >= 3600) {
+            int h = seconds / 3600;
+            int m = (seconds % 3600) / 60;
+            int s = seconds % 60;
+            return h + "h " + m + "m " + s + "s";
+        }
         if (seconds >= 60) return (seconds / 60) + "m " + (seconds % 60) + "s";
         return seconds + "s";
     }
 
-    private void playSound(Sound sound, float volume, float pitch) {
-        for (Player p : Bukkit.getOnlinePlayers()) {
-            p.playSound(p.getLocation(), sound, volume, pitch);
-        }
-    }
+    // ── PlayerScore ───────────────────────────────────────────────────────────
 
-    private void broadcastSeparator() {
-        Bukkit.broadcastMessage(ChatColor.GRAY + ChatColor.STRIKETHROUGH.toString() + "---------------------------------------------");
-    }
+    public static class PlayerScore {
+        private final UUID   uuid;
+        private final String name;
+        private volatile int score;   // volatile — read by heartbeat, written by fish handler
 
-    private void broadcast(String msg) {
-        Bukkit.broadcastMessage(ChatColor.translateAlternateColorCodes('&', msg));
-    }
-
-    private void broadcastCentered(String message) {
-        Bukkit.broadcastMessage(centerText(message));
-    }
-
-    // Precise centering method for 1.8 clients
-    private String centerText(String text) {
-        text = ChatColor.translateAlternateColorCodes('&', text);
-        int CENTER_PX = 154;
-        int messagePxSize = 0;
-        boolean previousCode = false;
-        boolean isBold = false;
-
-        for (char c : text.toCharArray()) {
-            if (c == '§') { previousCode = true; continue; }
-            if (previousCode) {
-                previousCode = false;
-                if (c == 'l' || c == 'L') { isBold = true; continue; }
-                else isBold = false;
-            } else {
-                int charWidth = (c == ' ') ? 4 : (c == 'I' || c == 'i' || c == 'k' || c == 'l' || c == 't' || c == '!' || c == '|') ? 2 : (c == '@' || c == '~') ? 7 : 6;
-                if (isBold) charWidth += 1;
-                messagePxSize += charWidth;
-            }
+        public PlayerScore(UUID uuid, String name, int score) {
+            this.uuid  = uuid;
+            this.name  = name;
+            this.score = score;
         }
 
-        int halvedMessageSize = messagePxSize / 2;
-        int toCompensate = CENTER_PX - halvedMessageSize;
-        int spaceLength = 4;
-        int compensated = 0;
-        StringBuilder sb = new StringBuilder();
-        while (compensated < toCompensate) {
-            sb.append(" ");
-            compensated += spaceLength;
-        }
-        return sb.toString() + text;
+        public UUID   getUuid()  { return uuid; }
+        public String getName()  { return name; }
+        public int    getScore() { return score; }
+
+        /** Atomic increment via synchronized — shared by potential multi-catch extras. */
+        public synchronized void addScore(int amount) { this.score += amount; }
     }
 }

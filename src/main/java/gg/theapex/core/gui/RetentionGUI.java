@@ -2,6 +2,7 @@ package gg.theapex.core.gui;
 
 import gg.theapex.core.ApexCore;
 import gg.theapex.core.data.PlayerData;
+import gg.theapex.core.managers.RetentionManager;
 import org.bukkit.Bukkit;
 import org.bukkit.ChatColor;
 import org.bukkit.Material;
@@ -11,142 +12,178 @@ import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.meta.ItemMeta;
 
 import java.util.Arrays;
+import java.util.concurrent.TimeUnit;
 
 public class RetentionGUI {
 
     private final ApexCore plugin;
 
-    public static final String DAILY_TITLE = "Daily Rewards & Playtime";
-    public static final String PLAYTIME_TITLE = "Playtime Rewards";
+    public static final String DAILY_TITLE = ChatColor.DARK_GRAY + "Daily Rewards";
+    public static final String PLAYTIME_TITLE = ChatColor.DARK_GRAY + "Playtime Rewards";
 
-    // Public constants for handling clicks in GUIListener
+    // Centered slot assignments
     public static final int[] DAILY_SLOTS = {10, 11, 12, 13, 14, 15, 16};
     public static final int DAILY_PLAYTIME_BUTTON_SLOT = 31;
 
-    public static final int[] PLAYTIME_REWARD_SLOTS = {10, 11, 12, 13, 14, 15, 16, 21, 22, 23, 24};
-    public static final int PLAYTIME_BACK_SLOT = 36;
+    // Centered layout for 11 milestones: Top row 5 items, Bottom row 6 items.
+    public static final int[] PLAYTIME_REWARD_SLOTS = {20, 21, 22, 23, 24, 28, 29, 30, 31, 32, 33};
+    public static final int PLAYTIME_BACK_SLOT = 49;
 
     public RetentionGUI(ApexCore plugin) {
         this.plugin = plugin;
     }
 
     public void openDailyGUI(Player p) {
-        Inventory inv = Bukkit.createInventory(null, 36, DAILY_TITLE); // Increased to 36 for better spacing
         PlayerData data = plugin.getPlayerDataManager().getData(p);
+        if (data == null) return;
+        plugin.getRetentionManager().ensureDailyStreakMatchesCalendar(p, data);
 
-        int streak = data.getDailyStreak(); // 0-6
+        Inventory inv = Bukkit.createInventory(null, 45, DAILY_TITLE);
+
+        int streak = data.getDailyStreak();
         long lastClaim = data.getLastDailyClaim();
-        boolean canClaim = (System.currentTimeMillis() - lastClaim) >= 86400000L;
+        long now = System.currentTimeMillis();
+        boolean canClaim = (lastClaim <= 0) || (now - lastClaim) >= RetentionManager.DAILY_CLAIM_COOLDOWN_MS;
 
         for (int i = 0; i < 7; i++) {
             int day = i + 1;
             int slot = DAILY_SLOTS[i];
             ItemStack item;
-            String status;
+            String statusLine;
 
             if (i < streak) {
-                // Past days (Claimed)
                 item = new ItemStack(Material.STAINED_GLASS_PANE, 1, (short) 5); // Lime
-                status = "&a&lCLAIMED ✓";
+                statusLine = "&a&l✓ CLAIMED";
             } else if (i == streak) {
-                // Current Day
                 if (canClaim) {
-                    item = new ItemStack(Material.STORAGE_MINECART); // Glowing claimable
-                    status = "&e&lCLICK TO CLAIM!";
+                    item = new ItemStack(Material.STORAGE_MINECART);
+                    statusLine = "&e&l▶ CLICK TO CLAIM";
                 } else {
-                    item = new ItemStack(Material.MINECART); // Waiting
-                    status = "&7Come back tomorrow!";
+                    item = new ItemStack(Material.MINECART);
+                    long timeLeft = RetentionManager.DAILY_CLAIM_COOLDOWN_MS - (now - lastClaim);
+                    statusLine = "&cAvailable in: &f" + plugin.getRetentionManager().formatDuration(timeLeft);
                 }
             } else {
-                // Future days
                 item = new ItemStack(Material.STAINED_GLASS_PANE, 1, (short) 14); // Red
-                status = "&c&lLOCKED";
+                statusLine = "&c&lLOCKED";
             }
 
             ItemMeta meta = item.getItemMeta();
             meta.setDisplayName(ChatColor.translateAlternateColorCodes('&', "&6&lDay " + day));
             meta.setLore(Arrays.asList(
+                    ChatColor.DARK_GRAY + "" + ChatColor.STRIKETHROUGH + "--------------------",
                     ChatColor.GRAY + "Reward: " + ChatColor.GREEN + getDailyRewardLore(i),
                     "",
-                    ChatColor.translateAlternateColorCodes('&', status)
+                    ChatColor.translateAlternateColorCodes('&', statusLine),
+                    ChatColor.DARK_GRAY + "" + ChatColor.STRIKETHROUGH + "--------------------"
             ));
             item.setItemMeta(meta);
             inv.setItem(slot, item);
         }
 
-        // Playtime button (Slot 31 - Centered bottom)
+        // Playtime button
         ItemStack ptItem = new ItemStack(Material.WATCH);
         ItemMeta ptMeta = ptItem.getItemMeta();
-        ptMeta.setDisplayName(ChatColor.YELLOW + "" + ChatColor.BOLD + "➤ Playtime Rewards");
+        ptMeta.setDisplayName(ChatColor.AQUA + "" + ChatColor.BOLD + "Playtime Rewards");
         ptMeta.setLore(Arrays.asList(
-                ChatColor.GRAY + "Total: " + ChatColor.WHITE + plugin.getRetentionManager().formatTime(data.getPlaytimeSeconds()),
+                ChatColor.DARK_GRAY + "" + ChatColor.STRIKETHROUGH + "--------------------",
+                ChatColor.GRAY + "Your Total Playtime: " + ChatColor.WHITE + plugin.getRetentionManager().formatTime(data.getPlaytimeSeconds()),
                 "",
-                ChatColor.GREEN + "Click to view →"
+                ChatColor.YELLOW + "Click to view milestones!",
+                ChatColor.DARK_GRAY + "" + ChatColor.STRIKETHROUGH + "--------------------"
         ));
         ptItem.setItemMeta(ptMeta);
         inv.setItem(DAILY_PLAYTIME_BUTTON_SLOT, ptItem);
 
-        // Fillers
-        fillGui(inv);
-
+        fillPremiumBorder(inv);
         p.openInventory(inv);
     }
 
     public void openPlaytimeGUI(Player p) {
-        Inventory inv = Bukkit.createInventory(null, 45, PLAYTIME_TITLE);
+        Inventory inv = Bukkit.createInventory(null, 54, PLAYTIME_TITLE);
         PlayerData data = plugin.getPlayerDataManager().getData(p);
 
         int[] milestones = plugin.getRetentionManager().getPlaytimeMilestones();
         double[] money = plugin.getRetentionManager().getPlaytimeMoney();
 
+        // Player Info Block
+        ItemStack info = new ItemStack(Material.SKULL_ITEM, 1, (short) 3);
+        ItemMeta iMeta = info.getItemMeta();
+        ((org.bukkit.inventory.meta.SkullMeta) iMeta).setOwner(p.getName());
+        iMeta.setDisplayName(ChatColor.GOLD + "" + ChatColor.BOLD + "Your Playtime");
+        iMeta.setLore(Arrays.asList(
+                ChatColor.GRAY + "Total: " + ChatColor.WHITE + plugin.getRetentionManager().formatTime(data.getPlaytimeSeconds())
+        ));
+        info.setItemMeta(iMeta);
+        inv.setItem(4, info);
+
+        // Populate milestones
         for (int i = 0; i < milestones.length && i < PLAYTIME_REWARD_SLOTS.length; i++) {
             boolean achieved = data.getPlaytimeSeconds() >= milestones[i];
             boolean claimed = data.hasClaimedPlaytime("pt_" + i);
 
             ItemStack item;
+            String status;
+
             if (claimed) {
                 item = new ItemStack(Material.STAINED_GLASS_PANE, 1, (short) 5); // Green
+                status = "&a&l✓ CLAIMED";
             } else if (achieved) {
                 item = new ItemStack(Material.EMERALD_BLOCK);
+                status = "&e&l▶ CLICK TO CLAIM";
             } else {
                 item = new ItemStack(Material.COAL_BLOCK);
+                status = "&c&lLOCKED &8(Need " + plugin.getRetentionManager().formatTime(milestones[i]) + ")";
             }
 
             ItemMeta meta = item.getItemMeta();
-            meta.setDisplayName(ChatColor.GOLD + "" + ChatColor.BOLD + plugin.getRetentionManager().formatTime(milestones[i]));
+            meta.setDisplayName(ChatColor.GOLD + "" + ChatColor.BOLD + plugin.getRetentionManager().formatTime(milestones[i]) + " Milestone");
             meta.setLore(Arrays.asList(
+                    ChatColor.DARK_GRAY + "" + ChatColor.STRIKETHROUGH + "--------------------",
                     ChatColor.GRAY + "Reward: " + ChatColor.GREEN + "$" + (int) money[i],
                     "",
-                    claimed ? ChatColor.RED + "Already Claimed"
-                            : (achieved ? ChatColor.GREEN + "CLICK TO CLAIM" : ChatColor.RED + "Not enough playtime")
+                    ChatColor.translateAlternateColorCodes('&', status),
+                    ChatColor.DARK_GRAY + "" + ChatColor.STRIKETHROUGH + "--------------------"
             ));
             item.setItemMeta(meta);
             inv.setItem(PLAYTIME_REWARD_SLOTS[i], item);
         }
 
-        // Back Button (Slot 36)
+        // Back Button
         ItemStack back = new ItemStack(Material.ARROW);
         ItemMeta bMeta = back.getItemMeta();
-        bMeta.setDisplayName(ChatColor.RED + "Go Back");
+        bMeta.setDisplayName(ChatColor.RED + "" + ChatColor.BOLD + "BACK");
         back.setItemMeta(bMeta);
         inv.setItem(PLAYTIME_BACK_SLOT, back);
 
-        fillGui(inv);
+        fillPremiumBorder(inv);
         p.openInventory(inv);
     }
 
-    private void fillGui(Inventory inv) {
-        ItemStack filler = new ItemStack(Material.STAINED_GLASS_PANE, 1, (short) 15);
-        ItemMeta fMeta = filler.getItemMeta();
-        fMeta.setDisplayName(" ");
-        filler.setItemMeta(fMeta);
-        for (int i = 0; i < inv.getSize(); i++) {
-            if (inv.getItem(i) == null) inv.setItem(i, filler);
+    private void fillPremiumBorder(Inventory inv) {
+        ItemStack blackGlass = new ItemStack(Material.STAINED_GLASS_PANE, 1, (short) 15);
+        ItemMeta bMeta = blackGlass.getItemMeta();
+        bMeta.setDisplayName(" ");
+        blackGlass.setItemMeta(bMeta);
+
+        ItemStack grayGlass = new ItemStack(Material.STAINED_GLASS_PANE, 1, (short) 7);
+        ItemMeta gMeta = grayGlass.getItemMeta();
+        gMeta.setDisplayName(" ");
+        grayGlass.setItemMeta(gMeta);
+
+        int size = inv.getSize();
+        for (int i = 0; i < size; i++) {
+            if (inv.getItem(i) == null) {
+                if (i < 9 || i >= size - 9 || i % 9 == 0 || i % 9 == 8) {
+                    inv.setItem(i, blackGlass);
+                } else {
+                    inv.setItem(i, grayGlass);
+                }
+            }
         }
     }
 
     private String getDailyRewardLore(int dayIndex) {
-        // Matches RetentionManager.java
         double[] rewards = {250, 500, 750, 1000, 1500, 2000, 3000};
         String baseReward = dayIndex < rewards.length ? "$" + (int) rewards[dayIndex] : "$500";
         switch (dayIndex) {

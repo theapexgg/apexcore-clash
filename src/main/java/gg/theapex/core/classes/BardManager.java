@@ -5,7 +5,7 @@ import com.sk89q.worldguard.protection.ApplicableRegionSet;
 import com.sk89q.worldguard.protection.managers.RegionManager;
 import com.sk89q.worldguard.protection.regions.ProtectedRegion;
 import gg.theapex.core.ApexCore;
-import gg.theapex.core.hooks.NametagHook;
+import gg.theapex.core.data.Clan;
 import gg.theapex.core.utils.TitleUtils;
 import org.bukkit.Bukkit;
 import org.bukkit.ChatColor;
@@ -30,6 +30,10 @@ public class BardManager {
     private final Map<UUID, Float> bardEnergy = new HashMap<>();
     private final Map<UUID, Long> globalCooldown = new HashMap<>();
     private final Map<UUID, Map<PotionEffectType, BukkitTask>> activeRestorationTasks = new HashMap<>();
+
+    // PERFORMANCE FIX: Cache bard status to avoid expensive lore checks every second
+    private final Map<UUID, Boolean> bardStatusCache = new java.util.concurrent.ConcurrentHashMap<>();
+    private final Map<UUID, Integer> armorHashCache = new java.util.concurrent.ConcurrentHashMap<>();
 
     // Settings
     private final double MAX_ENERGY = 100.0;
@@ -76,6 +80,28 @@ public class BardManager {
         }
     }
 
+    /**
+     * Returns true if this player is currently an active Bard.
+     * Used by PetManager to decide whether to restore passives after pet expires.
+     */
+    public boolean isActiveBard(Player p) {
+        return activeBards.contains(p.getUniqueId());
+    }
+
+    /**
+     * Returns the Bard passive amplifier for a given effect type, or -1 if
+     * this effect type has no Bard passive (meaning no restoration needed).
+     *
+     * SPEED    → amplifier 1  (Speed II)
+     * DAMAGE_RESISTANCE → amplifier 0 (Resistance I)
+     * anything else → -1 (no passive)
+     */
+    public int getBardPassiveAmplifier(PotionEffectType type) {
+        if (type.equals(PotionEffectType.SPEED))              return PASSIVE_SPEED_AMPLIFIER;
+        if (type.equals(PotionEffectType.DAMAGE_RESISTANCE))  return PASSIVE_RESISTANCE_AMPLIFIER;
+        return -1;
+    }
+
     private void disableBard(Player p) {
         if (p == null) return;
         UUID uuid = p.getUniqueId();
@@ -87,6 +113,9 @@ public class BardManager {
         removePassiveEffects(p);
         TitleUtils.sendActionBar(p, "");
 
+        // PERFORMANCE: Clear cache
+        invalidateCache(uuid);
+
         p.sendMessage(ChatColor.translateAlternateColorCodes('&', "&e&lBARD &8» &cBard mode deactivated."));
 
         // RESET NAMETAG: Clan Only (Remove Suffix)
@@ -97,16 +126,56 @@ public class BardManager {
     }
 
     public boolean isBard(Player p) {
+        UUID uuid = p.getUniqueId();
         ItemStack[] armor = p.getInventory().getArmorContents();
-        // Safety check for armor array size (standard Bukkit is 4)
-        if (armor == null || armor.length < 4) return false;
 
-        // Optimization: Unroll loop or check specifically.
-        // We need all 4 pieces to be valid.
+        // Safety check for armor array size (standard Bukkit is 4)
+        if (armor == null || armor.length < 4) {
+            bardStatusCache.put(uuid, false);
+            return false;
+        }
+
+        // PERFORMANCE: Check if armor changed using hash
+        int currentHash = calculateArmorHash(armor);
+        Integer cachedHash = armorHashCache.get(uuid);
+
+        if (cachedHash != null && cachedHash == currentHash) {
+            // Armor unchanged, return cached result
+            return bardStatusCache.getOrDefault(uuid, false);
+        }
+
+        // Armor changed or first check - perform full validation
+        boolean result = isBardArmor(armor);
+
+        // Update caches
+        bardStatusCache.put(uuid, result);
+        armorHashCache.put(uuid, currentHash);
+
+        return result;
+    }
+
+    /**
+     * Fast armor hash calculation (avoids expensive deep equality checks)
+     */
+    private int calculateArmorHash(ItemStack[] armor) {
+        int hash = 0;
+        for (ItemStack piece : armor) {
+            if (piece != null) {
+                hash = 31 * hash + piece.getType().ordinal();
+                hash = 31 * hash + (piece.hasItemMeta() ? piece.getItemMeta().hashCode() : 0);
+            }
+        }
+        return hash;
+    }
+
+    /**
+     * Full armor validation (expensive, only called when armor changes)
+     */
+    private boolean isBardArmor(ItemStack[] armor) {
         for (ItemStack piece : armor) {
             if (piece == null) return false;
 
-            // 1. Strict Material Check (Faster than string contains)
+            // 1. Strict Material Check
             Material type = piece.getType();
             if (type != Material.IRON_HELMET && type != Material.IRON_CHESTPLATE &&
                     type != Material.IRON_LEGGINGS && type != Material.IRON_BOOTS) {
@@ -119,8 +188,7 @@ public class BardManager {
             // 3. Lore Check
             boolean hasBardLore = false;
             for (String line : piece.getItemMeta().getLore()) {
-                // Optimization: Check raw string first to avoid stripColor overhead if possible
-                if (line.contains("Bard Class") || ChatColor.stripColor(line).contains("Bard Class")) {
+                if (line.contains("Bard Class") || ChatColor.stripColor(line).contains("Class Set")) {
                     hasBardLore = true;
                     break;
                 }
@@ -130,6 +198,14 @@ public class BardManager {
         }
 
         return true;
+    }
+
+    /**
+     * Call this when a player's armor changes (e.g., in InventoryClickEvent for armor slots)
+     */
+    public void invalidateCache(UUID uuid) {
+        bardStatusCache.remove(uuid);
+        armorHashCache.remove(uuid);
     }
 
     public float getEnergy(Player p) {
@@ -319,30 +395,32 @@ public class BardManager {
     }
 
     private BardEffect getEffectByItem(Material mat, Player bard) {
-        int bardLevel = 1;
+        int strengthLevel = 1;
+        int speedLevel = 1;
+        int jumpLevel = 1;
 
         if (plugin.getClanManager() != null) {
              Clan clan = plugin.getClanManager().getClanByPlayer(bard);
             if (clan != null) {
-                 bardLevel = clan.getBardLevel();
+                 strengthLevel = clan.getBardStrengthLevel();
+                 speedLevel = clan.getBardSpeedLevel();
+                 jumpLevel = clan.getBardJumpLevel();
              }
         }
 
         switch (mat) {
             case SUGAR:
-                // Speed: Base 6s + 3s/lvl
-                int speedDuration = 120 + ((bardLevel - 1) * 60);
+                // Speed: Base 6s + 3s/lvl (affected by speed upgrade)
+                int speedDuration = 120 + ((speedLevel - 1) * 60);
                 return new BardEffect("Speed III", PotionEffectType.SPEED, speedDuration, 2, 25);
             case BLAZE_POWDER:
-                // Strength: Base 5s + 1s/lvl
-                int strengthDuration = 100 + ((bardLevel - 1) * 20);
+                // Strength: Base 5s + 1s/lvl (affected by strength upgrade)
+                int strengthDuration = 100 + ((strengthLevel - 1) * 20);
                 return new BardEffect("Strength II", PotionEffectType.INCREASE_DAMAGE, strengthDuration, 1, 50);
             case FEATHER:
-                // Jump: Base 5s + 3s/lvl
-                int jumpDuration = 100 + ((bardLevel - 1) * 60);
+                // Jump: Base 5s + 3s/lvl (affected by jump upgrade)
+                int jumpDuration = 100 + ((jumpLevel - 1) * 60);
                 return new BardEffect("Jump VII", PotionEffectType.JUMP, jumpDuration, 6, 20);
-            case MAGMA_CREAM:
-                return new BardEffect("Fire Res", PotionEffectType.FIRE_RESISTANCE, 20 * 30, 0, 25);
             case IRON_INGOT:
                 return new BardEffect("Resistance III", PotionEffectType.DAMAGE_RESISTANCE, 80, 2, 35);
             default:

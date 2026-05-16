@@ -2,6 +2,7 @@ package gg.theapex.core.gui;
 
 import gg.theapex.core.ApexCore;
 import gg.theapex.core.managers.WarpManager;
+import gg.theapex.core.utils.ChatUtil;
 import org.bukkit.Bukkit;
 import org.bukkit.ChatColor;
 import org.bukkit.Location;
@@ -12,19 +13,28 @@ import org.bukkit.event.EventHandler;
 import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
 import org.bukkit.event.inventory.InventoryClickEvent;
+import org.bukkit.event.inventory.InventoryDragEvent;
 import org.bukkit.inventory.Inventory;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.meta.ItemMeta;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 
 public class WarpGUI implements Listener {
 
-    private final ApexCore plugin;
-    public static final String TITLE = ChatColor.GOLD.toString() + ChatColor.BOLD + "WARP MENU";
+    public static final String TITLE = ChatUtil.color("&8» &6&lWARP MENU &8«");
 
+    private final ApexCore plugin;
     private final WarpManager warpManager;
+
+    // Slots in a 54-slot inventory where warp icons are placed (3×7 grid inside borders)
+    private static final int[] WARP_SLOTS = {
+            10, 11, 12, 13, 14, 15, 16,
+            19, 20, 21, 22, 23, 24, 25,
+            28, 29, 30, 31, 32, 33, 34
+    };
 
     public WarpGUI(ApexCore plugin) {
         this.plugin = plugin;
@@ -32,112 +42,128 @@ public class WarpGUI implements Listener {
     }
 
     public void openWarpMenu(Player p) {
-        Inventory inv = Bukkit.createInventory(null, 27, TITLE);
+        Inventory inv = Bukkit.createInventory(null, 54, TITLE);
 
-        ItemStack blackPane = createGlassItem(Material.STAINED_GLASS_PANE, (short) 15, " ");
-        ItemStack grayPane = createGlassItem(Material.STAINED_GLASS_PANE, (short) 7, " ");
-
-        // Background Fill
-        for (int i = 0; i < 27; i++) {
-            // Skip Warp Slots (11-15) and Info (22)
-            if ((i >= 11 && i <= 15) || i == 22) continue;
-
+        // Border: black panes on outer ring
+        ItemStack border = glassPane((short) 15, " ");
+        ItemStack accent = glassPane((short) 7, " ");
+        for (int i = 0; i < 54; i++) {
             if (isBorder(i)) {
-                inv.setItem(i, blackPane);
+                inv.setItem(i, border);
             } else {
-                inv.setItem(i, grayPane);
+                inv.setItem(i, accent);
             }
         }
 
-        // Info Item (Bottom Center)
-        inv.setItem(22, createInfoItem());
+        // Bottom info bar
+        inv.setItem(49, infoItem());
 
-        // Populate Warps (Center Row: 11-15)
-        List<String> warps = new ArrayList<>(warpManager.getWarpNames());
-        int[] warpSlots = {11, 12, 13, 14, 15}; // Max 5 visible warps
+        // Warp icons — center grid
+        List<String> names = new ArrayList<>(warpManager.getWarpNames());
+        names.sort(String.CASE_INSENSITIVE_ORDER);
 
-        for (int i = 0; i < Math.min(warps.size(), warpSlots.length); i++) {
-            String warpName = warps.get(i);
-            if (warpManager.getWarp(warpName) != null) {
-                inv.setItem(warpSlots[i], createArchonWarpIcon(warpName));
+        for (int i = 0; i < Math.min(names.size(), WARP_SLOTS.length); i++) {
+            String name = names.get(i);
+            Location loc = warpManager.getWarp(name);
+            if (loc != null) {
+                inv.setItem(WARP_SLOTS[i], warpIcon(name, loc));
             }
         }
 
         p.openInventory(inv);
-        p.playSound(p.getLocation(), Sound.CHEST_OPEN, 1f, 1f);
+        p.playSound(p.getLocation(), Sound.CHEST_OPEN, 0.8f, 1.1f);
     }
 
-    // --- Item Builders ---
+    // ── Item builders ─────────────────────────────────────────────────────────
 
-    private ItemStack createInfoItem() {
-        ItemStack item = new ItemStack(Material.TORCH);
+    private ItemStack warpIcon(String warpName, Location loc) {
+        ItemStack item = new ItemStack(Material.ENDER_PEARL);
         ItemMeta meta = item.getItemMeta();
-        meta.setDisplayName(ChatColor.YELLOW + "§lINFO");
+        meta.setDisplayName(ChatUtil.color("&6&l" + warpName.toUpperCase()));
         List<String> lore = new ArrayList<>();
         lore.add("");
-        lore.add(ChatColor.GRAY + "You will be teleported directly into the arena!");
-        lore.add(ChatColor.GRAY + "PvP is enabled!");
+        lore.add(ChatUtil.color("&7World &8» &f" + loc.getWorld().getName()));
+        lore.add(ChatUtil.color("&7Coords &8» &f" + (int) loc.getX() + ", " + (int) loc.getY() + ", " + (int) loc.getZ()));
+        lore.add("");
+        lore.add(ChatUtil.color("&eClick &7to warp"));
         meta.setLore(lore);
         item.setItemMeta(meta);
         return item;
     }
 
-    private ItemStack createArchonWarpIcon(String name) {
-        ItemStack item = new ItemStack(Material.ENDER_PEARL);
+    private ItemStack infoItem() {
+        ItemStack item = new ItemStack(Material.NETHER_STAR);
         ItemMeta meta = item.getItemMeta();
-        meta.setDisplayName(ChatColor.YELLOW + "§l" + name.toUpperCase());
-        List<String> lore = new ArrayList<>();
-        lore.add("");
-        lore.add(ChatColor.WHITE + "§lClick to teleport");
-        meta.setLore(lore);
+        meta.setDisplayName(ChatUtil.color("&6&lINFO"));
+        meta.setLore(Arrays.asList(
+                "",
+                ChatUtil.color("&7A &e5 second &7warmup applies to all warps."),
+                ChatUtil.color("&7Moving or entering &ccombat &7will cancel the teleport."),
+                ""
+        ));
+        item.setItemMeta(meta);
+        return item;
+    }
+
+    private ItemStack glassPane(short data, String name) {
+        ItemStack item = new ItemStack(Material.STAINED_GLASS_PANE, 1, data);
+        ItemMeta meta = item.getItemMeta();
+        meta.setDisplayName(ChatUtil.color(name));
         item.setItemMeta(meta);
         return item;
     }
 
     private boolean isBorder(int slot) {
-        return slot < 9 || slot >= 18 || slot % 9 == 0 || slot % 9 == 8;
+        int row = slot / 9;
+        int col = slot % 9;
+        return row == 0 || row == 5 || col == 0 || col == 8;
     }
 
-    private ItemStack createGlassItem(Material mat, short data, String name) {
-        ItemStack item = new ItemStack(mat, 1, data);
-        ItemMeta meta = item.getItemMeta();
-        meta.setDisplayName(ChatColor.translateAlternateColorCodes('&', name));
-        item.setItemMeta(meta);
-        return item;
-    }
-
-    // --- Event Handling ---
+    // ── Click handler ─────────────────────────────────────────────────────────
 
     @EventHandler(priority = EventPriority.HIGH)
-    public void onClick(InventoryClickEvent event) {
-        if (!(event.getWhoClicked() instanceof Player)) return;
-        Player p = (Player) event.getWhoClicked();
+    public void onClick(InventoryClickEvent e) {
+        if (!(e.getWhoClicked() instanceof Player)) return;
+        if (e.getView() == null || !TITLE.equals(e.getView().getTitle())) return;
 
-        if (event.getView() == null || !TITLE.equals(event.getView().getTitle())) return;
+        e.setCancelled(true);
 
-        event.setCancelled(true);
+        if (e.getClickedInventory() == null) return;
+        ItemStack item = e.getCurrentItem();
+        if (item == null || item.getType() == Material.AIR) return;
+        if (!item.hasItemMeta() || !item.getItemMeta().hasDisplayName()) return;
 
-        if (event.getClickedInventory() == null) return;
-        ItemStack current = event.getCurrentItem();
-        if (current == null || current.getType() == Material.AIR) return;
+        int slot = e.getRawSlot();
+        if (slot < 0 || slot >= 54) return;
 
-        int slot = event.getRawSlot();
+        // Only act on warp-slot clicks
+        boolean isWarpSlot = false;
+        for (int ws : WARP_SLOTS) {
+            if (ws == slot) { isWarpSlot = true; break; }
+        }
+        if (!isWarpSlot) return;
 
-        // Check if clicked slot is a Warp Slot (11-15)
-        if (slot >= 11 && slot <= 15) {
-            if (!current.hasItemMeta() || !current.getItemMeta().hasDisplayName()) return;
+        Player p = (Player) e.getWhoClicked();
+        String displayName = ChatColor.stripColor(item.getItemMeta().getDisplayName()).trim();
+        String warpName = displayName.toLowerCase();
 
-            String displayName = ChatColor.stripColor(current.getItemMeta().getDisplayName());
-            String warpName = displayName.toLowerCase();
+        if (!warpManager.hasWarp(warpName)) {
+            p.sendMessage(ChatUtil.channel("WARP") + ChatUtil.color("&cWarp not found."));
+            return;
+        }
 
-            if (warpManager.hasWarp(warpName)) {
-                p.closeInventory();
+        p.closeInventory();
+        warpManager.teleportWithWarmup(p, warpManager.getWarp(warpName), warpName);
+    }
 
-                // --- DELEGATE TO MANAGER ---
-                // This ensures consistency with /warp <name> and cleans up this class
-                warpManager.teleportWithWarmup(p, warpManager.getWarp(warpName), warpName);
-            } else {
-                p.sendMessage(ChatColor.RED + "Error: Warp not found.");
+    @EventHandler(priority = EventPriority.HIGH)
+    public void onDrag(InventoryDragEvent e) {
+        if (e.getView() == null || !TITLE.equals(e.getView().getTitle())) return;
+        int top = e.getView().getTopInventory().getSize();
+        for (int raw : e.getRawSlots()) {
+            if (raw < top) {
+                e.setCancelled(true);
+                return;
             }
         }
     }

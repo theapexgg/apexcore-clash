@@ -1,16 +1,25 @@
 package gg.theapex.core.listeners;
 
 import gg.theapex.core.ApexCore;
-import gg.theapex.core.managers.TournamentManager; // FIXED IMPORT
+import gg.theapex.core.managers.TournamentManager;
 import gg.theapex.core.tournament.TournamentMatch;
-import gg.theapex.core.tournament.TournamentTeam; // FIXED IMPORT
+import gg.theapex.core.tournament.TournamentTeam;
+import org.bukkit.Bukkit;
+import org.bukkit.GameMode;
+import org.bukkit.Location;
 import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
+import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
+import org.bukkit.event.block.Action;
+import org.bukkit.event.block.BlockBreakEvent;
+import org.bukkit.event.block.BlockPlaceEvent;
 import org.bukkit.event.entity.PlayerDeathEvent;
 import org.bukkit.event.player.PlayerCommandPreprocessEvent;
+import org.bukkit.event.player.PlayerDropItemEvent;
 import org.bukkit.event.player.PlayerInteractEvent;
 import org.bukkit.event.player.PlayerQuitEvent;
+import org.bukkit.event.player.PlayerRespawnEvent;
 
 public class TournamentListener implements Listener {
 
@@ -20,16 +29,21 @@ public class TournamentListener implements Listener {
         this.plugin = plugin;
     }
 
-    @EventHandler
+    @EventHandler(priority = EventPriority.LOWEST)
     public void onCommand(PlayerCommandPreprocessEvent event) {
         Player p = event.getPlayer();
         TournamentManager tm = plugin.getTournamentManager();
 
         if (tm.isFighting(p)) {
             String cmd = event.getMessage().split(" ")[0].toLowerCase();
+
+            if (cmd.contains(":")) {
+                cmd = "/" + cmd.split(":")[1];
+            }
+
             if (tm.isCommandBlocked(cmd)) {
                 event.setCancelled(true);
-                p.sendMessage("§c§lTOURNAMENT §8» §7You cannot use §f" + cmd + " §7while in a match!");
+                p.sendMessage("§c§lTOURNAMENT §8» §7You cannot use this command while in a match!");
             }
         }
     }
@@ -42,37 +56,78 @@ public class TournamentListener implements Listener {
         if (tm.isFighting(p)) {
             event.getDrops().clear();
             event.setDroppedExp(0);
+            event.setDeathMessage(null);
+            p.setFireTicks(0);
 
-            // Use getMatch() instead of getCurrentMatch()
             TournamentMatch match = tm.getMatch(p);
             if (match != null) {
                 TournamentTeam loserTeam = match.getTeam(p);
                 TournamentTeam winnerTeam = match.getOpponent(p);
+                Location deathLoc = p.getLocation();
 
-                p.spigot().respawn();
-                tm.handleWin(winnerTeam, loserTeam);
+                Bukkit.getScheduler().runTaskLater(plugin, () -> {
+                    if (p.isOnline()) {
+                        p.spigot().respawn();
+                        p.teleport(deathLoc);
+                        p.setGameMode(GameMode.SPECTATOR);
+                        p.setHealth(p.getMaxHealth());
+                        p.setFireTicks(0);
+
+                        tm.handleWin(winnerTeam, loserTeam);
+                    }
+                }, 1L);
             }
         }
     }
 
+    @EventHandler(priority = EventPriority.HIGHEST)
+    public void onRespawn(PlayerRespawnEvent event) {
+        event.getPlayer().setFireTicks(0);
+    }
 
     @EventHandler
-    public void onSpectatorInteract(PlayerInteractEvent event) {
-        if (plugin.getTournamentManager().isSpectator(event.getPlayer())) {
+    public void onItemDrop(PlayerDropItemEvent event) {
+        if (plugin.getTournamentManager().isFighting(event.getPlayer())) {
+            event.setCancelled(true);
+            event.getPlayer().sendMessage("§c§lTOURNAMENT §8» §7You cannot drop items during a match.");
+        }
+    }
+
+    @EventHandler(priority = EventPriority.HIGH)
+    public void onBlockBreak(BlockBreakEvent event) {
+        if (plugin.getTournamentManager().isFighting(event.getPlayer())) {
             event.setCancelled(true);
         }
     }
 
-    // Cleanup spectators on quit
-    @EventHandler
-    public void onSpecQuit(PlayerQuitEvent event) {
-        plugin.getTournamentManager().removeSpectator(event.getPlayer());
+    @EventHandler(priority = EventPriority.HIGH)
+    public void onBlockPlace(BlockPlaceEvent event) {
+        if (plugin.getTournamentManager().isFighting(event.getPlayer())) {
+            event.setCancelled(true);
+        }
+    }
+
+    @EventHandler(priority = EventPriority.HIGH)
+    public void onPhysicalInteract(PlayerInteractEvent event) {
+        if (plugin.getTournamentManager().isSpectator(event.getPlayer())) {
+            event.setCancelled(true);
+            return;
+        }
+
+        if (event.getAction() == Action.PHYSICAL) {
+            if (plugin.getTournamentManager().isFighting(event.getPlayer())) {
+                event.setCancelled(true);
+            }
+        }
     }
 
     @EventHandler
     public void onQuit(PlayerQuitEvent event) {
         Player p = event.getPlayer();
         TournamentManager tm = plugin.getTournamentManager();
+
+        tm.removeSpectator(p);
+        tm.clearInvites(p);
 
         if (!tm.isFighting(p)) return;
 

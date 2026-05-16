@@ -1,225 +1,220 @@
 package gg.theapex.core.gui;
 
 import gg.theapex.core.ApexCore;
-import gg.theapex.core.classes.Clan;
 import gg.theapex.core.data.PlayerData;
-import gg.theapex.core.quests.Quest;
+import gg.theapex.core.quests.CompetitiveQuest;
+import gg.theapex.core.quests.QuestDifficulty;
+import gg.theapex.core.quests.QuestStreakMultiplier;
+import gg.theapex.core.utils.ChatUtil;
+import gg.theapex.core.utils.ItemBuilder;
 import org.bukkit.Bukkit;
 import org.bukkit.ChatColor;
 import org.bukkit.Material;
-import org.bukkit.Sound;
-import org.bukkit.enchantments.Enchantment;
 import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.Listener;
 import org.bukkit.event.inventory.InventoryClickEvent;
 import org.bukkit.inventory.Inventory;
-import org.bukkit.inventory.ItemFlag;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.meta.ItemMeta;
 
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.List;
 
 public class QuestGUI implements Listener {
+
+    public static String inventoryTitle() {
+        return ChatUtil.color("&8&l✦ &6&lQuests &8&l✦");
+    }
 
     private final ApexCore plugin;
 
     public QuestGUI(ApexCore plugin) {
         this.plugin = plugin;
+        plugin.getServer().getPluginManager().registerEvents(this, plugin);
     }
 
     public void open(Player player) {
-        Inventory inv = Bukkit.createInventory(null, 27, ChatColor.DARK_GRAY + "Daily Quests & Missions");
-
-        // Premium Background
-        fillBackground(inv);
-
-        // PERSONAL QUESTS (Left: 10-12)
-        PlayerData data = plugin.getPlayerDataManager().getData(player.getUniqueId());
-        if (data != null) {
-            plugin.getQuestManager().checkAndResetQuests(data);
-            int slot = 10;
-            for (Quest q : data.getDailyQuests()) {
-                if (slot > 12) break;
-                inv.setItem(slot++, createQuestItem(q, false));
-            }
+        if (plugin.getCompetitiveQuestManager() == null) {
+            player.sendMessage(ChatUtil.color("&cQuests are unavailable."));
+            return;
         }
 
-        // CLAN MISSIONS (Right: 14-16)
-        Clan clan = plugin.getClanManager().getClanByPlayer(player);
-        if (clan != null) {
-            if (clan.getActiveMissions().isEmpty()) {
-                plugin.getQuestManager().generateClanMissions(clan);
-            }
-            int slot = 14;
-            for (Quest q : clan.getActiveMissions()) {
-                if (slot > 16) break;
-                inv.setItem(slot++, createQuestItem(q, true));
-            }
-        } else {
-            // No Clan (Slot 15)
-            ItemStack noClan = new ItemStack(Material.BARRIER);
-            ItemMeta meta = noClan.getItemMeta();
-            meta.setDisplayName(ChatColor.RED + "" + ChatColor.BOLD + "NO CLAN");
-            meta.setLore(colorLore(Arrays.asList(
-                    "",
-                    "§7Join a Clan to unlock",
-                    "§7Group Missions!",
-                    "",
-                    "§e/clan create <name>"
-            )));
-            noClan.setItemMeta(meta);
-            inv.setItem(15, noClan);
+        Inventory inv = Bukkit.createInventory(null, 54, inventoryTitle());
+
+        // ── Background borders ───────────────────────────────────────────────
+        ItemStack darkBorder = glass((short) 15); // black
+        ItemStack goldBorder = glass((short) 1);  // orange
+        for (int i = 0; i < 9; i++)  inv.setItem(i, goldBorder);   // top row
+        for (int i = 45; i < 54; i++) inv.setItem(i, goldBorder);  // bottom row
+        for (int i = 9; i < 45; i += 9)  inv.setItem(i, darkBorder);  // left col
+        for (int i = 17; i < 54; i += 9) inv.setItem(i, darkBorder);  // right col
+
+        int streak = 0;
+        boolean freezeAvail = false;
+        PlayerData pdata = plugin.getPlayerDataManager().getData(player);
+        if (pdata != null) {
+            streak = pdata.getQuestDailyStreak();
+            freezeAvail = pdata.isQuestStreakFreezeAvailable();
+        }
+        double streakMult = QuestStreakMultiplier.multiplierForStreak(streak);
+        double nextIfAll = QuestStreakMultiplier.multiplierIfCompleteAllToday(streak);
+
+        // ── Header banner (slot 4) — Nether Star overview ─────────────────────
+        inv.setItem(4, buildQuestMenuHeader(streak, freezeAvail, streakMult, nextIfAll));
+
+        List<CompetitiveQuest> quests = plugin.getCompetitiveQuestManager().getDisplayQuests(player);
+
+        // ── Place quest icons in inner grid (slots 10-43, skip edges) ────────
+        int slot = 10;
+        for (CompetitiveQuest q : quests) {
+            if (slot % 9 == 8) slot += 2; // skip right border + left border of next row
+            if (slot >= 44) break;
+            inv.setItem(slot++, questIcon(q, streakMult));
         }
 
-        // CONTROLS (Bottom row) - 1.8 COMPATIBLE
-        inv.setItem(22, createButton(Material.BARRIER, ChatColor.RED + "Close",
-                Arrays.asList(ChatColor.GRAY + "Close menu")));
-        inv.setItem(26, createButton(Material.SEEDS, ChatColor.YELLOW + "Refresh",
-                Arrays.asList(ChatColor.GRAY + "Reload quests")));
+        // ── Bottom info panel (slot 49) ───────────────────────────────────────
+        inv.setItem(49, makeItem(Material.BOOK,
+                "&6&lHow it works",
+                "&8▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬",
+                "&e1. &7Complete objectives shown above.",
+                "&e2. &7Collect your rewards automatically.",
+                "",
+                "&eDailies &7reset every &f24 hours&7.",
+                "&eWeekly &7tracks the server-wide week.",
+                "&8▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬"));
 
         player.openInventory(inv);
-        player.playSound(player.getLocation(), Sound.LEVEL_UP, 0.7f, 1.2f);
+    }
+
+    /**
+     * Nether star “hub” item: explains rewards, daily streak multiplier, and streak-save.
+     */
+    private ItemStack buildQuestMenuHeader(int streak, boolean freezeAvail, double streakMult, double nextIfAll) {
+        String multStr = String.format("%.2f", streakMult);
+        String nextStr = String.format("%.2f", nextIfAll);
+        String dayWord = streak == 1 ? "day" : "days";
+
+        List<String> lore = new ArrayList<>();
+        lore.add("&8▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬");
+        lore.add("&7Objectives rotate by difficulty. Finish them to");
+        lore.add("&7bank &a$&7, earn &bApex Pass XP&7, and sometimes grab");
+        lore.add("&7extra &ditem drops&7 — rewards land as soon as you");
+        lore.add("&7meet the goal (&fno claim button needed&7).");
+        lore.add("");
+        lore.add("&6&lReward bonus &8(&7daily streak&8)");
+        lore.add("&8┃ &7Streak: &e" + streak + " " + dayWord + " &8· &7Bonus: &fx" + multStr);
+        lore.add("&8┃ &7Only &fcash &7and &bPass XP &7from quests are boosted.");
+        lore.add("&8┃ &7Bonus &8» &7Complete &fEasy &8+ &fNormal &8+ &fHard &7every day.");
+        lore.add("");
+        lore.add("&e&lClear all three dailies today");
+        lore.add("&8┃ &7Tomorrow you start at &fx" + nextStr + " &7on those rewards.");
+        lore.add("");
+        lore.add("&d&lStreak save &8(&71× per week&8)");
+        if (freezeAvail) {
+            lore.add("&8┃ &aCharge ready &7— if you miss a day once, your");
+            lore.add("&8┃ &7streak &fholds &7instead of resetting to zero.");
+        } else {
+            lore.add("&8┃ &cNo charge &7— a missed day resets streak unless");
+            lore.add("&8┃ &7you already used your save this week.");
+        }
+        lore.add("&8┃ &8(Resets with each new calendar week.)");
+        lore.add("");
+        lore.add("&7Layout: &eEasy &8» &6Normal &8» &cHard &8· &dWeekly &7when active");
+        lore.add("&8▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬");
+
+        return new ItemBuilder(Material.NETHER_STAR)
+                .addGlow()
+                .setName("&e&lQuests")
+                .setLore(lore)
+                .build();
+    }
+
+    private ItemStack questIcon(CompetitiveQuest q, double streakMult) {
+        ItemStack item;
+        if (q.isCompleted()) {
+            item = new ItemStack(Material.EMERALD, 1);
+        } else if (q.getItemReward() != null && q.getItemReward().getType() != Material.AIR) {
+            item = q.getItemReward().clone();
+            item.setAmount(Math.max(1, Math.min(item.getAmount(), 64)));
+        } else {
+            Material mat;
+            switch (q.getDifficulty()) {
+                case WEEKLY: mat = Material.NETHER_STAR; break;
+                case HARD:   mat = Material.DIAMOND; break;
+                case NORMAL: mat = Material.GOLD_INGOT; break;
+                default:     mat = Material.EMERALD; break;
+            }
+            item = new ItemStack(mat, 1);
+        }
+
+        ItemMeta meta = item.getItemMeta();
+
+        ChatColor nameColor = q.getDifficulty().getColor();
+        String diffName  = ChatColor.stripColor(ChatUtil.color(q.getDifficulty().getDisplayName()));
+        meta.setDisplayName(nameColor + "" + ChatColor.BOLD + q.getName());
+
+        List<String> lore = new ArrayList<>();
+        lore.add(ChatUtil.color("&8" + diffName + " Quest"));
+        lore.add(ChatUtil.color("&8▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬"));
+        lore.add(ChatUtil.color("&7" + ChatColor.stripColor(ChatUtil.color(q.getDescription()))));
+        lore.add("");
+        lore.add(ChatUtil.color(" &fProgress   &8» &f" + q.getProgress() + " &8/ &7" + q.getTarget()));
+        lore.add(ChatUtil.color(" ") + q.getProgressBar());
+        lore.add("");
+
+        if (q.isCompleted()) {
+            lore.add(ChatUtil.color("&a&l✔ COMPLETED"));
+        } else if (q.isExpired()) {
+            lore.add(ChatUtil.color("&c&l✘ EXPIRED"));
+        } else {
+            lore.add(ChatUtil.color("&e⏳ In Progress"));
+            String timeLeft = q.getTimeRemaining();
+            if (timeLeft != null && !timeLeft.isEmpty()) {
+                lore.add(ChatUtil.color("&7Resets in: &f" + timeLeft));
+            }
+        }
+
+        lore.add("");
+        lore.add(ChatUtil.color("&6&lRewards &8(&7on complete&8)"));
+        lore.addAll(q.getRewardLoreLines(streakMult));
+        if (streakMult > 1.0001 && (q.getCoinReward() > 0 || q.getExpReward() > 0)) {
+            lore.add(ChatUtil.color("&8┃ &7Cash & Pass XP use streak &fx"
+                    + String.format("%.2f", streakMult)));
+        }
+        if (q.getItemReward() != null && q.getItemReward().getType() != Material.AIR) {
+            lore.add(ChatUtil.color("&8┃ &7Bonus item is not streak-boosted"));
+        }
+
+        lore.add(ChatUtil.color("&8▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬"));
+        meta.setLore(lore);
+        item.setItemMeta(meta);
+        return item;
+    }
+
+    private ItemStack glass(short data) {
+        ItemStack g = new ItemStack(Material.STAINED_GLASS_PANE, 1, data);
+        ItemMeta m = g.getItemMeta();
+        m.setDisplayName(" ");
+        g.setItemMeta(m);
+        return g;
+    }
+
+    private ItemStack makeItem(Material mat, String title, String... lore) {
+        ItemStack item = new ItemStack(mat);
+        ItemMeta meta = item.getItemMeta();
+        meta.setDisplayName(ChatUtil.color(title));
+        List<String> l = new ArrayList<>();
+        for (String s : lore) l.add(ChatUtil.color(s));
+        meta.setLore(l);
+        item.setItemMeta(meta);
+        return item;
     }
 
     @EventHandler
     public void onClick(InventoryClickEvent e) {
-        if (!e.getView().getTitle().equals(ChatColor.DARK_GRAY + "Daily Quests & Missions")) return;
-
-        e.setCancelled(true);
-        Player p = (Player) e.getWhoClicked();
-        ItemStack item = e.getCurrentItem();
-
-        if (item == null || item.getType() == Material.STAINED_GLASS_PANE ||
-                item.getType() == Material.AIR) return;
-
-        // Close Button
-        if (item.getType() == Material.BARRIER) {
-            p.closeInventory();
-            return;
+        if (e.getInventory().getTitle().equals(inventoryTitle())) {
+            e.setCancelled(true);
         }
-
-        // Refresh Button (SEEDS for 1.8)
-        if (item.getType() == Material.SEEDS) {
-            p.closeInventory();
-            Bukkit.getScheduler().runTaskLater(plugin, () -> open(p), 2L);
-            p.playSound(p.getLocation(), Sound.ORB_PICKUP, 1f, 1.5f);
-            return;
-        }
-
-        // No Clan
-        if (item.getItemMeta() != null &&
-                item.getItemMeta().getDisplayName().equals(ChatColor.RED + "" + ChatColor.BOLD + "NO CLAN")) {
-            p.closeInventory();
-            p.sendMessage(ChatColor.translateAlternateColorCodes('&',
-                    "§6§lCLANS §8» §7Use §e/clan §7to create or join!"));
-            return;
-        }
-
-        // Quest Click
-        p.playSound(p.getLocation(), Sound.CLICK, 0.8f, 1f);
-        p.sendMessage(ChatColor.translateAlternateColorCodes('&',
-                "§e§lQuest §7Progress tracked automatically!"));
-    }
-
-    private ItemStack createQuestItem(Quest q, boolean isClan) {
-        boolean complete = q.isCompleted();
-        ItemStack item = complete ? new ItemStack(Material.EMERALD) : new ItemStack(Material.PAPER);
-        ItemMeta meta = item.getItemMeta();
-
-        // Dynamic Title
-        String title = (isClan ? "§6§lCLAN MISSION" : "§e§lDAILY QUEST") +
-                " §8• §f" + q.getType().getName();
-        meta.setDisplayName(ChatColor.translateAlternateColorCodes('&', title));
-
-        // Rich Lore with Descriptions
-        List<String> lore = new ArrayList<>();
-        lore.add("");
-        lore.add("§7" + q.getType().getDescription(q.getRequiredAmount()));
-        lore.add("");
-
-        // Progress Bar (1.8 Manual)
-        lore.add(getProgressBar(q.getCurrentProgress(), q.getRequiredAmount()));
-        lore.add("§7Progress: §f" + q.getCurrentProgress() + "§7/§f" + q.getRequiredAmount());
-        lore.add("");
-
-        // Rewards
-        if (complete) {
-            lore.add("§a§l✔ COMPLETED");
-            item = new ItemStack(Material.EMERALD);  // Line ~149
-            item.addEnchantment(Enchantment.DURABILITY, 1);  // Now safe
-            meta.addItemFlags(ItemFlag.HIDE_ENCHANTS);
-            item.setItemMeta(meta);
-        } else {
-            lore.add("§7Reward:");
-            if (isClan) {
-                lore.add(" §6+5 Clan Points");
-                lore.add(" §a+$" + String.format("%.0f", q.getRewardMoney()) + " §7(Bank)");
-            } else {
-                lore.add(" §a+$" + String.format("%.0f", q.getRewardMoney()));
-            }
-            lore.add("");
-            lore.add("§eClick for details!");
-        }
-
-        meta.setLore(colorLore(lore));
-        item.setItemMeta(meta);
-        return item;
-    }
-
-    private ItemStack createButton(Material mat, String name, List<String> loreList) {
-        ItemStack item = new ItemStack(mat);
-        ItemMeta meta = item.getItemMeta();
-        meta.setDisplayName(name);
-        meta.setLore(colorLore(loreList));
-        item.setItemMeta(meta);
-        return item;
-    }
-
-    // 1.8 Progress Bar (Manual repeat)
-    private String getProgressBar(int current, int max) {
-        double percent = Math.min(1.0, (double) current / max);
-        int filled = (int) (percent * 10);
-        int empty = 10 - filled;
-
-        StringBuilder bar = new StringBuilder(ChatColor.DARK_GRAY + "[");
-        for (int i = 0; i < filled; i++) bar.append(ChatColor.GREEN + "█");
-        for (int i = 0; i < empty; i++) bar.append(ChatColor.GRAY + "░");
-        bar.append(ChatColor.DARK_GRAY + "]");
-        return bar.toString();
-    }
-
-    private void fillBackground(Inventory inv) {
-        ItemStack gray = createGlass(7);
-        ItemStack black = createGlass(15);
-
-        // Gray fill
-        for (int i = 0; i < inv.getSize(); i++) {
-            inv.setItem(i, gray);
-        }
-
-        // Black frame (27-slot standard)
-        int[] frame = {0,1,2,3,4,5,6,7,8,9,17,18,19,20,21,22,23,24,25,26,13};
-        for (int slot : frame) {
-            inv.setItem(slot, black);
-        }
-    }
-
-    private ItemStack createGlass(int data) {
-        ItemStack item = new ItemStack(Material.STAINED_GLASS_PANE, 1, (short) data);
-        ItemMeta meta = item.getItemMeta();
-        meta.setDisplayName(" ");
-        item.setItemMeta(meta);
-        return item;
-    }
-
-    private List<String> colorLore(List<String> lore) {
-        List<String> colored = new ArrayList<>();
-        for (String line : lore) {
-            colored.add(ChatColor.translateAlternateColorCodes('&', line));
-        }
-        return colored;
     }
 }

@@ -1,32 +1,37 @@
 package gg.theapex.core.quests;
 
-public class Quest {
-    private final QuestType type;
-    private final int requiredAmount;
-    private int currentProgress;
-    private final double rewardMoney;
-    private boolean completed;
+import org.bukkit.inventory.ItemStack;
 
-    public Quest(QuestType type, int requiredAmount, double rewardMoney) {
+public class Quest {
+
+    private final String name;
+    private final QuestType type;
+    private final int target;
+    private int progress;
+    private final ItemStack reward;
+
+    public Quest(String name, QuestType type, int target, ItemStack reward) {
+        this.name = name;
         this.type = type;
-        this.requiredAmount = requiredAmount;
-        this.rewardMoney = rewardMoney;
-        this.currentProgress = 0;
-        this.completed = false;
+        this.target = target;
+        this.reward = reward;
+        this.progress = 0;
     }
 
+    public String getName() { return name; }
+    public QuestType getType() { return type; }
+    public int getTarget() { return target; }
+    public int getProgress() { return progress; }
+    public ItemStack getReward() { return reward; }
+
     public void addProgress(int amount) {
-        if (completed) return;
-        this.currentProgress += amount;
-        if (this.currentProgress >= requiredAmount) {
-            this.currentProgress = requiredAmount;
-            this.completed = true;
+        this.progress += amount;
+        if (this.progress > this.target) {
+            this.progress = this.target;
         }
     }
 
-    public boolean isCompleted() { return completed; }
-    public QuestType getType() { return type; }
-    public int getRequiredAmount() { return requiredAmount; }
-    public int getCurrentProgress() { return currentProgress; }
-    public double getRewardMoney() { return rewardMoney; }
+    public boolean isCompleted() {
+        return progress >= target;
+    }
 }

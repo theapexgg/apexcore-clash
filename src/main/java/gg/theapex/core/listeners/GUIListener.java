@@ -1,106 +1,124 @@
 package gg.theapex.core.listeners;
 
 import gg.theapex.core.ApexCore;
-import gg.theapex.core.classes.Clan;
 import gg.theapex.core.commands.EnchantListCommand;
+import gg.theapex.core.commands.GuideCommand;
 import gg.theapex.core.crates.Crate;
+import gg.theapex.core.data.Clan;
 import gg.theapex.core.data.CoinflipGame;
 import gg.theapex.core.data.PlayerData;
 import gg.theapex.core.gui.*;
+import gg.theapex.core.gui.TournamentSpectateGUI;
+import gg.theapex.core.gui.TournamentArenaGUI;
+import gg.theapex.core.gui.ClanWarAdminGUI;
 import gg.theapex.core.managers.ClanManager;
 import gg.theapex.core.managers.KitManager;
+import gg.theapex.core.gui.ReportGUI;
+import gg.theapex.core.managers.ReportManager;
+import gg.theapex.core.utils.ChatUtil;
 import org.bukkit.Bukkit;
 import org.bukkit.ChatColor;
-import org.bukkit.Location;
 import org.bukkit.Material;
 import org.bukkit.Sound;
+import org.bukkit.block.BlockState;
 import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
+import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
 import org.bukkit.event.inventory.ClickType;
 import org.bukkit.event.inventory.InventoryClickEvent;
 import org.bukkit.event.inventory.InventoryDragEvent;
 import org.bukkit.event.inventory.InventoryType;
+import org.bukkit.event.player.PlayerQuitEvent;
 import org.bukkit.inventory.Inventory;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.meta.SkullMeta;
-import org.bukkit.scheduler.BukkitRunnable;
-import org.bukkit.scheduler.BukkitTask;
 
+import java.util.HashMap;
 import java.util.Map;
 import java.util.UUID;
-import java.util.concurrent.ConcurrentHashMap;
 
 public class GUIListener implements Listener {
 
     private final ApexCore plugin;
     private final RetentionGUI retentionGUI;
 
-    // Click cooldown (anti-spam)
-    private final ConcurrentHashMap<UUID, Long> clickCooldown = new ConcurrentHashMap<>();
+    // Events are sync; HashMap is faster and safe for local state.
+    private final Map<UUID, Long> clickCooldown = new HashMap<>();
+    // Add alongside clickCooldown map
+    private final Map<UUID, Integer> reportStaffPages = new HashMap<>();
+    private final Map<UUID, String> reportDetailContext = new HashMap<>();
 
-    // Outpost teleport state
-    private final Map<UUID, BukkitTask> outpostPendingTasks = new ConcurrentHashMap<>();
-    private final Map<UUID, Location> outpostInitialLocations = new ConcurrentHashMap<>();
-    private final Map<UUID, Long> outpostStartTimes = new ConcurrentHashMap<>();
-
-    private final String GUIDE_TITLE = ChatColor.DARK_GRAY + "The Apex Wiki";
-    private final String OUTPOST_GUI_TITLE = OutpostGUI.TITLE;
-    private final String ENCHANT_LIST_TITLE = EnchantListCommand.TITLE;
-    private final String BOUNTY_GUI_TITLE = BountyGUI.TITLE;
-    private final String KOTH_GUI_TITLE = KothGUI.TITLE;
-    private final String LOTTERY_TITLE = LotteryGUI.TITLE; // matches your LotteryGUI constant
-    private final String CLAN_TOP_TITLE = ClanManager.TOP_TITLE;
-    private final String QUEST_TITLE = "Daily Quests & Missions";
-    private final String STATS_TITLE = "Statistics";
-    private final String INV_INVENTORY_PREFIX = "'s Inventory";
 
     public static final String DUEL_GUI_PREFIX = ChatColor.RED + "" + ChatColor.BOLD + "DUEL";
+    private final String INV_INVENTORY_PREFIX = "'s Inventory";
 
     public GUIListener(ApexCore plugin) {
         this.plugin = plugin;
         this.retentionGUI = new RetentionGUI(plugin);
     }
 
+    /**
+     * Prevents memory leaks by clearing cached states when a player leaves.
+     */
+    @EventHandler
+    public void onPlayerQuit(PlayerQuitEvent event) {
+        UUID uuid = event.getPlayer().getUniqueId();
+        clickCooldown.remove(uuid);
+        reportStaffPages.remove(uuid);
+        reportDetailContext.remove(uuid);
+        // Also clean up any pending resolve input
+        plugin.getResolveInputMap().remove(uuid);
+    }
+
+    /**
+     * O(1) GC-Free Cooldown Check. Avoids spawning Runnables for every click.
+     */
     private boolean onCooldown(Player p) {
         long now = System.currentTimeMillis();
-        Long last = clickCooldown.get(p.getUniqueId());
-        if (last != null && (now - last) < 200L) {
+        long last = clickCooldown.getOrDefault(p.getUniqueId(), 0L);
+        if (now - last < 300L) {
             return true;
         }
+
         clickCooldown.put(p.getUniqueId(), now);
-        Bukkit.getScheduler().runTaskLater(plugin, () -> clickCooldown.remove(p.getUniqueId()), 4L);
         return false;
     }
 
     private boolean isProtectedGuiTitle(String title) {
         if (title == null) return false;
 
-        // Explicit exceptions (from your file)
         if (title.startsWith(ChatColor.GOLD + "Vault #")) return false;
-        if (title.equals("Enchant")) return false;
+        if (title.equals("Enchant")) return false; // Exact vanilla exception
 
-        // NOTE: Shop titles are intentionally not here (ShopListener handles that)
         return title.equals(LeaderboardGUI.TITLE_MAIN) ||
                 title.equals(LeaderboardGUI.TITLE_KILLS) ||
                 title.equals(LeaderboardGUI.TITLE_KDR) ||
                 title.equals(LeaderboardGUI.TITLE_STREAK) ||
                 title.equals(LeaderboardGUI.TITLE_TARGET) ||
-                title.equals(GUIDE_TITLE) ||
-                title.equals(KOTH_GUI_TITLE) ||
-                title.equals(STATS_TITLE) ||
-                title.equals(CLAN_TOP_TITLE) ||
-                title.equals(OUTPOST_GUI_TITLE) ||
+                title.equals(GuideCommand.GUI_MENU_TITLE) ||
+                title.equals(KothGUI.TITLE) ||
+                title.equals(KothSetupGUI.TITLE) ||
+                title.equals("Player Statistics") ||
+                title.equals(StatsGUI.TITLE) ||
+                title.equals(UpgradeGUI.TITLE) ||
+                title.equals(SwordUpgradeGUI.TITLE) ||
+                title.contains("Player Statistics") ||
+                title.equals(ClanTopGUI.TITLE) ||
+                title.startsWith(ChatColor.DARK_RED + "Admin: ") ||
                 title.equals(ChatColor.YELLOW + "Flipping...") ||
-                title.equals(QUEST_TITLE) ||
-                title.equals(BOUNTY_GUI_TITLE) ||
+                title.equals("Daily Quests & Missions") ||
+                title.equals(BountyGUI.TITLE) ||
+                title.equals(OutpostGUI.TITLE) ||
                 title.equals(CoinflipGUI.TITLE) ||
                 title.equals(ChatColor.DARK_GRAY + "High Stakes Coinflip") ||
                 title.startsWith(DUEL_GUI_PREFIX) ||
-                title.equals(ENCHANT_LIST_TITLE) ||
-                title.equals(KitManager.KIT_GUI_TITLE) ||
-                title.startsWith(KitManager.PREVIEW_GUI_TITLE) ||
-                title.equals(LOTTERY_TITLE) ||
+                title.startsWith(EnchantListCommand.TITLE) ||
+                title.equals(KitManager.HUB_TITLE) ||
+                title.startsWith(KitManager.PREVIEW_PREFIX) ||
+                title.contains("Kits") ||                          // UPDATED: Sub-GUIs support ("Basic Kits", "Donator Kits" etc.)
+                title.equals(LotteryGUI.TITLE) ||
+                title.equals(gg.theapex.core.managers.ItemCoinflipManager.GUI_TITLE) ||
                 title.startsWith("Apex Pass") ||
                 title.contains("RPS") ||
                 title.contains("Quests") ||
@@ -110,19 +128,43 @@ public class GUIListener implements Listener {
                 title.equals(ChatColor.DARK_GRAY + "Enchantment List") ||
                 title.equals(RetentionGUI.DAILY_TITLE) ||
                 title.equals(RetentionGUI.PLAYTIME_TITLE) ||
+                title.equals(GiftGUI.TITLE_INBOX) ||
                 title.equals(ClanUpgradeGUI.TITLE) ||
-                title.startsWith("Enchant");
+                title.startsWith("Enchant") ||
+                title.contains("PREVIEW") || // Prevents shift-click dupes into Crates
+                title.contains("OPENING") ||
+                title.equals(TournamentSpectateGUI.TITLE) ||
+                title.equals(TournamentArenaGUI.TITLE) ||
+                title.equals(ClanWarAdminGUI.TITLE);
     }
 
-    @EventHandler
+    /**
+     * Executes GUI transitions safely on the next tick to prevent 1.8 cursor desyncs/item drops.
+     */
+    private void openSafe(Player p, Runnable task) {
+        Bukkit.getScheduler().runTask(plugin, task);
+    }
+
+    @EventHandler(priority = EventPriority.HIGH)
     public void onInventoryDrag(InventoryDragEvent event) {
-        if (event.getView() == null) return;
+        if (event.getView() == null || event.getView().getTopInventory() == null) return;
         String title = event.getView().getTitle();
         if (title == null) return;
 
-        if (!isProtectedGuiTitle(title)) return;
+        // EXPLOIT FIX: Ensure this isn't a physical chest renamed in an anvil
+        if (event.getView().getTopInventory().getHolder() instanceof BlockState) return;
 
-        // Cancel if ANY dragged slot is in the top inventory
+        org.bukkit.inventory.InventoryHolder topHolder = event.getView().getTopInventory().getHolder();
+
+        // Gift compose: deposit slots must accept drags — GiftGUI.onComposeDrag enforces borders only
+        if (topHolder instanceof GiftGUI.GiftComposeHolder) return;
+        if (topHolder instanceof SetUpgradeGUI.SetUpgradeHolder) return;
+
+        // Holder-routed protected GUIs (immune to title renames)
+        boolean holderProtected = topHolder instanceof CoinflipRollGUI.RollHolder;
+
+        if (!holderProtected && !isProtectedGuiTitle(title)) return;
+
         int topSize = event.getView().getTopInventory().getSize();
         for (int rawSlot : event.getRawSlots()) {
             if (rawSlot < topSize) {
@@ -132,40 +174,260 @@ public class GUIListener implements Listener {
         }
     }
 
-    @EventHandler
+    @EventHandler(priority = EventPriority.HIGH)
     public void onInventoryClick(InventoryClickEvent event) {
         if (!(event.getWhoClicked() instanceof Player)) return;
         Player p = (Player) event.getWhoClicked();
 
         Inventory clickedInv = event.getClickedInventory();
-        String title = event.getView() != null ? event.getView().getTitle() : null;
-        if (title == null || clickedInv == null) return;
+        if (clickedInv == null || event.getView() == null) return;
+        String title = event.getView().getTitle();
+        if (title == null) return;
 
-        // Vanilla enchanting safety (from your file)
         if (event.getInventory() != null && event.getInventory().getType() == InventoryType.ENCHANTING) return;
-
-        // Vault inventories are intentionally not protected here
         if (title.startsWith(ChatColor.GOLD + "Vault #")) return;
+        if (event.getView().getTopInventory().getHolder() instanceof BlockState) return;
+
+        // Gift compose: handled exclusively in GiftGUI
+        if (event.getView().getTopInventory().getHolder() instanceof GiftGUI.GiftComposeHolder) return;
+        // Set upgrade: handled exclusively in SetUpgradeGUI (needs free item placement in input slot)
+        if (event.getView().getTopInventory().getHolder() instanceof SetUpgradeGUI.SetUpgradeHolder) return;
+
+        // Coinflip roll animation: cancel ALL clicks (no own listener exists)
+        if (event.getView().getTopInventory().getHolder() instanceof CoinflipRollGUI.RollHolder) {
+            event.setCancelled(true);
+            return;
+        }
 
         final boolean protectedGui = isProtectedGuiTitle(title);
 
-        // Cooldown only for protected GUIs
         if (protectedGui && onCooldown(p)) {
             event.setCancelled(true);
             return;
         }
 
         final boolean topInventoryClick = clickedInv.equals(event.getView().getTopInventory());
+        ItemStack item = event.getCurrentItem();
 
-        // ---- Bottom inventory behavior (don’t break existing flow) ----
+        // ─────────────────────────────────────────────────────────────────────
+        // REPORT HOLDER-BASED ROUTING — must be BEFORE the topInventoryClick
+        // check because clicks on GUI buttons ARE top-inventory clicks.
+        // ─────────────────────────────────────────────────────────────────────
+        org.bukkit.inventory.InventoryHolder topHolder =
+                event.getView().getTopInventory().getHolder();
+
+        if (topHolder instanceof ReportGUI.TypeSelectHolder) {
+            event.setCancelled(true);
+            if (!topInventoryClick || item == null) return;
+
+            ReportGUI.TypeSelectHolder h = (ReportGUI.TypeSelectHolder) topHolder;
+
+            if (item.getType() == Material.BARRIER) {
+                p.closeInventory();
+                p.playSound(p.getLocation(), Sound.CLICK, 1f, 1f);
+                return;
+            }
+            if (item.getType() == Material.SKULL_ITEM) return;
+            if (!item.hasItemMeta() || !item.getItemMeta().hasDisplayName()) return;
+
+            String displayName = ChatColor.stripColor(item.getItemMeta().getDisplayName());
+            ReportManager.ReportType selectedType = null;
+            for (ReportManager.ReportType type : ReportManager.ReportType.values()) {
+                if (displayName.equalsIgnoreCase(type.getDisplay())) {
+                    selectedType = type;
+                    break;
+                }
+            }
+            if (selectedType == null) return;
+
+            Player target = Bukkit.getPlayer(h.getTargetUUID());
+            if (target == null) {
+                p.closeInventory();
+                p.sendMessage(ChatUtil.color(ReportManager.PREFIX + "&c" + h.getTargetName() + " is no longer online."));
+                return;
+            }
+            final ReportManager.ReportType finalType = selectedType;
+            openSafe(p, () -> plugin.getReportGUI().openReasonSelect(p, h.getTargetUUID(), h.getTargetName(), finalType));
+            return;
+        }
+
+        if (topHolder instanceof ReportGUI.ReasonSelectHolder) {
+            event.setCancelled(true);
+            if (!topInventoryClick || item == null) return;
+
+            ReportGUI.ReasonSelectHolder h = (ReportGUI.ReasonSelectHolder) topHolder;
+
+            if (item.getType() == Material.BARRIER) {
+                p.closeInventory();
+                p.playSound(p.getLocation(), Sound.CLICK, 1f, 1f);
+                return;
+            }
+            if (item.getType() == Material.ARROW) {
+                Player target = Bukkit.getPlayer(h.getTargetUUID());
+                if (target != null) {
+                    openSafe(p, () -> plugin.getReportGUI().openTypeSelect(p, target));
+                } else {
+                    p.closeInventory();
+                    p.sendMessage(ChatUtil.color(ReportManager.PREFIX + "&c" + h.getTargetName() + " is no longer online."));
+                }
+                return;
+            }
+            if (item.getType() != Material.BOOK) return;
+            if (!item.hasItemMeta() || !item.getItemMeta().hasDisplayName()) return;
+
+            String reason = ChatColor.stripColor(item.getItemMeta().getDisplayName());
+            Player target = Bukkit.getPlayer(h.getTargetUUID());
+            if (target == null) {
+                p.closeInventory();
+                p.sendMessage(ChatUtil.color(ReportManager.PREFIX + "&c" + h.getTargetName() + " is no longer online."));
+                return;
+            }
+            p.closeInventory();
+            ReportManager.SubmitResult result =
+                    plugin.getReportManager().submitReport(p, target, h.getType(), reason);
+            switch (result) {
+                case SUCCESS:
+                    p.playSound(p.getLocation(), Sound.LEVEL_UP, 1f, 1.5f);
+                    break;
+                case SELF_REPORT:
+                    p.sendMessage(ChatUtil.color(ReportManager.PREFIX + "&cYou cannot report yourself."));
+                    p.playSound(p.getLocation(), Sound.VILLAGER_NO, 1f, 1f);
+                    break;
+                case STAFF_TARGET:
+                    p.sendMessage(ChatUtil.color(ReportManager.PREFIX + "&cYou cannot report staff members."));
+                    p.playSound(p.getLocation(), Sound.VILLAGER_NO, 1f, 1f);
+                    break;
+                case ON_COOLDOWN:
+                    long secs = plugin.getReportManager().getRemainingCooldown(p.getUniqueId());
+                    p.sendMessage(ChatUtil.color(ReportManager.PREFIX + "&cPlease wait &f" + secs + "s &cbefore reporting again."));
+                    p.playSound(p.getLocation(), Sound.VILLAGER_NO, 1f, 1f);
+                    break;
+                case DUPLICATE:
+                    p.sendMessage(ChatUtil.color(ReportManager.PREFIX + "&cYou already have an open report against &f" + target.getName() + "&c."));
+                    p.playSound(p.getLocation(), Sound.VILLAGER_NO, 1f, 1f);
+                    break;
+            }
+            return;
+        }
+
+        if (topHolder instanceof ReportGUI.StaffGUIHolder) {
+            event.setCancelled(true);
+            if (!topInventoryClick) return;
+            if (!p.hasPermission("apex.staff")) return;
+            if (item == null) return;
+
+            ReportGUI.StaffGUIHolder h = (ReportGUI.StaffGUIHolder) topHolder;
+            int currentPage = h.getPage();
+
+            if (!item.hasItemMeta() || !item.getItemMeta().hasDisplayName()) return;
+            String name = ChatColor.stripColor(item.getItemMeta().getDisplayName());
+
+            if (item.getType() == Material.ARROW) {
+                if (name.startsWith("Next")) {
+                    int next = currentPage + 1;
+                    reportStaffPages.put(p.getUniqueId(), next);
+                    openSafe(p, () -> plugin.getReportGUI().openStaffGUI(p, next));
+                } else if (name.startsWith("Previous")) {
+                    int prev = Math.max(0, currentPage - 1);
+                    reportStaffPages.put(p.getUniqueId(), prev);
+                    openSafe(p, () -> plugin.getReportGUI().openStaffGUI(p, prev));
+                }
+                return;
+            }
+            if (item.getType() != Material.WOOL) return;
+
+            String reportId = ReportGUI.extractReportId(item);
+            if (reportId == null) return;
+            ReportManager.Report report = plugin.getReportManager().getReport(reportId);
+            if (report == null) return;
+
+            ClickType click = event.getClick();
+            if (click == ClickType.SHIFT_LEFT || click == ClickType.SHIFT_RIGHT) {
+                plugin.getReportManager().dismissReport(p, reportId, "Dismissed via GUI");
+                p.playSound(p.getLocation(), Sound.CLICK, 1f, 0.8f);
+                openSafe(p, () -> plugin.getReportGUI().openStaffGUI(p, currentPage));
+            } else if (click == ClickType.RIGHT) {
+                reportDetailContext.put(p.getUniqueId(), reportId);
+                reportStaffPages.put(p.getUniqueId(), currentPage);
+                openSafe(p, () -> plugin.getReportGUI().openDetailGUI(p, report));
+            } else {
+                plugin.getReportManager().handleReport(p, reportId);
+                p.playSound(p.getLocation(), Sound.NOTE_PLING, 1f, 1.5f);
+                openSafe(p, () -> plugin.getReportGUI().openStaffGUI(p, currentPage));
+            }
+            return;
+        }
+
+        if (topHolder instanceof ReportGUI.DetailGUIHolder) {
+            event.setCancelled(true);
+            if (!topInventoryClick) return;
+            if (!p.hasPermission("apex.staff")) return;
+            if (item == null || !item.hasItemMeta() || !item.getItemMeta().hasDisplayName()) return;
+
+            ReportGUI.DetailGUIHolder h = (ReportGUI.DetailGUIHolder) topHolder;
+            String reportId = h.getReportId();
+            ReportManager.Report report = plugin.getReportManager().getReport(reportId);
+            if (report == null) { p.closeInventory(); return; }
+
+            int currentPage = reportStaffPages.getOrDefault(p.getUniqueId(), 0);
+            String name = ChatColor.stripColor(item.getItemMeta().getDisplayName());
+
+            switch (name) {
+                case "Handle Report":
+                    plugin.getReportManager().handleReport(p, reportId);
+                    p.playSound(p.getLocation(), Sound.LEVEL_UP, 1f, 1.5f);
+                    openSafe(p, () -> plugin.getReportGUI().openDetailGUI(p, report));
+                    break;
+                case "Resolve Report":
+                    p.closeInventory();
+                    p.sendMessage(ChatUtil.color(ReportManager.PREFIX
+                            + "&7Type your &fresolution note &7in chat. Type &ccancel &7to abort."));
+                    plugin.getResolveInputMap().put(p.getUniqueId(), reportId);
+                    break;
+                case "Dismiss Report":
+                    plugin.getReportManager().dismissReport(p, reportId, "Dismissed via GUI");
+                    p.playSound(p.getLocation(), Sound.CLICK, 1f, 0.8f);
+                    reportDetailContext.remove(p.getUniqueId());
+                    openSafe(p, () -> plugin.getReportGUI().openStaffGUI(p, currentPage));
+                    break;
+                case "Teleport to Target":
+                    Player tpTarget = Bukkit.getPlayer(report.getTargetUUID());
+                    if (tpTarget != null) {
+                        p.closeInventory();
+                        p.teleport(tpTarget.getLocation());
+                        p.sendMessage(ChatUtil.color(ReportManager.PREFIX + "&aTeleported to &f" + tpTarget.getName() + "&a."));
+                        p.playSound(p.getLocation(), Sound.ENDERMAN_TELEPORT, 1f, 1f);
+                    } else {
+                        p.sendMessage(ChatUtil.color(ReportManager.PREFIX + "&cTarget is no longer online."));
+                        p.playSound(p.getLocation(), Sound.VILLAGER_NO, 1f, 1f);
+                    }
+                    break;
+                case "Back to Reports":
+                    reportDetailContext.remove(p.getUniqueId());
+                    openSafe(p, () -> plugin.getReportGUI().openStaffGUI(p, currentPage));
+                    break;
+            }
+            return;
+        }
+        // ─────────────────────────────────────────────────────────────────────
+        // END REPORT ROUTING
+        // ─────────────────────────────────────────────────────────────────────
+
+        // Now handle non-top-inventory clicks (shift-click protection etc.)
         if (!topInventoryClick) {
-            // If you're viewing someone else’s inventory, block interaction
             if (title.endsWith(INV_INVENTORY_PREFIX)) {
                 event.setCancelled(true);
                 return;
             }
-
-            // Prevent shift/keyboard moving items INTO protected GUIs (keeps UX of normal clicks)
+            if (title.startsWith(ChatColor.DARK_RED + "Admin: ")) {
+                event.setCancelled(true);
+                return;
+            }
+            if (title.equals(LotteryGUI.TITLE) && event.isShiftClick()) {
+                event.setCancelled(true);
+                p.playSound(p.getLocation(), Sound.VILLAGER_NO, 1f, 0.8f);
+                return;
+            }
             if (protectedGui) {
                 ClickType click = event.getClick();
                 if (event.isShiftClick() || click.isKeyboardClick() || click == ClickType.NUMBER_KEY) {
@@ -175,67 +437,63 @@ public class GUIListener implements Listener {
             return;
         }
 
-        // ---- Top inventory click handling ----
 
-        // Hard-protected titles that should never allow moving items
-        if (title.endsWith(INV_INVENTORY_PREFIX) ||
-                title.equals(ChatColor.YELLOW + "Flipping...") ||
-                title.startsWith("Choose")) {
+        if (title.endsWith(INV_INVENTORY_PREFIX) || title.equals(ChatColor.YELLOW + "Flipping...") || title.startsWith("Choose")) {
             event.setCancelled(true);
             return;
         }
 
-        // CRATES (your logic)
-        if (title.contains("»") || title.contains("PREVIEW") || title.contains("OPENING")) {
+        // CRATES
+        if (title.contains("PREVIEW") || title.contains("OPENING")) {
             event.setCancelled(true);
-
             ItemStack current = event.getCurrentItem();
             if (current != null && current.getType() == Material.TRIPWIRE_HOOK && current.hasItemMeta()) {
                 Crate crate = plugin.getCrateManager().getCrateByKey(current);
                 if (crate != null) {
                     p.closeInventory();
-                    CratePreviewGUI.open(p, crate);
+                    openSafe(p, () -> CratePreviewGUI.open(p, crate));
                 }
             }
             return;
         }
 
-        // KITS (your logic)
-        if (title.equals(KitManager.KIT_GUI_TITLE) || title.startsWith(KitManager.PREVIEW_GUI_TITLE)) {
+        // ----------------------------------------------------
+        // KITS (UPDATED FOR NEW NESTED GUI HOLDERS)
+        // ----------------------------------------------------
+        // Use the TOP inventory holder for GUI routing. Using event.getInventory()
+        // can be context-sensitive; top holder is deterministic for menu clicks.
+        org.bukkit.inventory.InventoryHolder invHolder =
+                event.getView().getTopInventory() != null
+                        ? event.getView().getTopInventory().getHolder()
+                        : null;
+
+        if (invHolder instanceof KitManager.HubGUIHolder ||
+                invHolder instanceof KitManager.SubGUIHolder ||
+                invHolder instanceof KitManager.PreviewGUIHolder ||
+                invHolder instanceof KitManager.AdminGUIHolder) {
+
             event.setCancelled(true);
 
-            ItemStack item = event.getCurrentItem();
-            if (item != null && item.getType() != Material.AIR) {
-                plugin.getKitManager().handleKitClick(
-                        p,
-                        item,
-                        event.getRawSlot(),
-                        event.getClick(),
-                        event.getInventory() != null ? event.getInventory().getHolder() : null
-                );
-            }
+            // No item null-check needed — handleKitClick uses slot, not item reference
+            // topInventoryClick is already guaranteed above; getSlot() is the
+            // canonical top-inventory index for mapped GUI slots.
+            plugin.getKitManager().handleKitClick(p, event.getSlot(), event.getClick(), invHolder);
             return;
         }
 
-        // If not protected, do nothing else
-        if (!protectedGui) return;
+        // ----------------------------------------------------
 
-        // General protected GUI: cancel item movement
+        if (!protectedGui) return;
         event.setCancelled(true);
 
-        ItemStack item = event.getCurrentItem();
         if (item == null || item.getType() == Material.AIR) return;
 
-        // Common close button behavior
         if (item.getType() == Material.BARRIER) {
             p.closeInventory();
             p.playSound(p.getLocation(), Sound.CLICK, 1f, 1f);
             return;
         }
-
-        // -------------------------
-        // CLAN UPGRADE GUI (FIXED)
-        // -------------------------
+// CLAN UPGRADE
         if (title.equals(ClanUpgradeGUI.TITLE)) {
             Clan clan = plugin.getClanManager().getClanByPlayer(p);
             if (clan == null) {
@@ -243,263 +501,199 @@ public class GUIListener implements Listener {
                 return;
             }
 
-            if (item.getType() == Material.JUKEBOX) {
-                if (plugin.getClanManager().upgradeBard(p, clan)) {
+            if (item.getType() == Material.BLAZE_POWDER) {
+                if (plugin.getClanManager().upgradeBardStrength(p, clan)) {
                     p.playSound(p.getLocation(), Sound.LEVEL_UP, 1f, 1f);
-                    new ClanUpgradeGUI(plugin).open(p, clan);
+                    openSafe(p, () -> new ClanUpgradeGUI(plugin).open(p, clan));
                 } else {
                     p.playSound(p.getLocation(), Sound.VILLAGER_NO, 1f, 1f);
                 }
+
+            } else if (item.getType() == Material.SUGAR) {
+                if (plugin.getClanManager().upgradeBardSpeed(p, clan)) {
+                    p.playSound(p.getLocation(), Sound.LEVEL_UP, 1f, 1f);
+                    openSafe(p, () -> new ClanUpgradeGUI(plugin).open(p, clan));
+                } else {
+                    p.playSound(p.getLocation(), Sound.VILLAGER_NO, 1f, 1f);
+                }
+
+            } else if (item.getType() == Material.FEATHER) {
+                if (plugin.getClanManager().upgradeBardJump(p, clan)) {
+                    p.playSound(p.getLocation(), Sound.LEVEL_UP, 1f, 1f);
+                    openSafe(p, () -> new ClanUpgradeGUI(plugin).open(p, clan));
+                } else {
+                    p.playSound(p.getLocation(), Sound.VILLAGER_NO, 1f, 1f);
+                }
+
             } else if (item.getType() == Material.CHEST) {
                 if (plugin.getClanManager().upgradeVault(p, clan)) {
                     p.playSound(p.getLocation(), Sound.LEVEL_UP, 1f, 1f);
-                    new ClanUpgradeGUI(plugin).open(p, clan);
+                    openSafe(p, () -> new ClanUpgradeGUI(plugin).open(p, clan));
                 } else {
                     p.playSound(p.getLocation(), Sound.VILLAGER_NO, 1f, 1f);
+                }
+
+            } else if (item.getType() == Material.TRAP_DOOR) {  // ← member slot upgrade
+                if (plugin.getClanManager().upgradeMemberSlot(p, clan)) {
+                    p.playSound(p.getLocation(), Sound.LEVEL_UP, 1f, 1f);
+                    p.sendMessage(ChatColor.GREEN + "Purchased +1 member slot! Max: " + clan.getMaxMembers());
+                    openSafe(p, () -> new ClanUpgradeGUI(plugin).open(p, clan));
+                } else {
+                    p.playSound(p.getLocation(), Sound.VILLAGER_NO, 1f, 1f);
+                    p.sendMessage(ChatColor.RED + "Insufficient funds or max slots reached.");
+                }
+            } else if (item.getType() == Material.INK_SACK) {  // ← nametag colour upgrade
+                if (plugin.getClanManager().purchaseNametagColor(p, clan)) {
+                    p.playSound(p.getLocation(), Sound.LEVEL_UP, 1f, 1f);
+                    String colorName = ChatColor.getByChar(clan.getNametagColorCode().charAt(0)) != null
+                            ? ChatColor.getByChar(clan.getNametagColorCode().charAt(0)).name().toLowerCase().replace('_', ' ')
+                            : clan.getNametagColorCode();
+                    p.sendMessage(ChatColor.translateAlternateColorCodes('&',
+                            "&6&l» &7Nametag colour set to §" + clan.getNametagColorCode() + colorName + "&7."));
+                    openSafe(p, () -> new ClanUpgradeGUI(plugin).open(p, clan));
+                } else {
+                    p.playSound(p.getLocation(), Sound.VILLAGER_NO, 1f, 1f);
+                    p.sendMessage(ChatColor.RED + "Insufficient clan funds ($5,000 required).");
                 }
             }
             return;
         }
 
-        // -------------------------
-        // LEADERBOARDS (safe)
-        // -------------------------
+        // LEADERBOARDS
         if (title.equals(LeaderboardGUI.TITLE_MAIN)) {
-            int slot = event.getSlot();
             LeaderboardGUI gui = new LeaderboardGUI(plugin);
-
-            if (slot == 10) {
+            int slot = event.getSlot();
+            if (slot == 10 || slot == 12 || slot == 14 || slot == 16) {
                 p.playSound(p.getLocation(), Sound.CLICK, 1f, 1f);
-                gui.openLeaderboard(p, "kills");
-                return;
-            }
-            if (slot == 12) {
-                p.playSound(p.getLocation(), Sound.CLICK, 1f, 1f);
-                gui.openLeaderboard(p, "kdr");
-                return;
-            }
-            if (slot == 14) {
-                p.playSound(p.getLocation(), Sound.CLICK, 1f, 1f);
-                gui.openLeaderboard(p, "streak");
-                return;
-            }
-            if (slot == 16) {
-                p.playSound(p.getLocation(), Sound.CLICK, 1f, 1f);
-                gui.openLeaderboard(p, "target");
-                return;
+                String stat = (slot == 10) ? "kills" : (slot == 12) ? "kdr" : (slot == 14) ? "streak" : "target";
+                openSafe(p, () -> gui.openLeaderboard(p, stat));
             }
             return;
         }
 
-        // -------------------------
-        // DAILY REWARDS
-        // -------------------------
+        // RETENTION & DAILY
         if (title.equals(RetentionGUI.DAILY_TITLE)) {
             int slot = event.getSlot();
-
             for (int daySlot : RetentionGUI.DAILY_SLOTS) {
-                if (slot != daySlot) continue;
-
-                int clickedIndex = slot - 10;
-                PlayerData data = plugin.getPlayerDataManager().getData(p);
-                if (data == null) {
-                    p.playSound(p.getLocation(), Sound.VILLAGER_NO, 1f, 1f);
+                if (slot == daySlot) {
+                    PlayerData data = plugin.getPlayerDataManager().getData(p);
+                    plugin.getRetentionManager().ensureDailyStreakMatchesCalendar(p, data);
+                    if (data != null && (slot - 10) == data.getDailyStreak()) {
+                        plugin.getRetentionManager().tryClaimDaily(p);
+                        openSafe(p, () -> retentionGUI.openDailyGUI(p));
+                    } else {
+                        p.playSound(p.getLocation(), Sound.VILLAGER_NO, 1f, 1f);
+                    }
                     return;
                 }
-
-                if (clickedIndex == data.getDailyStreak()) {
-                    plugin.getRetentionManager().tryClaimDaily(p);
-                    retentionGUI.openDailyGUI(p);
-                } else {
-                    p.playSound(p.getLocation(), Sound.VILLAGER_NO, 1f, 1f);
-                }
-                return;
             }
-
             if (slot == RetentionGUI.DAILY_PLAYTIME_BUTTON_SLOT) {
-                retentionGUI.openPlaytimeGUI(p);
                 p.playSound(p.getLocation(), Sound.CLICK, 1f, 1f);
-                return;
+                openSafe(p, () -> retentionGUI.openPlaytimeGUI(p));
             }
-
             return;
         }
 
-        // -------------------------
-        // PLAYTIME REWARDS
-        // -------------------------
         if (title.equals(RetentionGUI.PLAYTIME_TITLE)) {
             if (event.getSlot() == RetentionGUI.PLAYTIME_BACK_SLOT) {
-                retentionGUI.openDailyGUI(p);
                 p.playSound(p.getLocation(), Sound.CLICK, 1f, 1f);
+                openSafe(p, () -> retentionGUI.openDailyGUI(p));
                 return;
             }
-
             for (int i = 0; i < RetentionGUI.PLAYTIME_REWARD_SLOTS.length; i++) {
                 if (event.getSlot() == RetentionGUI.PLAYTIME_REWARD_SLOTS[i]) {
                     plugin.getRetentionManager().claimPlaytimeReward(p, i);
-                    retentionGUI.openPlaytimeGUI(p);
+                    openSafe(p, () -> retentionGUI.openPlaytimeGUI(p));
                     return;
                 }
             }
             return;
         }
 
-        // -------------------------
         // COINFLIP
-        // -------------------------
         if (title.equals(CoinflipGUI.TITLE) || title.equals(ChatColor.DARK_GRAY + "High Stakes Coinflip")) {
             if (item.getType() == Material.SKULL_ITEM && item.getItemMeta() instanceof SkullMeta) {
                 SkullMeta meta = (SkullMeta) item.getItemMeta();
                 if (meta.hasOwner()) {
                     String creatorName = meta.getOwner();
-
                     CoinflipGame game = plugin.getCoinflipManager().getActiveGames().stream()
                             .filter(g -> g.getCreatorName().equalsIgnoreCase(creatorName))
                             .findFirst()
                             .orElse(null);
 
                     p.closeInventory();
-
                     if (game != null) {
-                        plugin.getCoinflipManager().joinGame(p, game);
+                        openSafe(p, () -> plugin.getCoinflipManager().joinGame(p, game));
                     }
                 }
             }
             return;
         }
 
-        // -------------------------
-        // KOTH
-        // -------------------------
-        if (title.equals(KOTH_GUI_TITLE)) {
-            if (item.getType() == Material.BEACON) {
-                if (plugin.getKothManager().isRunning()) {
-                    plugin.getKothManager().teleportToKoth(p);
-                    p.closeInventory();
-                } else {
-                    p.sendMessage(ChatColor.RED + "KOTH is not active!");
-                    p.playSound(p.getLocation(), Sound.ENDERMAN_TELEPORT, 1f, 1f);
-                }
-            }
-            return;
-        }
-
-        // -------------------------
         // OUTPOST GUI
-        // -------------------------
-        if (title.equals(OUTPOST_GUI_TITLE)) {
-            if (item.hasItemMeta()) {
-                String warpId = OutpostGUI.getWarpIdFrom(item);
-                if (warpId != null) {
-                    if (plugin.getWarpManager().hasWarp(warpId)) {
-                        Location target = plugin.getWarpManager().getWarp(warpId);
-                        p.closeInventory();
-                        startOutpostTeleport(p, target, warpId);
-                    } else {
-                        p.sendMessage(ChatColor.RED + "Warp invalid.");
-                    }
-                }
-            }
+        if (title.equals(OutpostGUI.TITLE)) {
+            String outpostId = OutpostGUI.getOutpostIdFromItem(plugin, item);
+            if (outpostId == null) return;
+
+            // Refresh the GUI with latest data on any click
+            p.playSound(p.getLocation(), Sound.CLICK, 1f, 1f);
+            openSafe(p, () -> plugin.getOutpostGUI().open(p));
             return;
         }
 
-        // -------------------------
-        // ENCHANT LIST
-        // -------------------------
-        if (title.equals(ENCHANT_LIST_TITLE) || title.equals(ChatColor.DARK_GRAY + "Enchantment List")) {
+        // ENCHANT LIST NAVIGATION
+        if (title.startsWith(EnchantListCommand.TITLE)) {
+            event.setCancelled(true);
+            int slot = event.getRawSlot();
+            if (slot >= event.getInventory().getSize()) return; // bottom inv click
+
+            if (slot == 11) openSafe(p, () -> plugin.getEnchantListCommand().openEnchantMenu(p, 1));
+            else if (slot == 13) openSafe(p, () -> plugin.getEnchantListCommand().openEnchantMenu(p, 2));
+            else if (slot == 15) openSafe(p, () -> plugin.getEnchantListCommand().openEnchantMenu(p, 3));
+            return;
+        }
+
+
+
+
+        // LOTTERY -
+        if (title.equals(LotteryGUI.TITLE)) {
             int slot = event.getSlot();
+            int amount;
 
-            if (slot == 11) {
-                p.playSound(p.getLocation(), Sound.CLICK, 1f, 1f);
-                EnchantListCommand.openEnchantMenu(p, 1);
-                return;
+            if (slot == 11) {      // Buy 1 Ticket
+                amount = 1;
+            } else if (slot == 13) { // Buy 10 Tickets
+                amount = 10;
+            } else if (slot == 15) { // Buy MAX Tickets
+                amount = Integer.MAX_VALUE; // Manager auto-calculates remaining allowance
+            } else {
+                amount = 0;
             }
-            if (slot == 13) {
-                p.playSound(p.getLocation(), Sound.CLICK, 1f, 1f);
-                EnchantListCommand.openEnchantMenu(p, 2);
-                return;
-            }
-            if (slot == 15) {
-                p.playSound(p.getLocation(), Sound.CLICK, 1f, 1f);
-                EnchantListCommand.openEnchantMenu(p, 3);
-                return;
-            }
-            return;
-        }
 
-        // -------------------------
-        // LOTTERY
-        // -------------------------
-        if (title.equals(LOTTERY_TITLE)) {
-            int amount = (event.getSlot() == 11) ? 1 : (event.getSlot() == 13 ? 5 : (event.getSlot() == 15 ? 10 : 0));
             if (amount > 0) {
-                p.closeInventory();
                 plugin.getLotteryManager().buyTickets(p, amount);
-                p.openInventory(new LotteryGUI(plugin.getLotteryManager(), p).getInventory());
+                // Critical: Refresh GUI immediately after purchase to update % chance and remaining tickets
+                openSafe(p, () -> new LotteryGUI(plugin.getLotteryManager(), p).open(p));
+                p.playSound(p.getLocation(), Sound.NOTE_PLING, 1f, 1.2f);
             }
-        }
-    }
-
-    private void startOutpostTeleport(Player player, Location targetLoc, String warpId) {
-        UUID playerId = player.getUniqueId();
-
-        if (outpostPendingTasks.containsKey(playerId)) {
-            player.sendMessage(ChatColor.RED + "§cTeleport is already in progress!");
             return;
         }
 
-        Location origin = player.getLocation();
-        outpostInitialLocations.put(playerId, origin);
-        outpostStartTimes.put(playerId, System.currentTimeMillis());
-
-        player.sendMessage(ChatColor.GREEN + "§7Teleporting to §e" + warpId.toUpperCase() + "§7 in §65 §7seconds...");
-
-        BukkitTask task = new BukkitRunnable() {
-            @Override
-            public void run() {
-                if (!player.isOnline()) {
-                    cancel();
-                    cleanupOutpostMaps(playerId);
-                    return;
-                }
-
-                Location current = player.getLocation();
-                Location start = outpostInitialLocations.get(playerId);
-
-                if (start == null ||
-                        current.getBlockX() != start.getBlockX() ||
-                        current.getBlockY() != start.getBlockY() ||
-                        current.getBlockZ() != start.getBlockZ()) {
-
-                    player.sendMessage(ChatColor.RED + "§cTeleport cancelled! §7You moved.");
-                    cancel();
-                    cleanupOutpostMaps(playerId);
-                    return;
-                }
-
-                Long startTime = outpostStartTimes.get(playerId);
-                if (startTime == null) startTime = System.currentTimeMillis();
-
-                if (System.currentTimeMillis() - startTime >= 5000L) {
-                    player.teleport(targetLoc);
-                    player.playSound(player.getLocation(), Sound.ENDERMAN_TELEPORT, 1f, 1.2f);
-                    player.sendMessage(ChatColor.GOLD + "§7Teleported to §e" + warpId.toUpperCase() + " §7outpost.");
-
-                    cancel();
-                    cleanupOutpostMaps(playerId);
-                }
+        // ITEM COINFLIP
+        if (title.equals(gg.theapex.core.managers.ItemCoinflipManager.GUI_TITLE)) {
+            event.setCancelled(true);
+            if (event.getSlot() == 22) {
+                p.closeInventory();
+                return;
             }
-        }.runTaskTimer(plugin, 0L, 1L);
+            int id = plugin.getItemCoinflipManager().getGameIdFromSlot(event.getSlot());
+            if (id > 0) {
+                p.closeInventory();
+                openSafe(p, () -> plugin.getItemCoinflipManager().joinById(p, id));
+            }
+            return;
+        }
 
-        outpostPendingTasks.put(playerId, task);
-    }
-
-    private void cleanupOutpostMaps(UUID playerId) {
-        BukkitTask task = outpostPendingTasks.remove(playerId);
-        if (task != null) task.cancel();
-
-        outpostInitialLocations.remove(playerId);
-        outpostStartTimes.remove(playerId);
     }
 }

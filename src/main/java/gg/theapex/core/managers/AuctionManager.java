@@ -1,284 +1,294 @@
 package gg.theapex.core.managers;
 
+import com.google.gson.Gson;
+import com.google.gson.GsonBuilder;
+import com.mongodb.client.model.ReplaceOptions;
 import gg.theapex.core.ApexCore;
 import gg.theapex.core.auction.AuctionItem;
+import gg.theapex.core.utils.BukkitSerialization;
+import org.bson.Document;
+import org.bukkit.Bukkit;
 import org.bukkit.ChatColor;
-import org.bukkit.configuration.ConfigurationSection;
-import org.bukkit.configuration.file.FileConfiguration;
-import org.bukkit.configuration.file.YamlConfiguration;
 import org.bukkit.entity.Player;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.scheduler.BukkitRunnable;
 
-import java.io.File;
 import java.text.DecimalFormat;
 import java.util.*;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 
 public class AuctionManager {
 
-    public static final double MAX_PRICE = 1_000_000.0;
-
-    // Thread-safe formatter to reduce GC pressure
-    private static final ThreadLocal<DecimalFormat> DECIMAL_FORMAT = ThreadLocal.withInitial(() -> new DecimalFormat("#,##0.00"));
+    public static final double MAX_PRICE = 1_000_000_000.0;
     private static final ThreadLocal<DecimalFormat> INT_FORMAT = ThreadLocal.withInitial(() -> new DecimalFormat("#,##0"));
-
     private final ApexCore plugin;
     private final List<AuctionItem> activeAuctions = Collections.synchronizedList(new ArrayList<>());
     private final Map<UUID, List<ItemStack>> collectionBin = new ConcurrentHashMap<>();
-
-    private File file;
-    private FileConfiguration config;
+    private final Gson gson;
 
     public AuctionManager(ApexCore plugin) {
         this.plugin = plugin;
+        this.gson = new GsonBuilder().create();
         loadData();
         startExpiryTask();
     }
 
     public static String formatCurrency(double value) {
-        if (value % 1 == 0) {
-            return INT_FORMAT.get().format(value);
-        }
-        return DECIMAL_FORMAT.get().format(value);
+        return INT_FORMAT.get().format(value);
     }
 
-    // --- Core Logic ---
+    private void loadData() {
+        CompletableFuture.runAsync(() -> {
+            try {
+                for (Document doc : plugin.getMongoManager().getAuctionCollection().find()) {
+                    if (doc.containsKey("seller")) {
+                        try {
+                            AuctionItem item = new AuctionItem(
+                                    UUID.fromString(doc.getString("_id")),
+                                    UUID.fromString(doc.getString("seller")),
+                                    doc.getString("name"),
+                                    BukkitSerialization.itemStackArrayFromBase64(doc.getString("item"))[0],
+                                    doc.getDouble("price"),
+                                    doc.getLong("expiry")
+                            );
+                            activeAuctions.add(item);
+                        } catch (Exception e) {
+                            plugin.getLogger().warning("Failed to load auction: " + doc.toJson());
+                        }
+                    } else {
+                        try {
+                            UUID uuid = UUID.fromString(doc.getString("_id"));
+                            List<String> itemsBase64 = (List<String>) doc.get("bin");
+                            List<ItemStack> items = new ArrayList<>();
+                            if (itemsBase64 != null) {
+                                for (String s : itemsBase64) {
+                                    items.add(BukkitSerialization.itemStackArrayFromBase64(s)[0]);
+                                }
+                            }
+                            collectionBin.put(uuid, items);
+                        } catch (Exception e) {
+                            plugin.getLogger().warning("Failed to load bin for: " + doc.getString("_id"));
+                        }
+                    }
+                }
+            } catch (Exception e) {
+                e.printStackTrace();
+            }
+        });
+    }
 
-    public boolean listItem(Player p, ItemStack item, double price) {
-        // Double check safety
-        if (Double.isNaN(price) || Double.isInfinite(price) || price > MAX_PRICE) {
-            p.sendMessage(ChatColor.RED + "Invalid price detected.");
+    /**
+     * Creates a new auction listing.
+     *
+     * @return true if the listing was accepted. Callers MUST check this
+     *         before removing the item from the seller — previously we
+     *         silently returned on bad price while the command removed
+     *         the item, which could dupe/destroy it.
+     */
+    public boolean createAuction(Player p, ItemStack item, double price) {
+        if (p == null || item == null || item.getType() == org.bukkit.Material.AIR) return false;
+        if (Double.isNaN(price) || Double.isInfinite(price) || price > MAX_PRICE || price <= 0) return false;
+
+        double listingFeePct = plugin.getConfig().getDouble("economy.auction-listing-fee-percent", 2.0);
+        double listingFee = price * (listingFeePct / 100.0);
+        if (listingFee > 0 && plugin.getEconomyManager() != null
+                && !plugin.getEconomyManager().has(p, listingFee)) {
             return false;
         }
 
-        int limit = getLimit(p);
-        long currentListings = activeAuctions.stream().filter(a -> a.getSeller().equals(p.getUniqueId())).count();
-
-        if (currentListings >= limit) {
-            p.sendMessage(ChatColor.RED + "You have reached your listing limit of " + limit + ".");
-            return false;
-        }
-
-        long expiry = System.currentTimeMillis() + 172800000L; // 48 hours
-        AuctionItem auction = new AuctionItem(UUID.randomUUID(), p.getUniqueId(), p.getName(), item.clone(), price, expiry);
+        AuctionItem auction = new AuctionItem(
+                UUID.randomUUID(),
+                p.getUniqueId(),
+                p.getName(),
+                item.clone(),
+                price,
+                System.currentTimeMillis() + 172800000L // 48 Hours
+        );
 
         activeAuctions.add(0, auction); // Add to top of list
-        p.getInventory().removeItem(item);
-        p.sendMessage(ChatColor.GREEN + "Item listed for $" + formatCurrency(price) + "!");
-
-        saveDataAsync();
+        if (listingFee > 0 && plugin.getEconomyManager() != null) {
+            plugin.getEconomyManager().withdraw(p, listingFee);
+        }
+        // Note: Item removal is handled by the calling command to prevent desync
+        saveAuction(auction);
         return true;
     }
 
-    public void buyItem(Player buyer, AuctionItem auction) {
-        if (buyer.getUniqueId().equals(auction.getSeller())) {
-            buyer.sendMessage(ChatColor.RED + "You cannot buy your own item.");
+    private void saveAuction(AuctionItem item) {
+        Document doc = new Document("_id", item.getId().toString())
+                .append("seller", item.getSeller().toString())
+                .append("name", item.getSellerName())
+                .append("price", item.getPrice())
+                .append("expiry", item.getExpiresAt())
+                .append("item", BukkitSerialization.toBase64(new ItemStack[]{item.getItem()}));
+
+        CompletableFuture.runAsync(() -> {
+            plugin.getMongoManager().getAuctionCollection().replaceOne(
+                    new Document("_id", item.getId().toString()),
+                    doc,
+                    new ReplaceOptions().upsert(true)
+            );
+        });
+    }
+
+    /**
+     * Handles item purchase.
+     *
+     * Synchronised on the shared {@link #activeAuctions} monitor so exactly one
+     * buyer can win a listing — the "remove from list" step is now atomic with
+     * the price check. Without this, two GUI-clicks that arrive in the same
+     * tick could both pass {@code contains}, both pay, and both try to take the
+     * same item (dupe or seller-double-credit).
+     */
+    public void purchase(Player buyer, AuctionItem auction) {
+        if (auction == null) return;
+
+        // Atomic claim: whoever removes the listing first wins.
+        boolean claimed;
+        synchronized (activeAuctions) {
+            if (!activeAuctions.contains(auction)) {
+                buyer.sendMessage(ChatColor.RED + "This item is no longer available.");
+                return;
+            }
+            if (auction.getSeller() != null && auction.getSeller().equals(buyer.getUniqueId())) {
+                buyer.sendMessage(ChatColor.RED + "You can't buy your own auction. Use /ah to collect it.");
+                return;
+            }
+            if (!plugin.getEconomyManager().has(buyer, auction.getPrice())) {
+                buyer.sendMessage(ChatColor.RED + "You do not have enough money.");
+                return;
+            }
+            claimed = activeAuctions.remove(auction);
+        }
+
+        if (!claimed) {
+            buyer.sendMessage(ChatColor.RED + "This item was just purchased by someone else.");
             return;
         }
 
-        if (!activeAuctions.contains(auction)) {
-            buyer.sendMessage(ChatColor.RED + "Item is no longer available.");
-            return;
-        }
-
-        double balance = plugin.getEconomyManager().getBalance(buyer);
-        if (balance < auction.getPrice()) {
-            buyer.sendMessage(ChatColor.RED + "Insufficient funds.");
-            return;
-        }
-
+        // Transaction — listing is already off the market at this point.
         plugin.getEconomyManager().withdraw(buyer, auction.getPrice());
-        plugin.getEconomyManager().deposit(plugin.getServer().getOfflinePlayer(auction.getSeller()), auction.getPrice());
+        plugin.getEconomyManager().deposit(Bukkit.getOfflinePlayer(auction.getSeller()), auction.getPrice());
 
+        // Give item
         if (buyer.getInventory().firstEmpty() != -1) {
             buyer.getInventory().addItem(auction.getItem());
         } else {
             addToCollectionBin(buyer.getUniqueId(), auction.getItem());
-            buyer.sendMessage(ChatColor.YELLOW + "Inventory full! Item sent to Collection Bin (/ah bin).");
+            buyer.sendMessage(ChatColor.YELLOW + "Inventory full! Item sent to Collection Bin.");
         }
 
-        activeAuctions.remove(auction);
-        buyer.sendMessage(ChatColor.GREEN + "Purchase successful!");
+        // Persist removal
+        CompletableFuture.runAsync(() -> plugin.getMongoManager().getAuctionCollection().deleteOne(new Document("_id", auction.getId().toString())));
 
-        Player seller = plugin.getServer().getPlayer(auction.getSeller());
+        // Notifications
+        buyer.sendMessage(ChatColor.GREEN + "Purchased item for $" + formatCurrency(auction.getPrice()));
+        Player seller = Bukkit.getPlayer(auction.getSeller());
         if (seller != null) {
-            seller.sendMessage(ChatColor.GREEN + buyer.getName() + " bought your item for $" + formatCurrency(auction.getPrice()));
+            seller.sendMessage(ChatColor.GREEN + buyer.getName() + " bought your auction for $" + formatCurrency(auction.getPrice()));
         }
-
-        saveDataAsync();
     }
 
+    /**
+     * Cancels an auction (or handles expiry).
+     * Renamed from "cancelAuction" to "expireAuction" for compatibility.
+     */
     public void expireAuction(AuctionItem auction) {
-        activeAuctions.remove(auction);
-        addToCollectionBin(auction.getSeller(), auction.getItem());
+        if (activeAuctions.contains(auction)) {
+            activeAuctions.remove(auction);
+            addToCollectionBin(auction.getSeller(), auction.getItem());
 
-        Player seller = plugin.getServer().getPlayer(auction.getSeller());
-        if (seller != null) {
-            seller.sendMessage(ChatColor.YELLOW + "Your listing expired and was moved to the Collection Bin.");
+            CompletableFuture.runAsync(() -> plugin.getMongoManager().getAuctionCollection().deleteOne(new Document("_id", auction.getId().toString())));
+
+            Player seller = Bukkit.getPlayer(auction.getSeller());
+            if (seller != null) {
+                seller.sendMessage(ChatColor.YELLOW + "Your auction for " + auction.getItem().getType() + " has ended/cancelled.");
+            }
         }
     }
-
-    public void cancelAuction(Player p, AuctionItem auction) {
-        if (!auction.getSeller().equals(p.getUniqueId()) && !p.hasPermission("apex.admin")) return;
-
-        activeAuctions.remove(auction);
-        addToCollectionBin(auction.getSeller(), auction.getItem());
-
-        p.sendMessage(ChatColor.GREEN + "Listing cancelled. Item moved to Collection Bin.");
-        saveDataAsync();
-    }
-
-    // --- Collection Bin ---
 
     public void addToCollectionBin(UUID uuid, ItemStack item) {
         collectionBin.computeIfAbsent(uuid, k -> new ArrayList<>()).add(item);
-        saveDataAsync();
+        saveBin(uuid);
     }
 
-    public List<ItemStack> getCollectionItems(UUID uuid) {
+    private void saveBin(UUID uuid) {
+        List<String> itemsBase64 = new ArrayList<>();
+        List<ItemStack> items = collectionBin.get(uuid);
+        if (items != null) {
+            items.forEach(i -> itemsBase64.add(BukkitSerialization.toBase64(new ItemStack[]{i})));
+        }
+
+        Document doc = new Document("_id", uuid.toString()).append("bin", itemsBase64);
+        CompletableFuture.runAsync(() -> {
+            plugin.getMongoManager().getAuctionCollection().replaceOne(
+                    new Document("_id", uuid.toString()),
+                    doc,
+                    new ReplaceOptions().upsert(true)
+            );
+        });
+    }
+
+    public List<ItemStack> getCollectionBin(UUID uuid) {
         return collectionBin.getOrDefault(uuid, new ArrayList<>());
     }
 
+    // Maintained for backward compatibility if other classes use it
+    public List<ItemStack> getCollectionItems(UUID uuid) {
+        return getCollectionBin(uuid);
+    }
+
     public boolean claimItem(Player p, ItemStack guiItem) {
-        if (!collectionBin.containsKey(p.getUniqueId())) return false;
-
         List<ItemStack> bin = collectionBin.get(p.getUniqueId());
-        ItemStack found = null;
+        if (bin == null) return false;
 
-        for (ItemStack storedItem : bin) {
-            if (storedItem.isSimilar(guiItem)) {
-                found = storedItem;
-                break;
-            }
-        }
-
-        if (found == null) {
-            p.sendMessage(ChatColor.RED + "Item no longer exists.");
-            return false;
-        }
+        ItemStack found = bin.stream().filter(i -> i.isSimilar(guiItem)).findFirst().orElse(null);
+        if (found == null) return false;
 
         if (p.getInventory().firstEmpty() == -1) {
-            p.sendMessage(ChatColor.RED + "Inventory full.");
+            p.sendMessage(ChatColor.RED + "Inventory full!");
             return false;
         }
 
         p.getInventory().addItem(found);
         bin.remove(found);
-
-        if (bin.isEmpty()) collectionBin.remove(p.getUniqueId());
-
+        saveBin(p.getUniqueId());
         p.sendMessage(ChatColor.GREEN + "Item claimed!");
-        saveDataAsync();
         return true;
     }
 
     public List<AuctionItem> getActiveAuctions() {
-        return activeAuctions; // Already synchronized list
+        return activeAuctions;
     }
 
-    private int getLimit(Player p) {
-        if (p.hasPermission("apex.ah.limit.25")) return 25;
-        if (p.hasPermission("apex.ah.limit.20")) return 20;
-        if (p.hasPermission("apex.ah.limit.15")) return 15;
-        return 10;
+    /** Clears runtime listings and collection bins (Mongo already wiped server-side). */
+    public void clearAllForSeasonReset() {
+        synchronized (activeAuctions) {
+            activeAuctions.clear();
+        }
+        collectionBin.clear();
     }
 
     private void startExpiryTask() {
         new BukkitRunnable() {
             @Override
             public void run() {
-                boolean changed = false;
-                // Avoid concurrent modification exception by iterating a copy or using iterator
                 Iterator<AuctionItem> it = activeAuctions.iterator();
                 while (it.hasNext()) {
-                    AuctionItem auction = it.next();
-                    if (auction.isExpired()) {
+                    AuctionItem a = it.next();
+                    if (a.isExpired()) {
                         it.remove();
-                        addToCollectionBin(auction.getSeller(), auction.getItem());
-                        changed = true;
+                        addToCollectionBin(a.getSeller(), a.getItem());
+                        CompletableFuture.runAsync(() -> plugin.getMongoManager().getAuctionCollection().deleteOne(new Document("_id", a.getId().toString())));
+
+                        Player seller = Bukkit.getPlayer(a.getSeller());
+                        if (seller != null) {
+                            seller.sendMessage(ChatColor.YELLOW + "Your auction expired and was moved to the Collection Bin.");
+                        }
                     }
                 }
-                if (changed) saveDataAsync();
             }
-        }.runTaskTimer(plugin, 1200L, 1200L);
-    }
-
-    // --- Storage ---
-
-    private void loadData() {
-        file = new File(plugin.getDataFolder(), "auctions.yml");
-        if (!file.exists()) {
-            try { file.createNewFile(); } catch (Exception ignored) {}
-        }
-
-        config = YamlConfiguration.loadConfiguration(file);
-        activeAuctions.clear();
-
-        ConfigurationSection auctionsSec = config.getConfigurationSection("auctions");
-        if (auctionsSec != null) {
-            for (String key : auctionsSec.getKeys(false)) {
-                try {
-                    UUID id = UUID.fromString(key);
-                    UUID seller = UUID.fromString(auctionsSec.getString(key + ".seller"));
-                    String name = auctionsSec.getString(key + ".name");
-                    double price = auctionsSec.getDouble(key + ".price");
-                    long expiry = auctionsSec.getLong(key + ".expiry");
-                    ItemStack item = auctionsSec.getItemStack(key + ".item");
-                    activeAuctions.add(new AuctionItem(id, seller, name, item, price, expiry));
-                } catch (Exception e) {
-                    plugin.getLogger().warning("Skipped invalid auction: " + key);
-                }
-            }
-        }
-
-        collectionBin.clear();
-        ConfigurationSection binSec = config.getConfigurationSection("bin");
-        if (binSec != null) {
-            for (String key : binSec.getKeys(false)) {
-                try {
-                    UUID uuid = UUID.fromString(key);
-                    List<ItemStack> items = (List<ItemStack>) binSec.getList(key);
-                    collectionBin.put(uuid, new ArrayList<>(items));
-                } catch (Exception e) {
-                    plugin.getLogger().warning("Skipped invalid bin: " + key);
-                }
-            }
-        }
-    }
-
-    public void saveDataAsync() {
-        // Run I/O off the main thread to prevent lag spikes
-        new BukkitRunnable() {
-            @Override
-            public void run() {
-                saveDataSync();
-            }
-        }.runTaskAsynchronously(plugin);
-    }
-
-    private synchronized void saveDataSync() {
-        config.set("auctions", null);
-
-        // Synchronized block to safely iterate
-        synchronized (activeAuctions) {
-            for (AuctionItem auction : activeAuctions) {
-                String path = "auctions." + auction.getId().toString();
-                config.set(path + ".seller", auction.getSeller().toString());
-                config.set(path + ".name", auction.getSellerName());
-                config.set(path + ".price", auction.getPrice());
-                config.set(path + ".expiry", auction.getExpiresAt());
-                config.set(path + ".item", auction.getItem());
-            }
-        }
-
-        config.set("bin", null);
-        for (Map.Entry<UUID, List<ItemStack>> entry : collectionBin.entrySet()) {
-            if (!entry.getValue().isEmpty()) {
-                config.set("bin." + entry.getKey().toString(), entry.getValue());
-            }
-        }
-
-        try { config.save(file); } catch (Exception e) { e.printStackTrace(); }
+        }.runTaskTimer(plugin, 1200L, 1200L); // Check every 60 seconds
     }
 }

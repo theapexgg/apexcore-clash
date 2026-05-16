@@ -1,6 +1,7 @@
 package gg.theapex.core.managers;
 
 import gg.theapex.core.ApexCore;
+import gg.theapex.core.envoy.ApexEnvoy;
 import gg.theapex.core.utils.TitleUtils;
 import org.bukkit.Bukkit;
 import org.bukkit.ChatColor;
@@ -26,25 +27,23 @@ public class CombatManager implements Listener {
 
     private final ApexCore plugin;
 
-    // Data Maps
     private final Map<UUID, Long> combatTags = new ConcurrentHashMap<>();
     private final Map<UUID, UUID> lastAttackerMap = new ConcurrentHashMap<>();
     private final Set<String> blockedCommands = new HashSet<>();
-    private final Set<UUID> kickedPlayers = Collections.synchronizedSet(new HashSet<>());
+    // FIX: ConcurrentHashMap.newKeySet() is faster + safer than Collections.synchronizedSet
+    private final Set<UUID> kickedPlayers = ConcurrentHashMap.newKeySet();
 
-    // Action Bar Override (Traps, Procs, etc.)
     private final Map<UUID, Long> actionBarPauseUntil = new ConcurrentHashMap<>();
     private final Map<UUID, String> actionBarOverrideMsg = new ConcurrentHashMap<>();
 
     private BukkitTask tagTickerTask;
-    private static final long TAG_DURATION_MS = 15000L; // 15s Standard
-    private static final long SELF_TAG_DURATION_MS = 15000L; // Self-damage is usually same duration in HCF/KitPvP
+    private static final long TAG_DURATION_MS = 15000L;
+    private static final long SELF_TAG_DURATION_MS = 15000L;
 
     public CombatManager(ApexCore plugin) {
         this.plugin = plugin;
         loadBlockedCommands();
 
-        // Ticker: Updates Action Bar every 0.1s
         this.tagTickerTask = new BukkitRunnable() {
             @Override
             public void run() {
@@ -63,40 +62,33 @@ public class CombatManager implements Listener {
         kickedPlayers.clear();
     }
 
-    /**
-     * Call this to show "TRAPPED" or "PLASMA" instead of timer.
-     */
     public void pushActionBarPriority(Player p, String msg, int durationTicks) {
         actionBarOverrideMsg.put(p.getUniqueId(), msg);
         actionBarPauseUntil.put(p.getUniqueId(), System.currentTimeMillis() + (durationTicks * 50L));
         TitleUtils.sendActionBar(p, msg);
     }
 
-    // --- CORE LOGIC ---
-
     public void tag(Player victim, Player attacker) {
         if (victim.isDead() || attacker.isDead()) return;
+
+        if (plugin.getEventManager().isPlayerInEvent(victim) || plugin.getEventManager().isPlayerInEvent(attacker)) {
+            return;
+        }
 
         long now = System.currentTimeMillis();
         boolean isSelf = victim.equals(attacker);
 
-        // 1. Calculate New Expiry
         long duration = isSelf ? SELF_TAG_DURATION_MS : TAG_DURATION_MS;
         long newExpiry = now + duration;
 
-        // 2. EXPLOIT FIX: Bow Boost Logic
-        // Only update if the new tag is LONGER than their current tag.
-        // This prevents bow boosting from reducing a 14s timer to 10s.
         if (isTagged(victim)) {
             long currentExpiry = combatTags.get(victim.getUniqueId());
             if (newExpiry <= currentExpiry) {
-                // Do not update tag, but do update "Last Attacker"
                 if (!isSelf) lastAttackerMap.put(victim.getUniqueId(), attacker.getUniqueId());
                 return;
             }
         }
 
-        // 3. Apply Tag
         if (!isTagged(victim)) {
             victim.sendMessage(ChatColor.translateAlternateColorCodes('&', "&c&lCOMBAT &8» &7You are now in combat! Do not log out"));
         }
@@ -106,13 +98,10 @@ public class CombatManager implements Listener {
             if (!isTagged(attacker)) {
                 attacker.sendMessage(ChatColor.translateAlternateColorCodes('&', "&c&lCOMBAT &8» &7You are now in combat! Do not log out"));
             }
-            // Attacker gets tagged too
             combatTags.put(attacker.getUniqueId(), newExpiry);
             lastAttackerMap.put(victim.getUniqueId(), attacker.getUniqueId());
         }
     }
-
-    // --- EVENT HANDLERS ---
 
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
     public void onDamage(EntityDamageByEntityEvent e) {
@@ -120,8 +109,7 @@ public class CombatManager implements Listener {
         Player victim = (Player) e.getEntity();
         Player attacker = null;
 
-        // EXPLOIT FIX: Pearl Damage
-        if (e.getDamager() instanceof EnderPearl) return; // Pearls do not tag
+        if (e.getDamager() instanceof EnderPearl) return;
 
         if (e.getDamager() instanceof Player) {
             attacker = (Player) e.getDamager();
@@ -140,25 +128,32 @@ public class CombatManager implements Listener {
     @EventHandler
     public void onDeath(PlayerDeathEvent e) {
         clearTag(e.getEntity());
-        // If they died in combat, maybe drop a head or giving killer credits?
-        // Logic handled in a separate DeathListener usually.
     }
 
     @EventHandler(priority = EventPriority.LOWEST)
     public void onCommand(PlayerCommandPreprocessEvent e) {
         if (!isTagged(e.getPlayer())) return;
 
-        // Check for "allow-list" logic if you prefer, but block-list is standard
-        String message = e.getMessage().toLowerCase();
-        String command = message.split(" ")[0];
+        String message = e.getMessage().toLowerCase(Locale.ROOT);
+        String command = message.trim().split("\\s+")[0];
 
         if (blockedCommands.contains(command)) {
+            if (isClanFriendlyFireCombatExempt(message)) return;
             e.setCancelled(true);
             e.getPlayer().sendMessage(ChatColor.RED + "You cannot use this command while in combat!");
         }
     }
 
-    // SAFETY: Prevent Kicks from Killing
+    /** Allow toggling friendly fire mid-fight so clanmates can finish a duel without relogging. */
+    private static boolean isClanFriendlyFireCombatExempt(String messageLower) {
+        String[] parts = messageLower.trim().split("\\s+");
+        if (parts.length < 2) return false;
+        String root = parts[0];
+        if (!root.equals("/clan") && !root.equals("/c")) return false;
+        String sub = parts[1];
+        return sub.equals("ff") || sub.equals("friendlyfire");
+    }
+
     @EventHandler(priority = EventPriority.LOWEST)
     public void onKick(PlayerKickEvent e) {
         kickedPlayers.add(e.getPlayer().getUniqueId());
@@ -169,7 +164,6 @@ public class CombatManager implements Listener {
         Player p = e.getPlayer();
         UUID uuid = p.getUniqueId();
 
-        // If they were kicked, do NOT kill them.
         if (kickedPlayers.contains(uuid)) {
             kickedPlayers.remove(uuid);
             clearTag(p);
@@ -177,18 +171,12 @@ public class CombatManager implements Listener {
         }
 
         if (isTagged(p)) {
-            // Log Combat Logger
-            Player killer = Bukkit.getPlayer(lastAttackerMap.get(uuid));
-            String killerName = (killer != null) ? killer.getName() : "Environment";
             Bukkit.broadcastMessage(ChatColor.RED + p.getName() + " logged out in combat");
-
-            p.setHealth(0.0); // Kill them
+            p.setHealth(0.0);
         }
 
         clearTag(p);
     }
-
-    // --- TICKER & UTILS ---
 
     private void updateCombatTags() {
         long now = System.currentTimeMillis();
@@ -206,10 +194,8 @@ public class CombatManager implements Listener {
                 continue;
             }
 
-            // 1. Check Overrides
             if (actionBarPauseUntil.containsKey(uuid)) {
                 if (actionBarPauseUntil.get(uuid) > now) {
-                    // Send override
                     String override = actionBarOverrideMsg.get(uuid);
                     if (override != null) TitleUtils.sendActionBar(p, override);
                     continue;
@@ -219,21 +205,31 @@ public class CombatManager implements Listener {
                 }
             }
 
-            // 2. Timer Logic
             if (now > expiry) {
-                // Expired
                 it.remove();
                 lastAttackerMap.remove(uuid);
                 p.sendMessage(ChatColor.translateAlternateColorCodes('&', "&a&lCOMBAT &8» &aYou are no longer in combat"));
                 p.playSound(p.getLocation(), Sound.LEVEL_UP, 1f, 2f);
                 TitleUtils.sendActionBar(p, "");
+                // Deliver any vote rewards that were deferred while in combat
+                if (plugin.getVoteManager() != null) {
+                    plugin.getVoteManager().deliverDeferredVoteRewards(p);
+                }
             } else {
-                // Tick
                 long remainingMillis = expiry - now;
                 double seconds = remainingMillis / 1000.0;
                 String color = (seconds > 10.0) ? "&c" : (seconds > 5.0) ? "&6" : "&e";
-                TitleUtils.sendActionBar(p, ChatColor.translateAlternateColorCodes('&',
-                        "&c&lCOMBAT &8» " + color + String.format("%.1f", seconds) + "s"));
+                StringBuilder line = new StringBuilder();
+                line.append("&c&lCOMBAT &8» ").append(color).append(String.format("%.1f", seconds)).append("s");
+                // Envoy broadcasts every 20t; combat every 2t — merge so one bar updates (no flicker).
+                ApexEnvoy envoy = plugin.getEnvoyManager();
+                if (envoy != null && envoy.isEnvoyActive()) {
+                    String envoyBit = envoy.getEnvoyMergeSuffixRaw();
+                    if (envoyBit != null) {
+                        line.append(" &8┃ ").append(envoyBit);
+                    }
+                }
+                TitleUtils.sendActionBar(p, ChatColor.translateAlternateColorCodes('&', line.toString()));
             }
         }
     }
@@ -274,10 +270,15 @@ public class CombatManager implements Listener {
         blockedCommands.add("/fix");
         blockedCommands.add("/repair");
         blockedCommands.add("/outpost");
-        blockedCommands.add("/trash");
         blockedCommands.add("/ah");
         blockedCommands.add("/auction");
         blockedCommands.add("/shop");
         blockedCommands.add("/trade");
+        blockedCommands.add("/baltop");
+        blockedCommands.add("/balancetop");
+        blockedCommands.add("/gift");
+        blockedCommands.add("/gifts");
+        blockedCommands.add("/pay");
+        blockedCommands.add("/givemoney");
     }
 }

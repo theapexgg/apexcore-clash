@@ -1,7 +1,7 @@
 package gg.theapex.core;
 
 import gg.theapex.core.classes.*;
-import gg.theapex.core.commands.*;
+import gg.theapex.core.duels.*;
 import gg.theapex.core.envoy.*;
 import gg.theapex.core.events.*;
 import gg.theapex.core.gui.*;
@@ -10,14 +10,20 @@ import gg.theapex.core.listeners.*;
 import gg.theapex.core.lottery.*;
 import gg.theapex.core.managers.*;
 import gg.theapex.core.menus.*;
+import gg.theapex.core.npc.*;
+import gg.theapex.core.pets.*;
 import gg.theapex.core.tasks.*;
 import gg.theapex.core.tournament.*;
+import gg.theapex.core.utils.ChatUtil;
+import gg.theapex.core.commands.*;
+import gg.theapex.core.discordlink.DiscordLinkHttpServer;
+import gg.theapex.core.discordlink.DiscordLinkManager;
 import net.milkbowl.vault.economy.Economy;
 import org.bukkit.Bukkit;
-import org.bukkit.ChatColor;
 import org.bukkit.Location;
 import org.bukkit.World;
-import org.bukkit.command.PluginCommand;
+import org.bukkit.command.CommandExecutor;
+import org.bukkit.command.TabCompleter;
 import org.bukkit.configuration.file.FileConfiguration;
 import org.bukkit.configuration.file.YamlConfiguration;
 import org.bukkit.entity.Player;
@@ -25,618 +31,749 @@ import org.bukkit.event.Listener;
 import org.bukkit.plugin.RegisteredServiceProvider;
 import org.bukkit.plugin.java.JavaPlugin;
 import org.bukkit.scheduler.BukkitRunnable;
-import org.bukkit.scheduler.BukkitTask;
+
 import java.io.File;
-import java.time.LocalTime;
-import java.time.format.DateTimeFormatter;
-import java.util.*;
+import java.io.IOException;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.logging.Filter;
+import java.util.logging.LogRecord;
 
 public class ApexCore extends JavaPlugin {
 
     private static ApexCore instance;
 
-    // Cache for instant last-location spawn
-    // OPTIMIZATION: Use Generics for type safety
+    /**
+     * When true, core managers skip Mongo writes so a season wipe is not undone by
+     * quit handlers, auto-save, or stats flush tasks.
+     */
+    private volatile boolean mongoWritesSuspended;
+
     private final ConcurrentHashMap<UUID, Location> cachedLastLocs = new ConcurrentHashMap<>();
 
-    // Vault economy provider
+    private final Map<UUID, String> resolveInputMap = new ConcurrentHashMap<>();
+
+    private File warpsFile;
+    private FileConfiguration warpsConfig;
     private Economy vaultEconomy;
 
-    // --- Core Managers ---
+    private MongoManager mongoManager;
     private PlayerDataManager playerDataManager;
-    private SpawnManager spawnManager;
     private EconomyManager economyManager;
+    private StatsManager statsManager;
+    private LeaderboardManager leaderboardManager;
+    private gg.theapex.core.hooks.ApexExpansion apexExpansion;
+    private FilterManager filterManager;
+    private PunishmentManager punishmentManager;
+    private CommandLogManager commandLogManager;
+    private GiftManager giftManager;
+    private NPCManager npcManager;
+    private ClanTopNPCManager clanTopNPCManager;
+
+    private SpawnManager spawnManager;
     private KitManager kitManager;
     private VaultManager vaultManager;
     private WarpManager warpManager;
-
-    // --- Gameplay Managers ---
     private ClanManager clanManager;
     private CombatManager combatManager;
+    private CooldownManager cooldownManager;
+    private DuelManager duelManager;
+    private DuelKitSelectorGUI duelKitSelectorGUI;
+    private OutpostManager outpostManager;
+    private KothManager kothManager;
+    private TournamentManager tournamentManager;
+    private gg.theapex.core.managers.ClanWarManager clanWarManager;
+    private EventManager eventManager;
+    private QueueManager queueManager;
+    private TargetEventManager targetEventManager;
+    private ApexEnvoy envoyManager;
+    private BardManager bardManager;
+    private VaultHubGUI vaultHubGUI;
     private ShopManager shopManager;
     private AuctionManager auctionManager;
     private TradeManager tradeManager;
     private FishingManager fishingManager;
+    private FishingCaptchaListener fishingCaptchaListener;
     private CoinflipManager coinflipManager;
+    private ItemCoinflipManager itemCoinflipManager;
     private RPSManager rpsManager;
-    private NameMCManager nameMCManager;
-    private InventoryManager inventoryManager;
-    private AdminInventoryListener adminInventoryListener;
-    private ParkourManager parkourManager;
+    private LotteryManager lotteryManager;
+    private BountyManager bountyManager;
+    private ItemManager itemManager;
     private CrateManager crateManager;
     private EnchantManager enchantManager;
-    private OutpostManager outpostManager;
-    private CombatWebManager combatWebManager;
-    private CooldownManager cooldownManager;
-    private ApexPassManager apexPassManager;
-    private HeadMerchantManager headMerchantManager;
-    private ItemManager itemManager;
-    private VoteManager voteManager;
+    private CombatEnchantListener combatEnchantListener;
+    private EnchantListCommand enchantListCommand;
     private RepairManager repairManager;
-    private SupplySignalManager supplySignalManager;
-    private BountyManager bountyManager;
     private ShowcaseManager showcaseManager;
-    private BardManager bardManager;
-    private BalanceTopManager balanceTopManager;
-    private DTBManager dtbManager;
-    private GrindingMobManager grindingMobManager;
-    private ChatFilterManager chatFilterManager;
-    private ChatTagManager chatTagManager;
-    private DuelManager duelManager;
-    private FilterManager filterManager;
-    private ApexEnvoy envoyManager;
-    private TournamentManager tournamentManager; // Tournament System
-
-    // --- Events & Visuals ---
-    private TargetEventManager targetEventManager;
-    private EventManager eventManager;
-    private KothManager kothManager;
-    private LeaderboardManager leaderboardManager;
-    private ChatGameManager chatGameManager;
+    private CombatWebManager combatWebManager;
+    private SupplySignalManager supplySignalManager;
+    private SetBonusManager setBonusManager;
+    private PetRepairGUI petRepairGUI;
     private QuestManager questManager;
-    private LotteryManager lotteryManager;
+    private CompetitiveQuestManager competitiveQuestManager;
+    private QuestGUI questGUI;
     private RetentionManager retentionManager;
-    private StarMerchantManager starMerchantManager;
+    private ApexPassManager apexPassManager;
+    private ApexPassMenu apexPassMenu;
+    private BalanceTopManager balanceTopManager;
+    private VoteManager voteManager;
+    private AFKPoolManager afkPoolManager;
 
-    // --- GUIs ---
+    private NameMCManager nameMCManager;
+    private InventoryManager inventoryManager;
+    private ParkourManager parkourManager;
+    private GrindingMobManager grindingMobManager;
+    private MobCoinManager mobCoinManager;
+    private gg.theapex.core.managers.BossManager bossManager;
+    private gg.theapex.core.managers.HardpointManager hardpointManager;
+    private ChatFilterManager chatFilterManager;
+    private PetManager petManager;
+    private ChatTagManager chatTagManager;
+    private ChatGameManager chatGameManager;
+    private JailManager jailManager;
+    private RollbackManager rollbackManager;
+    private StaffChatManager staffChatManager;
+
     private WarpGUI warpGUI;
+    private KothGUI kothGUI;
+    private KothSetupGUI kothSetupGUI;
+    private PetUpgradeGUI petUpgradeGUI;
+    private SetUpgradeGUI setUpgradeGUI;
+    private SwordUpgradeGUI swordUpgradeGUI;
+    private UpgradeGUI upgradeGUI;
     private LeaderboardGUI leaderboardGUI;
     private RetentionGUI retentionGUI;
-
-    // --- Listeners (Stored if access needed) ---
+    private RollbackGUI rollbackGUI;
+    private JailGUI jailGUI;
+    private GiftGUI giftGUI;
+    private CommandLogGUI commandLogGUI;
+    private gg.theapex.core.gui.StarMerchantGUI starMerchantGUI;
+    private OutpostGUI outpostGUI;
+    private ClanTopCache clanTopCache;
+    private RegionPortalTask regionPortalTask;
+    private AdminItemGUI adminItemGUI;
     private SpawnListener spawnListener;
+    private AdminInventoryListener adminInventoryListener;
+    private StaffManager staffManager;
+    private StaffListener staffListener;
+    private ReportManager reportManager;
+    private ReportGUI reportGUI;
+    private RankChatColorGUI rankChatColorGUI;
+    private gg.theapex.core.gui.FilterGUI filterGUI;
+    private VoteGUI voteGUI;
+    private EnderChestCommand enderChestCommand;
+    private KingOfTheLadderManager kingOfTheLadderManager;
+    private MessageManager messageManager;
+    private BackManager backManager;
 
-    // --- State ---
-    public Location gorlockSpawn;
-    private BukkitTask nightVisionTask;
-    private File warpsFile;
-    private FileConfiguration warpsConfig;
+    private DiscordLinkManager discordLinkManager;
+    private DiscordLinkHttpServer discordLinkHttpServer;
 
     @Override
     public void onEnable() {
+        long startTime = System.currentTimeMillis();
         instance = this;
-        printStartupBanner();
 
-        // 1. Dependency Checks
-        if (!setupDependencies()) return;
-
-        // 2. PlaceholderAPI Hook
-        if (Bukkit.getPluginManager().getPlugin("PlaceholderAPI") != null) {
-            new gg.theapex.core.papi.ApexExpansion(this).register();
-        }
-
-        // 3. Initialize Managers
-        initializeManagers();
-
-        // 4. Configs & Data Loading
+        setupConsoleFilter();
         saveDefaultConfig();
         loadWarpsConfig();
-        loadLastLocsConfig();
-        loadGorlockConfig();
 
-        // 5. Schedules & Tasks
-        scheduleGorlockEvents();
-        startRecurringTasks();
-        startAsyncDataSaveTask();
-
-        // 6. Registration
+        setupDatabases();
+        setupManagers();
+        setupGUIs();
         registerListeners();
         registerCommands();
+        startDiscordLinkApi();
+        startTasks();
+        setupHooks();
+        handleReloadFix();
 
-        log("&aApexCore v" + getDescription().getVersion() + " initialized! Tournament System Ready!");
-        log("&aEconomy: &f" + getEconomy().getName());
-
-        // AUTO-START GRINDING MOBS (using your provided coords)
-        if (grindingMobManager != null) {
-            // 1. Ensure this matches your actual world name (check /worlds or server.properties)
-            // Common names: "world", "Arena", "KitPvP"
-            World world = Bukkit.getWorld("world_the_end");
-
-            if (world != null) {
-                // Updated "silvermite_spawn" coordinates
-                Location min = new Location(world, -1031.0, 50.0, -1031.0);
-                Location max = new Location(world, -967.0, 51.0, -969.0);
-                grindingMobManager.startGrinding(min, max);
-                log("&aGrinding Mobs: &fStarted in .");
-            } else {
-                log("&cGrinding Mobs: &4World not found! Check world name in ApexCore onEnable.");
-            }
-        }
+        long timeTaken = System.currentTimeMillis() - startTime;
+        getLogger().info(ChatUtil.color("&aApexCore successfully initialized in &f" + timeTaken + "ms&a!"));
     }
 
     @Override
     public void onDisable() {
-        log("&c[Shutdown] Initiating ApexCore graceful shutdown...");
+        if (eventManager != null) eventManager.endEvent("Plugin Disabled");
+        if (clanManager != null && !mongoWritesSuspended) clanManager.saveAll();
+        if (playerDataManager != null && !mongoWritesSuspended) playerDataManager.saveAll();
+        if (competitiveQuestManager != null) competitiveQuestManager.shutdown();
+        if (statsManager != null) statsManager.shutdown();
+        // Stop async tasks that schedule follow-up work or touch Mongo before the client is closed.
+        if (balanceTopManager != null) balanceTopManager.shutdown();
+        if (leaderboardManager != null) leaderboardManager.shutdown();
+        if (mongoManager != null) mongoManager.shutdown();
 
-        if (clanManager != null) {
-            log("&e[Shutdown] Saving Clan Data...");
-            clanManager.saveAll();
+        if (jailManager != null) jailManager.saveData();
+        if (punishmentManager != null) punishmentManager.saveData();
+        if (npcManager != null) {
+            for(Player p : Bukkit.getOnlinePlayers()) npcManager.uninject(p);
         }
 
-        // 1. Cancel Tasks First
-        Bukkit.getScheduler().cancelTasks(this);
+        if (outpostManager != null) outpostManager.shutdown();
+        if (bossManager != null) bossManager.shutdown();
+        if (hardpointManager != null) hardpointManager.shutdown();
+        instance = null;
 
-        // ✅ ADD THIS BLOCK: Proper Mob Cleanup
-        if (grindingMobManager != null) {
-            grindingMobManager.stopGrinding();
+        if (fishingManager != null) fishingManager.shutdown();
+        if (petManager != null) petManager.cleanupAllCages();
+        if (itemCoinflipManager != null) itemCoinflipManager.shutdown();
+        gg.theapex.core.crates.cosmetics.Crate3DViewCosmetic.cleanupAll();
+
+        if (discordLinkHttpServer != null) {
+            discordLinkHttpServer.stop();
+            discordLinkHttpServer = null;
         }
-
-        // 2. Shutdown Active Mechanics
-        if (tradeManager != null) tradeManager.cancelAll();
-        if (chatGameManager != null) chatGameManager.shutdown();
-        if (kothManager != null) kothManager.shutdown();
-        if (dtbManager != null && dtbManager.isActive()) dtbManager.forceStop();
-        if (combatManager != null) combatManager.shutdown();
-        if (nightVisionTask != null) nightVisionTask.cancel();
-
-        // Coinflips
-        if (coinflipManager != null) {
-            coinflipManager.disable();
+        if (discordLinkManager != null) {
+            discordLinkManager.shutdown();
         }
-
-        if (fishingManager != null) {
-            for (Player p : Bukkit.getOnlinePlayers()) {
-                fishingManager.resetStreak(p);
-            }
-            fishingManager.captchaImmune.clear();
-            fishingManager.fishStreak.clear();
-            fishingManager.activeCaptchas.clear();
-        }
-
-        // 5. Cache Persist
-        saveLastLocsConfig();
-
-        // 3. Save Player Data (Synchronous for safety on shutdown)
-        saveAllPlayerData();
-
-        // 4. Save World/System Data
-        if (outpostManager != null) outpostManager.saveOutposts();
-        if (combatWebManager != null) combatWebManager.cleanup();
-        if (warpManager != null) saveWarpsConfig();
-
-        log("&cApexCore v" + getDescription().getVersion() + " disabled cleanly.");
+        if (afkPoolManager != null) afkPoolManager.shutdown();
     }
 
-    // =========================================================================
-    // INITIALIZATION
-    // =========================================================================
-
-    private boolean setupDependencies() {
-        if (getServer().getPluginManager().getPlugin("Vault") == null) {
-            log("&c[Critical] Vault not found! Disabling...");
-            getServer().getPluginManager().disablePlugin(this);
-            return false;
-        }
+    private void setupDatabases() {
+        this.mongoManager = new MongoManager(this);
+        this.playerDataManager = new PlayerDataManager(this);
+        this.statsManager = new StatsManager(this);
+        this.economyManager = new EconomyManager(this);
 
         if (!setupVaultEconomy()) {
-            log("&c[Critical] Vault found but no Economy provider! Disabling...");
-            getServer().getPluginManager().disablePlugin(this);
-            return false;
+            getLogger().warning("Vault not found! Economy features may fail.");
         }
-        return true;
     }
 
-    private void initializeManagers() {
-        // Core
-        this.playerDataManager = new PlayerDataManager(this);
-        this.spawnListener = new SpawnListener(this);
+    private void setupManagers() {
         this.spawnManager = new SpawnManager(this);
-        this.economyManager = new EconomyManager(this);
         this.kitManager = new KitManager(this);
         this.vaultManager = new VaultManager(this);
         this.warpManager = new WarpManager(this);
-
-        // Gameplay
         this.tradeManager = new TradeManager(this);
         this.clanManager = new ClanManager(this);
         this.bardManager = new BardManager(this);
-        this.coinflipManager = new CoinflipManager(this);
-        this.rpsManager = new RPSManager(this);
-        this.questManager = new QuestManager(this);
-        this.bountyManager = new BountyManager(this);
-        this.nameMCManager = new NameMCManager(this);
-        this.filterManager = new FilterManager(this);
-        this.inventoryManager = new InventoryManager();
-        this.chatTagManager = new ChatTagManager(this);
-        this.duelManager = new DuelManager(this);
-        this.chatFilterManager = new ChatFilterManager(this);
-        this.chatGameManager = new ChatGameManager(this);
+        this.cooldownManager = new CooldownManager(this);
         this.combatManager = new CombatManager(this);
+        this.duelManager = new DuelManager(this);
+        this.duelKitSelectorGUI = new DuelKitSelectorGUI(this);
+        this.itemManager = new ItemManager(this);
+        getServer().getPluginManager().registerEvents(itemManager, this);
+        this.crateManager = new CrateManager(this);
+
+        this.outpostManager = new OutpostManager(this);
+        this.outpostGUI = new OutpostGUI(this);
+        this.parkourManager = new ParkourManager(this);
+        this.combatWebManager = new CombatWebManager(this);
+        this.fishingManager = new FishingManager(this);
+        this.enchantManager = new EnchantManager(this);
+        this.repairManager = new RepairManager(this);
+
         this.shopManager = new ShopManager(this);
         this.auctionManager = new AuctionManager(this);
-        this.parkourManager = new ParkourManager(this);
-        this.enchantManager = new EnchantManager(this);
-        this.crateManager = new CrateManager(this);
-        this.supplySignalManager = new SupplySignalManager(this);
-        this.outpostManager = new OutpostManager(this);
-        this.cooldownManager = new CooldownManager(this);
-        this.fishingManager = new FishingManager(this);
-        this.combatWebManager = new CombatWebManager(this);
+        this.coinflipManager = new CoinflipManager(this);
+        this.itemCoinflipManager = new ItemCoinflipManager(this);
+        this.clanTopCache = new ClanTopCache(this);
+        this.rpsManager = new RPSManager(this);
+        this.bountyManager = new BountyManager(this);
+        if (getConfig().getBoolean("lottery.enabled", true)) {
+            this.lotteryManager = new LotteryManager(this);
+        }
+
+        this.questManager = new QuestManager(this);
+        this.competitiveQuestManager = new CompetitiveQuestManager(this);
         this.apexPassManager = new ApexPassManager(this);
-        this.itemManager = new ItemManager(this);
-        this.headMerchantManager = new HeadMerchantManager(this);
-        this.voteManager = new VoteManager(this);
-        this.envoyManager = new ApexEnvoy(this);
-        this.repairManager = new RepairManager(this);
+        this.apexPassMenu = new ApexPassMenu(this);
         this.showcaseManager = new ShowcaseManager(this);
         this.balanceTopManager = new BalanceTopManager(this);
-        this.dtbManager = new DTBManager(this);
-        this.grindingMobManager = new GrindingMobManager(this);
-        this.tournamentManager = new TournamentManager(this); // Added TournamentManager
-        this.starMerchantManager = new StarMerchantManager(this);
-
-        // Events
-        this.targetEventManager = new TargetEventManager(this);
-        this.eventManager = new EventManager(this, targetEventManager);
-        this.kothManager = new KothManager(this);
-        this.lotteryManager = getConfig().getBoolean("lottery.enabled", true) ? new LotteryManager(this) : null;
-
-        // Visuals/GUIs
         this.leaderboardManager = new LeaderboardManager(this);
         this.retentionManager = new RetentionManager(this);
+        this.voteManager = new VoteManager(this);
+        this.afkPoolManager = new AFKPoolManager(this);
+        getServer().getPluginManager().registerEvents(afkPoolManager, this);
+        this.nameMCManager = new NameMCManager(this);
+        this.setBonusManager = new SetBonusManager(this);
+        getServer().getPluginManager().registerEvents(setBonusManager, this);
+        this.petManager = new PetManager(this);
+        if (this.crateManager != null) this.crateManager.refreshPetPreviews();
+        this.petRepairGUI = new PetRepairGUI(this);
+        this.eventManager = new EventManager(this);
+        this.queueManager = new QueueManager(this);
+        this.tournamentManager = new TournamentManager(this);
+        this.clanWarManager = new gg.theapex.core.managers.ClanWarManager(this);
+        this.kothManager = new KothManager(this);
+        this.targetEventManager = new TargetEventManager(this);
+        this.envoyManager = new ApexEnvoy(this);
+        this.supplySignalManager = new SupplySignalManager(this);
+        this.grindingMobManager = new GrindingMobManager(this);
+        this.mobCoinManager = new MobCoinManager(this);
+        this.bossManager = new gg.theapex.core.managers.BossManager(this);
+        this.hardpointManager = new gg.theapex.core.managers.HardpointManager(this);
+        this.chatGameManager = new ChatGameManager(this);
+
+        this.chatFilterManager = new ChatFilterManager(this);
+        this.chatTagManager = new ChatTagManager(this);
+        this.filterManager = new FilterManager(this);
+        this.punishmentManager = new PunishmentManager(this);
+        this.jailManager = new JailManager(this);
+        this.rollbackManager = new RollbackManager(this);
+        this.staffChatManager = new StaffChatManager(this);
+        this.commandLogManager = new CommandLogManager(this);
+        this.messageManager = new MessageManager(this);
+        this.backManager = new BackManager();
+        this.giftManager = new GiftManager(this);
+        this.npcManager = new NPCManager(this);
+        this.clanTopNPCManager = new ClanTopNPCManager(this);
+
+        this.inventoryManager = new InventoryManager();
+        this.spawnListener = new SpawnListener(this);
+        this.adminInventoryListener = new AdminInventoryListener(this);
+
+        this.staffManager = new StaffManager(this);
+        this.reportManager = new ReportManager(this);
+        this.kingOfTheLadderManager = new KingOfTheLadderManager(this);
+        this.enderChestCommand = new EnderChestCommand(this);
+
+        this.discordLinkManager = new DiscordLinkManager(this);
+    }
+
+    private void setupGUIs() {
         this.leaderboardGUI = new LeaderboardGUI(this);
-        this.retentionGUI = new RetentionGUI(this);
-        this.warpGUI = new WarpGUI(this);
+        this.retentionGUI   = new RetentionGUI(this);
+        this.warpGUI        = new WarpGUI(this);
+        this.rollbackGUI    = new RollbackGUI(this);
+        this.jailGUI        = new JailGUI(this);
+        this.giftGUI        = new GiftGUI(this);
+        this.commandLogGUI  = new CommandLogGUI();
+        this.starMerchantGUI = new gg.theapex.core.gui.StarMerchantGUI(this);
+        this.petUpgradeGUI  = new PetUpgradeGUI(this);
+        this.setUpgradeGUI  = new SetUpgradeGUI(this);
+        this.swordUpgradeGUI = new SwordUpgradeGUI(this);
+        this.upgradeGUI     = new UpgradeGUI(this, setUpgradeGUI, swordUpgradeGUI);
+        this.adminItemGUI   = new AdminItemGUI(this);
+        getServer().getPluginManager().registerEvents(this.adminItemGUI, this);
+        this.vaultHubGUI    = new VaultHubGUI(this);
+        this.kothGUI        = new KothGUI(this);
+        this.kothSetupGUI   = new KothSetupGUI(this);
+        this.reportGUI      = new ReportGUI(this);
+        this.rankChatColorGUI = new RankChatColorGUI(this);
+        this.filterGUI = new gg.theapex.core.gui.FilterGUI(this);
+        getServer().getPluginManager().registerEvents(this.filterGUI, this);
+        this.voteGUI = new VoteGUI(this);
+        getServer().getPluginManager().registerEvents(this.voteGUI, this);
 
-        // Register Events internally
-        eventManager.registerEvent(fishingManager.getFishingContest());
-        eventManager.registerEvent(new KothEvent(this, getConfig().getInt("events.koth.duration", 5) * 60));
-        eventManager.registerEvent(new DTBEvent(this));
+        // ── ClanAdminGUI ──────────────────────────────────────────────────
+        ClanAdminGUI clanAdminGUI = new ClanAdminGUI(this);
+        getServer().getPluginManager().registerEvents(clanAdminGUI, this);
     }
 
-    private void startRecurringTasks() {
-        // Run Fishing Contest every 2 hours
-        new BukkitRunnable() {
-            @Override
-            public void run() {
-                if (!getFishingContest().isActive()) {
-                    getFishingContest().start();
-                }
+    private void startDiscordLinkApi() {
+        if (!getConfig().getBoolean("discord-link-api.enabled", false)) {
+            getLogger().info("[DiscordLink] HTTP API disabled — set discord-link-api.enabled: true to accept Discord bot verification.");
+            return;
+        }
+        String secret = getConfig().getString("discord-link-api.api-secret", "");
+        if (secret == null || secret.isEmpty() || "change-me".equalsIgnoreCase(secret.trim())) {
+            getLogger().severe("[DiscordLink] HTTP API not started: set discord-link-api.api-secret (must match VERIFY_API_SECRET on the Discord bot).");
+            return;
+        }
+        String host = getConfig().getString("discord-link-api.bind-host", "127.0.0.1");
+        int port = getConfig().getInt("discord-link-api.bind-port", 9847);
+        try {
+            discordLinkHttpServer = new DiscordLinkHttpServer(this, discordLinkManager, secret);
+            discordLinkHttpServer.start(host, port);
+        } catch (IOException e) {
+            getLogger().severe("[DiscordLink] Failed to bind HTTP API on " + host + ":" + port + " — " + e.getMessage());
+            discordLinkHttpServer = null;
+        }
+        // Purge expired pending codes every minute (async — only touches ConcurrentHashMaps)
+        Bukkit.getScheduler().runTaskTimerAsynchronously(this, () -> {
+            if (discordLinkManager != null) {
+                discordLinkManager.purgeExpired();
             }
-        }.runTaskTimer(this, 72000L, 144000L);
-
-        new AutoBroadcastManager(this);
-        new BoardTask(this).runTaskTimer(this, 0L, 40L);
-        new EnchantTask(this).runTaskTimer(this, 20L, 60L);
-
-        // ✅ NEW: Check portals every 10 ticks (0.5 seconds)
-        new RegionPortalTask(this).runTaskTimer(this, 20L, 10L);
+        }, 1200L, 1200L);
     }
 
+    private void startTasks() {
+        startAsyncDataSaveTask();
+        new BoardTask(this).runTaskTimer(this, 20L, 20L);
 
-    private void startAsyncDataSaveTask() {
-        // Run every hour (20 * 60 * 60 ticks)
-        long interval = 20L * 60 * 60;
+        // Portal system — event-driven (PlayerMoveEvent) for sub-tick latency
+        // with a lightweight tick fallback sized by the config's poll interval.
+        this.regionPortalTask = new RegionPortalTask(this);
+        getServer().getPluginManager().registerEvents(regionPortalTask, this);
+        long portalPoll = regionPortalTask.getPollIntervalTicks();
+        regionPortalTask.runTaskTimer(this, portalPoll, portalPoll);
 
-        new BukkitRunnable() {
-            @Override
-            public void run() {
-                // 1. SYNC: Collect data references
-                List<Player> online = new ArrayList<>(Bukkit.getOnlinePlayers());
+        clanTopCache.runTaskTimerAsynchronously(this, 0L, 600L);
 
-                // 2. SYNC: Snapshot inventory contents to memory
-                for (Player p : online) {
-                    playerDataManager.saveInventoryToData(p);
-                }
+        new EnchantTask(this, combatEnchantListener).runTaskTimer(this, 0L, 4L);
 
-                // 3. ASYNC: Write to disk (IO Heavy)
-                new BukkitRunnable() {
-                    @Override
-                    public void run() {
-                        for (Player p : online) {
-                            playerDataManager.createBackup(p);
-                        }
-                        playerDataManager.cleanOldBackups();
+        // Auto-bootstrap Silvermite grinder from WG region so spawning works
+        // without requiring an external manual start call after reboot.
+        Bukkit.getScheduler().runTaskLater(this, () -> {
+            if (grindingMobManager != null && !grindingMobManager.isActive()) {
+                grindingMobManager.autoStartFromRegion("silvermite_spawn");
+            }
+        }, 40L);
+    }
+
+    private void setupHooks() {
+        if (Bukkit.getPluginManager().getPlugin("PlaceholderAPI") != null) {
+            this.apexExpansion = new gg.theapex.core.hooks.ApexExpansion(this);
+            if (!this.apexExpansion.register()) {
+                this.apexExpansion = null;
+                getLogger().warning("ApexExpansion failed to register!");
+            } else {
+                getLogger().info("ApexExpansion registered successfully.");
+            }
+        }
+    }
+
+    /** Clears cached %apex_top_*% lists so holos/TAB match the latest leaderboard snapshot. */
+    public void invalidateApexLeaderboardPlaceholders() {
+        if (apexExpansion != null) {
+            apexExpansion.invalidateLeaderboardTopCache();
+        }
+    }
+
+    private void handleReloadFix() {
+        List<Player> onlinePlayers = new ArrayList<>(Bukkit.getOnlinePlayers());
+
+        for (Player p : onlinePlayers) {
+            UUID uuid = p.getUniqueId();
+
+            Bukkit.getScheduler().runTaskAsynchronously(this, () -> { // ← 'this' not 'plugin'
+                playerDataManager.loadProfile(uuid, p.getName());
+
+                Bukkit.getScheduler().runTask(this, () -> { // ← 'this' not 'plugin'
+                    if (p.isOnline()) {
+                        npcManager.inject(p);
                     }
-                }.runTaskAsynchronously(ApexCore.this);
+                });
+            });
 
+            if (jailManager.isJailed(p)) {
+                p.kickPlayer(ChatUtil.color("&c&lJAIL SYSTEM &8» &7Server reloaded. Please rejoin to continue your labor."));
             }
-        }.runTaskTimer(this, interval, interval);
+        }
     }
 
-    // =========================================================================
-    // REGISTRATION
-    // =========================================================================
+
 
     private void registerListeners() {
+        this.questGUI = new QuestGUI(this);
         registerEvents(
                 spawnListener,
+                adminInventoryListener,
+                warpGUI,
+                rollbackGUI,
+
+                jailGUI,
+                giftGUI,
+                commandLogGUI,
+                starMerchantGUI,
                 new JoinListener(this),
-                new TradeListener(this),
-                new DuelGUIListener(this),
                 new ChatListener(this),
-                new TagsGUIListener(this),
-                new DuelListener(this),
                 new KillListener(this),
+                new RespawnListener(this),
+                new GUIListener(this),
+                new BlockListener(this),
+                new CooldownListener(this),
+                new CombatMechanicsListener(this),
+                new DeathRollbackListener(this),
+                new NightVisionListener(this),
+                new DonorFlightListener(this),
+                new TradeListener(this),
+                new TagsGUIListener(this),
+                new TagVoucherListener(this),
                 new VaultListener(this),
                 new SupplyChestListener(this),
-                new RespawnListener(this),
                 new CoinflipGUI(this),
-                new VotifierListener(this),
                 new ShopListener(this),
                 new ClanListener(this),
-                new AuctionListener(this),
+                new ClanChatListener(this),
+                new gg.theapex.core.listeners.AuctionListener(this),
                 new LeaderboardListener(this),
-                new DonorFlightListener(this),
                 new FishingListener(this),
-                new FishingCaptchaListener(this),
+                this.fishingCaptchaListener = new FishingCaptchaListener(this),
                 new FishMerchantProtectionListener(this),
-                new QuestListener(this),
-                new MerchantListener(headMerchantManager),
-                this.adminInventoryListener = new AdminInventoryListener(this),
+                questGUI,
                 new BountyListener(this),
                 new CombatWebListener(this),
                 new SupplySignalListener(this),
                 new PlayerItemFilterListener(this),
-                new NightVisionListener(this),
-                new TournamentListener(this), // ADDED: Tournament Logic
+                new VoteListener(this),
+                new TournamentListener(this),
+                new GameListener(eventManager),
+                new LobbyListener(eventManager),
+                new TokenListener(this),
+                new EnchantListener(this),
+                new AnvilListener(this),
+                new BanAliasListener(),
+                this.combatEnchantListener = new CombatEnchantListener(this),
+                new BardListener(this),
+                new JailListener(this),
+                new OutpostBuffListener(this),
+                new PunishmentListener(this),
                 asListener(parkourManager),
                 asListener(targetEventManager),
                 asListener(combatManager),
                 asListener(kitManager),
-                itemManager,
-                envoyManager,
+                asListener(grindingMobManager),
+                asListener(envoyManager),
+                asListener(kingOfTheLadderManager),
                 asListener(warpManager),
-                warpGUI,
-                new QuestGUI(this),
-                new CombatMechanicsListener(this),
-                new EnchantListListener(),
-                new AnvilListener(this),
-                new EnchantListener(this),
-                new CombatEnchantListener(this),
-                new BardListener(this),
-                new CooldownListener(this),
-                new GUIListener(this),
-                new ApexPassMenu(this),
-                new BlockListener(this),
-                grindingMobManager,
-                new CrateOpenGUI()
+                apexPassMenu,
+                this.staffListener = new StaffListener(this),
+                kothGUI,
+                kothSetupGUI,
+                new CrateOpenGUI(),
+                enderChestCommand,
+                new BackLocationListener(this)
         );
     }
 
-    private void registerCommands() {
-        cmd("trade", new TradeCommand(this));
-        cmd("help", new GuideCommand(this));
-        cmd("stats", new StatsCommand(this));
-        cmd("ndt", new NdtCommand(this));
-        cmd("pv", new VaultCommand(this));
-        cmd("spawn", new SpawnCommand(this));
-        cmd("setspawn", new SetSpawnCommand(this));
-        cmd("shop", new ShopCommand(this));
-        cmd("tags", new TagsCommand(this));
-        cmd("ah", new AuctionCommand(this));
-        cmd("coinflip", new CoinflipCommand(this));
-        cmd("rps", new RPSCommand(this));
-        cmd("quests", new QuestCommand(this));
-        cmd("namemc", new NameMCCommand(this));
-        cmd("headmerchant", new HeadMerchantCommand(this));
-        cmd("invsee", new InventoryAdminCommand(this));
-        cmd("endersee", new InventoryAdminCommand(this));
-
-        if (getCommand("envoy") != null) getCommand("envoy").setExecutor(envoyManager);
-        if (getCommand("apexenvoy") != null) getCommand("apexenvoy").setExecutor(envoyManager);
-
-        cmd("chat", new ChatFilterCommand(this));
-        cmd("clan", new ClanCommand(this));
-        cmd("duel", new DuelCommand(this));
-        cmd("koth", new KothCommand(this));
-        cmd("itemfilter", new FilterCommand(this));
-        cmd("daily", new RetentionCommand(this));
-        cmd("playtime", new RetentionCommand(this));
-        cmd("rewards", new RetentionCommand(this));
-        cmd("event", new EventCommand(this));
-        cmd("giveitem", new GiveItemCommand(this));
-        cmd("forcetarget", new ForceTargetCommand(this));
-        cmd("crate", new CrateCommand(this));
-        cmd("ct", new CombatTagCommand(this));
-        cmd("combattag", new CombatTagCommand(this));
-        cmd("setoutpost", new OutpostCommand(this));
-        cmd("outpost", new OutpostCommand(this));
-        cmd("bounty", new BountyCommand(this));
-        cmd("warp", new WarpCommand(this));
-        cmd("setwarp", new SetWarpCommand(this));
-        cmd("vote", new VoteCommand(this));
-        cmd("kit", new KitCommand(this));
-        cmd("kits", new KitCommand(this));
-        cmd("starmerchant", new StarMerchantCommand(this));
-        cmd("duelclaim", new DuelClaimCommand(this));
-        cmd("nightvision", new NightVisionCommand(this));
-        cmd("fishingcontest", new FishingContestCommand(this));
-        cmd("lottery", new LotteryCommand(this));
-        cmd("fix", new FixCommand(this));
-        cmd("parkour", parkourManager);
-        cmd("enchants", new EnchantListCommand(this));
-        cmd("ce", new EnchantAdminCommand(this));
-        cmd("sellfish", new FishCommand(this));
-        cmd("apexpass", new ApexPassCommand(this));
-        cmd("giveflare", new SupplySignalCommand(this));
-        cmd("keyall", new KeyAllCommand(crateManager));
-        cmd("baltop", new BalanceTopCommand(this, getBalanceTopManager()));
-        cmd("gorlock", new GorlockCommand(this));
-        cmd("tournament", new TournamentCommand(this)); // ADDED: Tournament Command
-    }
-
-    // =========================================================================
-    // PERSISTENCE & HELPERS
-    // =========================================================================
-
-    private void saveAllPlayerData() {
-        if (playerDataManager != null && !Bukkit.getOnlinePlayers().isEmpty()) {
-            for (Player p : Bukkit.getOnlinePlayers()) {
-                try {
-                    UUID uuid = p.getUniqueId();
-                    Location currentLoc = p.getLocation();
-                    if (currentLoc.getWorld() != null && !currentLoc.getBlock().getType().isSolid()) {
-                        cacheLastLoc(uuid, currentLoc);
-                        playerDataManager.setLastLocation(uuid, currentLoc);
-                    }
-                    playerDataManager.saveInventoryToData(p);
-                } catch (Exception e) {
-                    getLogger().warning("Failed player save " + p.getName() + ": " + e.getMessage());
-                }
-            }
-            playerDataManager.saveAll();
-            log("&c[Shutdown] Saved " + Bukkit.getOnlinePlayers().size() + " players.");
-        }
-    }
-
-    private void loadLastLocsConfig() {
-        File file = new File(getDataFolder(), "lastlocs.yml");
-        if (!file.exists()) return;
-
-        YamlConfiguration cfg = YamlConfiguration.loadConfiguration(file);
-        for (String key : cfg.getKeys(false)) {
-            String raw = cfg.getString(key);
-            if (raw == null) continue;
-            String[] data = raw.split(":");
-            if (data.length != 7) continue;
-
-            World w = Bukkit.getWorld(data[1]);
-            if (w == null) continue;
-
-            try {
-                cachedLastLocs.put(UUID.fromString(key),
-                        new Location(w,
-                                Double.parseDouble(data[2]),
-                                Double.parseDouble(data[3]),
-                                Double.parseDouble(data[4]),
-                                Float.parseFloat(data[5]),
-                                Float.parseFloat(data[6]))
-                );
-            } catch (Exception ignored) {}
-        }
-        log("&aLoaded " + cachedLastLocs.size() + " cached last locations.");
-    }
-
-    private void saveLastLocsConfig() {
-        File file = new File(getDataFolder(), "lastlocs.yml");
-        YamlConfiguration cfg = new YamlConfiguration();
-
-        for (Map.Entry<UUID, Location> entry : cachedLastLocs.entrySet()) {
-            Location loc = entry.getValue();
-            if (loc == null || loc.getWorld() == null) continue;
-
-            String value = loc.getWorld().getName() + ":" + loc.getX() + ":" + loc.getY() + ":" + loc.getZ() + ":" + loc.getYaw() + ":" + loc.getPitch();
-            cfg.set(entry.getKey().toString(), value);
-        }
-
-        try {
-            cfg.save(file);
-        } catch (Exception e) {
-            getLogger().severe("Failed to save lastlocs.yml: " + e.getMessage());
-        }
-    }
-
-    private void loadGorlockConfig() {
-        String worldName = getConfig().getString("gorlock.spawn.world", "world");
-        double x = getConfig().getDouble("gorlock.spawn.x", -1772);
-        double y = getConfig().getDouble("gorlock.spawn.y", 37);
-        double z = getConfig().getDouble("gorlock.spawn.z", 377);
-
-        World world = Bukkit.getWorld(worldName);
-        if (world != null) {
-            gorlockSpawn = new Location(world, x, y, z);
-            log("&a[GORLOCK] Spawn loaded: " + worldName + " " + (int) x + ", " + (int) y + ", " + (int) z);
-        } else {
-            log("&c[GORLOCK] World '" + worldName + "' not found!");
-        }
-    }
-
-    private void scheduleGorlockEvents() {
-        if (gorlockSpawn == null) return;
-        new BukkitRunnable() {
-            @Override
-            public void run() {
-                if (getDtbManager().isActive()) return;
-
-                List<String> times = getConfig().getStringList("gorlock.times");
-                LocalTime now = LocalTime.now();
-
-                for (String timeStr : times) {
-                    try {
-                        LocalTime scheduled = LocalTime.parse(timeStr, DateTimeFormatter.ofPattern("HH:mm"));
-                        if (now.getHour() == scheduled.getHour() && now.getMinute() == scheduled.getMinute()) {
-                            if (getEventManager().getEvent("Boss") != null) {
-                                getEventManager().startEvent("Boss");
-                            } else {
-                                getDtbManager().startDTB(gorlockSpawn, "Gorlock");
-                            }
-                        }
-                    } catch (Exception ignored) {}
-                }
-            }
-        }.runTaskTimer(this, 100L, 1200L);
-    }
-
-    private void loadWarpsConfig() {
-        warpsFile = new File(getDataFolder(), "warps.yml");
-        if (!warpsFile.exists()) {
-            warpsFile.getParentFile().mkdirs();
-            saveResource("warps.yml", false);
-        }
-        warpsConfig = YamlConfiguration.loadConfiguration(warpsFile);
-    }
-
-    public void saveWarpsConfig() {
-        if (warpsConfig != null && warpsFile != null) {
-            try { warpsConfig.save(warpsFile); } catch (Exception ignored) {}
-        }
-    }
-
-    private void cmd(String name, org.bukkit.command.CommandExecutor executor) {
-        PluginCommand c = getCommand(name);
-        if (c != null) c.setExecutor(executor);
-        else getLogger().warning("Command '/" + name + "' missing from plugin.yml");
-    }
-
     private void registerEvents(Listener... listeners) {
-        for (Listener l : listeners) {
-            if (l != null) getServer().getPluginManager().registerEvents(l, this);
+        for (Listener listener : listeners) {
+            if (listener != null) {
+                getServer().getPluginManager().registerEvents(listener, this);
+            }
         }
     }
 
-    private Listener asListener(Object obj) {
-        return (obj instanceof Listener) ? (Listener) obj : null;
+    private Listener asListener(Object object) {
+        if (object instanceof Listener) {
+            return (Listener) object;
+        }
+        return null;
+    }
+
+    private void registerCommands() {
+        reg("clan", new ClanCommand(this));
+        reg("ah", new AuctionCommand(this));
+        reg("stats", new StatsCommand(this));
+        reg("pv", new VaultCommand(this));
+        reg("fishingcontest", new FishingContestCommand(this));
+        reg("daily", new RetentionCommand(this));
+        reg("playtime", new RetentionCommand(this));
+        reg("rewards", new RetentionCommand(this));
+        reg("apexpass", new ApexPassCommand(this));
+        reg("shop", new ShopCommand(this));
+        reg("ec", enderChestCommand);
+        reg("echest", enderChestCommand);
+        reg("enderchest", enderChestCommand);
+        reg("keyall", new KeyAllCommand(crateManager));
+        reg("lottery", new LotteryCommand(this));
+        reg("gorlock", new GorlockCommand(this));
+        reg("spawn", new SpawnCommand(this));
+        reg("setspawn", new SetSpawnCommand(this));
+        reg("warp", new WarpCommand(this));
+        reg("setwarp", new SetWarpCommand(this));
+        reg("trade", new TradeCommand(this));
+        reg("tournament", new TournamentCommand(this));
+        reg("clanwar", new gg.theapex.core.commands.ClanWarCommand(this));
+        reg("tag", new TagsCommand(this));
+        reg("itemfilter", new FilterCommand(this));
+        reg("nightvision", new NightVisionCommand(this));
+        reg("kit", new KitCommand(this));
+        reg("duel", new DuelCommand(this));
+        reg("sellfish", new FishCommand(this));
+        reg("starmerchant", new StarMerchantCommand(this));
+        reg("giveflare", new SupplySignalCommand(this));
+        reg("quests", new QuestCommand(this));
+        reg("invsee", new InventoryAdminCommand(this));
+        reg("endersee", new InventoryAdminCommand(this));
+        reg("bounty", new BountyCommand(this));
+        reg("coinflip", new CoinflipCommand(this));
+        reg("envoy", envoyManager);
+        reg("rps", new RPSCommand(this));
+        reg("forcetarget", new ForceTargetCommand(this));
+        reg("event", new EventCommand(this));
+        reg("koth", new KothCommand(this));
+        reg("kotl", new KingOfTheLadderCommand(this));
+        reg("outpost", new OutpostCommand(this));
+        reg("setoutpost", new OutpostCommand(this));
+        reg("parkour", parkourManager);
+        reg("namemc", new NameMCCommand(this));
+        reg("store", new StoreCommand());
+        reg("discord", new LinkCommand(discordLinkManager, "Discord", "discord.gg/theapex", false));
+        reg("ndt", new NdtCommand(this));
+        reg("help", new GuideCommand(this));
+        reg("vote", new VoteCommand(this));
+        reg("fix", new FixCommand(this));
+        reg("crate", new CrateCommand(this));
+        reg("pet", new PetCommand(this));
+        reg("setupgrade", new SetUpgradeCommand(setUpgradeGUI));
+        reg("upgrade", new UpgradeCommand(upgradeGUI));
+        reg("mobcoins", new MobCoinsCommand(this));
+        reg("mobshop", new MobShopCommand(this));
+        reg("boss", new BossCommand(this));
+        reg("hardpoint", new HardpointCommand(this));
+        reg("giveitem", new GiveItemCommand(this, adminItemGUI));
+        this.enchantListCommand = new EnchantListCommand(this);
+        reg("enchants", enchantListCommand);
+
+
+        TinkerCommand tinker = new TinkerCommand(this);
+        reg("tinker", tinker);
+        getServer().getPluginManager().registerEvents(tinker, this);
+
+
+        reg("ce", enchantListCommand);
+        reg("ct", new CombatTagCommand(this));
+        reg("combattag", new CombatTagCommand(this));
+        reg("baltop", new BalanceTopCommand(balanceTopManager));
+        reg("jail", new JailCommand(this));
+        reg("unjail", new JailCommand(this));
+        reg("setjaillocation", new JailCommand(this));
+        reg("rollback", new RollbackCommand(this, rollbackGUI));
+        reg("sc", new StaffChatCommand(this));
+        reg("staffchat", new StaffChatCommand(this));
+
+        reg("apexlog", new ApexLogCommand(this));
+        ApexCoinsCommand acCmd = new ApexCoinsCommand(this);
+        reg("ac", acCmd);
+        reg("apexcoins", acCmd);
+        reg("gc", acCmd);
+        reg("payout", acCmd);
+        getServer().getPluginManager().registerEvents(acCmd, this);
+        TrashCommand trashCmd = new TrashCommand();
+        reg("trash", trashCmd);
+        getServer().getPluginManager().registerEvents(trashCmd, this);
+        reg("gift", new GiftCommand(this));
+        reg("gifts", new GiftCommand(this));
+        reg("npc", new NPCCommand(this));
+        reg("chatcolor", new ChatColorCommand(this));
+
+        PunishmentCommand pc = new PunishmentCommand(this);
+        reg("ban", pc);
+        reg("mute", pc);
+        reg("kick", pc);
+        reg("unban", pc);
+        reg("unmute", pc);
+        reg("history", pc);
+        reg("staffhistory", pc);
+
+        StaffModeCommand staffCmd = new StaffModeCommand(this);
+        getCommand("staffmode").setExecutor(staffCmd);
+        getCommand("sm").setExecutor(staffCmd);
+        getCommand("vanish").setExecutor(staffCmd);
+        getCommand("freeze").setExecutor(staffCmd);
+        getCommand("unfreeze").setExecutor(staffCmd);
+        getCommand("chat").setExecutor(staffCmd);
+
+        getCommand("report").setExecutor(new ReportCommand(this));
+        getCommand("player").setExecutor(new PlayerAdminCommand(this));
+
+        // ── Player utilities ──────────────────────────────────────────────
+        MsgCommand msgCmd = new MsgCommand(this);
+        reg("msg", msgCmd);
+        reg("tell", msgCmd);
+        reg("pm", msgCmd);
+        reg("w", msgCmd);
+
+        ReplyCommand replyCmd = new ReplyCommand(this);
+        reg("r", replyCmd);
+        reg("reply", replyCmd);
+
+        reg("ignore", new IgnoreCommand(this));
+        reg("spy", new SocialSpyCommand(this));
+        reg("pay", new PayCommand(this));
+        reg("back", new BackCommand(this));
+
+        // ── Clan chat toggle / one-off (/cc) ──────────────────────────────
+        reg("cc", new gg.theapex.core.commands.ClanChatCommand(this));
+
+        // ── Portal admin (WorldGuard-region portals) ──────────────────────
+        reg("portal", new PortalCommand(this));
+        SeasonResetCommand seasonResetCmd = new SeasonResetCommand(this);
+        reg("apexcore", seasonResetCmd);
+        if (getCommand("apexcore") != null) {
+            getCommand("apexcore").setTabCompleter(seasonResetCmd);
+        }
+    }
+
+    private void reg(String label, CommandExecutor executor) {
+        if (getCommand(label) != null) {
+            getCommand(label).setExecutor(executor);
+            if (executor instanceof TabCompleter) {
+                getCommand(label).setTabCompleter((TabCompleter) executor);
+            }
+        } else {
+            getLogger().warning("Command '" + label + "' could not be registered! Is it in plugin.yml?");
+        }
+    }
+
+    private void setupConsoleFilter() {
+        Bukkit.getLogger().setFilter(new Filter() {
+            @Override
+            public boolean isLoggable(LogRecord record) {
+                String msg = record.getMessage();
+                if (msg == null) return true;
+                return !msg.contains("Disconnecting com.mojang.authlib.GameProfile") &&
+                        !msg.contains("lost connection: ") &&
+                        !msg.contains("You are banned from The Apex.");
+            }
+        });
     }
 
     private boolean setupVaultEconomy() {
+        if (getServer().getPluginManager().getPlugin("Vault") == null) return false;
         RegisteredServiceProvider<Economy> rsp = getServer().getServicesManager().getRegistration(Economy.class);
         if (rsp == null) return false;
         vaultEconomy = rsp.getProvider();
         return vaultEconomy != null;
     }
 
-    private void log(String message) {
-        getServer().getConsoleSender().sendMessage(ChatColor.translateAlternateColorCodes('&', message));
+    private void startAsyncDataSaveTask() {
+        String intervalStr = getConfig().getString("settings.data-save-interval", "15m");
+        long ticks = parseTimeToTicks(intervalStr);
+
+        new BukkitRunnable() {
+            @Override
+            public void run() {
+                if (isMongoWritesSuspended()) return;
+                // Step 1: Sync — grab inventory snapshots on main thread
+                for (Player p : Bukkit.getOnlinePlayers()) {
+                    if (playerDataManager.getData(p) != null) {
+                        playerDataManager.saveInventoryToData(p);
+                    }
+                }
+
+                // Step 2: Async — push MongoDB writes off main thread
+                // Scheduled INSIDE the sync task so inventory data is guaranteed ready
+                Bukkit.getScheduler().runTaskAsynchronously(instance, () -> {
+                    try {
+                        if (instance.isMongoWritesSuspended()) return;
+                        playerDataManager.saveAll();
+                        clanManager.saveAll();
+                        getLogger().info("[APEX] Batch-saved all player and clan data.");
+                    } catch (Exception e) {
+                        getLogger().severe("[APEX] Database timeout during auto-save: " + e.getMessage());
+                    }
+                });
+            }
+        }.runTaskTimer(this, ticks, ticks);
     }
 
-    private void printStartupBanner() {
-        log("&e========================================");
-        log("&6 THE APEX CORE &r- &aENABLED");
-        log("&e Season 1: &fWinter Update");
-        log("&e DTB Boss Events: &aREADY");
-        log("&e========================================");
+
+    public long parseTimeToTicks(String input) {
+        try {
+            input = input.toLowerCase().trim();
+            if (input.endsWith("day") || input.endsWith("d")) {
+                return Long.parseLong(input.replaceAll("[^0-9]", "")) * 1728000L;
+            } else if (input.endsWith("h")) {
+                return Long.parseLong(input.replaceAll("[^0-9]", "")) * 72000L;
+            } else if (input.endsWith("min") || input.endsWith("m")) {
+                return Long.parseLong(input.replaceAll("[^0-9]", "")) * 1200L;
+            } else if (input.endsWith("sec") || input.endsWith("s")) {
+                return Long.parseLong(input.replaceAll("[^0-9]", "")) * 20L;
+            }
+            return Long.parseLong(input) * 20L;
+        } catch (Exception e) {
+            return 72000L;
+        }
     }
 
     public long timeStringToTicks(String timeStr) {
@@ -645,12 +782,8 @@ public class ApexCore extends JavaPlugin {
         try {
             int hour = Integer.parseInt(parts[0]);
             int minute = Integer.parseInt(parts[1]);
-            int minutesFromMidnight = (hour * 60) + minute;
-            long ticks = (minutesFromMidnight - 360) * 1000L / 60L;
-            if (ticks < 0) ticks += 24000L;
-            return ticks;
+            return (((hour * 60L) + minute) * 60 * 20L) / 72;
         } catch (NumberFormatException e) {
-            getLogger().warning("Invalid time format: " + timeStr);
             return 0L;
         }
     }
@@ -660,80 +793,150 @@ public class ApexCore extends JavaPlugin {
         if (world == null) return 0L;
         long currentTicks = world.getTime();
         long diff = targetTicks - currentTicks;
-        if (diff < 0) diff += 24000L;
-        return diff;
+        return diff < 0 ? diff + 24000L : diff;
     }
 
-    // =========================================================================
-    // GETTERS
-    // =========================================================================
+    public void cacheLastLoc(UUID uuid, Location loc) { cachedLastLocs.put(uuid, loc); }
 
     public static ApexCore getInstance() { return instance; }
-    public ConcurrentHashMap<UUID, Location> getCachedLastLocs() { return cachedLastLocs; }
-    public void cacheLastLoc(UUID uuid, Location loc) { cachedLastLocs.put(uuid, loc); }
-    public Economy getEconomy() { return vaultEconomy; }
 
-    // Core
+    public boolean isMongoWritesSuspended() {
+        return mongoWritesSuspended;
+    }
+
+    public void setMongoWritesSuspended(boolean mongoWritesSuspended) {
+        this.mongoWritesSuspended = mongoWritesSuspended;
+    }
+
+    public MongoManager getMongoManager() { return mongoManager; }
     public PlayerDataManager getPlayerDataManager() { return playerDataManager; }
-    public SpawnManager getSpawnManager() { return spawnManager; }
-    public SpawnListener getSpawnListener() { return spawnListener; }
+    public ClanManager getClanManager() { return clanManager; }
+    public AuctionManager getAuctionManager() { return auctionManager; }
     public EconomyManager getEconomyManager() { return economyManager; }
+    public Economy getEconomy() { return vaultEconomy; }
+    public SpawnManager getSpawnManager() { return spawnManager; }
+    public CombatManager getCombatManager() { return combatManager; }
+    public WarpManager getWarpManager() { return warpManager; }
+    public EventManager getEventManager() { return eventManager; }
+    public QueueManager getQueueManager() { return queueManager; }
+    public StatsManager getStatsManager() { return statsManager; }
+    public KothManager getKothManager() { return kothManager; }
     public KitManager getKitManager() { return kitManager; }
     public VaultManager getVaultManager() { return vaultManager; }
-    public WarpManager getWarpManager() { return warpManager; }
-    public FileConfiguration getWarpsConfig() { if (warpsConfig == null) loadWarpsConfig(); return warpsConfig; }
-
-    // Gameplay
-    public TradeManager getTradeManager() { return tradeManager; }
-    public ClanManager getClanManager() { return clanManager; }
-    public CombatManager getCombatManager() { return combatManager; }
     public ShopManager getShopManager() { return shopManager; }
-    public AuctionManager getAuctionManager() { return auctionManager; }
-    public FishingManager getFishingManager() { return fishingManager; }
-    public FishingContest getFishingContest() { return fishingManager.getFishingContest(); }
-    public CoinflipManager getCoinflipManager() { return coinflipManager; }
-    public RPSManager getRPSManager() { return rpsManager; }
-    public NameMCManager getNameMCManager() { return nameMCManager; }
-    public InventoryManager getInventoryManager() { return inventoryManager; }
-    public AdminInventoryListener getAdminInventoryListener() { return adminInventoryListener; }
-    public ParkourManager getParkourManager() { return parkourManager; }
+    public TargetEventManager getTargetEventManager() { return targetEventManager; }
+    public BalanceTopManager getBalanceTopManager() { return balanceTopManager; }
+    public LeaderboardManager getLeaderboardManager() { return leaderboardManager; }
+    public QuestManager getQuestManager() { return questManager; }
+
+    public CompetitiveQuestManager getCompetitiveQuestManager() { return competitiveQuestManager; }
+
+    public QuestGUI getQuestGUI() { return questGUI; }
+    public LotteryManager getLotteryManager() { return lotteryManager; }
+    public RetentionManager getRetentionManager() { return retentionManager; }
+    public ItemManager getItemManager() { return itemManager; }
     public CrateManager getCrateManager() { return crateManager; }
     public EnchantManager getEnchantManager() { return enchantManager; }
-    public OutpostManager getOutpostManager() { return outpostManager; }
-    public CombatWebManager getCombatWebManager() { return combatWebManager; }
+
     public CooldownManager getCooldownManager() { return cooldownManager; }
     public ApexPassManager getApexPassManager() { return apexPassManager; }
-    public HeadMerchantManager getHeadMerchantManager() { return headMerchantManager; }
-    public ItemManager getItemManager() { return itemManager; }
+    public ApexPassMenu getApexPassMenu() { return apexPassMenu; }
     public VoteManager getVoteManager() { return voteManager; }
+    public AFKPoolManager getAfkPoolManager() { return afkPoolManager; }
     public RepairManager getRepairManager() { return repairManager; }
-    public SupplySignalManager getSupplySignalManager() { return supplySignalManager; }
-    public BountyManager getBountyManager() { return bountyManager; }
     public ShowcaseManager getShowcaseManager() { return showcaseManager; }
     public BardManager getBardManager() { return bardManager; }
-    public BalanceTopManager getBalanceTopManager() { return balanceTopManager; }
-    public DTBManager getDtbManager() { return dtbManager; }
     public GrindingMobManager getGrindingMobManager() { return grindingMobManager; }
+    public MobCoinManager getMobCoinManager() { return mobCoinManager; }
+    public gg.theapex.core.managers.BossManager getBossManager() { return bossManager; }
+    public gg.theapex.core.managers.HardpointManager getHardpointManager() { return hardpointManager; }
     public ChatFilterManager getChatFilterManager() { return chatFilterManager; }
     public ChatTagManager getChatTagManager() { return chatTagManager; }
     public DuelManager getDuelManager() { return duelManager; }
     public FilterManager getFilterManager() { return filterManager; }
     public ApexEnvoy getEnvoyManager() { return envoyManager; }
-    public TournamentManager getTournamentManager() { return tournamentManager; } // ADDED
-
-    // Events & Visuals
-    public TargetEventManager getTargetEventManager() { return targetEventManager; }
-    public EventManager getEventManager() { return eventManager; }
-    public KothManager getKothManager() { return kothManager; }
-    public LeaderboardManager getLeaderboardManager() { return leaderboardManager; }
+    public TournamentManager getTournamentManager() { return tournamentManager; }
+    public gg.theapex.core.managers.ClanWarManager getClanWarManager() { return clanWarManager; }
+    public TradeManager getTradeManager() { return tradeManager; }
+    public NameMCManager getNameMCManager() { return nameMCManager; }
+    public InventoryManager getInventoryManager() { return inventoryManager; }
+    public AdminInventoryListener getAdminInventoryListener() { return adminInventoryListener; }
+    public ParkourManager getParkourManager() { return parkourManager; }
+    public OutpostManager getOutpostManager() { return outpostManager; }
+    public CombatWebManager getCombatWebManager() { return combatWebManager; }
+    public FishingManager getFishingManager() { return fishingManager; }
+    public CoinflipManager getCoinflipManager() { return coinflipManager; }
+    public ItemCoinflipManager getItemCoinflipManager() { return itemCoinflipManager; }
+    public RPSManager getRPSManager() { return rpsManager; }
     public ChatGameManager getChatGameManager() { return chatGameManager; }
-    public QuestManager getQuestManager() { return questManager; }
-    public LotteryManager getLotteryManager() { return lotteryManager; }
-    public RetentionManager getRetentionManager() { return retentionManager; }
-    public StarMerchantManager getStarMerchantManager() { return starMerchantManager; }
-
-    // GUIs
+    public SupplySignalManager getSupplySignalManager() { return supplySignalManager; }
+    public BountyManager getBountyManager() { return bountyManager; }
+    public JailManager getJailManager() { return jailManager; }
+    public RollbackManager getRollbackManager() { return rollbackManager; }
+    public RollbackGUI getRollbackGUI() { return rollbackGUI; }
+    public JailGUI getJailGUI() { return jailGUI; }
     public WarpGUI getWarpGUI() { return warpGUI; }
     public LeaderboardGUI getLeaderboardGUI() { return leaderboardGUI; }
     public RetentionGUI getRetentionGUI() { return retentionGUI; }
+    public ConcurrentHashMap<UUID, Location> getCachedLastLocs() { return cachedLastLocs; }
+    public FishingContest getFishingContest() { return fishingManager != null ? fishingManager.getFishingContest() : null; }
+    public StaffChatManager getStaffChatManager() { return staffChatManager; }
+    public PunishmentManager getPunishmentManager() { return punishmentManager; }
+    public CommandLogManager getCommandLogManager() { return commandLogManager; }
+    public gg.theapex.core.gui.StarMerchantGUI getStarMerchantGUI() { return starMerchantGUI; }
+    public GiftManager getGiftManager() { return giftManager; }
+    public NPCManager getNPCManager() { return npcManager; }
+    public ClanTopNPCManager getClanTopNPCManager() { return clanTopNPCManager; }
+    public PetManager getPetManager() { return petManager; }
+    public VaultHubGUI getVaultHubGUI() { return vaultHubGUI; }
+    public KothGUI getKothGUI() { return kothGUI; }
+    public KothSetupGUI getKothSetupGUI() { return kothSetupGUI; }
+    public PetUpgradeGUI getPetUpgradeGUI() { return petUpgradeGUI; }
+    public SetUpgradeGUI getSetUpgradeGUI() { return setUpgradeGUI; }
+    public SwordUpgradeGUI getSwordUpgradeGUI() { return swordUpgradeGUI; }
+    public UpgradeGUI getUpgradeGUI() { return upgradeGUI; }
+    public CombatEnchantListener getCombatEnchantListener() { return combatEnchantListener; }
+    public FishingCaptchaListener getFishingCaptchaListener() {
+        return fishingCaptchaListener;
+    }
+    public PetRepairGUI getPetRepairGUI() { return petRepairGUI; }
+    public StaffManager getStaffManager() { return staffManager; }
+    public StaffListener getStaffListener() { return staffListener; }
+    public OutpostGUI getOutpostGUI() { return outpostGUI; }
+    public ClanTopCache getClanTopCache() { return clanTopCache; }
+    public RegionPortalTask getRegionPortalTask() { return regionPortalTask; }
+
+    public SetBonusManager getSetBonusManager() { return setBonusManager; }
+    public ReportManager getReportManager() { return reportManager; }
+    public ReportGUI getReportGUI() { return reportGUI; }
+    public RankChatColorGUI getRankChatColorGUI() { return rankChatColorGUI; }
+    public gg.theapex.core.gui.FilterGUI getFilterGUI() { return filterGUI; }
+    public VoteGUI getVoteGUI() { return voteGUI; }
+    public KingOfTheLadderManager getKingOfTheLadderManager() { return kingOfTheLadderManager; }
+    public MessageManager getMessageManager() { return messageManager; }
+    public BackManager getBackManager() { return backManager; }
+
+    public DiscordLinkManager getDiscordLinkManager() {
+        return discordLinkManager;
+    }
+    public Map<UUID, String> getResolveInputMap() {
+        return resolveInputMap;
+    }
+    public EnchantListCommand getEnchantListCommand() { return enchantListCommand; }
+    public DuelKitSelectorGUI getDuelKitSelectorGUI() {
+        return duelKitSelectorGUI;
+    }
+    public FileConfiguration getWarpsConfig() { return warpsConfig; }
+    public void saveWarpsConfig() { try { warpsConfig.save(warpsFile); } catch (Exception ignored) {} }
+    private void loadWarpsConfig() {
+        warpsFile = new File(getDataFolder(), "warps.yml");
+        warpsConfig = YamlConfiguration.loadConfiguration(warpsFile);
+    }
+
+    @Override
+    public void reloadConfig() {
+        super.reloadConfig();  // ← Restores Bukkit's config.yml loading
+        loadWarpsConfig();     // ← Then load your warps on top
+    }
+
 }

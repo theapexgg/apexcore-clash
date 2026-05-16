@@ -1,93 +1,218 @@
 package gg.theapex.core.events;
 
 import gg.theapex.core.ApexCore;
-import org.bukkit.Bukkit;
-import org.bukkit.Location;
-import org.bukkit.Material;
-import org.bukkit.enchantments.Enchantment;
+import gg.theapex.core.managers.EventManager;
+import gg.theapex.core.utils.ChatUtil;
+import org.bukkit.*;
 import org.bukkit.entity.Player;
+import org.bukkit.event.EventHandler;
+import org.bukkit.event.HandlerList;
+import org.bukkit.event.Listener;
+import org.bukkit.event.block.BlockBreakEvent;
+import org.bukkit.event.block.BlockPlaceEvent;
+import org.bukkit.event.entity.PlayerDeathEvent;
+import org.bukkit.event.player.PlayerQuitEvent;
 import org.bukkit.inventory.ItemStack;
-import org.bukkit.potion.PotionEffect;
-import org.bukkit.potion.PotionEffectType;
+import org.bukkit.scheduler.BukkitRunnable;
+import org.bukkit.scheduler.BukkitTask;
 
-import java.util.UUID;
+import java.util.*;
+import java.util.concurrent.ThreadLocalRandom;
 
-public class FFAEvent extends ArenaEvent {
+public class FFAEvent extends GameEvent implements Listener {
 
-    public FFAEvent(ApexCore plugin) {
-        super(plugin, "FFA");
-    }
+    private final List<UUID> alivePlayers = new ArrayList<>();
+    private final List<Location> spawns = new ArrayList<>();
+    private BukkitTask timerTask;
+    private int timeLimit = 600;
 
-    @Override
-    public Location getSpawnLocation() {
-        return parseLoc("locations.ffa.spawn");
-    }
+    // ── Guard: prevents double-end from timer + quit + admin terminate ──────
+    private boolean ended = false;
 
-    @Override
-    public void onStartGame() {
-        for (UUID uuid : players) {
-            Player p = Bukkit.getPlayer(uuid);
-            if (p != null) {
-                giveKit(p);
-                p.sendMessage("§c§l⚔ FFA! §7Last player standing wins!");
-            }
+    private final Map<UUID, Integer> kills = new HashMap<>();
+
+    public FFAEvent(ApexCore plugin, EventManager manager, String mapName) {
+        super(plugin, manager);
+        this.mapName = mapName;
+        for (int i = 1; i <= 4; i++) {
+            Location loc = manager.getLocation("ffa", mapName, "L" + i);
+            if (loc != null) spawns.add(loc);
         }
     }
 
-    // ✅ FIX: Complete FFA kit
+    @Override public String getName() { return "Free For All"; }
+
+    @Override
+    public void onStart() {
+        Set<UUID> players = manager.getPlayers();
+        if (players.size() < 2 || spawns.isEmpty()) {
+            manager.endEvent("Not enough setup.");
+            return;
+        }
+        Bukkit.getPluginManager().registerEvents(this, plugin);
+        alivePlayers.addAll(players);
+
+        for (UUID uuid : players) {
+            Player p = Bukkit.getPlayer(uuid);
+            if (p == null) continue;
+            p.setGameMode(GameMode.SURVIVAL);
+            p.setHealth(20);
+            p.setFoodLevel(20);
+            giveKit(p);
+            p.teleport(spawns.get(ThreadLocalRandom.current().nextInt(spawns.size())));
+        }
+
+        manager.broadcast("&b&lFFA STARTED! &7Last man standing wins!");
+
+        this.timerTask = new BukkitRunnable() {
+            @Override
+            public void run() {
+                // Stop silently if the match was already ended externally
+                if (!manager.isEventRunning() || ended) { cancel(); return; }
+                if (timeLimit <= 0) {
+                    endGame("Time Limit");
+                    cancel();
+                    return;
+                }
+                timeLimit--;
+            }
+        }.runTaskTimer(plugin, 0L, 20L);
+    }
+
+    @Override
+    public void onStop() {
+        ended = true;
+        HandlerList.unregisterAll(this);
+        if (timerTask != null) timerTask.cancel();
+        alivePlayers.clear();
+        kills.clear();
+    }
+
+    // ── Called by EventManager.leaveEvent → onPlayerQuit ────────────────────
+    @Override
+    public void onPlayerQuit(Player p) {
+        removePlayer(p);
+    }
+
+    // ── Bukkit listener: only update internal state, no leaveEvent call ──────
+    @EventHandler
+    public void onQuit(PlayerQuitEvent e) {
+        removePlayer(e.getPlayer());
+    }
+
+    /**
+     * Central removal: update FFA collections then check win condition.
+     * Does NOT call manager.leaveEvent — that is handled exclusively by
+     * the global EventListener or EventManager.endEvent.
+     */
+    private void removePlayer(Player p) {
+        if (!alivePlayers.contains(p.getUniqueId())) return;
+        alivePlayers.remove(p.getUniqueId());
+        checkWin();
+    }
+
+    @EventHandler
+    public void onDeath(PlayerDeathEvent e) {
+        Player victim = e.getEntity();
+        if (!alivePlayers.contains(victim.getUniqueId())) return;
+
+        e.setDeathMessage(null);
+        e.getDrops().clear();
+        e.setDroppedExp(0);
+
+        Player killer = victim.getKiller();
+        if (killer != null && alivePlayers.contains(killer.getUniqueId())) {
+            kills.merge(killer.getUniqueId(), 1, Integer::sum);
+            plugin.getStatsManager().addStat(killer.getUniqueId(), "ffa_kills", 1);
+            killer.sendMessage(ChatUtil.color("&6&lFFA &8» &aKill! &7(" + kills.get(killer.getUniqueId()) + " kills)"));
+        }
+
+        plugin.getStatsManager().addStat(victim.getUniqueId(), "ffa_deaths", 1);
+        alivePlayers.remove(victim.getUniqueId());
+
+        // Resolve winner first. If match already ended, skip spectator message/state.
+        checkWin();
+        if (ended || !manager.isEventRunning()) return;
+
+        Bukkit.getScheduler().runTaskLater(plugin, () -> {
+            if (ended || !manager.isEventRunning()) return;
+            if (victim.isOnline()) {
+                victim.spigot().respawn();
+                victim.setGameMode(GameMode.SPECTATOR);
+                victim.teleport(spawns.get(ThreadLocalRandom.current().nextInt(spawns.size())));
+                victim.sendMessage(ChatUtil.color("&cYou have been eliminated! &7Spectating..."));
+            }
+            // NOTE: intentionally NOT removing from manager.getPlayers() here.
+            // Keeping the eliminated spectator in manager.getPlayers() ensures that
+            // endEvent() → leaveEvent() properly restores their state and teleports
+            // them to spawn when the match finishes. Previously removing them here
+            // caused them to be abandoned in SPECTATOR mode after the event ended.
+        }, 1L);
+
+    }
+
+    @EventHandler
+    public void onBreak(BlockBreakEvent e) {
+        if (manager.isPlayerInEvent(e.getPlayer())) e.setCancelled(true);
+    }
+
+    @EventHandler
+    public void onPlace(BlockPlaceEvent e) {
+        if (manager.isPlayerInEvent(e.getPlayer())) e.setCancelled(true);
+    }
+
+    private void checkWin() {
+        if (ended || !manager.isEventRunning()) return;
+        if (alivePlayers.size() > 1) return;
+
+        if (alivePlayers.size() == 1) {
+            Player winner = Bukkit.getPlayer(alivePlayers.get(0));
+            endGame(winner != null ? winner.getName() + " Wins!" : "Draw");
+        } else {
+            endGame("Draw");
+        }
+    }
+
+    private void endGame(String reason) {
+        if (ended) return;
+        ended = true;
+
+        // Find the player with the most kills for the broadcast
+        UUID topKiller = null;
+        int topKills = 0;
+        for (Map.Entry<UUID, Integer> entry : kills.entrySet()) {
+            if (entry.getValue() > topKills) {
+                topKills = entry.getValue();
+                topKiller = entry.getKey();
+            }
+        }
+
+        if (!alivePlayers.isEmpty()) {
+            Player winner = Bukkit.getPlayer(alivePlayers.get(0));
+            if (winner != null) {
+                plugin.getStatsManager().addStat(winner.getUniqueId(), "wins", 1);
+                plugin.getStatsManager().addStat(winner.getUniqueId(), "ffa_wins", 1);
+                manager.giveToken(winner, 1);
+                manager.broadcast("");
+                manager.broadcast("&6&l★ FFA WINNER ★");
+                manager.broadcast("&f" + winner.getName() + " &7eliminated everyone and won!");
+                manager.broadcast("");
+            }
+        }
+
+        if (topKiller != null) {
+            Player top = Bukkit.getPlayer(topKiller);
+            if (top != null) {
+                manager.broadcast("&7Most kills: &e" + top.getName() + " &8(" + topKills + " kills)");
+            }
+        }
+
+        // Defer past the 1-tick death handler so eliminated players respawn before leaveEvent,
+        // and so we never race endEvent against PlayerRespawnEvent / spectator setup.
+        Bukkit.getScheduler().runTaskLater(plugin, () -> manager.endEvent(reason), 3L);
+    }
+
     private void giveKit(Player p) {
-        p.getInventory().clear();
-
-        // Armor (Protection 2, Unbreaking 3)
-        ItemStack helmet = new ItemStack(Material.DIAMOND_HELMET);
-        helmet.addEnchantment(Enchantment.PROTECTION_ENVIRONMENTAL, 2);
-        helmet.addEnchantment(Enchantment.DURABILITY, 3);
-
-        ItemStack chest = new ItemStack(Material.DIAMOND_CHESTPLATE);
-        chest.addEnchantment(Enchantment.PROTECTION_ENVIRONMENTAL, 2);
-        chest.addEnchantment(Enchantment.DURABILITY, 3);
-
-        ItemStack legs = new ItemStack(Material.DIAMOND_LEGGINGS);
-        legs.addEnchantment(Enchantment.PROTECTION_ENVIRONMENTAL, 2);
-        legs.addEnchantment(Enchantment.DURABILITY, 3);
-
-        ItemStack boots = new ItemStack(Material.DIAMOND_BOOTS);
-        boots.addEnchantment(Enchantment.PROTECTION_ENVIRONMENTAL, 2);
-        boots.addEnchantment(Enchantment.DURABILITY, 3);
-
-        p.getInventory().setHelmet(helmet);
-        p.getInventory().setChestplate(chest);
-        p.getInventory().setLeggings(legs);
-        p.getInventory().setBoots(boots);
-
-        // Weapons
-        ItemStack sword = new ItemStack(Material.DIAMOND_SWORD);
-        sword.addEnchantment(Enchantment.DAMAGE_ALL, 2);
-        p.getInventory().setItem(0, sword);
-
-        ItemStack rod = new ItemStack(Material.FISHING_ROD);
-        rod.addEnchantment(Enchantment.DURABILITY, 3);
-        p.getInventory().setItem(1, rod);
-
-        // Food
-        p.getInventory().setItem(2, new ItemStack(Material.GOLDEN_APPLE, 8));
-
-        // Effects
-        p.addPotionEffect(new PotionEffect(PotionEffectType.SPEED, Integer.MAX_VALUE, 1, false, false));
-
-        p.setHealth(20);
-        p.setFoodLevel(20);
-        p.setSaturation(20f);
-    }
-
-    @Override
-    public void onGameTick() {
-        // ArenaEvent handles elimination on death automatically
-    }
-
-    @Override
-    public void onEliminate(Player player) {
-        // Clear effects
-        player.removePotionEffect(PotionEffectType.SPEED);
+        EventKits.applyStandardPvpKit(p);
     }
 }

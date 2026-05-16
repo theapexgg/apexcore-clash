@@ -1,6 +1,5 @@
 package gg.theapex.core.gui;
 
-import gg.theapex.core.ApexCore;
 import gg.theapex.core.lottery.LotteryManager;
 import org.bukkit.Bukkit;
 import org.bukkit.ChatColor;
@@ -17,48 +16,68 @@ import java.util.List;
 
 public class LotteryGUI implements InventoryHolder {
 
-    // FIXED: Define the exact TITLE constant here (matches GUIListener)
-    public static final String TITLE = ChatColor.DARK_GRAY + "Lottery";
+    public static final String TITLE = ChatColor.DARK_GRAY + "Lottery Manager";
 
     private final LotteryManager manager;
     private final Player viewer;
     private final Inventory inventory;
-    private final DecimalFormat df = new DecimalFormat("#,###");
+    private final DecimalFormat df = new DecimalFormat("#,###.##");
 
     public LotteryGUI(LotteryManager manager, Player viewer) {
         this.manager = manager;
         this.viewer = viewer;
-        // FIXED: Now uses defined TITLE constant
         this.inventory = Bukkit.createInventory(this, 27, TITLE);
         initializeItems();
     }
 
     private void initializeItems() {
-        // FIXED: Get real config values instead of hardcoded
-        double cost = 100.0;
+        double cost = manager.getTicketPrice();
+        int maxTickets = manager.getMaxTicketsPerPlayer();
+        int currentTickets = manager.getTicketsBought(viewer.getUniqueId());
+        int remaining = maxTickets - currentTickets;
 
-        // Buy Items
-        inventory.setItem(11, createGuiItem(Material.PAPER, "&a&lBuy 1 Ticket",
-                "&7Cost: &c$" + df.format(cost), "", "&eClick to purchase!"));
+        int totalServerTickets = manager.getTotalTickets();
+        double currentChance = totalServerTickets == 0 ? 0.0 : ((double) currentTickets / totalServerTickets) * 100.0;
 
-        inventory.setItem(13, createGuiItem(Material.PAPER, "&a&lBuy 5 Tickets",
-                "&7Cost: &c$" + df.format(cost * 5), "", "&eClick to purchase!"));
-
-        inventory.setItem(15, createGuiItem(Material.PAPER, "&a&lBuy 10 Tickets",
-                "&7Cost: &c$" + df.format(cost * 10), "", "&eClick to purchase!"));
-
-        // Status Item (Center)
-        long secondsLeft = (manager.getNextDrawMillis() - System.currentTimeMillis()) / 1000;
-        inventory.setItem(22, createGuiItem(Material.GOLD_INGOT, "&6&lLottery Status",
-                "&7Current Pot: &a$" + df.format(manager.getPot()),
-                "&7Your Tickets: &f" + manager.getPlayerTickets(viewer.getUniqueId()),
-                "&7Total Tickets: &f" + manager.getTotalTickets(),
+        // Buy 1 Ticket
+        inventory.setItem(11, createGuiItem(Material.PAPER, 0, "&a&lBuy 1 Ticket",
+                "&7Cost: &c$" + df.format(cost),
                 "",
-                "&7Drawing in: &e" + formatTime(secondsLeft)
+                "&eClick to purchase!"
         ));
 
-        // Fill background
-        ItemStack filler = createGuiItem(Material.STAINED_GLASS_PANE, " ");
+        // Buy 10 Tickets
+        inventory.setItem(13, createGuiItem(Material.PAPER, 0, "&a&lBuy 10 Tickets",
+                "&7Cost: &c$" + df.format(cost * 10),
+                "",
+                "&eClick to purchase!"
+        ));
+
+        // Buy Max Tickets
+        double maxCost = remaining * cost;
+        inventory.setItem(15, createGuiItem(Material.EMERALD, 0, "&a&lBuy Max Tickets",
+                "&7Remaining allowance: &f" + remaining,
+                "&7Total Cost: &c$" + df.format(maxCost),
+                "",
+                remaining > 0 ? "&eClick to max out!" : "&cYou hit the ticket limit!"
+        ));
+
+        // General Info / Status
+        long secondsLeft = (manager.getNextDrawMillis() - System.currentTimeMillis()) / 1000;
+        inventory.setItem(22, createGuiItem(Material.BEACON, 0, "&6&lLottery Status",
+                "&7Current Pot: &a$" + df.format(manager.getPot()),
+                "&7Drawing in: &e" + formatTime(secondsLeft),
+                "",
+                "&7Total Entries: &f" + totalServerTickets,
+                "&7Your Entries: &f" + currentTickets + "/" + maxTickets,
+                "&7Your Win Chance: &e" + String.format("%.1f", currentChance) + "%",
+                "",
+                "&7Last Winner: &f" + manager.getLastWinnerName(),
+                "&7Last Pot: &a$" + df.format(manager.getLastWinnerAmount())
+        ));
+
+        // Fill background with Black Stained Glass Panes (Durability 15 for black in 1.8.x)
+        ItemStack filler = createGuiItem(Material.STAINED_GLASS_PANE, 15, " ");
         for (int i = 0; i < inventory.getSize(); i++) {
             if (inventory.getItem(i) == null) {
                 inventory.setItem(i, filler);
@@ -66,8 +85,8 @@ public class LotteryGUI implements InventoryHolder {
         }
     }
 
-    private ItemStack createGuiItem(Material mat, String name, String... lore) {
-        ItemStack item = new ItemStack(mat);
+    private ItemStack createGuiItem(Material mat, int data, String name, String... lore) {
+        ItemStack item = new ItemStack(mat, 1, (short) data);
         ItemMeta meta = item.getItemMeta();
         if (meta != null) {
             meta.setDisplayName(ChatColor.translateAlternateColorCodes('&', name));
@@ -91,7 +110,6 @@ public class LotteryGUI implements InventoryHolder {
         return inventory;
     }
 
-    // BONUS: Helper to open for player
     public void open(Player player) {
         player.openInventory(getInventory());
     }

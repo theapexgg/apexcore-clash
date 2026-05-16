@@ -1,138 +1,184 @@
 package gg.theapex.core.managers;
 
 import gg.theapex.core.ApexCore;
+import org.bukkit.Bukkit;
 import org.bukkit.ChatColor;
 import org.bukkit.Material;
 import org.bukkit.Sound;
-import org.bukkit.enchantments.Enchantment;
+import org.bukkit.configuration.file.FileConfiguration;
+import org.bukkit.configuration.file.YamlConfiguration;
 import org.bukkit.entity.Player;
-import org.bukkit.inventory.ItemStack;
-import org.bukkit.inventory.meta.ItemMeta;
 
+import java.io.File;
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.StandardCopyOption;
+import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
-import java.util.Random;
-import java.util.concurrent.ThreadLocalRandom;
-import java.util.function.Consumer;
+import java.util.logging.Level;
 
 public class ApexPassManager {
 
     private final ApexCore plugin;
-    private final Map<Integer, PassReward> freeRewards = new HashMap<>();
-    private final Map<Integer, PassReward> premiumRewards = new HashMap<>();
-    private final Random random = new Random();
+    private final Map<Integer, PassLevel> passLevels = new HashMap<>();
+    private File customConfigFile;
+    private FileConfiguration customConfig;
 
     public ApexPassManager(ApexCore plugin) {
         this.plugin = plugin;
-        initRewards();
+        loadRewardsConfig();
     }
 
-    /**
-     * ==========================================
-     *        EDIT BATTLE PASS REWARDS HERE
-     * ==========================================
-     */
-    private void initRewards() {
-        // --- FREE TRACK (Basic Gear, Consumables, Small Money) ---
-        addFree(1, "Diamond Sword", p -> p.getInventory().addItem(new ItemStack(Material.DIAMOND_SWORD)));
-        addFree(5, "$500", p -> plugin.getEconomyManager().deposit(p, 500));
-        addFree(10, "16x Golden Apples", p -> p.getInventory().addItem(new ItemStack(Material.GOLDEN_APPLE, 16)));
-        addFree(15, "Diamond Sword", p -> p.getInventory().addItem(new ItemStack(Material.DIAMOND_SWORD)));
-        addFree(20, "Diamond Armor Set", p -> {
-            p.getInventory().addItem(new ItemStack(Material.DIAMOND_HELMET));
-            p.getInventory().addItem(new ItemStack(Material.DIAMOND_CHESTPLATE));
-            p.getInventory().addItem(new ItemStack(Material.DIAMOND_LEGGINGS));
-            p.getInventory().addItem(new ItemStack(Material.DIAMOND_BOOTS));
-        });
-        addFree(25, "16x Ender Pearls", p -> p.getInventory().addItem(new ItemStack(Material.ENDER_PEARL, 16)));
-        addFree(30, "$1,000", p -> plugin.getEconomyManager().deposit(p, 1000));
-        addFree(40, "Diamond Chestplate", p -> p.getInventory().addItem(new ItemStack(Material.DIAMOND_CHESTPLATE)));
-        addFree(50, "64x XP Bottles", p -> p.getInventory().addItem(new ItemStack(Material.EXP_BOTTLE, 64)));
-        addFree(60, "$2,500", p -> plugin.getEconomyManager().deposit(p, 2500));
-        addFree(75, "Full Diamond Armor", p -> {
-            p.getInventory().addItem(new ItemStack(Material.DIAMOND_HELMET));
-            p.getInventory().addItem(new ItemStack(Material.DIAMOND_CHESTPLATE));
-            p.getInventory().addItem(new ItemStack(Material.DIAMOND_LEGGINGS));
-            p.getInventory().addItem(new ItemStack(Material.DIAMOND_BOOTS));
-        });
-        addFree(90, "Sharpness 5 Diamond Sword", p -> p.getInventory().addItem(createEnchantedItem(Material.DIAMOND_SWORD, 1, Enchantment.DAMAGE_ALL, 5)));
-        addFree(100, "$5,000 + 32x Gapples", p -> {
-            plugin.getEconomyManager().deposit(p, 5000);
-            p.getInventory().addItem(new ItemStack(Material.GOLDEN_APPLE, 32));
-        });
+    public void loadRewardsConfig() {
+        passLevels.clear();
+        File battlepass = new File(plugin.getDataFolder(), "battlepass_rewards.yml");
+        File legacy = new File(plugin.getDataFolder(), "season1_rewards.yml");
 
-        // --- PREMIUM TRACK (Enchanted Gear, God Apples, Big Money) ---
-        addPrem(1, "Sharpness 5 Diamond Sword", p -> p.getInventory().addItem(createEnchantedItem(Material.DIAMOND_SWORD, 5, Enchantment.DAMAGE_ALL, 1)));
-        addPrem(5, "$2,000", p -> plugin.getEconomyManager().deposit(p, 2000));
-        addPrem(10, "Protection 1 Diamond Armor", p -> giveArmorSet(p, 1));
-        addPrem(15, "64x Golden Apples", p -> p.getInventory().addItem(new ItemStack(Material.GOLDEN_APPLE, 64)));
-        addPrem(20, "$5,000", p -> plugin.getEconomyManager().deposit(p, 5000));
-        addPrem(25, "Sharpness 2 Diamond Sword", p -> p.getInventory().addItem(createEnchantedItem(Material.DIAMOND_SWORD, 1, Enchantment.DAMAGE_ALL, 2)));
-        addPrem(30, "32x Ender Pearls", p -> p.getInventory().addItem(new ItemStack(Material.ENDER_PEARL, 32)));
-        addPrem(40, "Protection 2 Diamond Armor", p -> giveArmorSet(p, 2));
-        addPrem(50, "8x God Apples", p -> p.getInventory().addItem(new ItemStack(Material.GOLDEN_APPLE, 8, (short) 1)));
-        addPrem(60, "Sharpness 3 Diamond Sword", p -> p.getInventory().addItem(createEnchantedItem(Material.DIAMOND_SWORD, 1, Enchantment.DAMAGE_ALL, 3)));
-        addPrem(70, "$10,000", p -> plugin.getEconomyManager().deposit(p, 10000));
-        addPrem(80, "Protection 3 Diamond Armor", p -> giveArmorSet(p, 3));
-        addPrem(90, "32x God Apples", p -> p.getInventory().addItem(new ItemStack(Material.GOLDEN_APPLE, 32, (short) 1)));
-        addPrem(95, "Sharpness 4 Diamond Sword", p -> p.getInventory().addItem(createEnchantedItem(Material.DIAMOND_SWORD, 1, Enchantment.DAMAGE_ALL, 4)));
-        addPrem(100, "Sharp 5 Sword + Prot 4 Set", p -> {
-            p.getInventory().addItem(createEnchantedItem(Material.DIAMOND_SWORD, 1, Enchantment.DAMAGE_ALL, 5));
-            giveArmorSet(p, 4);
-            plugin.getEconomyManager().deposit(p, 25000);
-        });
+        if (!battlepass.exists()) {
+            if (legacy.exists()) {
+                try {
+                    Files.copy(legacy.toPath(), battlepass.toPath(), StandardCopyOption.REPLACE_EXISTING);
+                    plugin.getLogger().info("[ApexPass] Migrated season1_rewards.yml -> battlepass_rewards.yml");
+                } catch (IOException ex) {
+                    plugin.getLogger().log(Level.WARNING, "[ApexPass] Could not migrate to battlepass_rewards.yml: " + ex.getMessage(), ex);
+                }
+            }
+            if (!battlepass.exists()) {
+                plugin.saveResource("battlepass_rewards.yml", false);
+            }
+        }
+        customConfigFile = battlepass;
+        customConfig = YamlConfiguration.loadConfiguration(customConfigFile);
+
+        if (customConfig.contains("levels")) {
+            for (String key : customConfig.getConfigurationSection("levels").getKeys(false)) {
+                int level = Integer.parseInt(key);
+
+                PassReward free = parseReward("levels." + level + ".free");
+                PassReward premium = parseReward("levels." + level + ".premium");
+
+                passLevels.put(level, new PassLevel(free, premium));
+            }
+        }
+        ensureDefaultTiers();
+        plugin.getLogger().info("Loaded " + passLevels.size() + " Battle Pass Tiers.");
     }
 
-    // ==========================================
-    //              GUI INTEGRATION
-    // ==========================================
+    private void ensureDefaultTiers() {
+        for (int level = 1; level <= 100; level++) {
+            PassLevel existing = passLevels.get(level);
+            PassReward free = existing != null ? existing.free : null;
+            PassReward premium = existing != null ? existing.premium : null;
 
-    public Material getRewardIcon(int level, boolean isPremium) {
-        Map<Integer, PassReward> rewards = isPremium ? premiumRewards : freeRewards;
-        PassReward reward = rewards.get(level);
+            if (free == null) {
+                free = createDefaultReward(level, false);
+            }
+            if (premium == null) {
+                premium = createDefaultReward(level, true);
+            }
+            passLevels.put(level, new PassLevel(free, premium));
+        }
+    }
 
-        if (reward == null) {
-            // Filler icons
-            if (isPremium) return Material.GOLD_INGOT;
-            return Material.EXP_BOTTLE;
+    private PassReward createDefaultReward(int level, boolean premium) {
+        if (premium) {
+            List<String> commands = new ArrayList<>();
+            if (level % 10 == 0) {
+                commands.add("crate key %player% legendary 1");
+                commands.add("eco give %player% " + (5000 + (level * 60)));
+                return new PassReward(color("&6&lLegendary Tier Cache"), Material.NETHER_STAR, commands);
+            }
+            if (level % 5 == 0) {
+                commands.add("crate key %player% rare 2");
+                commands.add("eco give %player% " + (2500 + (level * 40)));
+                return new PassReward(color("&6&lPremium Key Bundle"), Material.TRIPWIRE_HOOK, commands);
+            }
+            commands.add("eco give %player% " + (900 + (level * 20)));
+            commands.add("mobcoins add %player% 20");
+            return new PassReward(color("&6&lAPEX+ Boost Pack"), Material.GOLD_INGOT, commands);
         }
 
-        String nameLower = reward.name.toLowerCase();
-        if (nameLower.contains("sword")) return Material.DIAMOND_SWORD;
-        if (nameLower.contains("armor") || nameLower.contains("set") || nameLower.contains("chestplate")) return Material.DIAMOND_CHESTPLATE;
-        if (nameLower.contains("apple")) return Material.GOLDEN_APPLE;
-        if (nameLower.contains("pearl")) return Material.ENDER_PEARL;
-        if (nameLower.contains("$")) return Material.GOLD_INGOT;
+        List<String> commands = new ArrayList<>();
+        if (level % 10 == 0) {
+            commands.add("crate key %player% rare 1");
+            commands.add("eco give %player% " + (1800 + (level * 25)));
+            return new PassReward(color("&eMilestone Reward"), Material.EMERALD, commands);
+        }
+        if (level % 5 == 0) {
+            commands.add("giveitem give xpbottle_5k %player%");
+            commands.add("eco give %player% " + (850 + (level * 15)));
+            return new PassReward(color("&7Tier Booster Pack"), Material.EXP_BOTTLE, commands);
+        }
+        commands.add("eco give %player% " + (300 + (level * 10)));
+        return new PassReward(color("&7Progress Reward"), Material.INK_SACK, commands);
+    }
 
-        return Material.CHEST;
+    private PassReward parseReward(String path) {
+        if (!customConfig.contains(path)) return null;
+        String name = color(customConfig.getString(path + ".name", "&7Mystery Reward"));
+        Material icon = Material.matchMaterial(customConfig.getString(path + ".icon", "CHEST"));
+        List<String> commands = customConfig.getStringList(path + ".commands");
+        return new PassReward(name, icon, commands);
+    }
+
+    public Material getRewardIcon(int level, boolean isPremium) {
+        PassLevel pl = passLevels.get(level);
+        if (pl == null) return isPremium ? Material.GOLD_INGOT : Material.EXP_BOTTLE;
+        PassReward reward = isPremium ? pl.premium : pl.free;
+        return (reward != null && reward.icon != null) ? reward.icon : Material.CHEST;
     }
 
     public String getRewardName(int level, boolean isPremium) {
-        Map<Integer, PassReward> map = isPremium ? premiumRewards : freeRewards;
-        if (map.containsKey(level)) return map.get(level).name;
-        return isPremium ? "Bonus Money/XP" : "Small Supply Drop";
+        PassLevel pl = passLevels.get(level);
+        if (pl == null) return isPremium ? "&6Premium Loot" : "&7Basic Loot";
+        PassReward reward = isPremium ? pl.premium : pl.free;
+        return (reward != null) ? reward.name : "&7Hidden Loot";
     }
 
     public void claimSingleReward(Player p, int level, boolean isPremium) {
-        PassReward reward;
-        boolean isMilestone = (level % 10 == 0) || (level == 1) || (level == 100);
+        PassLevel pl = passLevels.get(level);
+        if (pl == null) return;
+
+        PassReward reward = isPremium ? pl.premium : pl.free;
+        if (reward == null || reward.commands == null) return;
+        if (isPremium && !plugin.getPlayerDataManager().hasApexPlus(p.getUniqueId())) return;
 
         if (isPremium) {
-            reward = premiumRewards.getOrDefault(level, generateFillerReward(level, true));
+            if (plugin.getPlayerDataManager().hasClaimedPremiumReward(p.getUniqueId(), level)) return;
+        } else {
+            if (plugin.getPlayerDataManager().hasClaimedPassReward(p.getUniqueId(), level)) return;
+        }
+
+        // Execute commands first; persist claim only after the loop (no thrown errors).
+        // Note: dispatchCommand often returns false even when a plugin handled the command — do not treat false as failure.
+        for (String cmd : reward.commands) {
+            if (cmd == null || cmd.trim().isEmpty()) continue;
+            String formattedCmd = cmd.replace("%player%", p.getName()).trim();
+            try {
+                boolean ok = Bukkit.dispatchCommand(Bukkit.getConsoleSender(), formattedCmd);
+                if (!ok) {
+                    plugin.getLogger().info("[ApexPass] dispatch returned false (level " + level
+                            + (isPremium ? " premium" : " free") + "): " + formattedCmd);
+                }
+            } catch (Throwable t) {
+                plugin.getLogger().log(Level.SEVERE, "[ApexPass] Command threw (level " + level
+                        + (isPremium ? " premium" : " free") + "): " + formattedCmd, t);
+                p.sendMessage(color("&c&lAPEX Pass &8» &7Reward payout failed for level &e" + level
+                        + "&7. Check console."));
+                return;
+            }
+        }
+
+        if (isPremium) {
             plugin.getPlayerDataManager().setPremiumRewardClaimed(p.getUniqueId(), level);
         } else {
-            reward = freeRewards.getOrDefault(level, generateFillerReward(level, false));
             plugin.getPlayerDataManager().setPassRewardClaimed(p.getUniqueId(), level);
         }
 
-        reward.action.accept(p);
         p.sendMessage(color("&6&lAPEX Pass &8&l» &7Claimed &f" + reward.name + " &7from level &e" + level));
-
-        if (isMilestone) {
-            p.playSound(p.getLocation(), Sound.LEVEL_UP, 1f, 1f);
-        } else {
-            p.playSound(p.getLocation(), Sound.ORB_PICKUP, 1f, 1.5f);
-        }
+        p.playSound(p.getLocation(), (level % 10 == 0) ? Sound.LEVEL_UP : Sound.ORB_PICKUP, 1f, 1.5f);
     }
 
     public void tryClaimReward(Player p) {
@@ -141,13 +187,15 @@ public class ApexPassManager {
         int count = 0;
 
         for (int i = 1; i <= currentLevel; i++) {
-            if (!plugin.getPlayerDataManager().hasClaimedPassReward(p.getUniqueId(), i)) {
-                claimSingleReward(p, i, false);
-                count++;
-            }
-            if (hasPlus && !plugin.getPlayerDataManager().hasClaimedPremiumReward(p.getUniqueId(), i)) {
-                claimSingleReward(p, i, true);
-                count++;
+            if (passLevels.containsKey(i)) {
+                if (!plugin.getPlayerDataManager().hasClaimedPassReward(p.getUniqueId(), i)) {
+                    claimSingleReward(p, i, false);
+                    count++;
+                }
+                if (hasPlus && !plugin.getPlayerDataManager().hasClaimedPremiumReward(p.getUniqueId(), i)) {
+                    claimSingleReward(p, i, true);
+                    count++;
+                }
             }
         }
 
@@ -155,56 +203,19 @@ public class ApexPassManager {
         else p.sendMessage(color("&aClaimed &e" + count + " &arewards!"));
     }
 
-    private PassReward generateFillerReward(int level, boolean isPremium) {
-        int chance = random.nextInt(100);
-
-        if (isPremium) {
-            // Premium Filler: Better money, Diamonds, XP
-            if (chance < 50) {
-                int amount = ThreadLocalRandom.current().nextInt(200, 500);
-                return new PassReward("$" + amount, p -> plugin.getEconomyManager().deposit(p, amount));
-            } else if (chance < 80) {
-                return new PassReward("16x XP Bottles", p -> p.getInventory().addItem(new ItemStack(Material.EXP_BOTTLE, 16)));
-            } else {
-                return new PassReward("4x Diamonds", p -> p.getInventory().addItem(new ItemStack(Material.DIAMOND, 4)));
-            }
-        }
-
-        // Free Filler: Small money, XP
-        if (chance < 60) {
-            int amount = ThreadLocalRandom.current().nextInt(50, 150);
-            return new PassReward("$" + amount, p -> plugin.getEconomyManager().deposit(p, amount));
-        } else {
-            return new PassReward("8x XP Bottles", p -> p.getInventory().addItem(new ItemStack(Material.EXP_BOTTLE, 8)));
-        }
-    }
-
-    // Helper to give full prot sets
-    private void giveArmorSet(Player p, int protLevel) {
-        p.getInventory().addItem(createEnchantedItem(Material.DIAMOND_HELMET, 1, Enchantment.PROTECTION_ENVIRONMENTAL, protLevel));
-        p.getInventory().addItem(createEnchantedItem(Material.DIAMOND_CHESTPLATE, 1, Enchantment.PROTECTION_ENVIRONMENTAL, protLevel));
-        p.getInventory().addItem(createEnchantedItem(Material.DIAMOND_LEGGINGS, 1, Enchantment.PROTECTION_ENVIRONMENTAL, protLevel));
-        p.getInventory().addItem(createEnchantedItem(Material.DIAMOND_BOOTS, 1, Enchantment.PROTECTION_ENVIRONMENTAL, protLevel));
-    }
-
-    private ItemStack createEnchantedItem(Material mat, int amount, Enchantment ench, int level) {
-        ItemStack item = new ItemStack(mat, amount);
-        // We only add meta if we are enchanting, otherwise default name is fine
-        ItemMeta meta = item.getItemMeta();
-        if (meta != null) {
-            meta.addEnchant(ench, level, true);
-            item.setItemMeta(meta);
-        }
-        return item;
-    }
-
-    private void addFree(int level, String name, Consumer<Player> action) { freeRewards.put(level, new PassReward(name, action)); }
-    private void addPrem(int level, String name, Consumer<Player> action) { premiumRewards.put(level, new PassReward(name, action)); }
     private String color(String s) { return ChatColor.translateAlternateColorCodes('&', s); }
+
+    private static class PassLevel {
+        PassReward free, premium;
+        public PassLevel(PassReward free, PassReward premium) { this.free = free; this.premium = premium; }
+    }
 
     private static class PassReward {
         String name;
-        Consumer<Player> action;
-        public PassReward(String name, Consumer<Player> action) { this.name = name; this.action = action; }
+        Material icon;
+        List<String> commands;
+        public PassReward(String name, Material icon, List<String> commands) {
+            this.name = name; this.icon = icon; this.commands = commands;
+        }
     }
 }

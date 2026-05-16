@@ -1,7 +1,6 @@
 package gg.theapex.core.listeners;
 
 import gg.theapex.core.ApexCore;
-import gg.theapex.core.managers.FishingManager;
 import org.bukkit.ChatColor;
 import org.bukkit.entity.Villager;
 import org.bukkit.event.EventHandler;
@@ -46,7 +45,7 @@ public class FishMerchantProtectionListener implements Listener {
         Villager v = (Villager) e.getRightClicked();
 
         if (isFishMerchant(v)) {
-            e.setCancelled(true); // Stop trading UI
+            e.setCancelled(true);
         }
     }
 
@@ -58,26 +57,17 @@ public class FishMerchantProtectionListener implements Listener {
                     cancel();
                     return;
                 }
-                // Apply high slowness
+
                 merchant.addPotionEffect(new PotionEffect(PotionEffectType.SLOW, Integer.MAX_VALUE, 127, false, false), true);
-                // Reset AI if supported (1.8+ method, might vary by fork, but Potion is safe fallback)
+
                 try {
-                    // merchant.setAI(false); // Enable if on 1.9+, otherwise rely on Slowness
+
                 } catch (NoSuchMethodError ignored) {}
             }
         }.runTaskTimer(plugin, 0L, 100L);
     }
 
     private boolean isFishMerchant(Villager villager) {
-        // 1. Check Manager Reference
-        FishingManager fishing = plugin.getFishingManager();
-        if (fishing != null) {
-            Villager merchant = fishing.getMerchant();
-            if (merchant != null && merchant.getUniqueId().equals(villager.getUniqueId())) {
-                return true;
-            }
-        }
-        // 2. Fallback: Name Check
         if (villager.getCustomName() != null) {
             String name = ChatColor.stripColor(villager.getCustomName());
             return name.equalsIgnoreCase("Fish Merchant") || name.contains("Fish Merchant");

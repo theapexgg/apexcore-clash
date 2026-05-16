@@ -25,7 +25,7 @@ public class BountyManager {
     // UUID -> Bounty Amount
     private Map<UUID, Double> bounties = new ConcurrentHashMap<>();
 
-    private static final double TAX_PERCENT = 0.10; // 10% Tax on placing
+    private static final double TAX_PERCENT = 0.05; // 5% fee on placing — remainder goes to bounty pool
     private static final double MIN_BOUNTY = 500.0;
 
     public BountyManager(ApexCore plugin) {
@@ -38,6 +38,10 @@ public class BountyManager {
     // --- Core Logic ---
 
     public void addBounty(Player setter, OfflinePlayer target, double amount) {
+        if (!Double.isFinite(amount) || amount <= 0) return;
+        if (amount < MIN_BOUNTY) return;
+        if (amount > 100_000_000D) return;
+
         double tax = amount * TAX_PERCENT;
         double finalAmount = amount - tax;
 
@@ -72,6 +76,9 @@ public class BountyManager {
      * @param silent If true, no global broadcast (updates silently).
      */
     public void addServerBounty(Player target, double amount, boolean silent) {
+        if (!Double.isFinite(amount) || amount <= 0) return;
+        if (amount > 100_000_000D) return;
+
         // Direct add (No Tax, No Withdraw)
         bounties.put(target.getUniqueId(), bounties.getOrDefault(target.getUniqueId(), 0.0) + amount);
 
@@ -157,5 +164,10 @@ public class BountyManager {
         } catch (IOException e) {
             e.printStackTrace();
         }
+    }
+
+    public void clearAllForSeasonReset() {
+        bounties.clear();
+        saveBounties();
     }
 }

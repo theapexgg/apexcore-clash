@@ -3,6 +3,7 @@ package gg.theapex.core.managers;
 import gg.theapex.core.ApexCore;
 import org.bukkit.Bukkit;
 import org.bukkit.ChatColor;
+import org.bukkit.GameMode;
 import org.bukkit.Location;
 import org.bukkit.configuration.file.FileConfiguration;
 import org.bukkit.configuration.file.YamlConfiguration;
@@ -33,23 +34,35 @@ public class SpawnManager {
     }
 
     public void setSpawnLocation(Location loc) {
-        this.spawnLocation = loc.clone();
+        this.spawnLocation = loc.clone(); // ← already updates in-memory cache
         saveSpawn();
-        plugin.getConfig().set("spawn.world", loc.getWorld().getName());
-        plugin.getConfig().set("spawn.x", loc.getX());
-        plugin.getConfig().set("spawn.y", loc.getY());
-        plugin.getConfig().set("spawn.z", loc.getZ());
-        plugin.getConfig().set("spawn.yaw", loc.getYaw());
-        plugin.getConfig().set("spawn.pitch", loc.getPitch());
-        plugin.saveConfig();
+        // Sync EventManager's spawn.yml write too so both paths stay consistent
+        plugin.getEventManager().setGlobalSpawn(loc);
     }
 
     public void teleportToSpawn(Player player) {
-        Location spawn = getSpawnLocation();
-        if (spawn != null) {
-            player.teleport(spawn);
+        // Exit event cleanly if applicable
+        EventManager em = plugin.getEventManager();
+        if (em != null) {
+            if (em.isSpectating(player)) {
+                em.stopSpectating(player); // handles teleport + restore internally
+                return;
+            }
+            if (em.isPlayerInEvent(player)) {
+                em.leaveEvent(player); // handles teleport + restore internally
+                return;
+            }
         }
+
+        // Catch any stray spectator state
+        if (player.getGameMode() == GameMode.SPECTATOR) {
+            player.setGameMode(GameMode.SURVIVAL);
+        }
+
+        Location spawn = getSpawnLocation();
+        if (spawn != null) player.teleport(spawn);
     }
+
 
     private void loadSpawn() {
         if (spawnFile.exists()) {
@@ -62,7 +75,16 @@ public class SpawnManager {
                 float yaw = (float) config.getDouble("yaw");
                 float pitch = (float) config.getDouble("pitch");
 
-                if (world != null) {
+                if (world == null || world.isEmpty()) {
+                    world = config.getString("spawn.world");
+                    x = config.getDouble("spawn.x", x);
+                    y = config.getDouble("spawn.y", y);
+                    z = config.getDouble("spawn.z", z);
+                    yaw = (float) config.getDouble("spawn.yaw", yaw);
+                    pitch = (float) config.getDouble("spawn.pitch", pitch);
+                }
+
+                if (world != null && !world.isEmpty()) {
                     spawnLocation = new Location(Bukkit.getWorld(world), x, y, z, yaw, pitch);
                 }
             } catch (Exception e) {

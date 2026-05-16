@@ -1,17 +1,14 @@
 package gg.theapex.core.listeners;
 
-import com.sk89q.worldguard.bukkit.WGBukkit;
-import com.sk89q.worldguard.protection.flags.DefaultFlag;
 import gg.theapex.core.ApexCore;
+import gg.theapex.core.quests.QuestType;
 import org.bukkit.Material;
-import org.bukkit.enchantments.Enchantment;
 import org.bukkit.entity.*;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
 import org.bukkit.event.entity.EntityDamageByEntityEvent;
 import org.bukkit.event.entity.EntityDamageEvent;
-import org.bukkit.event.entity.ProjectileLaunchEvent;
 import org.bukkit.event.player.PlayerItemDamageEvent;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.projectiles.ProjectileSource;
@@ -20,16 +17,31 @@ public class CombatMechanicsListener implements Listener {
 
     private final ApexCore plugin;
 
-    // Durability: Sword hit = 6 dura loss (before unbreaking)
-    private static final int BASE_DURA_LOSS = 6;
+    /**
+     * Durability model — KitPvP drain, tuned for multi-fight sessions:
+     *
+     *   Armor  : 1 per PvP hit (no Unbreaking skip).
+     *            Diamond chestplate (480 dura) @ ~3 hits/s connected = ~160s of combat.
+     *            Survives several fights; needs repair after extended play — not every death.
+     *   Weapons: 1 per connecting swing vs a player.
+     *            Diamond sword (1561 dura) @ ~3 swings/s = ~520s of combat.
+     *
+     * Non-PvP (mobs, fall, fire, magic, explosions…) → always 0.
+     * Unbreaking is ignored so drain is consistent regardless of enchant level.
+     * Adjust ARMOR_LOSS_PER_HIT if in-game feedback wants it faster or slower.
+     */
+
+    private static final int ARMOR_LOSS_PER_HIT  = 1;
+    private static final int WEAPON_LOSS_PER_HIT = 1;
 
     public CombatMechanicsListener(ApexCore plugin) {
         this.plugin = plugin;
     }
 
-    /**
-     * 1. ARMOR DURABILITY (Competitive Math)
-     */
+    // ─────────────────────────────────────────────────────────────────────────
+    // 1. ARMOR DURABILITY — flat loss per PvP hit, 0 for everything else
+    // ─────────────────────────────────────────────────────────────────────────
+
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
     public void onArmorDurability(PlayerItemDamageEvent e) {
         if (!isArmor(e.getItem().getType())) return;
@@ -37,99 +49,114 @@ public class CombatMechanicsListener implements Listener {
         Player victim = e.getPlayer();
         EntityDamageEvent lastDamage = victim.getLastDamageCause();
 
-        if (lastDamage == null || lastDamage.getCause() != EntityDamageEvent.DamageCause.ENTITY_ATTACK) {
+        if (lastDamage == null) { e.setDamage(0); return; }
+
+        EntityDamageEvent.DamageCause cause = lastDamage.getCause();
+        if (cause != EntityDamageEvent.DamageCause.ENTITY_ATTACK
+                && cause != EntityDamageEvent.DamageCause.PROJECTILE) {
+            e.setDamage(0);
             return;
         }
 
-        if (lastDamage instanceof EntityDamageByEntityEvent) {
-            Entity damager = ((EntityDamageByEntityEvent) lastDamage).getDamager();
+        if (!(lastDamage instanceof EntityDamageByEntityEvent)) { e.setDamage(0); return; }
 
-            // Sword/Melee Logic
-            if (damager instanceof Player) {
-                ItemStack hand = ((Player) damager).getItemInHand();
-                if (hand == null || hand.getType() == Material.AIR) {
-                    e.setDamage(0); // Fists deal no durability damage
-                    return;
-                }
-            }
-            // Projectile Logic (Arrows/Rods)
-            else if (damager instanceof Projectile) {
-                e.setDamage(1); // Standard degradation for projectiles
-                return;
-            }
+        Entity damager = ((EntityDamageByEntityEvent) lastDamage).getDamager();
+        if (resolvePlayer(damager) == null) { e.setDamage(0); return; }
+
+        // Empty-hand fist hits: no durability loss
+        if (cause == EntityDamageEvent.DamageCause.ENTITY_ATTACK) {
+            ItemStack hand = ((Player) resolvePlayer(damager)).getItemInHand();
+            if (hand == null || hand.getType() == Material.AIR) { e.setDamage(0); return; }
         }
 
-        // P5U5 vs P4U3 Logic
-        int ubLevel = e.getItem().getEnchantmentLevel(Enchantment.DURABILITY);
-        int finalLoss = BASE_DURA_LOSS;
-
-        if (ubLevel > 0) {
-            // Unbreaking 3: 6 - 3 = 3 dmg
-            // Unbreaking 5: 6 - 5 = 1 dmg (Tanks armor)
-            finalLoss = BASE_DURA_LOSS - ubLevel;
-        }
-
-        if (finalLoss < 1) finalLoss = 1;
-
-        e.setDamage(finalLoss);
+        e.setDamage(ARMOR_LOSS_PER_HIT);
     }
 
-    /**
-     * 2. HIT REGISTRATION & SPAWN SAFETY
-     */
-    @EventHandler(priority = EventPriority.LOWEST)
+    // ─────────────────────────────────────────────────────────────────────────
+    // 2. WEAPON DURABILITY — 1 per connected swing vs a player, 0 vs mobs/env
+    // ─────────────────────────────────────────────────────────────────────────
+
+    @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
+    public void onWeaponDurability(PlayerItemDamageEvent e) {
+        if (!isWeapon(e.getItem().getType())) return;
+        // PlayerItemDamageEvent fires on the attacker when they hit something.
+        // Zero it out by default; we let it through only on the EntityDamage event below.
+        e.setDamage(0);
+    }
+
+    // Fires on attacker when their weapon strikes a player — apply flat weapon loss.
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
+    public void onWeaponHitPlayer(EntityDamageByEntityEvent e) {
+        if (!(e.getEntity() instanceof Player)) return;
+        Player attacker = resolvePlayer(e.getDamager());
+        if (attacker == null) return;
+        ItemStack weapon = attacker.getItemInHand();
+        if (weapon == null || !isWeapon(weapon.getType())) return;
+
+        int current = weapon.getDurability();
+        int max = weapon.getType().getMaxDurability();
+        int next = current + WEAPON_LOSS_PER_HIT;
+        if (next >= max) {
+            // Break the item
+            attacker.getInventory().setItemInHand(new ItemStack(Material.AIR));
+            attacker.playSound(attacker.getLocation(),
+                    org.bukkit.Sound.ITEM_BREAK, 1f, 1f);
+        } else {
+            weapon.setDurability((short) next);
+        }
+        attacker.updateInventory();
+    }
+
+    // ─────────────────────────────────────────────────────────────────────────
+    // 2. HIT REGISTRATION — Outpost Buffs + Quests + Projectile Mechanics
+    //    Priority HIGH: runs after WorldGuard, before most other plugins.
+    //    ignoreCancelled = true: no processing inside safezones.
+    // ─────────────────────────────────────────────────────────────────────────
+
+    @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
     public void onCombatDamage(EntityDamageByEntityEvent e) {
         if (!(e.getEntity() instanceof Player)) return;
 
-        Player victim = (Player) e.getEntity();
-        Player attacker = getAttacker(e.getDamager());
+        Player victim   = (Player) e.getEntity();
+        Player attacker = resolvePlayer(e.getDamager());
 
-        // --- SPAWN SAFETY CHECKS ---
-        // If either player is in a safezone, cancel EVERYTHING.
-        // This stops: Bow boosting, Rod boosting, Border camping.
-        if (isInSafeZone(victim)) {
-            e.setCancelled(true);
-            return;
-        }
-        if (attacker != null && isInSafeZone(attacker)) {
-            e.setCancelled(true);
-            return;
-        }
-
-        // --- ROD / PROJECTILE MECHANICS ---
-        if (e.getDamager() instanceof FishHook || e.getDamager() instanceof Snowball || e.getDamager() instanceof Egg) {
-            // 1. Deal 0 Heart Damage (Knockback only)
+        // ── Rod / throwable mechanics (zero damage, keep knockback) ──────────
+        if (e.getDamager() instanceof FishHook
+                || e.getDamager() instanceof Snowball
+                || e.getDamager() instanceof Egg) {
             e.setDamage(0);
-
-            // 2. Prevent "Red Flash" invulnerability (Crucial for combos)
-            // If we don't do this, a rod hit will block a sword hit for 0.5s
-            // We set damage to 0, but we must ensures ticks don't spike.
-            // Note: In 1.8, 0 damage events usually don't trigger noDamageTicks,
-            // but explicitly handling it is safer for custom cores.
+            return;
         }
 
-        // --- HIT REGISTRATION FIX ---
-        // Ensures 20 ticks (standard 1.8) consistency
-        if (victim.getMaximumNoDamageTicks() != 20) {
-            victim.setMaximumNoDamageTicks(20);
+        if (attacker != null && !attacker.equals(victim)) {
+            if (plugin.getCompetitiveQuestManager() != null) {
+                int dmgPoints = (int) (e.getFinalDamage() / 2);
+                if (dmgPoints > 0) {
+                    plugin.getCompetitiveQuestManager().addProgress(attacker, QuestType.DEAL_DAMAGE, dmgPoints);
+                }
+            }
+        }
+
+        // ── Outpost combat buffs ──────────────────────────────────────────────
+        // Applied BEFORE getFinalDamage() is used for rewards/quests.
+        if (attacker != null && !attacker.equals(victim)) {
+            double damage = e.getDamage();
+
+            double boost = plugin.getOutpostManager().getDamageBoost(attacker);
+            if (boost > 0) damage *= (1.0 + (boost / 100.0));
+
+            double reduction = plugin.getOutpostManager().getDamageReduction(victim);
+            if (reduction > 0) damage *= (1.0 - (reduction / 100.0));
+
+            e.setDamage(damage);
         }
     }
 
-    /**
-     * 3. ROD VELOCITY (Kohi/PotPvP Feel)
+    // ─────────────────────────────────────────────────────────────────────────
+    // UTILS
+    // ─────────────────────────────────────────────────────────────────────────
 
-    @EventHandler
-    public void onRodLaunch(ProjectileLaunchEvent e) {
-        if (e.getEntity() instanceof Fish) {
-            Fish hook = (Fish) e.getEntity();
-            // 1.175 is the "Sweet Spot" for fast but controllable rods
-            hook.setVelocity(hook.getVelocity().multiply(1.175));
-        }
-    }*/
-
-    // --- UTILS ---
-
-    private Player getAttacker(Entity damager) {
+    private Player resolvePlayer(Entity damager) {
         if (damager instanceof Player) return (Player) damager;
         if (damager instanceof Projectile) {
             ProjectileSource source = ((Projectile) damager).getShooter();
@@ -139,20 +166,15 @@ public class CombatMechanicsListener implements Listener {
     }
 
     private boolean isArmor(Material m) {
-        String name = m.name();
-        return name.endsWith("_HELMET") || name.endsWith("_CHESTPLATE")
-                || name.endsWith("_LEGGINGS") || name.endsWith("_BOOTS");
+        if (m == null) return false;
+        String n = m.name();
+        return n.endsWith("_HELMET") || n.endsWith("_CHESTPLATE")
+                || n.endsWith("_LEGGINGS") || n.endsWith("_BOOTS");
     }
 
-    private boolean isInSafeZone(Player p) {
-        try {
-            // Checks if the w at player location has PVP DENY flag
-            return !WGBukkit.getRegionManager(p.getWorld())
-                    .getApplicableRegions(p.getLocation())
-                    .allows(DefaultFlag.PVP);
-        } catch (NoClassDefFoundError | NullPointerException ignored) {
-            // Fallback: If world has PVP false, it's a safe zone
-            return !p.getWorld().getPVP();
-        }
+    private boolean isWeapon(Material m) {
+        if (m == null) return false;
+        String n = m.name();
+        return n.endsWith("_SWORD") || n.endsWith("_AXE");
     }
 }

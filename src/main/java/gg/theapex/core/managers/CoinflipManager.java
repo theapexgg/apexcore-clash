@@ -11,11 +11,15 @@ import org.bukkit.entity.Player;
 import java.util.ArrayList;
 import java.util.Iterator;
 import java.util.List;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 
 public class CoinflipManager {
 
     private final ApexCore plugin;
     private final List<CoinflipGame> activeGames = new ArrayList<>();
+    // Track active rolls to safely resolve them on server crash/restart
+    private final Set<CoinflipRollGUI> activeRolls = ConcurrentHashMap.newKeySet();
 
     public CoinflipManager(ApexCore plugin) {
         this.plugin = plugin;
@@ -25,15 +29,19 @@ public class CoinflipManager {
         return activeGames;
     }
 
-    /**
-     * CRITICAL: Call this in ApexCore.onDisable() to prevent money deletion!
-     */
+    public void registerRoll(CoinflipRollGUI gui) { activeRolls.add(gui); }
+    public void unregisterRoll(CoinflipRollGUI gui) { activeRolls.remove(gui); }
+
     public void disable() {
+        // 1. Force-finish any currently spinning games to ensure payouts
+        for (CoinflipRollGUI roll : activeRolls) {
+            roll.forceFinish();
+        }
+        activeRolls.clear();
+
+        // 2. Refund pending games
         if (activeGames.isEmpty()) return;
-
         plugin.getLogger().info("Refunding " + activeGames.size() + " active coinflips...");
-
-        // Use Iterator to safely remove while looping
         Iterator<CoinflipGame> it = activeGames.iterator();
         while (it.hasNext()) {
             CoinflipGame game = it.next();
@@ -43,6 +51,11 @@ public class CoinflipManager {
     }
 
     public void createGame(Player player, double amount, boolean heads) {
+        if (!Double.isFinite(amount) || amount <= 0 || amount > 10_000_000D) {
+            player.sendMessage(ChatColor.RED + "Invalid amount.");
+            return;
+        }
+
         if (activeGames.stream().anyMatch(g -> g.getCreator().equals(player.getUniqueId()))) {
             player.sendMessage(ChatColor.RED + "You already have an active bet!");
             return;
@@ -59,7 +72,6 @@ public class CoinflipManager {
 
         player.sendMessage(ChatColor.GREEN + "Coinflip created for $" + String.format("%,.0f", amount));
 
-        // HIGH STAKES ANNOUNCEMENT (Creation)
         if (amount >= 10000) {
             Bukkit.broadcastMessage(ChatColor.translateAlternateColorCodes('&',
                     "&6&lHIGH ROLLER! &e" + player.getName() + " &7created a &a$" + String.format("%,.0f", amount) + " &7coinflip!"));
@@ -69,54 +81,57 @@ public class CoinflipManager {
     }
 
     public void joinGame(Player challenger, CoinflipGame game) {
-        if (!activeGames.contains(game)) return;
-
+        // Creator cancelling their own listing — must run BEFORE activeGames.remove,
+        // otherwise cancelGame's remove fails and no refund happens.
         if (game.getCreator().equals(challenger.getUniqueId())) {
             cancelGame(game);
             return;
         }
 
+        // ATOMIC LOCK: Remove first to prevent auto-clicker double-withdraws.
+        if (!activeGames.remove(game)) return;
+
         if (!plugin.getEconomyManager().has(challenger, game.getAmount())) {
             challenger.sendMessage(ChatColor.RED + "Insufficient funds!");
+            activeGames.add(game); // Rollback state
             return;
         }
 
         Player creator = Bukkit.getPlayer(game.getCreator());
         if (creator == null || !creator.isOnline()) {
-            activeGames.remove(game);
             plugin.getEconomyManager().deposit(Bukkit.getOfflinePlayer(game.getCreator()), game.getAmount());
-            challenger.sendMessage(ChatColor.RED + "Creator is offline. Game removed.");
+            challenger.sendMessage(ChatColor.RED + "Creator went offline. Game cancelled.");
             return;
         }
 
-        // Execute Join
         plugin.getEconomyManager().withdraw(challenger, game.getAmount());
 
-        // Start Intense Animation
-        new CoinflipRollGUI(plugin, game, challenger).start();
+        CoinflipRollGUI roll = new CoinflipRollGUI(plugin, game, challenger);
+        registerRoll(roll);
+        roll.start();
 
-        activeGames.remove(game);
         refreshAllGUIs();
     }
 
     public void cancelGame(CoinflipGame game) {
-        if (!activeGames.contains(game)) return;
+        if (!activeGames.remove(game)) return;
 
-        activeGames.remove(game);
         plugin.getEconomyManager().deposit(Bukkit.getOfflinePlayer(game.getCreator()), game.getAmount());
 
         Player p = Bukkit.getPlayer(game.getCreator());
-        if (p != null) {
-            p.sendMessage(ChatColor.YELLOW + "Coinflip cancelled. Refunded $" + String.format("%,.0f", game.getAmount()));
-        }
+        if (p != null) p.sendMessage(ChatColor.YELLOW + "Coinflip cancelled. Refunded $" + String.format("%,.0f", game.getAmount()));
 
         refreshAllGUIs();
     }
 
     private void refreshAllGUIs() {
         for (Player p : Bukkit.getOnlinePlayers()) {
-            if (p.getOpenInventory() != null && p.getOpenInventory().getTitle().equals(CoinflipGUI.TITLE)) {
-                new CoinflipGUI(plugin).open(p);
+            if (p.getOpenInventory() != null && p.getOpenInventory().getTopInventory() != null) {
+                // EXPLOIT FIX: Check InventoryHolder instead of title (prevents renamed anvil exploit)
+                if (p.getOpenInventory().getTopInventory().getHolder() instanceof CoinflipGUI) {
+                    CoinflipGUI holder = (CoinflipGUI) p.getOpenInventory().getTopInventory().getHolder();
+                    holder.updateContents(p.getOpenInventory().getTopInventory(), p);
+                }
             }
         }
     }

@@ -1,5 +1,6 @@
-package gg.theapex.core.util;
+package gg.theapex.core.utils;
 
+import org.bukkit.ChatColor;
 import org.bukkit.Material;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.meta.ItemMeta;
@@ -9,47 +10,61 @@ import java.util.List;
 
 public class XPBottleUtil {
 
-    private static final String VALID_LORE_1 = "§7Redeemable XP";
-    private static final String VALID_LORE_2 = "§7Claim %d of XP";
+    private static final String VALID_DISPLAY = ChatColor.AQUA + "" + ChatColor.BOLD + "XP Bottle (%d XP)";
+    private static final String WITHDRAW_LORE = ChatColor.GRAY + "Crafted via /withdrawxp";
 
     public static ItemStack createXPNote(int xpAmount, String playerName) {
+        if (xpAmount <= 0 || xpAmount > 10000) return null; // Sanity bounds
+
         ItemStack bottle = new ItemStack(Material.EXP_BOTTLE, 1);
         ItemMeta meta = bottle.getItemMeta();
-        meta.setDisplayName("§6§lXP Bottle");
+
+        // Consistent with ItemManager + exact XP display
+        meta.setDisplayName(String.format(VALID_DISPLAY, xpAmount));
 
         List<String> lore = new ArrayList<>();
-        lore.add(VALID_LORE_1);
-        lore.add(String.format(VALID_LORE_2, xpAmount));  // Exact match line
+        lore.add(ChatColor.GRAY + "Right-click to convert to Experience.");
+        lore.add(ChatColor.YELLOW + "Contains " + xpAmount + " Experience Levels.");
         lore.add("");
-        lore.add("§7§oRight-click to redeem");
+        lore.add(WITHDRAW_LORE); // Immutable marker line
         meta.setLore(lore);
+
         bottle.setItemMeta(meta);
         return bottle;
     }
 
     public static boolean isValidXPNote(ItemStack item) {
-        if (item == null || item.getType() != Material.EXP_BOTTLE) return false;
+        if (item == null || item.getType() != Material.EXP_BOTTLE || !item.hasItemMeta()) return false;
 
         ItemMeta meta = item.getItemMeta();
-        if (meta == null || !meta.hasLore() || meta.getLore().size() < 2) return false;
+        if (!meta.hasDisplayName() || !meta.hasLore() || meta.getLore().size() < 4) return false;
 
+        // Exact display name + XP parsing prevents anvil forgery
+        String display = meta.getDisplayName();
+        if (!display.startsWith(ChatColor.AQUA.toString() + ChatColor.BOLD.toString()) ||
+                !ChatColor.stripColor(display).startsWith("XP Bottle (")) {
+            return false;
+        }
+
+        // Immutable withdrawxp marker prevents duplication
         List<String> lore = meta.getLore();
-        return lore.get(0).equals(VALID_LORE_1) &&
-                lore.get(1).startsWith("§7Claim ");  // Exact format check
+        return lore.get(lore.size() - 1).equals(WITHDRAW_LORE);
     }
 
     public static int getXPAmount(ItemStack item) {
         if (!isValidXPNote(item)) return 0;
 
-        ItemMeta meta = item.getItemMeta();
-        List<String> lore = meta.getLore();
-
         try {
-            String claimLine = lore.get(1);  // "§7Claim 20000 of XP"
-            String numberPart = claimLine.replace("§7Claim ", "").replace(" of XP", "");
-            return Integer.parseInt(numberPart);
-        } catch (Exception e) {
-            return 0;
-        }
+            String display = ChatColor.stripColor(item.getItemMeta().getDisplayName());
+            int start = display.indexOf("(") + 1;
+            int end = display.indexOf(" XP)");
+
+            if (start > 0 && end > start) {
+                int amount = Integer.parseInt(display.substring(start, end).trim());
+                return Math.max(0, Math.min(amount, 10000)); // Hard bounds
+            }
+        } catch (Exception ignored) {}
+
+        return 0;
     }
 }

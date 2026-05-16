@@ -2,9 +2,10 @@ package gg.theapex.core.managers;
 
 import gg.theapex.core.ApexCore;
 import gg.theapex.core.data.PlayerData;
-import org.bukkit.ChatColor;
+import gg.theapex.core.utils.ChatUtil;
 import org.bukkit.Material;
 import org.bukkit.entity.Player;
+
 import java.util.ArrayList;
 import java.util.List;
 
@@ -16,90 +17,86 @@ public class FilterManager {
         this.plugin = plugin;
     }
 
-    // --- COMMANDS ---
     public void toggleFilter(Player player) {
         PlayerData data = plugin.getPlayerDataManager().getData(player);
         if (data == null) return;
 
-        data.setFilterEnabled(!data.isFilterEnabled());
-        plugin.getPlayerDataManager().savePlayer(player.getUniqueId()); // ✅ FIXED
+        boolean newState = !data.isFilterEnabled();
+        data.setFilterEnabled(newState);
+        plugin.getPlayerDataManager().saveDataDirectly(data);
 
-        String status = data.isFilterEnabled() ? "§a§lENABLED" : "§c§lDISABLED";
-        player.sendMessage("§7Filter status: " + status);
+        player.sendMessage(ChatUtil.color(newState ? "&aItem filter enabled." : "&cItem filter disabled."));
+    }
+
+    public void addJunkItem(Player player, String materialName) {
+        Material mat = Material.matchMaterial(materialName);
+        if (mat == null) {
+            player.sendMessage(ChatUtil.color("&cInvalid item name."));
+            return;
+        }
+        addItem(player, mat);
+    }
+
+    public void addItem(Player player, Material mat) {
+        PlayerData data = plugin.getPlayerDataManager().getData(player);
+        if (data == null) return;
+
+        if (data.getJunkFilter().contains(mat.name())) {
+            player.sendMessage(ChatUtil.color("&cThat item is already filtered."));
+            return;
+        }
+
+        data.addJunkItem(mat.name());
+        plugin.getPlayerDataManager().saveDataDirectly(data);
+        player.sendMessage(ChatUtil.color("&aAdded &f" + mat.name() + " &ato filter."));
+    }
+
+    public void removeJunkItem(Player player, String materialName) {
+        Material mat = Material.matchMaterial(materialName);
+        if (mat == null) {
+            player.sendMessage(ChatUtil.color("&cInvalid item name."));
+            return;
+        }
+        removeItem(player, mat);
+    }
+
+    public void removeItem(Player player, Material mat) {
+        PlayerData data = plugin.getPlayerDataManager().getData(player);
+        if (data == null) return;
+
+        if (!data.getJunkFilter().contains(mat.name())) {
+            player.sendMessage(ChatUtil.color("&cThat item is not in your filter."));
+            return;
+        }
+
+        data.removeJunkItem(mat.name());
+        plugin.getPlayerDataManager().saveDataDirectly(data);
+        player.sendMessage(ChatUtil.color("&aRemoved &f" + mat.name() + " &afrom filter."));
+    }
+
+    public boolean isFiltered(Player player, Material mat) {
+        PlayerData data = plugin.getPlayerDataManager().getData(player);
+        if (data == null || !data.isFilterEnabled()) return false;
+        return data.isJunkItem(mat);
+    }
+
+    public boolean shouldBlockPickup(Player player, Material mat) {
+        return isFiltered(player, mat);
     }
 
     public void listFilter(Player player) {
         PlayerData data = plugin.getPlayerDataManager().getData(player);
         if (data == null) return;
 
-        player.sendMessage("§7Status: §f" + (data.isFilterEnabled() ? "§a§lON" : "§c§lOFF"));
-
-        if (data.getJunkFilter().isEmpty()) {
-            player.sendMessage("§e§l• §7No junk items filtered");
-        } else {
-            player.sendMessage("§e§lFiltered Items §8(" + data.getJunkFilter().size() + ")");
-            for (String item : data.getJunkFilter()) {
-                player.sendMessage("  §7▸ §f" + item);
-            }
-        }
-        sendFooter(player);
-    }
-
-    public void addJunkItem(Player player, String materialName) {
-        PlayerData data = plugin.getPlayerDataManager().getData(player);
-        if (data == null) return;
-
-        if (data.addJunkItem(materialName)) {
-            plugin.getPlayerDataManager().savePlayer(player.getUniqueId()); // ✅ FIXED
-
-            player.sendMessage("§c§lFILTER §8» §7Added to filter");
-            player.sendMessage("§c§lFILTER §8» §7- §6" + materialName);
-        } else {
-            player.sendMessage("§c§lFILTER §8» §7Already in filter:");
-            player.sendMessage("§c§lFILTER §8» §7- §6" + materialName);
+        player.sendMessage(ChatUtil.color("&6&lFilter List:"));
+        for (String s : data.getJunkFilter()) {
+            player.sendMessage(ChatUtil.color("&7- &f" + s));
         }
     }
 
-    public void removeJunkItem(Player player, String materialName) {
+    public List<String> getFilterList(Player player) {
         PlayerData data = plugin.getPlayerDataManager().getData(player);
-        if (data == null) return;
-
-        if (data.removeJunkItem(materialName)) {
-            plugin.getPlayerDataManager().savePlayer(player.getUniqueId()); // ✅ FIXED
-
-            player.sendMessage("§c§lFILTER §8» §7Removed from filter:");
-            player.sendMessage("§c§lFILTER §8» §7- §6" + materialName);
-        } else {
-            player.sendMessage("§c§lFILTER §8» §7Not found in filter:");
-            player.sendMessage("§c§lFILTER §8» §7- §6" + materialName);
-        }
-    }
-
-    // --- PICKUP CHECK ---
-    public boolean shouldBlockPickup(Player player, Material material) {
-        PlayerData data = plugin.getPlayerDataManager().getData(player);
-        return data != null && data.isJunkItem(material);
-    }
-
-    // --- PRETTY UI HELPERS (Java 8 Compatible) ---
-    private String repeatChar(char ch, int count) {
-        char[] chars = new char[count];
-        java.util.Arrays.fill(chars, ch);
-        return new String(chars);
-    }
-
-    private void sendFooter(Player player) {
-        player.sendMessage("§7§o /filter add <item|hand> §8| §7/filter remove <item>");
-    }
-
-    // --- LEGACY SUPPORT (for GUI/command compatibility) ---
-    public List<String> getFilteredItems(Player player) {
-        PlayerData data = plugin.getPlayerDataManager().getData(player);
-        return data != null ? data.getJunkFilter() : new ArrayList<String>();
-    }
-
-    public boolean isFilterEnabled(Player player) {
-        PlayerData data = plugin.getPlayerDataManager().getData(player);
-        return data != null && data.isFilterEnabled();
+        if (data == null) return new ArrayList<>();
+        return new ArrayList<>(data.getJunkFilter());
     }
 }

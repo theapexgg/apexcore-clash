@@ -1,30 +1,81 @@
 package gg.theapex.core.quests;
 
+import org.bukkit.ChatColor;
+
+/**
+ * Quest types for competitive KitPvP.
+ * Each type tracks different player activities.
+ */
 public enum QuestType {
-    CATCH_FISH("Catch Fish", "Catch {amount} fish", "fish"),
-    KILL_PLAYERS("Kill Players", "Get {amount} kills", "kills"),
-    VOTE_SITE("Vote on Site", "Vote {amount}x", "votes"),
-    OUTPOST_CAPTURE("Capture Outpost", "Capture {amount} outposts", "outposts"),
-    CLAN_ASSASSINATION("Kill Enemy Clan", "Kill {amount} enemy clan members", "clan_kills"),
-    CLAN_DOMINANCE("Hold Outpost", "Defend outposts {amount}min", "dominance"),
-    HEAD_COLLECTION("Collect Heads", "Collect {amount} heads", "heads"),
-    END_KILLSTREAK("End Killstreak", "End {amount} enemy streaks", "streak"); // ✅ ADDED
+    // PvP Activities
+    KILL_PLAYERS("Kill Players", "§cEliminate enemy players", "⚔"),
+    /** @deprecated Use {@link #KILL_PLAYERS}; kept for Gson/Mongo compatibility. */
+    @Deprecated
+    KILL_PLAYER("Kill Players", "§cEliminate an enemy player", "⚔"),
+    WIN_KILLSTREAKS("Killstreak Victories", "§6Achieve killstreaks", "🔥"),
+    END_KILLSTREAK("End Killstreaks", "§eStop enemy killstreaks", "💥"),
+    DEAL_DAMAGE("Deal Damage", "§cDeal damage to enemies", "❤"),
+    BOW_KILLS("Bow Eliminations", "§aKill with a bow", "🏹"),
 
-    private final String name;
+    // Clan Activities
+    CLAN_KILLS("Clan Kills", "§6Get kills for your clan", "⚔"),
+    CLAN_ASSASSINATION("Clan Assassinations", "§cEliminate rival clan members", "☠"),
+    CAPTURE_OUTPOSTS("Capture Outposts", "§eTake control of outposts", "⛳"),
+    CLAN_POINTS("Earn Clan Points", "§6Gain competitive points", "★"),
+
+    // Economy & Grinding
+    EARN_COINS("Earn Money", "§aCollect coins", "$"),
+    CATCH_FISH("Catch Fish", "§bCatch fish", "🐟"),
+    SELL_FISH("Sell Fish", "§aTrade fish for money", "💰"),
+    KILL_GRINDING_MOBS("Kill Mobs", "§eEliminate grinding mobs", "👾"),
+    KILL_SILVERMITES("Kill Silvermites", "§fKill silverfish in the pit", "🐟"),
+    COLLECT_NETHERSTARS("Collect Stars", "§5Obtain nether stars", "✦"),
+
+    // Events
+    WIN_KOTH("Win KOTH", "§6Capture King of the Hill", "👑"),
+    PARTICIPATE_EVENTS("Join Events", "§eParticipate in server events", "🎯"),
+    PLACE_TOP_3("Place Top 3", "§6Finish in top 3 of events", "🏆"),
+
+    // Meta
+    COMPLETE_QUESTS("Quest Milestones", "§dFinish competitive quests", "📋"),
+
+    // Enchanting & Items
+    APPLY_ENCHANTS("Apply Enchants", "§dEnchant your gear", "✨"),
+    OPEN_CRATES("Open Crates", "§6Open reward crates", "📦"),
+    USE_ABILITIES("Use Abilities", "§bActivate special abilities", "⚡"),
+
+    // Misc
+    PLAY_TIME("Play Time", "§7Spend time online", "⏰"),
+    WALK_DISTANCE("Travel Distance", "§aMove around the map", "👟"),
+    MINE_BLOCK("Mine Blocks", "§7Break blocks", "⛏"),
+    VOTE_SERVER("Vote", "§aVote for the server", "✓");
+
+    private final String displayName;
     private final String description;
-    private final String key;
+    private final String icon;
 
-    QuestType(String name, String description, String key) {
-        this.name = name;
+    QuestType(String displayName, String description, String icon) {
+        this.displayName = displayName;
         this.description = description;
-        this.key = key;
+        this.icon = icon;
     }
 
-    public String getName() { return name; }
-
-    public String getDescription(int amount) {
-        return description.replace("{amount}", String.valueOf(amount));
+    public String getName() {
+        return displayName;
     }
 
-    public String getKey() { return key; }
+    public String getDescription() {
+        return description;
+    }
+
+    public String getIcon() {
+        return icon;
+    }
+
+    /**
+     * Gets formatted display with icon
+     */
+    public String getFormatted() {
+        return ChatColor.GRAY + icon + " " + ChatColor.WHITE + displayName;
+    }
 }

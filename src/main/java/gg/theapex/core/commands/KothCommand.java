@@ -3,13 +3,14 @@ package gg.theapex.core.commands;
 import gg.theapex.core.ApexCore;
 import gg.theapex.core.events.GameEvent;
 import gg.theapex.core.events.KothEvent;
-import gg.theapex.core.gui.KothGUI; // Import the GUI
 import gg.theapex.core.managers.KothManager;
+import gg.theapex.core.utils.KothRegionUtil;
 import org.bukkit.ChatColor;
+import org.bukkit.Location;
 import org.bukkit.command.Command;
 import org.bukkit.command.CommandExecutor;
 import org.bukkit.command.CommandSender;
-import org.bukkit.entity.Player; // Needed for GUI
+import org.bukkit.entity.Player;
 
 import java.time.LocalTime;
 import java.time.format.DateTimeFormatter;
@@ -27,13 +28,10 @@ public class KothCommand implements CommandExecutor {
     @Override
     public boolean onCommand(CommandSender sender, Command cmd, String label, String[] args) {
 
-        // --- 1. DEFAULT BEHAVIOR (/koth) ---
         if (args.length == 0) {
             if (sender instanceof Player) {
-                // Open GUI for players
-                new KothGUI(plugin).open((Player) sender);
+                plugin.getKothGUI().open((Player) sender);
             } else {
-                // Console fallback
                 sendInfo(sender);
             }
             return true;
@@ -44,12 +42,11 @@ public class KothCommand implements CommandExecutor {
         switch (sub) {
             case "help":
             case "info":
-                // Explicitly ask for text info
                 sendInfo(sender);
                 break;
 
-            case "gui": // Alternative way to open GUI
-                if (sender instanceof Player) new KothGUI(plugin).open((Player) sender);
+            case "gui":
+                if (sender instanceof Player) plugin.getKothGUI().open((Player) sender);
                 break;
 
             case "schedule":
@@ -58,99 +55,237 @@ public class KothCommand implements CommandExecutor {
 
             case "start":
                 if (!checkPerm(sender)) return true;
-                plugin.getKothManager().startKoth();
-                sender.sendMessage(ChatColor.GREEN + "✓ Force started KoTH!");
+                KothEvent.KothType type = KothEvent.KothType.STANDARD;
+                if (args.length > 1 && args[1].equalsIgnoreCase("conquest")) type = KothEvent.KothType.CONQUEST;
+                plugin.getKothManager().startEvent(type);
+                sender.sendMessage(c("&a✓ Force-started &e" + type.name() + "&a!"));
                 break;
 
             case "stop":
                 if (!checkPerm(sender)) return true;
                 plugin.getKothManager().stopKoth();
-                plugin.getEventManager().stopEvent();
-                sender.sendMessage(ChatColor.RED + "✗ Stopped active KoTH.");
+                plugin.getEventManager().endEvent("Force Stopped");
+                sender.sendMessage(c("&c✗ Stopped active event."));
                 break;
 
+            // /koth setregion <koth|conquest> <regionName>
+            // /koth setregion <regionName>   (backwards-compat — sets koth region)
             case "setregion":
                 if (!checkPerm(sender)) return true;
                 if (args.length < 2) {
-                    sender.sendMessage(ChatColor.RED + "Usage: /koth setregion <region>");
+                    sender.sendMessage(c("&cUsage: /koth setregion [koth|conquest] <region>"));
                     return true;
                 }
-                plugin.getKothManager().setKothRegion(args[1]);
-                sender.sendMessage(ChatColor.GREEN + "✓ KoTH region set to: " + args[1]);
+                if (args.length >= 3 && args[1].equalsIgnoreCase("conquest")) {
+                    plugin.getKothManager().setConquestRegion(args[2]);
+                    sender.sendMessage(c("&a✓ Conquest region set to &f" + args[2]));
+                } else {
+                    String region = args.length >= 3 ? args[2] : args[1];
+                    plugin.getKothManager().setKothRegion(region);
+                    sender.sendMessage(c("&a✓ KoTH region set to &f" + region));
+                }
+                break;
+
+            // /koth setspawn <add|clear|list|remove <#>>
+            case "setspawn":
+                if (!checkPerm(sender)) return true;
+                if (!(sender instanceof Player)) { sender.sendMessage(c("&cPlayers only.")); return true; }
+                Player sp = (Player) sender;
+                String spawnSub = args.length > 1 ? args[1].toLowerCase() : "help";
+                switch (spawnSub) {
+                    case "add":
+                        plugin.getKothManager().addSpawnPoint(sp.getLocation());
+                        sp.sendMessage(c("&a✓ Added spawn point &8(#"
+                                + plugin.getKothManager().getSpawnPoints().size() + "&8) &aat your location."));
+                        break;
+                    case "clear":
+                        plugin.getKothManager().clearSpawnPoints();
+                        sp.sendMessage(c("&c✗ Cleared all KoTH spawn points."));
+                        break;
+                    case "remove":
+                        if (args.length < 3) {
+                            sp.sendMessage(c("&cUsage: &f/koth setspawn remove <#> &7(see &f/koth setspawn list&7)"));
+                            break;
+                        }
+                        try {
+                            int n = Integer.parseInt(args[2]);
+                            List<Location> ptsR = plugin.getKothManager().getSpawnPoints();
+                            if (n < 1 || n > ptsR.size()) {
+                                sp.sendMessage(c("&cInvalid index. You have &f" + ptsR.size() + " &cspawns."));
+                                break;
+                            }
+                            plugin.getKothManager().removeSpawnPoint(n);
+                            sp.sendMessage(c("&a✓ Removed spawn &f#" + n + "&a."));
+                        } catch (NumberFormatException ex) {
+                            sp.sendMessage(c("&cInvalid number."));
+                        }
+                        break;
+                    case "list":
+                        List<Location> pts = plugin.getKothManager().getSpawnPoints();
+                        sp.sendMessage(c("&6&lKoTH Spawns &8(" + pts.size() + " configured):"));
+                        for (int i = 0; i < pts.size(); i++) {
+                            Location l = pts.get(i);
+                            sp.sendMessage(c("  &8#" + (i + 1) + " &7" + l.getWorld().getName()
+                                    + " &f" + Math.round(l.getX()) + " " + Math.round(l.getY()) + " " + Math.round(l.getZ())));
+                        }
+                        break;
+                    default:
+                        sp.sendMessage(c("&7Usage: &f/koth setspawn <add|clear|list|remove <#>>"));
+                }
+                break;
+
+            case "setup":
+            case "editor":
+                if (!checkPerm(sender)) return true;
+                if (!(sender instanceof Player)) {
+                    sender.sendMessage(c("&cPlayers only."));
+                    return true;
+                }
+                plugin.getKothSetupGUI().open((Player) sender);
+                break;
+
+            case "where":
+            case "regions":
+                if (!checkPerm(sender)) return true;
+                if (!(sender instanceof Player)) {
+                    sender.sendMessage(c("&cPlayers only."));
+                    return true;
+                }
+                Player wp = (Player) sender;
+                List<String> regIds = KothRegionUtil.listRegionIdsAt(wp.getLocation());
+                wp.sendMessage(c("&6WG at your feet &8(" + wp.getWorld().getName() + " "
+                        + wp.getLocation().getBlockX() + "," + wp.getLocation().getBlockY() + "," + wp.getLocation().getBlockZ() + ")"));
+                if (regIds.isEmpty()) {
+                    wp.sendMessage(c("  &7No named regions (except possibly &f__global__&7)."));
+                } else {
+                    for (int i = 0; i < regIds.size(); i++) {
+                        wp.sendMessage(c("  &8#" + (i + 1) + " &f" + regIds.get(i)));
+                    }
+                    wp.sendMessage(c("  &7Tip: &f/koth setregion conquest <id> &7or KoTH setup GUI."));
+                }
+                break;
+
+            // /koth status — admin diagnostic view
+            case "status":
+                sendStatus(sender);
                 break;
 
             case "next":
                 sendNextKoth(sender);
                 break;
 
+            case "tp":
+            case "teleport":
+                if (!(sender instanceof Player)) { sender.sendMessage(c("&cPlayers only.")); return true; }
+                if (!plugin.getKothManager().isRunning()) { sender.sendMessage(c("&cKoTH is not active!")); return true; }
+                plugin.getKothManager().teleportToKoth((Player) sender);
+                break;
+
             default:
-                sender.sendMessage(ChatColor.RED + "Unknown command. Try /koth help");
+                sender.sendMessage(c("&cUnknown subcommand. Try &f/koth help"));
                 break;
         }
 
         return true;
     }
 
-    // =========================================================================
-    //                            SUBCOMMANDS (Unchanged Logic)
-    // =========================================================================
-
     private void sendInfo(CommandSender sender) {
-        sender.sendMessage(c("&8&m-----------------------------"));
-        sender.sendMessage(c("&6&lTHE APEX &8» &eKoTH Info"));
+        boolean admin = sender.hasPermission("apex.koth.admin");
+        sender.sendMessage(c("&8&m─────────────────────────────────"));
+        sender.sendMessage(c("&6&l\u2756 APEX KOTH &8\u00BB &eOverview"));
+        sender.sendMessage(c(""));
 
         GameEvent event = plugin.getEventManager().getCurrentEvent();
-
-        if (event != null && event instanceof KothEvent) {
+        if (event instanceof KothEvent) {
             KothEvent koth = (KothEvent) event;
-            sender.sendMessage(c(" &7Status: &a&lACTIVE"));
-            sender.sendMessage(c(" &7Location: &f" + koth.getName()));
+            String status = "&a&lACTIVE";
+            if (koth.getKothStatus() == KothEvent.KothStatus.CONTESTED) status = "&c&lCONTESTED";
+            else if (koth.getKothStatus() == KothEvent.KothStatus.GRACE) status = "&e&lGRACE PERIOD";
 
-            String capper = (koth.getCapper() != null) ? "&c" + koth.getCapper().getName() : "&7None";
-            sender.sendMessage(c(" &7Capper: " + capper));
+            boolean conq = koth.getType() == KothEvent.KothType.CONQUEST;
+            String modeName = conq ? "&d&lConquest" : "&e&lKing of the Hill";
+            String label    = conq ? "Zone" : "KoTH";
 
-            int timeLeft = koth.getTimer();
-            String timeStr = formatTime(timeLeft);
-            sender.sendMessage(c(" &7Time Left: &f" + timeStr));
+            sender.sendMessage(c(" &7Mode    &8\u00BB " + modeName));
+            sender.sendMessage(c(" &7" + label + "    &8\u00BB &f" + koth.getDisplayName()));
+            sender.sendMessage(c(" &7Status  &8\u00BB " + status));
+            if (conq) {
+                int winPts = koth.getConquestWinPoints();
+                int topPts = koth.getConquestPoints().values().stream()
+                        .mapToInt(Integer::intValue).max().orElse(0);
+                String leader = koth.getConquestPoints().entrySet().stream()
+                        .max(java.util.Map.Entry.comparingByValue())
+                        .map(e -> koth.getConquestFactionNames().getOrDefault(e.getKey(), "?"))
+                        .orElse("None");
+                sender.sendMessage(c(" &7Leader  &8\u00BB &d" + leader + " &8(" + topPts + " &7/ &d" + winPts + " &7pts&8)"));
+            } else {
+                String capper = (koth.getCapper() != null) ? "&6" + koth.getCapper().getName() : "&7None";
+                sender.sendMessage(c(" &7Capping &8\u00BB " + capper));
+                int secs = koth.getTimer();
+                sender.sendMessage(c(" &7Time    &8\u00BB &f" + ((secs >= 60) ? (secs / 60) + "m " + (secs % 60) + "s" : secs + "s")));
+            }
+            if (admin) {
+                sender.sendMessage(c(" &8WG region: &f" + koth.getRegionName()));
+            }
         } else {
-            sender.sendMessage(c(" &7Status: &cInactive"));
-            sender.sendMessage(c(" &7Next Event: &f" + getNextScheduledKoth()));
+            sender.sendMessage(c(" &7Status  &8\u00BB &cInactive"));
+            sender.sendMessage(c(" &7Next    &8\u00BB &f" + getNextScheduledKoth()));
         }
-
         sender.sendMessage(c(""));
-        sender.sendMessage(c(" &7Type &f/koth gui &7to open menu."));
-        sender.sendMessage(c("&8&m-----------------------------"));
+        sender.sendMessage(c(" &7Open menu &8\u00BB &f/koth gui"));
+        sender.sendMessage(c(" &7Schedule  &8\u00BB &f/koth schedule"));
+        if (admin) {
+            sender.sendMessage(c(" &7Admin     &8\u00BB &f/koth status"));
+        }
+        sender.sendMessage(c("&8&m─────────────────────────────────"));
+    }
+
+    private void sendStatus(CommandSender sender) {
+        KothManager km = plugin.getKothManager();
+        sender.sendMessage(c("&8&m─────────────────────────────"));
+        sender.sendMessage(c("&6&lKoTH Admin Status"));
+        sender.sendMessage(c(" &7KoTH Region:     &f" + km.getKothRegion()));
+        sender.sendMessage(c(" &7Conquest Region: &f" + km.getConquestRegion()));
+        sender.sendMessage(c(" &7Spawn Points:    &f" + km.getSpawnPoints().size() + " configured"));
+        sender.sendMessage(c(" &7Capture Time:    &f" + km.getActiveKoth() + " sec"));
+        sender.sendMessage(c(" &7Event Running:   " + (km.isRunning() ? "&a✓ Yes" : "&c✗ No")));
+        sender.sendMessage(c(""));
+        sender.sendMessage(c("&eAdmin Commands:"));
+        sender.sendMessage(c("  &f/koth start [conquest]   &8— &7Force-start an event"));
+        sender.sendMessage(c("  &f/koth stop               &8— &7Force-stop current event"));
+        sender.sendMessage(c("  &f/koth setregion [koth|conquest] <region>"));
+        sender.sendMessage(c("  &f/koth setspawn add|clear|list|remove <#>"));
+        sender.sendMessage(c("  &f/koth setup              &8— &7WG + spawns GUI"));
+        sender.sendMessage(c("  &f/koth where              &8— &7WG regions at feet"));
+        sender.sendMessage(c("  &f/koth schedule           &8— &7View schedule"));
+        sender.sendMessage(c("&8&m─────────────────────────────"));
     }
 
     private void sendSchedule(CommandSender sender) {
-        KothManager manager = plugin.getKothManager();
-        List<KothManager.KothSchedule> schedules = manager.getSchedules();
+        List<KothManager.KothSchedule> schedules = plugin.getKothManager().getSchedules();
 
-        sender.sendMessage(c("&8&m-----------------------------"));
-        sender.sendMessage(c("&eKoTH Schedule (CET)"));
+        sender.sendMessage(c("&8&m─────────────────────────────────"));
+        sender.sendMessage(c("&6&l\u2756 APEX KOTH &8\u00BB &eSchedule &8(&7CET&8)"));
         sender.sendMessage(c(""));
 
         if (schedules.isEmpty()) {
             sender.sendMessage(c(" &7No schedules configured."));
         } else {
-            schedules.stream()
-                    .sorted((a, b) -> a.getTime().compareTo(b.getTime()))
-                    .forEach(schedule -> {
-                        String time = schedule.getTime().format(DateTimeFormatter.ofPattern("HH:mm"));
-                        String days = getDayDisplay(schedule);
-                        sender.sendMessage(c(" &6• &f" + time + " &7- " + days));
-                    });
+            schedules.stream().sorted((a, b) -> a.getTime().compareTo(b.getTime())).forEach(schedule -> {
+                String time = schedule.getTime().format(DateTimeFormatter.ofPattern("HH:mm"));
+                String typeCol = schedule.getType() == KothEvent.KothType.CONQUEST
+                        ? "&d[Conquest]" : "&e[KoTH]";
+                sender.sendMessage(c(" &f" + time + " &8\u00BB " + typeCol + " &7" + getDayDisplay(schedule)));
+            });
         }
-        sender.sendMessage(c("&8&m-----------------------------"));
+        sender.sendMessage(c(""));
+        sender.sendMessage(c(" &7Next &8\u00BB &f" + getNextScheduledKoth()));
+        sender.sendMessage(c("&8&m─────────────────────────────────"));
     }
 
     private void sendNextKoth(CommandSender sender) {
-        sender.sendMessage(c("&6&lKoTH &8» &7Next event: &f" + getNextScheduledKoth()));
+        sender.sendMessage(c("&6&lAPEX KOTH &8\u00BB &7Next event: &f" + getNextScheduledKoth()));
     }
-
-    // =========================================================================
-    //                              HELPERS
-    // =========================================================================
 
     private String getNextScheduledKoth() {
         List<KothManager.KothSchedule> schedules = plugin.getKothManager().getSchedules();
@@ -162,11 +297,7 @@ public class KothCommand implements CommandExecutor {
                 .filter(time -> time.isAfter(now))
                 .sorted()
                 .findFirst()
-                .orElse(schedules.stream()
-                        .map(KothManager.KothSchedule::getTime)
-                        .sorted()
-                        .findFirst()
-                        .orElse(null));
+                .orElse(schedules.stream().map(KothManager.KothSchedule::getTime).sorted().findFirst().orElse(null));
 
         if (nextTime == null) return "No schedules";
 
@@ -177,19 +308,10 @@ public class KothCommand implements CommandExecutor {
     private String getDayDisplay(KothManager.KothSchedule schedule) {
         int weekdays = schedule.getWeekdayOccurrences();
         int weekends = schedule.getWeekendOccurrences();
-
         if (weekdays == 5 && weekends == 2) return "Every day";
         if (weekdays == 5 && weekends == 0) return "Weekdays only";
         if (weekdays == 0 && weekends == 2) return "Weekends only";
-        return schedule.getDays().stream()
-                .map(day -> day.toString().substring(0, 3))
-                .collect(Collectors.joining(", "));
-    }
-
-    private String formatTime(int seconds) {
-        int mins = seconds / 60;
-        int secs = seconds % 60;
-        return mins + "m " + secs + "s";
+        return schedule.getDays().stream().map(day -> day.toString().substring(0, 3)).collect(Collectors.joining(", "));
     }
 
     private boolean checkPerm(CommandSender sender) {

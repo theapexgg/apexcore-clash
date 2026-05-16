@@ -2,13 +2,16 @@ package gg.theapex.core.listeners;
 
 import gg.theapex.core.ApexCore;
 import org.bukkit.Material;
+import org.bukkit.entity.EnderPearl;
 import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
+import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
 import org.bukkit.event.block.Action;
 import org.bukkit.event.player.PlayerInteractEvent;
-import org.bukkit.event.player.PlayerItemConsumeEvent;
+import org.bukkit.event.entity.ProjectileLaunchEvent;
 import org.bukkit.inventory.ItemStack;
+
 import java.text.DecimalFormat;
 
 public class CooldownListener implements Listener {
@@ -20,10 +23,10 @@ public class CooldownListener implements Listener {
         this.plugin = plugin;
     }
 
-    // --- ENDERPEARL HANDLER ---
-    @EventHandler
-    public void onPearl(PlayerInteractEvent e) {
-        if (e.getAction() != Action.RIGHT_CLICK_AIR && e.getAction() != Action.RIGHT_CLICK_BLOCK) return;
+    @EventHandler(priority = EventPriority.HIGHEST) // enforce even if other plugins run
+    public void onPearlInteract(PlayerInteractEvent e) {
+        Action a = e.getAction();
+        if (a != Action.RIGHT_CLICK_AIR && a != Action.RIGHT_CLICK_BLOCK) return;
 
         ItemStack item = e.getItem();
         if (item == null || item.getType() != Material.ENDER_PEARL) return;
@@ -32,38 +35,33 @@ public class CooldownListener implements Listener {
 
         if (plugin.getCooldownManager().isPearlOnCooldown(p)) {
             e.setCancelled(true);
-            p.updateInventory(); // Fix client-side ghost item
+
+            // 1.8 client desync prevention
+            plugin.getServer().getScheduler().runTask(plugin, p::updateInventory);
 
             double timeLeft = plugin.getCooldownManager().getPearlCooldown(p);
             p.sendMessage("§c§lCOOLDOWN §8» §7You cannot pearl for another §c" + df.format(timeLeft) + "s§7.");
-        } else {
-            plugin.getCooldownManager().applyPearlCooldown(p);
         }
+        // else: DO NOT apply cooldown here (wait until pearl actually launches)
     }
 
-    // --- APPLE HANDLER ---
-    @EventHandler
-    public void onEat(PlayerItemConsumeEvent e) {
-        ItemStack item = e.getItem();
-        if (item == null || item.getType() != Material.GOLDEN_APPLE) return;
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
+    public void onPearlLaunch(ProjectileLaunchEvent e) {
+        if (!(e.getEntity() instanceof EnderPearl)) return;
+        if (!(e.getEntity().getShooter() instanceof Player)) return;
 
-        // Crapple check (Data 0) vs Gapple (Data 1)
-        if (item.getDurability() == 1) return; // Enchanted Golden Apple -> No Cooldown
+        Player p = (Player) e.getEntity().getShooter();
 
-        Player p = e.getPlayer();
-
-        if (plugin.getCooldownManager().isAppleOnCooldown(p)) {
+        // If on cooldown somehow, hard-cancel launch.
+        if (plugin.getCooldownManager().isPearlOnCooldown(p)) {
             e.setCancelled(true);
-            // Always update inventory to fix ghost items
-            p.updateInventory();
-
-            // ONLY send message if the throttle allows it (Fixes spam)
-            if (plugin.getCooldownManager().shouldSendAppleMessage(p)) {
-                double timeLeft = plugin.getCooldownManager().getAppleCooldown(p);
-                p.sendMessage("§c§lCOOLDOWN §8» §7You cannot eat for another §c" + df.format(timeLeft) + "s§7.");
-            }
-        } else {
-            plugin.getCooldownManager().applyAppleCooldown(p);
+            plugin.getServer().getScheduler().runTask(plugin, p::updateInventory);
+            return;
         }
+
+        plugin.getCooldownManager().applyPearlCooldown(p);
     }
+
+    // Normal golden apple: no cooldown enforced — vanilla behaviour is intentional for KitPvP.
+    // Enchanted golden apple (durability == 1) is likewise unrestricted here.
 }

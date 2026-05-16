@@ -1,7 +1,10 @@
 package gg.theapex.core.managers;
 
 import gg.theapex.core.ApexCore;
-import gg.theapex.core.classes.Clan;
+import gg.theapex.core.data.Clan;
+import gg.theapex.core.quests.QuestType;
+import gg.theapex.core.sets.SetBonus;
+import gg.theapex.core.utils.ChatUtil;
 import gg.theapex.core.utils.TitleUtils;
 import com.sk89q.worldguard.bukkit.WorldGuardPlugin;
 import com.sk89q.worldguard.protection.regions.ProtectedRegion;
@@ -24,47 +27,63 @@ import org.bukkit.potion.PotionEffect;
 import org.bukkit.potion.PotionEffectType;
 import org.bukkit.scheduler.BukkitRunnable;
 import org.bukkit.scheduler.BukkitTask;
+
 import java.util.*;
+import java.util.Collections;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ThreadLocalRandom;
 
 public class GrindingMobManager implements Listener {
 
     private final ApexCore plugin;
     private BukkitTask spawnTask;
-    private boolean active = false;
+    private volatile boolean active = false;
 
     // --- CONFIGURATION ---
-    private static final String METAKEY = "ApexSilvermite";
-    private static final int MAX_MOBS = 40;
-    private static final int MIN_MOBS = 20;
-    private static final long SPAWN_RATE = 40L;
+    private static final String METAKEY    = "ApexSilvermite";
+    private static final int    MAX_MOBS   = 32;
+    private static final int    MIN_MOBS   = 20;
+    private static final long   SPAWN_RATE = 40L;
 
-    // --- ECONOMY (Silvermite) ---
-    private static final double MIN_SILVERMITE = 1.0;
-    private static final double MAX_SILVERMITE = 4.0;
-    private static final int CLAN_POINTS = 1;
+    // --- LOOT TABLE (cumulative, sums to ~20%) ---
+    private static final double CHANCE_KEY_EVENT     = 0.30;  // 0.30%
+    private static final double CHANCE_KEY_KILL      = 0.95;  // 1.25% cumulative
+    private static final double CHANCE_NETHERSTAR    = 5.50;  // 6.75% cumulative
+    private static final double CHANCE_GAPPLE        = 4.00;  // 13.25% cumulative
+    private static final double CHANCE_SUPPLY_SIGNAL = 1.25;  // 14.50% cumulative
+    private static final double CHANCE_COMBAT_WEB    = 2.00;  // 16.50% cumulative
+    private static final double CHANCE_BANKNOTE      = 2.00;  // 18.50% cumulative
+    // ~80% = no special drop (guaranteed silver + clan points always paid out)
 
-    // --- LOOT CHANCES ---
-    private static final double CHANCE_KEY_EVENT = 0.30;
-    private static final double CHANCE_KEY_KILL = 0.95;
-    private static final double CHANCE_NETHERSTAR = 49.50; // High chance? Adjust if needed
-    private static final double CHANCE_GAPPLE = 0.50;
-    private static final double CHANCE_BANKNOTE = 1.05;
-    private static final double CHANCE_SUPPLY_SIGNAL = 1.25;
-    private static final double CHANCE_COMBAT_WEB = 0.75;
+    private static final int BANKNOTE_MIN = 6;
+    private static final int BANKNOTE_MAX = 42;
 
-    private static final int BANKNOTE_MIN = 19;
-    private static final int BANKNOTE_MAX = 69;
+    // ── Kill Challenge (Kill X silvermites in Y seconds) ──────────────────────
+    /**
+     * Per-player kill streaks within a short window.
+     * Key = player UUID, Value = rolling kill count + start timestamp.
+     */
+    private final Map<UUID, int[]> killStreakData = new ConcurrentHashMap<>(); // [count, startEpochSec]
+    private static final int    CHALLENGE_GOAL    = 10;    // kills required
+    private static final int    CHALLENGE_WINDOW  = 8;     // seconds allowed
+    private static final int    CHALLENGE_CLAN_PTS = 1;    // clan points reward
 
     // --- STATE ---
     private Location fallbackCorner1;
     private Location fallbackCorner2;
-    private final Set<UUID> activeMobs = new HashSet<>();
+    // Collections.newSetFromMap is the Java 7 safe equivalent of ConcurrentHashMap.newKeySet()
+    private final Set<UUID> activeMobs = Collections.newSetFromMap(new ConcurrentHashMap<UUID, Boolean>());
+    /** Single-item template matching silverfish grind drops (for sell matching). */
+    private final ItemStack grindNetherStarProbe;
 
     public GrindingMobManager(ApexCore plugin) {
         this.plugin = plugin;
-        Bukkit.getPluginManager().registerEvents(this, plugin);
+        this.grindNetherStarProbe = createGrindNetherStarStack(1);
     }
+
+    // =========================================================
+    // START / STOP
+    // =========================================================
 
     public void startGrinding(Location c1, Location c2) {
         if (active) return;
@@ -74,53 +93,66 @@ public class GrindingMobManager implements Listener {
         this.activeMobs.clear();
         killExistingMobs();
         startSpawningTask();
-        plugin.getLogger().info("Silvermite Grinder started (End World - silvermite_spawn).");
+        plugin.getLogger().info("Silvermite Grinder started.");
     }
 
     public void stopGrinding() {
         if (!active) return;
         active = false;
-        if (spawnTask != null) {
-            spawnTask.cancel();
-            spawnTask = null;
-        }
+        if (spawnTask != null) { spawnTask.cancel(); spawnTask = null; }
         killExistingMobs();
         activeMobs.clear();
         plugin.getLogger().info("Silvermite Grinder stopped.");
     }
 
-    // ✅ OPTIMIZATION: Scan Loaded Chunks instead of overlapping getNearbyEntities calls
-    private void killExistingMobs() {
-        if (fallbackCorner1 == null) return;
-        World w = fallbackCorner1.getWorld();
+    public boolean isActive() { return active; }
 
-        int minX = Math.min(fallbackCorner1.getBlockX(), fallbackCorner2.getBlockX());
-        int maxX = Math.max(fallbackCorner1.getBlockX(), fallbackCorner2.getBlockX());
-        int minZ = Math.min(fallbackCorner1.getBlockZ(), fallbackCorner2.getBlockZ());
-        int maxZ = Math.max(fallbackCorner1.getBlockZ(), fallbackCorner2.getBlockZ());
+    /**
+     * Boot-time helper: finds a WorldGuard region by id fragment (case-insensitive),
+     * derives min/max corners, and starts the grinder once.
+     * Runs on the main thread only.
+     */
+    public void autoStartFromRegion(String idContains) {
+        if (active) return;
+        if (idContains == null || idContains.trim().isEmpty()) return;
 
-        int count = 0;
+        WorldGuardPlugin wg = (WorldGuardPlugin) Bukkit.getPluginManager().getPlugin("WorldGuard");
+        if (wg == null) {
+            plugin.getLogger().warning("Silvermite Grinder not started: WorldGuard not found.");
+            return;
+        }
 
-        for (Chunk chunk : w.getLoadedChunks()) {
-            // Fast bounds check
-            int cx = chunk.getX() << 4;
-            int cz = chunk.getZ() << 4;
-            if (cx + 15 < minX || cx > maxX || cz + 15 < minZ || cz > maxZ) continue;
+        String token = idContains.toLowerCase(Locale.ROOT);
+        for (World world : Bukkit.getWorlds()) {
+            RegionManager rm = wg.getRegionManager(world);
+            if (rm == null) continue;
 
-            for (Entity e : chunk.getEntities()) {
-                if (isValidSilvermite(e)) {
-                    e.remove();
-                    count++;
-                }
+            for (ProtectedRegion region : rm.getRegions().values()) {
+                String id = region.getId() == null ? "" : region.getId().toLowerCase(Locale.ROOT);
+                if (!id.contains(token)) continue;
+
+                Location c1 = new Location(world,
+                        region.getMinimumPoint().getBlockX(),
+                        region.getMinimumPoint().getBlockY(),
+                        region.getMinimumPoint().getBlockZ());
+                Location c2 = new Location(world,
+                        region.getMaximumPoint().getBlockX(),
+                        region.getMaximumPoint().getBlockY(),
+                        region.getMaximumPoint().getBlockZ());
+
+                startGrinding(c1, c2);
+                plugin.getLogger().info("Silvermite Grinder auto-started from region '" + region.getId()
+                        + "' in world '" + world.getName() + "'.");
+                return;
             }
         }
 
-        if (count > 0) plugin.getLogger().info("Cleaned " + count + " stale Silvermites.");
+        plugin.getLogger().warning("Silvermite Grinder not started: no WorldGuard region matched '" + idContains + "'.");
     }
 
-    private boolean isValidSilvermite(Entity e) {
-        return e instanceof Silverfish && e.hasMetadata(METAKEY);
-    }
+    // =========================================================
+    // SPAWN TASK
+    // =========================================================
 
     private void startSpawningTask() {
         spawnTask = new BukkitRunnable() {
@@ -138,9 +170,7 @@ public class GrindingMobManager implements Listener {
                 if (current < MIN_MOBS) {
                     toSpawn = Math.min(5, MIN_MOBS - current);
                 } else if (current < MAX_MOBS) {
-                    if (ThreadLocalRandom.current().nextInt(100) < 30) {
-                        toSpawn = 1;
-                    }
+                    if (ThreadLocalRandom.current().nextInt(100) < 30) toSpawn = 1;
                 }
 
                 for (int i = 0; i < toSpawn; i++) {
@@ -150,29 +180,29 @@ public class GrindingMobManager implements Listener {
         }.runTaskTimer(plugin, 20L, SPAWN_RATE);
     }
 
+    // =========================================================
+    // SPAWN LOCATIONS
+    // =========================================================
+
     private List<Location> getSafeSpawnLocations() {
-        List<Location> spawns = new ArrayList<>();
-        WorldGuardPlugin wg = (WorldGuardPlugin) Bukkit.getPluginManager().getPlugin("WorldGuard");
+        List<Location> spawns = new ArrayList<Location>();
 
         World endWorld = Bukkit.getWorld("world_the_end");
         if (endWorld == null && fallbackCorner1 != null) endWorld = fallbackCorner1.getWorld();
+        if (endWorld == null) return spawns;
 
-        if (wg != null && endWorld != null) {
-            for (Player p : endWorld.getPlayers()) {
-                if (isInSilvermiteRegion(p.getLocation())) {
-                    for (int i = 0; i < 4; i++) {
-                        Location candidate = findSafeSpawnNear(p.getLocation(), 12);
-                        if (candidate != null && isInSilvermiteRegion(candidate)) {
-                            spawns.add(candidate);
-                        }
+        for (Player p : endWorld.getPlayers()) {
+            if (isInSilvermiteRegion(p.getLocation())) {
+                for (int i = 0; i < 4; i++) {
+                    Location candidate = findSafeSpawnNear(p.getLocation(), 12);
+                    if (candidate != null && isInSilvermiteRegion(candidate)) {
+                        spawns.add(candidate);
                     }
                 }
             }
         }
 
-        if (spawns.isEmpty()) {
-            spawns.addAll(fallbackSpawns(3));
-        }
+        if (spawns.isEmpty()) spawns.addAll(fallbackSpawns(3));
         return spawns;
     }
 
@@ -189,7 +219,7 @@ public class GrindingMobManager implements Listener {
     }
 
     private List<Location> fallbackSpawns(int count) {
-        List<Location> spawns = new ArrayList<>();
+        List<Location> spawns = new ArrayList<Location>();
         if (fallbackCorner1 == null) return spawns;
         for (int i = 0; i < count; i++) {
             Location loc = findSafeSpawnInBounds();
@@ -206,8 +236,6 @@ public class GrindingMobManager implements Listener {
             int x = (int) (center.getX() + dx);
             int z = (int) (center.getZ() + dz);
             int y = Math.max(w.getHighestBlockYAt(x, z) + 1, 0);
-
-            if (y < 0) continue;
             Location loc = new Location(w, x + 0.5, y, z + 0.5);
             if (isSafeSpawnSpot(loc)) return loc;
         }
@@ -226,7 +254,6 @@ public class GrindingMobManager implements Listener {
             int x = ThreadLocalRandom.current().nextInt(minX, maxX + 1);
             int z = ThreadLocalRandom.current().nextInt(minZ, maxZ + 1);
             int y = Math.max(w.getHighestBlockYAt(x, z) + 1, 0);
-            if (y < 0) continue;
             Location loc = new Location(w, x + 0.5, y, z + 0.5);
             if (isSafeSpawnSpot(loc)) return loc;
         }
@@ -235,24 +262,29 @@ public class GrindingMobManager implements Listener {
 
     private boolean isSafeSpawnSpot(Location loc) {
         if (!loc.getChunk().isLoaded()) return false;
-        Block feet = loc.getBlock();
-        Block head = feet.getRelative(BlockFace.UP);
+        Block feet  = loc.getBlock();
+        Block head  = feet.getRelative(BlockFace.UP);
         Block below = feet.getRelative(BlockFace.DOWN);
-        return below.getType().isSolid() && feet.getType() == Material.AIR && head.getType() == Material.AIR
+        return below.getType().isSolid()
+                && feet.getType() == Material.AIR
+                && head.getType() == Material.AIR
                 && !below.getType().toString().contains("LEAVES");
     }
+
+    // =========================================================
+    // SPAWNING
+    // =========================================================
 
     private void spawnSilvermite(Location loc) {
         Silverfish mite = (Silverfish) loc.getWorld().spawnEntity(loc, EntityType.SILVERFISH);
         mite.setMaxHealth(20.0);
         mite.setHealth(20.0);
-        mite.setCustomName(ChatColor.GRAY + "Silverfish");
+        mite.setCustomName(ChatColor.GRAY + "Silvermite");
         mite.setCustomNameVisible(true);
         mite.setCanPickupItems(false);
         mite.setRemoveWhenFarAway(false);
         mite.setMetadata(METAKEY, new FixedMetadataValue(plugin, true));
 
-        // Clear equipment chances
         if (mite.getEquipment() != null) {
             mite.getEquipment().setItemInHandDropChance(0f);
             mite.getEquipment().setHelmetDropChance(0f);
@@ -263,8 +295,11 @@ public class GrindingMobManager implements Listener {
 
         mite.addPotionEffect(new PotionEffect(PotionEffectType.SPEED, Integer.MAX_VALUE, 0, false, false));
 
-        // 1.8 Hitbox/Behavior tweak: Ensure they track players
-        mite.setTarget(findNearestPlayer(loc));
+        // 1.8.9 safe target setting — cast to Creature
+        Player nearest = findNearestPlayer(loc);
+        if (nearest != null) {
+            ((Creature) mite).setTarget(nearest);
+        }
 
         activeMobs.add(mite.getUniqueId());
     }
@@ -274,7 +309,7 @@ public class GrindingMobManager implements Listener {
         Player closest = null;
         for (Player p : loc.getWorld().getPlayers()) {
             double dist = p.getLocation().distanceSquared(loc);
-            if (dist < 20 * 20 && dist < closestDist) {
+            if (dist < 400 && dist < closestDist) {
                 closestDist = dist;
                 closest = p;
             }
@@ -282,29 +317,63 @@ public class GrindingMobManager implements Listener {
         return closest;
     }
 
-    private void cleanupDeadMobs() {
-        activeMobs.removeIf(uuid -> {
-            for (World w : Bukkit.getWorlds()) {
-                for (Entity e : w.getEntities()) {
-                    if (e.getUniqueId().equals(uuid)) return false;
-                }
-            }
-            return true;
-        });
+    private boolean isValidSilvermite(Entity e) {
+        return e instanceof Silverfish && e.hasMetadata(METAKEY);
     }
 
-    // ✅ FIX: Force Damage Logic
-    // This allows Silvermites to damage players even in "mob-damage: deny" regions
+    // =========================================================
+    // CLEANUP
+    // =========================================================
+
+    private void killExistingMobs() {
+        if (fallbackCorner1 == null) return;
+        World w = fallbackCorner1.getWorld();
+
+        int minX = Math.min(fallbackCorner1.getBlockX(), fallbackCorner2.getBlockX());
+        int maxX = Math.max(fallbackCorner1.getBlockX(), fallbackCorner2.getBlockX());
+        int minZ = Math.min(fallbackCorner1.getBlockZ(), fallbackCorner2.getBlockZ());
+        int maxZ = Math.max(fallbackCorner1.getBlockZ(), fallbackCorner2.getBlockZ());
+
+        int count = 0;
+        for (Chunk chunk : w.getLoadedChunks()) {
+            int cx = chunk.getX() << 4;
+            int cz = chunk.getZ() << 4;
+            if (cx + 15 < minX || cx > maxX || cz + 15 < minZ || cz > maxZ) continue;
+            for (Entity e : chunk.getEntities()) {
+                if (isValidSilvermite(e)) { e.remove(); count++; }
+            }
+        }
+        if (count > 0) plugin.getLogger().info("Cleaned " + count + " stale Silvermites.");
+    }
+
+    private void cleanupDeadMobs() {
+        if (fallbackCorner1 == null) return;
+        World w = fallbackCorner1.getWorld();
+
+        // Build a set of live UUIDs in loaded chunks
+        Set<UUID> live = new HashSet<UUID>();
+        for (Chunk chunk : w.getLoadedChunks()) {
+            for (Entity e : chunk.getEntities()) {
+                if (isValidSilvermite(e) && !e.isDead()) {
+                    live.add(e.getUniqueId());
+                }
+            }
+        }
+        // Retain only those still alive
+        activeMobs.retainAll(live);
+    }
+
+    // =========================================================
+    // EVENTS
+    // =========================================================
+
+    // Force damage through WorldGuard mob-damage deny regions
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = false)
     public void onEntityDamage(EntityDamageByEntityEvent event) {
-        // Only care if attacker is our Silvermite
         if (!(event.getDamager() instanceof Silverfish)) return;
         if (!event.getDamager().hasMetadata(METAKEY)) return;
-
-        // If it was cancelled by WorldGuard or Spawn protection, UN-CANCEL it
         if (event.isCancelled()) {
             event.setCancelled(false);
-            // Optional: Hardcode damage if flags reduce it to 0
             if (event.getDamage() == 0) event.setDamage(2.0);
         }
     }
@@ -312,107 +381,30 @@ public class GrindingMobManager implements Listener {
     @EventHandler
     public void onDeath(EntityDeathEvent e) {
         if (!active) return;
-        if (!activeMobs.contains(e.getEntity().getUniqueId())) return;
+        if (!activeMobs.remove(e.getEntity().getUniqueId())) return;
 
-        activeMobs.remove(e.getEntity().getUniqueId());
-        e.setDroppedExp(0);
+        // Vanilla-style EXP drop: small but grindable (1-4 XP per kill)
+        e.setDroppedExp(1 + ThreadLocalRandom.current().nextInt(4));
         e.getDrops().clear();
 
         Player killer = e.getEntity().getKiller();
         if (killer == null) return;
 
-        handleGuaranteedRewards(killer);
+        // Profile / progression XP
+        int profileXp = plugin.getConfig().getInt("progression-xp.silvermite-kill", 3);
+        plugin.getPlayerDataManager().addProgressionXp(killer, profileXp);
+
+        if (plugin.getCompetitiveQuestManager() != null) {
+            plugin.getCompetitiveQuestManager().addProgress(killer, QuestType.KILL_GRINDING_MOBS, 1);
+            plugin.getCompetitiveQuestManager().addProgress(killer, QuestType.KILL_SILVERMITES, 1);
+        }
+
+        if (plugin.getStatsManager() != null) {
+            plugin.getStatsManager().addStat(killer.getUniqueId(), "silverfish_kills", 1);
+        }
+        handleMobCoinReward(killer);
         handleSpecialDrops(killer);
-    }
-
-    private void handleSpecialDrops(Player killer) {
-        double roll = ThreadLocalRandom.current().nextDouble(100.0);
-        double cumulative = 0.0;
-
-        // ... (Keep your original loot table logic here) ...
-        // Re-paste the loot table from your original file or keeping it brief for this snippet
-        // Example:
-        cumulative += CHANCE_KEY_EVENT;
-        if (roll <= cumulative) {
-            plugin.getCrateManager().giveKey(killer, "event", 1);
-            notifyDrop(killer, ChatColor.AQUA + "" + ChatColor.BOLD + "Event Key", Sound.LEVEL_UP);
-            return;
-        }
-
-        // Kill Key
-        cumulative += CHANCE_KEY_KILL;
-        if (roll <= cumulative) {
-            plugin.getCrateManager().giveKey(killer, "kill", 1);
-            notifyDrop(killer, ChatColor.YELLOW + "Kill Key", Sound.CHICKEN_EGG_POP);
-            return;
-        }
-
-        // Nether Star
-        cumulative += CHANCE_NETHERSTAR;
-        if (roll <= cumulative) {
-            ItemStack star = new ItemStack(Material.NETHER_STAR);
-            ItemMeta meta = star.getItemMeta();
-            meta.setDisplayName(ChatColor.GOLD + "" + ChatColor.BOLD + "Nether Star");
-            meta.setLore(Arrays.asList(
-                    ChatColor.GRAY + "You can sell this valuable star",
-                    ChatColor.GRAY + "at the " + ChatColor.YELLOW + "Star Merchant" + ChatColor.GRAY + "!"
-            ));
-            star.setItemMeta(meta);
-            killer.getInventory().addItem(star);
-            notifyDrop(killer, ChatColor.GOLD + "Nether Star", Sound.ITEM_PICKUP);
-            return;
-        }
-
-        // Golden Apple
-        cumulative += CHANCE_GAPPLE;
-        if (roll <= cumulative) {
-            killer.getInventory().addItem(new ItemStack(Material.GOLDEN_APPLE));
-            notifyDrop(killer, ChatColor.GOLD + "Golden Apple", Sound.ITEM_PICKUP);
-            return;
-        }
-
-        // Supply Signal
-        cumulative += CHANCE_SUPPLY_SIGNAL;
-        if (roll <= cumulative) {
-            killer.getInventory().addItem(plugin.getItemManager().getSupplySignal());
-            notifyDrop(killer, ChatColor.YELLOW + "Supply Signal", Sound.ITEM_PICKUP);
-            return;
-        }
-
-        // Combat Web
-        cumulative += CHANCE_COMBAT_WEB;
-        if (roll <= cumulative) {
-            killer.getInventory().addItem(plugin.getItemManager().getCombatWeb(1));
-            notifyDrop(killer, ChatColor.GRAY + "Combat Web x1", Sound.ITEM_PICKUP);
-            return;
-        }
-
-        // Banknote
-        cumulative += CHANCE_BANKNOTE;
-        if (roll <= cumulative) {
-            int value = BANKNOTE_MIN + ThreadLocalRandom.current().nextInt(BANKNOTE_MAX - BANKNOTE_MIN + 1);
-            killer.getInventory().addItem(plugin.getItemManager().createBankNote(value));
-            notifyDrop(killer, ChatColor.GREEN + "" + value + " Banknote", Sound.ITEM_PICKUP);
-            return;
-        }
-        // ... continue other drops ...
-    }
-
-    private void handleGuaranteedRewards(Player killer) {
-        double amount = MIN_SILVERMITE + ThreadLocalRandom.current().nextDouble(MAX_SILVERMITE - MIN_SILVERMITE);
-        if (plugin.getEconomyManager() != null) {
-            plugin.getEconomyManager().deposit(killer, amount);
-        }
-        if (plugin.getClanManager() != null) {
-            Clan clan = plugin.getClanManager().getClanByPlayer(killer);
-            if (clan != null) clan.addPoints(CLAN_POINTS);
-        }
-    }
-
-    private void notifyDrop(Player p, String dropName, Sound sound) {
-        String message = ChatColor.GRAY + "You found " + ChatColor.YELLOW + dropName;
-        TitleUtils.sendActionBar(p, message);
-        p.playSound(p.getLocation(), sound, 1f, 1.2f);
+        trackKillChallenge(killer);
     }
 
     @EventHandler
@@ -423,6 +415,229 @@ public class GrindingMobManager implements Listener {
                 activeMobs.remove(ent.getUniqueId());
                 ent.remove();
             }
+        }
+    }
+
+    // =========================================================
+    // KILL CHALLENGE
+    // =========================================================
+
+    /**
+     * Tracks rapid-kill streaks: if a player kills CHALLENGE_GOAL silvermites
+     * within CHALLENGE_WINDOW seconds, they earn CHALLENGE_CLAN_PTS clan points.
+     * Resets after a successful challenge or after the window expires.
+     */
+    private void trackKillChallenge(Player killer) {
+        long now = System.currentTimeMillis() / 1000;
+        int[] data = killStreakData.get(killer.getUniqueId());
+
+        if (data == null || (now - data[1]) > CHALLENGE_WINDOW) {
+            // Start a fresh window
+            killStreakData.put(killer.getUniqueId(), new int[]{1, (int) now});
+            return;
+        }
+
+        data[0]++; // increment kill count within window
+
+        // Progress feedback at halfway
+        if (data[0] == CHALLENGE_GOAL / 2) {
+            TitleUtils.sendActionBar(killer, ChatUtil.color("&e" + data[0] + "/" + CHALLENGE_GOAL + " &7kills — &akeep going!"));
+        }
+
+        if (data[0] >= CHALLENGE_GOAL) {
+            // Challenge complete!
+            killStreakData.remove(killer.getUniqueId());
+
+            TitleUtils.sendActionBar(killer, ChatUtil.color("&6&l✦ CHALLENGE! &7Kill streak: &e" + CHALLENGE_GOAL + " &7in time!"));
+            killer.sendMessage(ChatUtil.color("&6&l✦ SILVERMITE RUSH &8» &7You killed §e" + CHALLENGE_GOAL
+                    + " §7silvermites in §e" + CHALLENGE_WINDOW + "s§7! +" + CHALLENGE_CLAN_PTS + " Clan Point(s)."));
+            killer.playSound(killer.getLocation(), Sound.LEVEL_UP, 1f, 1.5f);
+
+            // Award clan point
+            Clan clan = plugin.getClanManager().getClanByPlayer(killer);
+            if (clan != null) {
+                plugin.getClanManager().addCompetitivePoints(clan, CHALLENGE_CLAN_PTS, true);
+            }
+        }
+    }
+
+    // =========================================================
+    // REWARDS
+    // =========================================================
+
+    private void handleMobCoinReward(Player killer) {
+        int base = 1 + ThreadLocalRandom.current().nextInt(2); // 1-2 base MobCoins per mob
+        int before = plugin.getPlayerDataManager().getMobCoins(killer.getUniqueId());
+        plugin.getMobCoinManager().addMobCoins(killer, base);
+        int after = plugin.getPlayerDataManager().getMobCoins(killer.getUniqueId());
+        int earned = Math.max(0, after - before);
+        if (earned > 0) {
+            TitleUtils.sendActionBar(killer, ChatColor.GOLD + "+" + earned + " MobCoins");
+        }
+    }
+
+    private void handleSpecialDrops(Player killer) {
+        double roll = ThreadLocalRandom.current().nextDouble(100.0);
+        double c = 0.0;
+
+        // Event Key — 0.30%
+        c += CHANCE_KEY_EVENT;
+        if (roll < c) {
+            plugin.getCrateManager().giveKey(killer, "event", 1);
+            notifyDrop(killer, ChatColor.AQUA + "" + ChatColor.BOLD + "Event Key", Sound.LEVEL_UP);
+            return;
+        }
+
+        // Kill Key — 0.95%
+        c += CHANCE_KEY_KILL;
+        if (roll < c) {
+            plugin.getCrateManager().giveKey(killer, "kill", 1);
+            notifyDrop(killer, ChatColor.YELLOW + "Kill Key", Sound.CLICK);
+            return;
+        }
+
+        // Nether Star — 8.00%
+        c += CHANCE_NETHERSTAR;
+        if (roll < c) {
+            int dropAmount = 1;
+
+            // Armando Set + Armando's Blade: 20% chance to double
+            ItemStack weapon = killer.getItemInHand();
+            SetBonus set = plugin.getSetBonusManager().getActiveSet(killer);
+            boolean hasArmandoSet   = (set == SetBonus.ARMANDO);
+            String weaponName = (weapon != null && weapon.hasItemMeta() && weapon.getItemMeta().hasDisplayName())
+                    ? ChatColor.stripColor(weapon.getItemMeta().getDisplayName())
+                    : null;
+            boolean hasArmandoBlade = weaponName != null && weaponName.contains("Armando's Blade");
+
+            double armandoChance = hasArmandoSet
+                    ? plugin.getSetBonusManager().getEffectiveArmandoDoubleChance(killer)
+                    : (hasArmandoBlade ? 0.20D : 0.0D);
+            if ((hasArmandoSet || hasArmandoBlade)
+                    && ThreadLocalRandom.current().nextDouble() < armandoChance) {
+                dropAmount = 2;
+                killer.sendMessage(ChatColor.DARK_PURPLE + "" + ChatColor.BOLD + "[ARMANDO] "
+                        + ChatColor.GREEN + "Doubled nether star drop!");
+            }
+
+            killer.getInventory().addItem(createGrindNetherStarStack(dropAmount));
+            if (plugin.getCompetitiveQuestManager() != null) {
+                plugin.getCompetitiveQuestManager().addProgress(killer, QuestType.COLLECT_NETHERSTARS, dropAmount);
+            }
+            notifyDrop(killer,
+                    dropAmount > 1 ? ChatColor.GOLD + "Nether Star x2" : ChatColor.GOLD + "Nether Star",
+                    Sound.ITEM_PICKUP);
+            return;
+        }
+
+        // Golden Apple — 4.00%
+        c += CHANCE_GAPPLE;
+        if (roll < c) {
+            killer.getInventory().addItem(new ItemStack(Material.GOLDEN_APPLE));
+            notifyDrop(killer, ChatColor.GOLD + "Golden Apple", Sound.ITEM_PICKUP);
+            return;
+        }
+
+        // Supply Signal — 1.25%
+        c += CHANCE_SUPPLY_SIGNAL;
+        if (roll < c) {
+            killer.getInventory().addItem(plugin.getItemManager().getSupplySignal());
+            notifyDrop(killer, ChatColor.YELLOW + "Supply Signal", Sound.ITEM_PICKUP);
+            return;
+        }
+
+        // Combat Web — 2.00%
+        c += CHANCE_COMBAT_WEB;
+        if (roll < c) {
+            killer.getInventory().addItem(plugin.getItemManager().getCombatWeb(1));
+            notifyDrop(killer, ChatColor.GRAY + "Combat Web x1", Sound.ITEM_PICKUP);
+            return;
+        }
+
+        // Banknote — 3.50%
+        c += CHANCE_BANKNOTE;
+        if (roll < c) {
+            int value = BANKNOTE_MIN
+                    + ThreadLocalRandom.current().nextInt(BANKNOTE_MAX - BANKNOTE_MIN + 1);
+            killer.getInventory().addItem(plugin.getItemManager().createBankNote(value));
+            notifyDrop(killer, ChatColor.GREEN + "$" + value + " Banknote", Sound.ITEM_PICKUP);
+            return;
+        }
+
+        // ~80% = no special drop — guaranteed rewards already paid in handleGuaranteedRewards()
+    }
+
+    private void notifyDrop(Player p, String dropName, Sound sound) {
+        TitleUtils.sendActionBar(p, ChatColor.GRAY + "You found " + ChatColor.YELLOW + dropName);
+        p.playSound(p.getLocation(), sound, 1f, 1.2f);
+    }
+
+    // =========================================================
+    // GRIND NETHER STAR (drop + sell — same meta so tokens are excluded)
+    // =========================================================
+
+    private ItemStack createGrindNetherStarStack(int amount) {
+        ItemStack star = new ItemStack(Material.NETHER_STAR, amount);
+        ItemMeta meta = star.getItemMeta();
+        meta.setDisplayName(ChatColor.GOLD + "" + ChatColor.BOLD + "Nether Star");
+        meta.setLore(Arrays.asList(
+                ChatColor.GRAY + "You can sell this valuable star",
+                ChatColor.GRAY + "at the " + ChatColor.YELLOW + "Star Merchant" + ChatColor.GRAY + "!"
+        ));
+        star.setItemMeta(meta);
+        return star;
+    }
+
+    private boolean isGrindNetherStar(ItemStack item) {
+        if (item == null || item.getType() != Material.NETHER_STAR || !item.hasItemMeta()) return false;
+        ItemMeta a = item.getItemMeta();
+        ItemMeta b = grindNetherStarProbe.getItemMeta();
+        if (!a.hasDisplayName() || !a.hasLore()) return false;
+        return a.getDisplayName().equals(b.getDisplayName()) && a.getLore().equals(b.getLore());
+    }
+
+    /**
+     * Sells grind-arena Nether Stars (same item as {@link #createGrindNetherStarStack}) for
+     * {@code economy.nether-star-sell-price} each. Runs on the main thread (inventory).
+     */
+    public void sellGrindingNetherStars(Player player) {
+        double priceEach = plugin.getConfig().getDouble("economy.nether-star-sell-price", 8.0);
+        if (priceEach <= 0) {
+            player.sendMessage(ChatUtil.color("&6&lSTAR MERCHANT &8» &cStar sales are turned off right now."));
+            return;
+        }
+
+        int sold = 0;
+        double total = 0;
+        ItemStack[] contents = player.getInventory().getContents();
+
+        for (int i = 0; i < contents.length; i++) {
+            ItemStack slot = contents[i];
+            if (!isGrindNetherStar(slot)) continue;
+            int amt = slot.getAmount();
+            sold += amt;
+            total += priceEach * amt;
+            player.getInventory().setItem(i, null);
+        }
+
+        if (sold == 0) {
+            player.sendMessage(ChatUtil.color(
+                    "&6&lSTAR MERCHANT &8» &cNo grind stars to sell. &7These are the gold-named stars from the grind arena."));
+            return;
+        }
+
+        plugin.getEconomyManager().deposit(player, total);
+        String money = String.format("%,.2f", total);
+        player.sendMessage("");
+        player.sendMessage(ChatUtil.color("  &6&lSTAR MERCHANT &8— &eStars sold"));
+        player.sendMessage(ChatUtil.color("  &7You traded &6" + sold + " &7grind star(s) for &a$" + money + "&7."));
+        player.sendMessage(ChatUtil.color("  &8· &7Funds were added to your balance."));
+        player.sendMessage("");
+        player.updateInventory();
+
+        if (plugin.getCommandLogManager() != null) {
+            plugin.getCommandLogManager().appendSynthetic(player,
+                    "starmerchant sell " + sold + "x stars -> $" + money);
         }
     }
 }

@@ -5,7 +5,7 @@ import com.sk89q.worldguard.protection.ApplicableRegionSet;
 import com.sk89q.worldguard.protection.managers.RegionManager;
 import com.sk89q.worldguard.protection.regions.ProtectedRegion;
 import gg.theapex.core.ApexCore;
-import gg.theapex.core.classes.Clan;
+import gg.theapex.core.data.Clan;
 import gg.theapex.core.data.PlayerData;
 import gg.theapex.core.hooks.NametagHook;
 import gg.theapex.core.utils.TitleUtils;
@@ -55,6 +55,20 @@ public class TargetEventManager implements Listener {
     private final Map<UUID, Boolean> regionCache = new ConcurrentHashMap<>();
     private final Map<UUID, Long> regionCacheTime = new ConcurrentHashMap<>();
     private final DecimalFormat moneyFormat = new DecimalFormat("#,##0");
+
+    // Snapcraft-style progression tiers
+    // Tier 1 (default): $400-600
+    // Tier 2:           $750-900
+    // Tier 3:           $1000-1250
+    // Tier 4:           $1250-1500
+    private static final int TARGET_TIER_1_MIN = 400;
+    private static final int TARGET_TIER_1_MAX = 600;
+    private static final int TARGET_TIER_2_MIN = 750;
+    private static final int TARGET_TIER_2_MAX = 900;
+    private static final int TARGET_TIER_3_MIN = 1000;
+    private static final int TARGET_TIER_3_MAX = 1250;
+    private static final int TARGET_TIER_4_MIN = 1250;
+    private static final int TARGET_TIER_4_MAX = 1500;
 
     public TargetEventManager(ApexCore plugin) {
         this.plugin = plugin;
@@ -132,7 +146,8 @@ public class TargetEventManager implements Listener {
 
         Player target = eligiblePlayers.get(random.nextInt(eligiblePlayers.size()));
         currentTarget = target.getUniqueId();
-        currentBounty = 400 + random.nextInt(1000); // $350-$1350
+        int tier = getTargetTier(target.getUniqueId());
+        currentBounty = rollBountyForTier(tier);
         timeRemainingSeconds = EVENT_DURATION_SECONDS;
 
         broadcastStartMessage(target, currentBounty);
@@ -318,6 +333,8 @@ public class TargetEventManager implements Listener {
             plugin.getEconomyManager().deposit(target, currentBounty);
             PlayerData pd = plugin.getPlayerDataManager().getData(target);
             if (pd != null) pd.addTargetSurvival();
+            plugin.getPlayerDataManager().addTargetProgress(target.getUniqueId(), 1);
+            plugin.getPlayerDataManager().saveData(target.getUniqueId());
 
             broadcast("&6&lTARGET &8» &e" + target.getName() + " &7survived and won &a$"
                     + moneyFormat.format(currentBounty) + "&7!");
@@ -336,9 +353,11 @@ public class TargetEventManager implements Listener {
             plugin.getEconomyManager().deposit(killer, currentBounty);
             PlayerData kd = plugin.getPlayerDataManager().getData(killer);
             if (kd != null) kd.addTargetKill();
+            plugin.getPlayerDataManager().addTargetProgress(killer.getUniqueId(), 1);
+            plugin.getPlayerDataManager().saveData(killer.getUniqueId());
 
             Clan clan = plugin.getClanManager().getClanByPlayer(killer);
-            if (clan != null) plugin.getClanManager().addCompetitivePoints(clan, 150, true);
+            if (clan != null) plugin.getClanManager().addCompetitivePoints(clan, 75, true);
 
             broadcast("&6&lTARGET &8» &c" + victim.getName() + " &7was eliminated by &e"
                     + killer.getName() + "&7!");
@@ -405,22 +424,19 @@ public class TargetEventManager implements Listener {
     // ==================== VISUALS ====================
 
     private void broadcastStartMessage(Player target, double amount) {
-        String bar = ChatColor.GRAY + "";
         String targetName = target.getName();
         String reward = "$" + moneyFormat.format(amount);
-        String duration = (EVENT_DURATION_SECONDS / 60) + "m";
+        int minutes = EVENT_DURATION_SECONDS / 60;
+        String duration = minutes + (minutes == 1 ? " minute" : " minutes");
 
         String[] msg = {
-                bar,
-                centerText("&4&lTHE TARGET EVENT"),
                 "",
                 centerText("&fA new target has been selected!"),
                 centerText("&c&l" + targetName + " &7is now the target"),
+                centerText("&7Time: &f" + duration),
                 "",
-                centerText("&c&lREWARD &8» &a&l" + reward + " &7+ &6&l150 Clan Points"),
-                centerText("&c&lTIME &8» &f" + duration),
-                "",
-                bar
+                centerText("&c&lREWARD &8» &a&l" + reward + " &7+ &6&l75 Clan Points"),
+                ""
         };
 
         for (String line : msg) broadcast(line);
@@ -520,5 +536,31 @@ public class TargetEventManager implements Listener {
         if (currentTarget == null) return ChatColor.translateAlternateColorCodes('&', "&7Searching...");
         Player p = Bukkit.getPlayer(currentTarget);
         return (p != null) ? p.getName() : ChatColor.RED + "Offline";
+    }
+
+    private int getTargetTier(UUID uuid) {
+        int progress = plugin.getPlayerDataManager().getTargetProgress(uuid);
+        if (progress >= 20) return 4;
+        if (progress >= 12) return 3;
+        if (progress >= 5) return 2;
+        return 1;
+    }
+
+    private int rollBountyForTier(int tier) {
+        switch (tier) {
+            case 2:
+                return randomRange(TARGET_TIER_2_MIN, TARGET_TIER_2_MAX);
+            case 3:
+                return randomRange(TARGET_TIER_3_MIN, TARGET_TIER_3_MAX);
+            case 4:
+                return randomRange(TARGET_TIER_4_MIN, TARGET_TIER_4_MAX);
+            default:
+                return randomRange(TARGET_TIER_1_MIN, TARGET_TIER_1_MAX);
+        }
+    }
+
+    private int randomRange(int min, int max) {
+        if (max <= min) return min;
+        return min + random.nextInt((max - min) + 1);
     }
 }

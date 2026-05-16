@@ -31,6 +31,11 @@ public class WarpCommand implements CommandExecutor {
 
         Player player = (Player) sender;
 
+        if (!player.hasPermission("apex.warp.use") && !player.hasPermission("apex.admin")) {
+            player.sendMessage(ChatColor.RED + "You don't have permission to use warps.");
+            return true;
+        }
+
         // /warp -> Open GUI
         if (args.length == 0) {
             warpGUI.openWarpMenu(player);

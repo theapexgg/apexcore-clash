@@ -3,6 +3,7 @@ package gg.theapex.core.commands;
 import gg.theapex.core.ApexCore;
 import gg.theapex.core.gui.AuctionGUI;
 import gg.theapex.core.managers.AuctionManager;
+import gg.theapex.core.utils.ChatUtil;
 import org.bukkit.ChatColor;
 import org.bukkit.Material;
 import org.bukkit.command.Command;
@@ -61,16 +62,23 @@ public class AuctionCommand implements CommandExecutor {
             return;
         }
 
+        // Reject scientific-notation prices (e.g. "1e10") before parsing —
+        // Double.parseDouble accepts them but they can bypass the MAX_PRICE cap
+        // when the string looks small at first glance (e.g. "9e7" > MAX_PRICE).
+        String rawPrice = args[1];
+        if (rawPrice.toLowerCase().contains("e") || rawPrice.contains("E")) {
+            p.sendMessage(ChatColor.RED + "Scientific notation is not allowed. Enter a plain number.");
+            return;
+        }
+
         double price;
         try {
-            price = Double.parseDouble(args[1]);
+            price = Double.parseDouble(rawPrice);
         } catch (NumberFormatException e) {
             p.sendMessage(ChatColor.RED + "Invalid price format.");
             return;
         }
 
-        // --- SECURITY: CRITICAL FIX ---
-        // Block NaN, Infinity, and Negative numbers
         if (Double.isNaN(price) || Double.isInfinite(price)) {
             p.sendMessage(ChatColor.RED + "Invalid price value.");
             return;
@@ -92,19 +100,33 @@ public class AuctionCommand implements CommandExecutor {
             return;
         }
 
-        // List it
-        plugin.getAuctionManager().listItem(p, hand, price);
+        // Only remove the item from the seller's hand if the listing was
+        // actually accepted — otherwise we'd dupe/destroy the item.
+        boolean listed = plugin.getAuctionManager().createAuction(p, hand, price);
+        if (!listed) {
+            p.sendMessage(ChatColor.RED + "Your listing was rejected (invalid price or item).");
+            return;
+        }
+        p.setItemInHand(new ItemStack(Material.AIR));
+        double feePct = plugin.getConfig().getDouble("economy.auction-listing-fee-percent", 2.0);
+        double fee = price * (feePct / 100.0);
+        p.sendMessage(ChatColor.GREEN + "Item listed for $" + AuctionManager.formatCurrency(price));
+        if (fee > 0) {
+            p.sendMessage(ChatColor.GRAY + "Listing fee: $" + AuctionManager.formatCurrency(fee)
+                    + ChatColor.DARK_GRAY + " (" + feePct + "%)");
+        }
     }
 
     private void openCollectionBin(Player p) {
-        List<ItemStack> items = plugin.getAuctionManager().getCollectionItems(p.getUniqueId());
+        // FIX: Method name updated to match AuctionManager
+        List<ItemStack> items = plugin.getAuctionManager().getCollectionBin(p.getUniqueId());
 
         if (items.isEmpty()) {
             p.sendMessage(ChatColor.YELLOW + "Your collection bin is empty.");
             return;
         }
 
-        Inventory inv = plugin.getServer().createInventory(null, 54, "Collection Bin");
+        Inventory inv = plugin.getServer().createInventory(null, 54, ChatUtil.color("&8Collection Bin"));
         for (ItemStack item : items) {
             if (inv.firstEmpty() != -1) inv.addItem(item);
         }

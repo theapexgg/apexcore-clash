@@ -15,10 +15,14 @@ import org.bukkit.inventory.meta.EnchantmentStorageMeta;
 import org.bukkit.inventory.meta.ItemMeta;
 import org.bukkit.potion.Potion;
 import org.bukkit.potion.PotionType;
+import org.bukkit.configuration.ConfigurationSection;
+import org.bukkit.configuration.file.YamlConfiguration;
 
+import java.io.File;
 import java.util.*;
 import java.util.concurrent.ThreadLocalRandom;
 import java.util.concurrent.TimeUnit;
+import java.util.logging.Level;
 
 public class ShopManager {
 
@@ -28,14 +32,23 @@ public class ShopManager {
     private final Map<Integer, ShopItem> pageOneItems = new HashMap<>();
     private final Map<Integer, ShopItem> pageTwoItems = new HashMap<>();
 
+    /** Persisted remaining stock keyed as "page:slot". Unlimited if absent. */
+    private final Map<String, Integer> stockMap = new HashMap<>();
+    private File stockFile;
+
     private long nextRotationTime;
+    /** Black market rotation interval from shop.yml (default 3h). */
+    private long rotationMillis = TimeUnit.HOURS.toMillis(3);
+    /** When false, page 2 comes only from YAML and must not be cleared by timed rotation. */
+    private boolean pageTwoBuiltinBlackMarket = true;
     private final ItemStack borderBlack;
     private final ItemStack borderGray;
     private final ItemStack btnNext;
     private final ItemStack btnPrev;
 
-    public static final String TITLE_PAGE_1 = ChatColor.DARK_GRAY + "Item Shop (1/2)";
-    public static final String TITLE_PAGE_2 = ChatColor.DARK_RED + "Black Market (2/2)";
+    /** Assigned on load from shop.yml; must match listener checks after reload. */
+    public static String TITLE_PAGE_1 = ChatColor.DARK_GRAY + "Item Shop (1/2)";
+    public static String TITLE_PAGE_2 = ChatColor.DARK_RED + "Black Market (2/2)";
 
     // Border Slots
     private static final int[] BORDER_SLOTS = {
@@ -50,14 +63,300 @@ public class ShopManager {
         this.borderGray = createGlass((short) 7);
         this.btnNext = createNavButton(true);
         this.btnPrev = createNavButton(false);
+        this.stockFile = new File(plugin.getDataFolder(), "shop-stock.yml");
 
-        loadPageOne();
-        rotateBlackMarket();
+        loadStockFromFile();
+        reloadShopFromFile();
+    }
+
+    /**
+     * Reloads shop.yml from the plugin data folder (creates default from jar if missing).
+     * Thread-safe for reload command; players with open shop keep old inventory title until reopen.
+     */
+    public synchronized void reloadShopFromFile() {
+        File f = new File(plugin.getDataFolder(), "shop.yml");
+        if (!f.exists()) {
+            try {
+                plugin.saveResource("shop.yml", false);
+            } catch (IllegalArgumentException ignored) {
+                // resource missing in dev jar
+            }
+        }
+        if (!f.exists()) {
+            pageTwoBuiltinBlackMarket = true;
+            applyDefaultTitlesAndRotation();
+            loadPageOne();
+            rotateBlackMarket();
+            return;
+        }
+        try {
+            YamlConfiguration yaml = YamlConfiguration.loadConfiguration(f);
+            ConfigurationSection shop = yaml.getConfigurationSection("shop");
+            if (shop == null || !shop.getBoolean("enabled", true)) {
+                pageTwoBuiltinBlackMarket = true;
+                applyDefaultTitlesAndRotation();
+                loadPageOne();
+                rotateBlackMarket();
+                return;
+            }
+            TITLE_PAGE_1 = color(shop.getString("page1-title", "&8Item Shop (1/2)"));
+            TITLE_PAGE_2 = color(shop.getString("page2-title", "&4Black Market (2/2)"));
+            long hours = shop.getLong("black-market-rotate-hours", 3L);
+            if (hours < 1L) hours = 1L;
+            rotationMillis = TimeUnit.HOURS.toMillis(hours);
+
+            pageOneItems.clear();
+            List<Map<?, ?>> p1 = shop.getMapList("page1-items");
+            if (p1 == null || p1.isEmpty()) {
+                plugin.getLogger().info("[Shop] page1-items empty; using built-in main shop.");
+                loadPageOne();
+            } else {
+                for (Map<?, ?> row : p1) {
+                    ShopItem parsed = parseShopRow(row);
+                    if (parsed == null) continue;
+                    int slot = intFrom(row.get("slot"), -1);
+                    if (slot < 0 || slot > 53) continue;
+                    pageOneItems.put(slot, parsed);
+                    if (parsed.getMaxStock() > 0) initStock(1, slot, parsed.getMaxStock());
+                }
+                if (pageOneItems.isEmpty()) {
+                    plugin.getLogger().warning("[Shop] No valid page1-items; using built-in main shop.");
+                    loadPageOne();
+                }
+            }
+
+            pageTwoItems.clear();
+            pageTwoBuiltinBlackMarket = shop.getBoolean("page2-builtin-black-market", true);
+            if (pageTwoBuiltinBlackMarket) {
+                rotateBlackMarket();
+            } else {
+                List<Map<?, ?>> p2 = shop.getMapList("page2-items");
+                if (p2 == null || p2.isEmpty()) {
+                    plugin.getLogger().warning("[Shop] page2-builtin-black-market=false but page2-items empty; using built-in.");
+                    pageTwoBuiltinBlackMarket = true;
+                    rotateBlackMarket();
+                } else {
+                    for (Map<?, ?> row : p2) {
+                        ShopItem parsed = parseShopRow(row);
+                        if (parsed == null) continue;
+                        int slot = intFrom(row.get("slot"), -1);
+                        if (slot < 0 || slot > 53) continue;
+                        pageTwoItems.put(slot, parsed);
+                        if (parsed.getMaxStock() > 0) initStock(2, slot, parsed.getMaxStock());
+                    }
+                    if (pageTwoItems.isEmpty()) {
+                        plugin.getLogger().warning("[Shop] No valid page2-items; using built-in black market.");
+                        pageTwoBuiltinBlackMarket = true;
+                        rotateBlackMarket();
+                    }
+                }
+            }
+        } catch (Throwable t) {
+            plugin.getLogger().log(Level.WARNING, "[Shop] Failed to load shop.yml; using built-in shop.", t);
+            pageTwoBuiltinBlackMarket = true;
+            applyDefaultTitlesAndRotation();
+            loadPageOne();
+            rotateBlackMarket();
+        }
+    }
+
+    private void applyDefaultTitlesAndRotation() {
+        TITLE_PAGE_1 = ChatColor.DARK_GRAY + "Item Shop (1/2)";
+        TITLE_PAGE_2 = ChatColor.DARK_RED + "Black Market (2/2)";
+        rotationMillis = TimeUnit.HOURS.toMillis(3);
+    }
+
+    private static String color(String raw) {
+        if (raw == null) return "";
+        return ChatColor.translateAlternateColorCodes('&', raw);
+    }
+
+    private static int intFrom(Object o, int def) {
+        if (o instanceof Number) return ((Number) o).intValue();
+        if (o instanceof String) {
+            try {
+                return Integer.parseInt(((String) o).trim());
+            } catch (NumberFormatException ignored) {
+                return def;
+            }
+        }
+        return def;
+    }
+
+    private static double doubleFrom(Object o, double def) {
+        if (o instanceof Number) return ((Number) o).doubleValue();
+        if (o instanceof String) {
+            try {
+                return Double.parseDouble(((String) o).trim());
+            } catch (NumberFormatException ignored) {
+                return def;
+            }
+        }
+        return def;
+    }
+
+    private static List<String> stringList(Object o) {
+        if (!(o instanceof List)) return null;
+        List<?> L = (List<?>) o;
+        List<String> out = new ArrayList<>();
+        for (Object x : L) {
+            if (x == null) continue;
+            String s = String.valueOf(x).trim();
+            if (!s.isEmpty()) out.add(s);
+        }
+        return out.isEmpty() ? null : out;
+    }
+
+    private static String str(Map<?, ?> m, String key) {
+        Object v = m.get(key);
+        if (v == null) return null;
+        String s = String.valueOf(v).trim();
+        return s.isEmpty() ? null : s;
+    }
+
+    /**
+     * Parses one YAML map from page1-items / page2-items.
+     */
+    private ShopItem parseShopRow(Map<?, ?> m) {
+        double price = doubleFrom(m.get("price"), -1);
+        if (price < 0) return null;
+        int maxStock = intFrom(m.get("stock"), -1);
+
+        List<String> console = stringList(m.get("console-commands"));
+        if (console != null) {
+            ItemStack display = buildDisplayStackFromRow(m);
+            if (display == null) {
+                display = createCleanItem(Material.PAPER, 1, 0, "&eShop Reward");
+            }
+            return new ShopItem(display, price, null, console, maxStock);
+        }
+
+        String mystery = str(m, "mystery-tier");
+        if (mystery != null) {
+            String norm = normalizeMysteryTier(mystery);
+            if (norm == null) return null;
+            return new ShopItem(createMysteryBook(norm), price, norm, null, maxStock);
+        }
+
+        String type = str(m, "type");
+        if (type != null && type.equalsIgnoreCase("splash_potion")) {
+            ItemStack pot = parsePotionRow(m, true);
+            return pot == null ? null : new ShopItem(pot, price, null, null, maxStock);
+        }
+        if (type != null && type.equalsIgnoreCase("potion")) {
+            ItemStack pot = parsePotionRow(m, false);
+            return pot == null ? null : new ShopItem(pot, price, null, null, maxStock);
+        }
+        if (type != null && type.equalsIgnoreCase("enchanted_book")) {
+            ItemStack book = parseEnchantedBookRow(m);
+            return book == null ? null : new ShopItem(book, price, null, null, maxStock);
+        }
+
+        ItemStack stack = parseMaterialStackRow(m);
+        return stack == null ? null : new ShopItem(stack, price, null, null, maxStock);
+    }
+
+    private static String normalizeMysteryTier(String tier) {
+        if (tier.equalsIgnoreCase("Legendary")) return "Legendary";
+        if (tier.equalsIgnoreCase("Rare")) return "Rare";
+        if (tier.equalsIgnoreCase("Common")) return "Common";
+        return null;
+    }
+
+    private ItemStack parsePotionRow(Map<?, ?> m, boolean splash) {
+        String ptName = str(m, "potion-type");
+        if (ptName == null) return null;
+        PotionType pt;
+        try {
+            pt = PotionType.valueOf(ptName.trim().toUpperCase(Locale.ROOT).replace(' ', '_'));
+        } catch (IllegalArgumentException e) {
+            plugin.getLogger().warning("[Shop] Unknown potion-type: " + ptName);
+            return null;
+        }
+        int level = intFrom(m.get("potion-level"), 1);
+        if (level < 1) level = 1;
+        boolean extended = Boolean.TRUE.equals(m.get("extended"));
+        String display = str(m, "display-name");
+        if (display == null) display = "&fPotion";
+        if (splash) {
+            return createSplashPotion(pt, level, display);
+        }
+        return createPotion(pt, level, extended, display);
+    }
+
+    @SuppressWarnings("deprecation")
+    private ItemStack parseEnchantedBookRow(Map<?, ?> m) {
+        Object enchObj = m.get("enchantments");
+        if (!(enchObj instanceof Map)) return null;
+        Map<?, ?> enchMap = (Map<?, ?>) enchObj;
+        ItemStack book = new ItemStack(Material.ENCHANTED_BOOK);
+        EnchantmentStorageMeta meta = (EnchantmentStorageMeta) book.getItemMeta();
+        for (Map.Entry<?, ?> e : enchMap.entrySet()) {
+            if (e.getKey() == null) continue;
+            Enchantment ench = Enchantment.getByName(String.valueOf(e.getKey()).trim().toUpperCase(Locale.ROOT));
+            if (ench == null) {
+                plugin.getLogger().warning("[Shop] Unknown enchantment key: " + e.getKey());
+                continue;
+            }
+            int lvl = intFrom(e.getValue(), 1);
+            if (lvl < 1) lvl = 1;
+            meta.addStoredEnchant(ench, lvl, true);
+        }
+        if (!meta.hasStoredEnchants()) return null;
+        String display = str(m, "display-name");
+        if (display != null) {
+            meta.setDisplayName(color(display));
+        }
+        if (Boolean.TRUE.equals(m.get("hide-enchants"))) {
+            meta.addItemFlags(ItemFlag.HIDE_ENCHANTS);
+        }
+        book.setItemMeta(meta);
+        return book;
+    }
+
+    @SuppressWarnings("deprecation")
+    private ItemStack parseMaterialStackRow(Map<?, ?> m) {
+        String matName = str(m, "material");
+        if (matName == null) return null;
+        Material mat;
+        try {
+            mat = Material.valueOf(matName.trim().toUpperCase(Locale.ROOT).replace(' ', '_'));
+        } catch (IllegalArgumentException e) {
+            plugin.getLogger().warning("[Shop] Unknown material: " + matName);
+            return null;
+        }
+        int amount = intFrom(m.get("amount"), 1);
+        if (amount < 1) amount = 1;
+        int data = intFrom(m.get("data"), 0);
+        ItemStack item = new ItemStack(mat, amount, (short) data);
+        String display = str(m, "display-name");
+        List<String> loreLines = stringList(m.get("lore"));
+        boolean hideAttr = Boolean.TRUE.equals(m.get("hide-attributes"));
+        if (display != null || loreLines != null || hideAttr) {
+            ItemMeta meta = item.getItemMeta();
+            if (display != null) meta.setDisplayName(color(display));
+            if (loreLines != null) {
+                List<String> colored = new ArrayList<>();
+                for (String line : loreLines) colored.add(color(line));
+                meta.setLore(colored);
+            }
+            if (hideAttr) meta.addItemFlags(ItemFlag.HIDE_ATTRIBUTES);
+            item.setItemMeta(meta);
+        }
+        return item;
+    }
+
+    /** Display stack for console-only rows (optional material block). */
+    private ItemStack buildDisplayStackFromRow(Map<?, ?> m) {
+        if (str(m, "material") != null) {
+            return parseMaterialStackRow(m);
+        }
+        return null;
     }
 
     public void openShop(Player p, int page) {
-        // Rotation Check
-        if (System.currentTimeMillis() > nextRotationTime) {
+        // Timed restock only for code-driven black market (YAML-only page 2 is static).
+        if (pageTwoBuiltinBlackMarket && System.currentTimeMillis() > nextRotationTime) {
             rotateBlackMarket();
             if (page == 2) {
                 p.playSound(p.getLocation(), Sound.ANVIL_USE, 1f, 1.5f);
@@ -77,8 +376,9 @@ public class ShopManager {
         int discountPercent = getDiscountPercent(p); // Get player's rank discount
 
         for (Map.Entry<Integer, ShopItem> entry : items.entrySet()) {
-            // Generate unique display item for this player
-            inv.setItem(entry.getKey(), entry.getValue().getDisplayStack(discountPercent));
+            int slot = entry.getKey();
+            int currentStock = getStock(page, slot);
+            inv.setItem(slot, entry.getValue().getDisplayStack(discountPercent, currentStock));
         }
 
         // Navigation Buttons
@@ -110,11 +410,11 @@ public class ShopManager {
                 Enchantment.PROTECTION_ENVIRONMENTAL, 4,
                 Enchantment.DURABILITY, 3,
                 "&eProt IV + Unb III Book"
-        ), 3000);
-        addItem(pageTwoItems, 12, createEnchantedBook(Enchantment.ARROW_INFINITE, 1, "&cInfinite I Book"), 275);
-        addItem(pageTwoItems, 13, createEnchantedBook(Enchantment.DAMAGE_ALL, 5, "&cSharpness V Book"), 750);
-        addItem(pageTwoItems, 14, createEnchantedBook(Enchantment.ARROW_KNOCKBACK, 2, "&cPunch 2 Book"), 3500);
-        addItem(pageTwoItems, 15, createEnchantedBook(Enchantment.DEPTH_STRIDER, 3, "&bDepth Strider III"), 2300);
+        ), 15000);
+        addItem(pageTwoItems, 12, createEnchantedBook(Enchantment.ARROW_INFINITE, 1, "&cInfinity I Book"), 1200);
+        addItem(pageTwoItems, 13, createEnchantedBook(Enchantment.DAMAGE_ALL, 5, "&cSharpness V Book"), 4000);
+        addItem(pageTwoItems, 14, createEnchantedBook(Enchantment.ARROW_KNOCKBACK, 2, "&cPunch II Book"), 11000);
+        addItem(pageTwoItems, 15, createEnchantedBook(Enchantment.DEPTH_STRIDER, 3, "&bDepth Strider III"), 9000);
 
         // --- ROW 2: RANDOM ROTATION (Custom Enchants) ---
         List<ApexEnchant> pool = new ArrayList<>(Arrays.asList(ApexEnchant.values()));
@@ -128,21 +428,21 @@ public class ShopManager {
         }
 
         // --- ROW 4: GAMBLING ---
-        addItem(pageTwoItems, 39, createMysteryBook("Common"), 300);
-        addItem(pageTwoItems, 40, createMysteryBook("Rare"), 600);
-        addItem(pageTwoItems, 41, createMysteryBook("Legendary"), 900);
+        addItem(pageTwoItems, 39, createMysteryBook("Common"), 1500);
+        addItem(pageTwoItems, 40, createMysteryBook("Rare"), 4000);
+        addItem(pageTwoItems, 41, createMysteryBook("Legendary"), 10000);
 
-        this.nextRotationTime = System.currentTimeMillis() + TimeUnit.HOURS.toMillis(3);
+        this.nextRotationTime = System.currentTimeMillis() + rotationMillis;
     }
 
     private double calculatePrice(ApexEnchant enchant, int level) {
         switch (enchant.getTier()) {
             case 3:
-                return 2500.0 * level;
+                return 10000.0 * level;
             case 2:
-                return 700.0 * level;
+                return 3500.0 * level;
             default:
-                return 350.0 * level;
+                return 1200.0 * level;
         }
     }
 
@@ -150,32 +450,36 @@ public class ShopManager {
         pageOneItems.clear();
 
         // Row 1
-        addItem(pageOneItems, 11, createStackableItem(Material.GOLDEN_APPLE, 1, 0), 10);
-        addItem(pageOneItems, 12, createSplashPotion(PotionType.INSTANT_HEAL, 2, "&cInstant Health II"), 40);
-        addItem(pageOneItems, 13, createStackableItem(Material.ENDER_PEARL, 16, 0), 320);
-        addItem(pageOneItems, 14, createStackableItem(Material.ENDER_PEARL, 1, 0), 20);
-        addItem(pageOneItems, 15, createItem(Material.FISHING_ROD, 1, 0, "&6Fishing Rod"), 15);
+        addItem(pageOneItems, 11, createStackableItem(Material.GOLDEN_APPLE, 1, 0), 50);
+        addItem(pageOneItems, 12, createSplashPotion(PotionType.INSTANT_HEAL, 2, "&cInstant Health II"), 150);
+        addItem(pageOneItems, 13, createStackableItem(Material.ENDER_PEARL, 16, 0), 1200);
+        addItem(pageOneItems, 14, createStackableItem(Material.ENDER_PEARL, 1, 0), 90);
+        addItem(pageOneItems, 15, createItem(Material.FISHING_ROD, 1, 0, "&6Fishing Rod"), 80);
 
         // Row 2
-        addItem(pageOneItems, 20, createCleanItem(Material.SUGAR, 1, 0, "&b&lSpeed III &7(Bard)"), 50);
-        addItem(pageOneItems, 21, createSplashPotion(PotionType.SLOWNESS, 1, "&7Slowness Potion"), 200);
-        addItem(pageOneItems, 22, createPotion(PotionType.FIRE_RESISTANCE, 1, true, "&6Fire Resistance (8:00)"), 20);
-        addItem(pageOneItems, 23, createPotion(PotionType.SPEED, 2, false, "&bSpeed II Potion"), 5);
-        addItem(pageOneItems, 24, createStackableItem(Material.ARROW, 32, 0), 5);
+        addItem(pageOneItems, 20, createCleanItem(Material.SUGAR, 1, 0, "&b&lSpeed III &7(Bard)"), 200);
+        addItem(pageOneItems, 21, createSplashPotion(PotionType.SLOWNESS, 1, "&7Slowness Potion"), 500);
+        addItem(pageOneItems, 22, createPotion(PotionType.FIRE_RESISTANCE, 1, true, "&6Fire Resistance (8:00)"), 120);
+        addItem(pageOneItems, 23, createPotion(PotionType.SPEED, 2, false, "&bSpeed II Potion"), 50);
+        addItem(pageOneItems, 24, createStackableItem(Material.ARROW, 32, 0), 40);
 
         // Row 3
-        addItem(pageOneItems, 29, createCleanItem(Material.BLAZE_POWDER, 1, 0, "&c&lStrength II &7(Bard)"), 70);
-        addItem(pageOneItems, 30, createCleanItem(Material.EXP_BOTTLE, 64, 0, "&a64x Experience Bottle"), 250);
-        addItem(pageOneItems, 31, createPotion(PotionType.STRENGTH, 1, true, "&cStrength I (8:00)"), 750);
-        addItem(pageOneItems, 32, createCleanItem(Material.FEATHER, 1, 0, "&e&lJump Boost V &7(Bard)"), 25);
-        addItem(pageOneItems, 33, createStackableItem(Material.GOLDEN_APPLE, 1, 1), 500);
+        addItem(pageOneItems, 29, createCleanItem(Material.BLAZE_POWDER, 1, 0, "&c&lStrength II &7(Bard)"), 280);
+        addItem(pageOneItems, 30, createCleanItem(Material.EXP_BOTTLE, 64, 0, "&a64x Experience Bottle"), 800);
+        addItem(pageOneItems, 31, createPotion(PotionType.STRENGTH, 1, true, "&cStrength I (8:00)"), 1800);
+        addItem(pageOneItems, 32, createCleanItem(Material.FEATHER, 1, 0, "&e&lJump Boost V &7(Bard)"), 150);
+        addItem(pageOneItems, 33, createStackableItem(Material.GOLDEN_APPLE, 1, 1), 1250);
 
         // Row 4
-        addItem(pageOneItems, 38, createItem(Material.DIAMOND_HELMET, 1, 0, "&bDiamond Helmet"), 160);
-        addItem(pageOneItems, 39, createItem(Material.DIAMOND_CHESTPLATE, 1, 0, "&bDiamond Chestplate"), 220);
-        addItem(pageOneItems, 40, createItem(Material.DIAMOND_LEGGINGS, 1, 0, "&bDiamond Leggings"), 210);
-        addItem(pageOneItems, 41, createItem(Material.DIAMOND_BOOTS, 1, 0, "&bDiamond Boots"), 180);
-        addItem(pageOneItems, 42, createItem(Material.DIAMOND_SWORD, 1, 0, "&bDiamond Sword"), 75);
+        addItem(pageOneItems, 28, createItem(Material.IRON_HELMET, 1, 0, "&fIron Helmet"), 120);
+        addItem(pageOneItems, 34, createItem(Material.IRON_CHESTPLATE, 1, 0, "&fIron Chestplate"), 180);
+        addItem(pageOneItems, 37, createItem(Material.IRON_LEGGINGS, 1, 0, "&fIron Leggings"), 150);
+        addItem(pageOneItems, 43, createItem(Material.IRON_BOOTS, 1, 0, "&fIron Boots"), 100);
+        addItem(pageOneItems, 38, createItem(Material.DIAMOND_HELMET, 1, 0, "&bDiamond Helmet"), 700);
+        addItem(pageOneItems, 39, createItem(Material.DIAMOND_CHESTPLATE, 1, 0, "&bDiamond Chestplate"), 950);
+        addItem(pageOneItems, 40, createItem(Material.DIAMOND_LEGGINGS, 1, 0, "&bDiamond Leggings"), 900);
+        addItem(pageOneItems, 41, createItem(Material.DIAMOND_BOOTS, 1, 0, "&bDiamond Boots"), 750);
+        addItem(pageOneItems, 42, createItem(Material.DIAMOND_SWORD, 1, 0, "&bDiamond Sword"), 450);
     }
 
     // --- Helpers ---
@@ -285,7 +589,7 @@ public class ShopManager {
         lore.add(ChatColor.DARK_GRAY + "" + ChatColor.STRIKETHROUGH + "------------------");
         for (String line : enchant.getDescriptionLines()) lore.add(ChatColor.GOLD + line);
         lore.add("");
-        lore.add(ChatColor.YELLOW + "Drag 'n Drop to Apply!");
+        lore.add(ChatColor.YELLOW + "Drag & Drop to Apply!");
         lore.add(ChatColor.DARK_GRAY + "" + ChatColor.STRIKETHROUGH + "------------------");
         meta.setLore(lore);
         book.setItemMeta(meta);
@@ -307,7 +611,9 @@ public class ShopManager {
         List<ApexEnchant> possible = new ArrayList<>();
         int targetTier = tier.equalsIgnoreCase("Legendary") ? 3 : (tier.equalsIgnoreCase("Rare") ? 2 : 1);
         for (ApexEnchant ae : all) { if (ae.getTier() == targetTier) possible.add(ae); }
-        if (possible.isEmpty()) possible.add(ApexEnchant.BLEED);
+
+        if (possible.isEmpty()) possible.add(ApexEnchant.POISON);
+
         ApexEnchant picked = possible.get(r.nextInt(possible.size()));
         return createCustomEnchantBook(picked, r.nextInt(picked.getMaxLevel()) + 1);
     }
@@ -318,41 +624,156 @@ public class ShopManager {
 
     public ShopItem getItem(int slot) { return getItem(1, slot); }
 
+    // --- Stock persistence ---
+
+    private void loadStockFromFile() {
+        if (!stockFile.exists()) return;
+        try {
+            YamlConfiguration yaml = YamlConfiguration.loadConfiguration(stockFile);
+            for (String key : yaml.getKeys(false)) {
+                stockMap.put(key, yaml.getInt(key, -1));
+            }
+        } catch (Exception e) {
+            plugin.getLogger().warning("[Shop] Failed to load shop-stock.yml: " + e.getMessage());
+        }
+    }
+
+    public synchronized void saveStockToFile() {
+        try {
+            YamlConfiguration yaml = new YamlConfiguration();
+            for (Map.Entry<String, Integer> e : stockMap.entrySet()) {
+                yaml.set(e.getKey(), e.getValue());
+            }
+            yaml.save(stockFile);
+        } catch (Exception e) {
+            plugin.getLogger().warning("[Shop] Failed to save shop-stock.yml: " + e.getMessage());
+        }
+    }
+
+    /** Clears persisted limited-stock counts (shop.yml maxStock will re-init on next open). */
+    public synchronized void clearAllStockForSeasonReset() {
+        stockMap.clear();
+        saveStockToFile();
+    }
+
+    private String stockKey(int page, int slot) {
+        return page + ":" + slot;
+    }
+
+    /** Returns remaining stock for this slot, or -1 if unlimited. */
+    public int getStock(int page, int slot) {
+        return stockMap.getOrDefault(stockKey(page, slot), -1);
+    }
+
+    /**
+     * Sets initial stock for a slot. Only writes if there is no existing entry
+     * (reload from shop.yml should not wipe persisted counts).
+     */
+    public synchronized void initStock(int page, int slot, int maxStock) {
+        String key = stockKey(page, slot);
+        if (!stockMap.containsKey(key)) {
+            stockMap.put(key, maxStock);
+        }
+    }
+
+    /** Decrements stock by 1 and persists. Returns false if the item is out of stock. */
+    public synchronized boolean tryConsumeStock(int page, int slot) {
+        String key = stockKey(page, slot);
+        if (!stockMap.containsKey(key)) return true; // unlimited
+        int current = stockMap.get(key);
+        if (current <= 0) return false;
+        stockMap.put(key, current - 1);
+        saveStockToFile();
+        return true;
+    }
+
     // --- Inner Class ---
     public class ShopItem {
         private final ItemStack realItem;
         private final double basePrice;
+        /** Non-null for mystery CE book offers (Common / Rare / Legendary). */
+        private final String mysteryTier;
+        /** Non-null: run as console on purchase instead of giving {@link #realItem}. */
+        private final List<String> consoleCommands;
+        /** -1 = unlimited; >0 = initial max stock (persisted externally per page:slot key). */
+        private final int maxStock;
 
         public ShopItem(ItemStack item, double price) {
+            this(item, price, null, null, -1);
+        }
+
+        public ShopItem(ItemStack item, double price, String mysteryTier, List<String> consoleCommands) {
+            this(item, price, mysteryTier, consoleCommands, -1);
+        }
+
+        public ShopItem(ItemStack item, double price, String mysteryTier, List<String> consoleCommands, int maxStock) {
             this.realItem = item;
             this.basePrice = price;
+            this.mysteryTier = mysteryTier;
+            this.maxStock = maxStock;
+            if (consoleCommands != null && !consoleCommands.isEmpty()) {
+                this.consoleCommands = Collections.unmodifiableList(new ArrayList<>(consoleCommands));
+            } else {
+                this.consoleCommands = null;
+            }
+        }
+
+        public String getMysteryTier() {
+            return mysteryTier;
+        }
+
+        public boolean isConsoleDelivery() {
+            return consoleCommands != null;
+        }
+
+        public List<String> getConsoleCommands() {
+            return consoleCommands;
+        }
+
+        public int getMaxStock() {
+            return maxStock;
         }
 
         public ItemStack getDisplayStack(int discountPercent) {
+            return getDisplayStack(discountPercent, -1);
+        }
+
+        public ItemStack getDisplayStack(int discountPercent, int currentStock) {
             ItemStack display = realItem.clone();
             ItemMeta meta = display.getItemMeta();
             List<String> lore = (meta.hasLore()) ? new ArrayList<>(meta.getLore()) : new ArrayList<>();
 
             lore.add(" ");
 
-            if (discountPercent > 0) {
-                double finalPrice = basePrice * (1.0 - (discountPercent / 100.0));
-                lore.add("§7Price: §m$" + (int)basePrice + "§r §a$" + (int)finalPrice);
-                lore.add("§7Discount: §e" + discountPercent + "% OFF");
-                lore.add("§8(Rank Perk)");
+            if (currentStock == 0) {
+                lore.add("§c§lSOLD OUT");
             } else {
-                lore.add("§7Cost: §a$" + (int) basePrice);
+                if (discountPercent > 0) {
+                    double finalPrice = basePrice * (1.0 - (discountPercent / 100.0));
+                    lore.add("§7Price: §m$" + (int)basePrice + "§r §a$" + (int)finalPrice);
+                    lore.add("§7Discount: §e" + discountPercent + "% OFF");
+                    lore.add("§8(Rank Perk)");
+                } else {
+                    lore.add("§7Cost: §a$" + (int) basePrice);
+                }
+                if (currentStock > 0) {
+                    lore.add("§7Stock: §e" + currentStock + " left");
+                }
+                lore.add(" ");
+                lore.add("§6Click to Purchase");
             }
-
-            lore.add(" ");
-            lore.add("§6Click to Purchase");
 
             meta.setLore(lore);
             display.setItemMeta(meta);
             return display;
         }
 
-        public ItemStack getRealItem() { return realItem.clone(); }
-        public double getPrice() { return basePrice; }
+        public ItemStack getRealItem() {
+            return realItem.clone();
+        }
+
+        public double getPrice() {
+            return basePrice;
+        }
     }
 }

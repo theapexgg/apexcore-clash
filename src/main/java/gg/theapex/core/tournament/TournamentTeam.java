@@ -18,7 +18,6 @@ public class TournamentTeam {
     }
 
     public UUID getLeader() { return leader; }
-
     public List<UUID> getMembers() { return members; }
 
     public void addMember(UUID uuid) {

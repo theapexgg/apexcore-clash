@@ -10,6 +10,7 @@ import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
+import org.bukkit.event.inventory.ClickType;
 import org.bukkit.event.inventory.InventoryAction;
 import org.bukkit.event.inventory.InventoryClickEvent;
 import org.bukkit.event.inventory.InventoryCloseEvent;
@@ -48,6 +49,17 @@ public class TradeListener implements Listener {
             return;
         }
 
+        // Block click styles that commonly bypass slot guards in 1.8 menus.
+        if (event.getClick() == ClickType.NUMBER_KEY
+                || event.getClick() == ClickType.DOUBLE_CLICK
+                || event.getAction() == InventoryAction.COLLECT_TO_CURSOR
+                || event.getAction() == InventoryAction.HOTBAR_SWAP
+                || event.getAction() == InventoryAction.HOTBAR_MOVE_AND_READD) {
+            event.setCancelled(true);
+            player.updateInventory();
+            return;
+        }
+
         Inventory clickedInv = event.getClickedInventory();
         if (clickedInv == null) return;
 
@@ -80,6 +92,10 @@ public class TradeListener implements Listener {
         }
         // --- SCENARIO B: Clicking inside PLAYER Inventory ---
         else if (clickedInv.equals(event.getView().getBottomInventory())) {
+            if (event.getAction() == InventoryAction.DROP_ALL_SLOT || event.getAction() == InventoryAction.DROP_ONE_SLOT) {
+                event.setCancelled(true);
+                return;
+            }
 
             // Handle Shift-Clicking (Move to Trade)
             if (event.getAction() == InventoryAction.MOVE_TO_OTHER_INVENTORY) {
@@ -129,7 +145,8 @@ public class TradeListener implements Listener {
 
         // If dragging involves the top inventory, purely cancel it to be safe.
         // Allowing complex drags in custom GUIs is a primary source of dupes.
-        boolean involvesTop = event.getRawSlots().stream().anyMatch(s -> s < 54);
+        int topSize = event.getView().getTopInventory().getSize();
+        boolean involvesTop = event.getRawSlots().stream().anyMatch(s -> s < topSize);
         if (involvesTop) {
             event.setCancelled(true);
         }

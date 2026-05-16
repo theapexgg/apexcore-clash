@@ -1,6 +1,7 @@
 package gg.theapex.core.managers;
 
 import gg.theapex.core.ApexCore;
+import gg.theapex.core.crates.Crate;
 import eu.decentsoftware.holograms.api.DHAPI;
 import eu.decentsoftware.holograms.api.holograms.Hologram;
 import org.bukkit.Bukkit;
@@ -108,76 +109,68 @@ public class SupplySignalManager {
         }.runTaskLater(plugin, 20L * 120);
     }
 
-    // --- ⚔️ STRICT ECONOMY LOOT TABLE ---
-// --- ⚔️ ULTRA-STRICT KITPVP ECONOMY - EXTREME SCARCITY ---
+    // --- Supply flare chest: strong mid-fight loot (keys, notes, books, gear) ---
     private void fillChest(Inventory inv) {
         inv.clear();
 
-        // 1. GUARANTEED LOOT (Bare Minimum)
-        int pearls = 2 + random.nextInt(2); // 2-3 pearls
-        int xp = 4 + random.nextInt(5);     // 4-8 XP bottles
+        int pearls = 8 + random.nextInt(9);
+        int xp = 20 + random.nextInt(17);
 
         inv.setItem(0, createNamedItem(Material.ENDER_PEARL, pearls, 0, "&dEnder Pearl"));
         inv.setItem(1, createNamedItem(Material.EXP_BOTTLE, xp, 0, "&aExperience Bottle"));
 
-        // 2. RNG ROLLS (2 to 3 items max - strict scarcity)
-        int rolls = 2 + random.nextInt(2);
+        int rolls = 6 + random.nextInt(4);
 
         for (int i = 0; i < rolls; i++) {
             int slot = getEmptySlot(inv);
             if (slot == -1) break;
 
-            int roll = random.nextInt(1000) + 1; // 1-1000 for precise percentages
+            int roll = random.nextInt(1000) + 1;
 
-            // --- LOOT DISTRIBUTION (ULTRA RARE) ---
-            // 0.5%  : Vote Key (1 in 200)
-            // 1%    : Sharp 5 Diamond Sword (1 in 100)
-            // 2%    : Strength I Potion (1 in 50)
-            // 5%    : Prot 3 Diamond Piece (1 in 20)
-            // 12%   : Prot 2 Diamond Piece
-            // 20%   : Prot 1 Diamond Piece
-            // 10%   : 1 Cobweb (if lucky)
-            // 49.5% : NOTHING (empty slot penalty)
-
-            if (roll <= 5) {
-
-                inv.setItem(slot, createPotion(8201, "&cStrength I (3:00)")); // Strength I
-
-            }
-            else if (roll <= 15) {
-                // JACKPOT: Sharp 5 Diamond Sword (1%)
+            if (roll <= 40) {
+                setCrateKey(inv, slot, "vote", 1);
+            } else if (roll <= 70) {
+                setCrateKey(inv, slot, "event", 1);
+            } else if (roll <= 180) {
+                inv.setItem(slot, plugin.getItemManager().createBankNote(55 + random.nextInt(96)));
+            } else if (roll <= 260) {
+                inv.setItem(slot, createPotion(8201, "&cStrength I (3:00)"));
+            } else if (roll <= 300) {
                 ItemStack sword = new ItemStack(Material.DIAMOND_SWORD);
                 sword.addUnsafeEnchantment(Enchantment.DAMAGE_ALL, 5);
-                sword.addEnchantment(Enchantment.DURABILITY, 3);
-                sword.addEnchantment(Enchantment.FIRE_ASPECT, 2);
-
+                sword.addUnsafeEnchantment(Enchantment.DURABILITY, 3);
+                sword.addUnsafeEnchantment(Enchantment.FIRE_ASPECT, 2);
                 ItemMeta meta = sword.getItemMeta();
                 meta.setDisplayName(ChatColor.translateAlternateColorCodes('&', "&c&lSharp V Sword"));
                 sword.setItemMeta(meta);
                 inv.setItem(slot, sword);
-            }
-            else if (roll <= 35) {
-                // VERY RARE: Strength I Potion (2%)
-                inv.setItem(slot, createPotion(8201, "&cStrength I (3:00)")); // Strength I
-            }
-            else if (roll <= 85) {
-                // RARE: Prot 3 Diamond Piece (5%)
+            } else if (roll <= 420) {
                 inv.setItem(slot, getDiamondPiece(3));
-            }
-            else if (roll <= 205) {
-                // UNCOMMON: Prot 2 Diamond Piece (12%)
+            } else if (roll <= 560) {
                 inv.setItem(slot, getDiamondPiece(2));
-            }
-            else if (roll <= 405) {
-                // COMMON: Prot 1 Diamond Piece (20%)
+            } else if (roll <= 700) {
                 inv.setItem(slot, getDiamondPiece(1));
+            } else if (roll <= 780) {
+                inv.setItem(slot, plugin.getItemManager().getCombatWeb(4));
+            } else if (roll <= 860) {
+                inv.setItem(slot, plugin.getItemManager().getMysteryBook("Common"));
+            } else if (roll <= 930) {
+                inv.setItem(slot, plugin.getItemManager().getMysteryBook("Rare"));
+            } else if (roll <= 970) {
+                inv.setItem(slot, plugin.getItemManager().getMysteryBook("Legendary"));
+            } else {
+                inv.setItem(slot, new ItemStack(Material.GOLDEN_APPLE, 6 + random.nextInt(7)));
             }
-            else if (roll <= 505) {
-                // TACTICAL: 1 Cobweb (10%)
-                inv.setItem(slot, plugin.getItemManager().getCombatWeb(2));
-            }
-            // ELSE: 49.5% chance of NOTHING (no item added to slot)
         }
+    }
+
+    private void setCrateKey(Inventory inv, int slot, String crateId, int amount) {
+        if (plugin.getCrateManager() == null) return;
+        Crate c = plugin.getCrateManager().getCrate(crateId);
+        if (c == null) return;
+        ItemStack k = c.getKeyItem().clone();
+        k.setAmount(amount);
+        inv.setItem(slot, k);
     }
 
     // --- HELPER: DIAMOND ARMOR PIECE ---

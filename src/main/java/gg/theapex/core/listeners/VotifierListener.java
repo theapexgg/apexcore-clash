@@ -34,8 +34,16 @@ public class VotifierListener implements Listener {
             Player player = Bukkit.getPlayerExact(username);
 
             if (player != null && player.isOnline()) {
-                giveRewards(player);
-                broadcastVote(player.getName(), vote.getServiceName());
+                // Defer personal rewards if player is currently in combat
+                if (plugin.getCombatManager() != null && plugin.getCombatManager().isTagged(player)) {
+                    plugin.getVoteManager().deferVoteReward(player.getUniqueId());
+                    player.sendMessage(ChatColor.translateAlternateColorCodes('&',
+                            "&b&lVOTE &8» &7Thanks for voting! &cYou are in combat &8— rewards will be delivered once you leave combat."));
+                    broadcastVote(player.getName());
+                } else {
+                    giveRewards(player);
+                    broadcastVote(player.getName());
+                }
             } else {
                 plugin.getVoteManager().queueOfflineReward(username);
                 plugin.getLogger().info("[VOTE] Queued reward for offline player: " + username);
@@ -53,7 +61,7 @@ public class VotifierListener implements Listener {
             int multiplier = doubleVotesActive ? 2 : 1;
 
             // 1. Money
-            double money = 100 * multiplier;
+            double money = plugin.getConfig().getDouble("vote.rewards.money", 400) * multiplier;
             if (plugin.getEconomyManager() != null) {
                 plugin.getEconomyManager().deposit(player, money);
             }
@@ -75,7 +83,7 @@ public class VotifierListener implements Listener {
             }
 
             // 5. User Feedback
-            sendPersonalMessage(player, money, keys, totalXp, doubleVotesActive);
+            plugin.getVoteManager().sendVoteRewardSummary(player, money, keys, totalXp, 0, doubleVotesActive);
             player.playSound(player.getLocation(), Sound.LEVEL_UP, 1f, 1.2f);
 
         } catch (Exception e) {
@@ -85,23 +93,8 @@ public class VotifierListener implements Listener {
         }
     }
 
-    private void sendPersonalMessage(Player player, double money, int keys, int xp, boolean doubleActive) {
-        player.sendMessage(" ");
-        player.sendMessage(ChatColor.translateAlternateColorCodes('&', "&d&lVOTE RECEIVED!"));
-
-        if (doubleActive) {
-            player.sendMessage(ChatColor.translateAlternateColorCodes('&', "&e&lDOUBLE REWARDS ACTIVE"));
-        }
-
-        player.sendMessage(ChatColor.translateAlternateColorCodes('&', "&7+ &a$" + money));
-        player.sendMessage(ChatColor.translateAlternateColorCodes('&', "&7+ &e" + keys + " Vote Keys"));
-        player.sendMessage(ChatColor.translateAlternateColorCodes('&', "&7+ &b" + xp + " APEX XP"));
-        player.sendMessage(" ");
-    }
-
-    private void broadcastVote(String playerName, String serviceName) {
-        String service = (serviceName == null || serviceName.isEmpty()) ? "Unknown" : serviceName;
-        Bukkit.broadcastMessage(ChatColor.translateAlternateColorCodes('&',
-                "&b&lVOTE &8» &f" + playerName + " &7voted and received &d&l$100 + 1 Vote Key&7! &7(&d/vote&7)"));
+    private void broadcastVote(String playerName) {
+        Bukkit.broadcastMessage(org.bukkit.ChatColor.translateAlternateColorCodes('&',
+                "&b&lVOTE &8» &f" + playerName + " &7voted! &8(&7/vote&8)"));
     }
 }

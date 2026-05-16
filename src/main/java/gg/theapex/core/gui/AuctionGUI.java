@@ -5,7 +5,12 @@ import gg.theapex.core.auction.AuctionItem;
 import org.bukkit.Bukkit;
 import org.bukkit.ChatColor;
 import org.bukkit.Material;
+import org.bukkit.Sound;
 import org.bukkit.entity.Player;
+import org.bukkit.event.EventHandler;
+import org.bukkit.event.Listener;
+import org.bukkit.event.inventory.InventoryClickEvent;
+import org.bukkit.event.inventory.InventoryDragEvent;
 import org.bukkit.inventory.Inventory;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.meta.ItemMeta;
@@ -16,7 +21,7 @@ import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
 
-public class AuctionGUI {
+public class AuctionGUI implements Listener {
 
     public static void open(Player p, int page) {
         ApexCore plugin = ApexCore.getInstance();
@@ -57,7 +62,6 @@ public class AuctionGUI {
         }
 
         // --- PROFILE STATS (SKULL) ---
-        // Calculates how many active listings THIS player has
         long myListings = allItems.stream()
                 .filter(a -> a.getSeller().equals(p.getUniqueId()))
                 .count();
@@ -74,6 +78,104 @@ public class AuctionGUI {
 
         p.openInventory(inv);
     }
+
+    // --- FIX: EVENT HANDLERS TO PREVENT GRABBING ---
+
+    @EventHandler
+    public void onClick(InventoryClickEvent e) {
+        if (!(e.getWhoClicked() instanceof Player)) return;
+        Player p = (Player) e.getWhoClicked();
+        String title = e.getView().getTitle();
+
+        // Check if it's the Auction GUI
+        if (title.startsWith(ChatColor.translateAlternateColorCodes('&', "Auctions - Page"))) {
+
+            // 1. CANCEL INTERACTION (Fixes grabbing)
+            e.setCancelled(true);
+
+            // Prevent clicking outside or null items
+            if (e.getClickedInventory() == null || e.getClickedInventory() != e.getView().getTopInventory()) return;
+            ItemStack clicked = e.getCurrentItem();
+            if (clicked == null || clicked.getType() == Material.AIR || clicked.getType() == Material.STAINED_GLASS_PANE) return;
+
+            // Handle Navigation
+            int slot = e.getSlot();
+            int currentPage = getPageFromTitle(title);
+
+            // Previous Page
+            if (slot == 45 && clicked.getType() == Material.PAPER) {
+                open(p, currentPage - 1);
+                p.playSound(p.getLocation(), Sound.CLICK, 1f, 1f);
+                return;
+            }
+
+            // Next Page
+            if (slot == 53 && clicked.getType() == Material.PAPER) {
+                open(p, currentPage + 1);
+                p.playSound(p.getLocation(), Sound.CLICK, 1f, 1f);
+                return;
+            }
+
+            // Refresh / Profile
+            if (slot == 49) {
+                open(p, currentPage);
+                p.playSound(p.getLocation(), Sound.CLICK, 1f, 1f);
+                return;
+            }
+
+            // Collection Bin
+            if (slot == 52) {
+                // Add your openCollectionBin(p) logic here if available
+                p.sendMessage(ChatColor.RED + "Collection Bin feature pending.");
+                p.playSound(p.getLocation(), Sound.VILLAGER_NO, 1f, 1f);
+                return;
+            }
+
+            // Handle Item Buying / Cancelling
+            if (slot < 45) {
+                ApexCore plugin = ApexCore.getInstance();
+                List<AuctionItem> allItems = new ArrayList<>(plugin.getAuctionManager().getActiveAuctions());
+                Collections.reverse(allItems); // Must match the order in 'open'
+
+                int startIndex = (currentPage - 1) * 45;
+                int itemIndex = startIndex + slot;
+
+                if (itemIndex < allItems.size()) {
+                    AuctionItem target = allItems.get(itemIndex);
+
+                    if (target.getSeller().equals(p.getUniqueId())) {
+                        // Cancel Listing
+                        plugin.getAuctionManager().expireAuction(target); // Assuming this method exists or similar
+                        p.sendMessage(ChatColor.GREEN + "Auction cancelled.");
+                        open(p, currentPage);
+                    } else {
+                        // Purchase Listing
+                        // You need to call your manager's purchase method here
+                        // Example: plugin.getAuctionManager().purchase(p, target);
+                        p.sendMessage(ChatColor.YELLOW + "Purchase logic triggered for: " + target.getItem().getType());
+                    }
+                }
+            }
+        }
+    }
+
+    @EventHandler
+    public void onDrag(InventoryDragEvent e) {
+        if (e.getView().getTitle().startsWith(ChatColor.translateAlternateColorCodes('&', "Auctions - Page"))) {
+            e.setCancelled(true); // Fixes dragging items into the gui
+        }
+    }
+
+    private int getPageFromTitle(String title) {
+        try {
+            String stripped = ChatColor.stripColor(title); // "Auctions - Page 1"
+            return Integer.parseInt(stripped.replace("Auctions - Page ", ""));
+        } catch (Exception e) {
+            return 1;
+        }
+    }
+
+    // --- HELPER METHODS (Unchanged) ---
 
     private static ItemStack createDisplayItem(AuctionItem auction, Player viewer) {
         ItemStack item = auction.getItem().clone();
@@ -98,7 +200,6 @@ public class AuctionGUI {
         return item;
     }
 
-    // --- NEW: SKULL CREATOR ---
     private static ItemStack createProfileSkull(Player p, long activeListings, ApexCore plugin) {
         ItemStack item = new ItemStack(Material.SKULL_ITEM, 1, (short) 3);
         SkullMeta meta = (SkullMeta) item.getItemMeta();

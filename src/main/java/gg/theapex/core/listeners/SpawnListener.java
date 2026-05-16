@@ -1,16 +1,15 @@
 package gg.theapex.core.listeners;
 
 import gg.theapex.core.ApexCore;
-import gg.theapex.core.data.PlayerData;
-import org.bukkit.Bukkit;
 import org.bukkit.Location;
 import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
+import org.bukkit.event.player.AsyncPlayerPreLoginEvent;
+import org.bukkit.event.player.PlayerJoinEvent;
+import org.bukkit.event.player.PlayerQuitEvent;
 import org.spigotmc.event.player.PlayerSpawnLocationEvent;
-
-import java.util.UUID;
 
 public class SpawnListener implements Listener {
 
@@ -20,61 +19,38 @@ public class SpawnListener implements Listener {
         this.plugin = plugin;
     }
 
-    @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
-    public void onSpawnLoc(PlayerSpawnLocationEvent event) {
-        Player player = event.getPlayer();
-        UUID uuid = player.getUniqueId();
-
-        // First join → Force spawn
-        if (!plugin.getPlayerDataManager().hasPlayedBefore(uuid)) {
-            Location spawn = plugin.getSpawnManager().getSpawnLocation();
-            if (spawn != null) event.setSpawnLocation(spawn);
-            return;
-        }
-
-        // Returning player: Try cache first (instant)
-        Location cached = plugin.getCachedLastLocs().get(uuid);
-
-        // FIX: Removed "end" from unsafe check so players can rejoin in the farm
-        if (cached != null && cached.getWorld() != null && isSafeWorld(cached)) {
-            event.setSpawnLocation(cached);
-        } else {
-            // No cache or unsafe → fallback spawn
-            Location spawn = plugin.getSpawnManager().getSpawnLocation();
-            if (spawn != null) event.setSpawnLocation(spawn);
-
-            // Async Load: Check disk if cache missed
-            Bukkit.getScheduler().runTaskAsynchronously(plugin, () -> {
-                plugin.getPlayerDataManager().loadPlayer(uuid);
-                PlayerData data = plugin.getPlayerDataManager().getData(uuid);
-
-                if (data != null && data.getLastLocation() != null) {
-                    Location last = data.getLastLocation();
-
-                    // Same fix here: Allow rejoining in the End
-                    if (isSafeWorld(last)) {
-                        plugin.cacheLastLoc(uuid, last);
-
-                        // Teleport them back to where they were
-                        Bukkit.getScheduler().runTask(plugin, () -> {
-                            Player p = Bukkit.getPlayer(uuid);
-                            if (p != null && !p.isDead()) {
-                                p.teleport(last);
-                            }
-                        });
-                    }
-                }
-                data.setHasPlayed(true);
-            });
+    @EventHandler(priority = EventPriority.MONITOR)
+    public void onAsyncLogin(AsyncPlayerPreLoginEvent e) {
+        if (e.getLoginResult() == AsyncPlayerPreLoginEvent.Result.ALLOWED) {
+            try {
+                // FIXED: Now passing both arguments to match PlayerDataManager
+                plugin.getPlayerDataManager().loadProfile(e.getUniqueId(), e.getName());
+            } catch (Exception ex) {
+                plugin.getLogger().severe("Async Profile Load failed for " + e.getName());
+            }
         }
     }
 
-    // ✅ FIXED: Allowed "end" world so grinding spots are saved
-    private boolean isSafeWorld(Location loc) {
-        String worldName = loc.getWorld().getName().toLowerCase();
-        // Only block Nether if you really want to. Allowed End.
-        return !worldName.contains("nether");
+    @EventHandler(priority = EventPriority.HIGHEST)
+    public void onSpawnLoc(PlayerSpawnLocationEvent e) {
+        Player p = e.getPlayer();
+        if (!plugin.getPlayerDataManager().hasPlayedBefore(p.getUniqueId())) {
+            Location spawn = plugin.getEventManager().getLocation("lobby", "main", "spawn");
+            if (spawn != null) e.setSpawnLocation(spawn);
+        }
     }
 
-    // Removed isSafeHeight check to prevent issues with End islands (y=45 is low but valid)
+    @EventHandler
+    public void onJoin(PlayerJoinEvent e) {
+        Player p = e.getPlayer();
+        if (!plugin.getPlayerDataManager().hasPlayedBefore(p.getUniqueId())) {
+            Location spawn = plugin.getEventManager().getLocation("lobby", "main", "spawn");
+            if (spawn != null) p.teleport(spawn);
+        }
+    }
+
+    @EventHandler
+    public void onQuit(PlayerQuitEvent e) {
+        plugin.getPlayerDataManager().unloadData(e.getPlayer().getUniqueId());
+    }
 }
