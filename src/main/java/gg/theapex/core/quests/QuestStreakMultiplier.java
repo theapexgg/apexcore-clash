@@ -1,0 +1,39 @@
+package gg.theapex.core.quests;
+
+/**
+ * Reward multiplier for completing all daily competitive quests (Easy + Normal + Hard)
+ * on consecutive calendar days. Applies to coins and battle-pass XP only — never combat stats.
+ * <p>
+ * Curve: strong early ramp (days 1–4), moderate (5–7), slow crawl (8+), hard cap {@value #CAP}.
+ */
+public final class QuestStreakMultiplier {
+
+    public static final double CAP = 2.0;
+
+    private QuestStreakMultiplier() {}
+
+    /**
+     * @param streakDays consecutive days the player finished every daily (after last rollover), 0 = none
+     */
+    public static double multiplierForStreak(int streakDays) {
+        if (streakDays <= 0) return 1.0;
+        switch (streakDays) {
+            case 1: return 1.25;
+            case 2: return 1.40;
+            case 3: return 1.55;
+            case 4: return 1.70;
+            case 5: return 1.76;
+            case 6: return 1.82;
+            case 7: return 1.88;
+            default:
+                int blocksAfter7 = (streakDays - 8) / 2 + 1;
+                double m = 1.88 + 0.03 * blocksAfter7;
+                return Math.min(CAP, m);
+        }
+    }
+
+    /** Multiplier that will apply tomorrow if the player completes all dailies today. */
+    public static double multiplierIfCompleteAllToday(int currentStreakDays) {
+        return multiplierForStreak(currentStreakDays + 1);
+    }
+}

@@ -1,0 +1,163 @@
+# ApexCore item shop (page 1) + black market (page 2).
+# Prices match Season 2 economy spec. Black market page 2 uses built-in rotation in ShopManager.
+#
+shop:
+  enabled: true
+  page1-title: "&8Item Shop (1/2)"
+  page2-title: "&4Black Market (2/2)"
+  black-market-rotate-hours: 3
+  page2-builtin-black-market: true
+
+  page1-items:
+    - slot: 11
+      price: 50
+      material: GOLDEN_APPLE
+      amount: 1
+      data: 0
+    - slot: 12
+      price: 150
+      type: splash_potion
+      potion-type: INSTANT_HEAL
+      potion-level: 2
+      display-name: "&cInstant Health II"
+    - slot: 13
+      price: 1200
+      material: ENDER_PEARL
+      amount: 16
+      data: 0
+    - slot: 14
+      price: 90
+      material: ENDER_PEARL
+      amount: 1
+      data: 0
+    - slot: 15
+      price: 80
+      material: FISHING_ROD
+      amount: 1
+      data: 0
+      display-name: "&6Fishing Rod"
+      hide-attributes: true
+    - slot: 20
+      price: 200
+      material: SUGAR
+      amount: 1
+      data: 0
+      display-name: "&b&lSpeed III &7(Bard)"
+    - slot: 21
+      price: 500
+      type: splash_potion
+      potion-type: SLOWNESS
+      potion-level: 1
+      display-name: "&7Slowness Potion"
+    - slot: 22
+      price: 120
+      type: potion
+      potion-type: FIRE_RESISTANCE
+      potion-level: 1
+      extended: true
+      display-name: "&6Fire Resistance (8:00)"
+    - slot: 23
+      price: 50
+      type: potion
+      potion-type: SPEED
+      potion-level: 2
+      extended: false
+      display-name: "&bSpeed II Potion"
+    - slot: 24
+      price: 40
+      material: ARROW
+      amount: 32
+      data: 0
+    - slot: 29
+      price: 280
+      material: BLAZE_POWDER
+      amount: 1
+      data: 0
+      display-name: "&c&lStrength II &7(Bard)"
+    - slot: 30
+      price: 800
+      material: EXP_BOTTLE
+      amount: 64
+      data: 0
+      display-name: "&a64x Experience Bottle"
+    - slot: 31
+      price: 1800
+      type: potion
+      potion-type: STRENGTH
+      potion-level: 1
+      extended: true
+      display-name: "&cStrength I (8:00)"
+    - slot: 32
+      price: 150
+      material: FEATHER
+      amount: 1
+      data: 0
+      display-name: "&e&lJump Boost V &7(Bard)"
+    - slot: 33
+      price: 1000
+      material: GOLDEN_APPLE
+      amount: 1
+      data: 1
+    - slot: 38
+      price: 700
+      material: DIAMOND_HELMET
+      amount: 1
+      data: 0
+      display-name: "&bDiamond Helmet"
+      hide-attributes: true
+    - slot: 39
+      price: 950
+      material: DIAMOND_CHESTPLATE
+      amount: 1
+      data: 0
+      display-name: "&bDiamond Chestplate"
+      hide-attributes: true
+    - slot: 40
+      price: 900
+      material: DIAMOND_LEGGINGS
+      amount: 1
+      data: 0
+      display-name: "&bDiamond Leggings"
+      hide-attributes: true
+    - slot: 41
+      price: 750
+      material: DIAMOND_BOOTS
+      amount: 1
+      data: 0
+      display-name: "&bDiamond Boots"
+      hide-attributes: true
+    - slot: 42
+      price: 450
+      material: DIAMOND_SWORD
+      amount: 1
+      data: 0
+      display-name: "&bDiamond Sword"
+      hide-attributes: true
+    - slot: 28
+      price: 120
+      material: IRON_HELMET
+      amount: 1
+      data: 0
+      display-name: "&fIron Helmet"
+      hide-attributes: true
+    - slot: 34
+      price: 180
+      material: IRON_CHESTPLATE
+      amount: 1
+      data: 0
+      display-name: "&fIron Chestplate"
+      hide-attributes: true
+    - slot: 37
+      price: 150
+      material: IRON_LEGGINGS
+      amount: 1
+      data: 0
+      display-name: "&fIron Leggings"
+      hide-attributes: true
+    - slot: 43
+      price: 100
+      material: IRON_BOOTS
+      amount: 1
+      data: 0
+      display-name: "&fIron Boots"
+      hide-attributes: true

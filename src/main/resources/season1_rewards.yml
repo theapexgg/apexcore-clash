@@ -1,0 +1,44 @@
+# ==========================================
+# THE APEX - SEASON 1 BATTLE PASS (100 Tiers)
+# ==========================================
+# All rewards are command-driven to support custom enchants, crates, and economy.
+# Use %player% as the placeholder.
+
+levels:
+  1:
+    free:
+      name: "&7Basic Supply Drop"
+      icon: EXP_BOTTLE
+      commands:
+        - "eco give %player% 250"
+    premium:
+      name: "&6&lAPEX+ Start Bonus"
+      icon: GOLD_INGOT
+      commands:
+        - "eco give %player% 1000"
+        - "lp user %player% permission set apex.trail.flame"
+  5:
+    free:
+      name: "&7Warrior Gear"
+      icon: IRON_CHESTPLATE
+      commands:
+        - "give %player% iron_chestplate 1"
+        - "eco give %player% 500"
+    premium:
+      name: "&6&lAPEX+ Key Bundle"
+      icon: TRIPWIRE_HOOK
+      commands:
+        - "crate key %player% rare 1"
+        - "eco give %player% 2000"
+  10:
+    free:
+      name: "&7Rare Key Drop"
+      icon: TRIPWIRE_HOOK
+      commands:
+        - "crate key %player% rare 1"
+    premium:
+      name: "&6&lAPEX+ Exclusive Pet"
+      icon: BONE
+      commands:
+        - "pets give %player% mini_serpent"
+        - "eco give %player% 5000"

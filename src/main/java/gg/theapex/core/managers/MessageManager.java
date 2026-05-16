@@ -1,0 +1,132 @@
+package gg.theapex.core.managers;
+
+import gg.theapex.core.ApexCore;
+import gg.theapex.core.utils.ChatUtil;
+import org.bukkit.Bukkit;
+import org.bukkit.Sound;
+import org.bukkit.entity.Player;
+
+import java.util.Map;
+import java.util.Set;
+import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
+
+public class MessageManager {
+
+    private final ApexCore plugin;
+
+    // Last conversation partner per UUID (for /r)
+    private final Map<UUID, UUID> lastContact = new ConcurrentHashMap<>();
+
+    // Ignore list: who is ignoring whom
+    private final Map<UUID, Set<UUID>> ignoreList = new ConcurrentHashMap<>();
+
+    // Staff UUIDs with social spy toggled on
+    private final Set<UUID> socialSpy = ConcurrentHashMap.newKeySet();
+
+    private static final String PERMISSION = "apex.staff";
+
+    public enum SendResult { SUCCESS, TARGET_OFFLINE, IGNORED, BLOCKED_STATE }
+
+    public MessageManager(ApexCore plugin) {
+        this.plugin = plugin;
+    }
+
+    // ── Core send ────────────────────────────────────────────────────────────
+
+    public SendResult send(Player from, Player to, String message) {
+        if (to == null || !to.isOnline()) return SendResult.TARGET_OFFLINE;
+
+        // Frozen players cannot message
+        if (plugin.getStaffManager().isFrozen(from)) return SendResult.BLOCKED_STATE;
+
+        // Respect ignore list (target ignoring sender)
+        Set<UUID> toIgnores = ignoreList.get(to.getUniqueId());
+        if (toIgnores != null && toIgnores.contains(from.getUniqueId())) return SendResult.IGNORED;
+
+        String outgoing = ChatUtil.channel("PM") + ChatUtil.color("&7To &f" + to.getName() + "&8: &7" + message);
+        String incoming = ChatUtil.channel("PM") + ChatUtil.color("&7From &f" + from.getName() + "&8: &f" + message);
+
+        from.sendMessage(outgoing);
+        to.sendMessage(incoming);
+        to.playSound(to.getLocation(), Sound.NOTE_PLING, 0.8f, 1.6f);
+
+        // Update reply chain for both participants
+        lastContact.put(from.getUniqueId(), to.getUniqueId());
+        lastContact.put(to.getUniqueId(), from.getUniqueId());
+
+        // Broadcast to social spies
+        String spyLine = ChatUtil.channel("SPY") + ChatUtil.color("&7" + from.getName() + " &8→ &7" + to.getName() + "&8: &7" + message);
+        for (UUID spyId : socialSpy) {
+            Player spy = Bukkit.getPlayer(spyId);
+            if (spy != null && !spy.getUniqueId().equals(from.getUniqueId()) && !spy.getUniqueId().equals(to.getUniqueId())) {
+                spy.sendMessage(spyLine);
+            }
+        }
+        Bukkit.getConsoleSender().sendMessage(spyLine);
+
+        return SendResult.SUCCESS;
+    }
+
+    // ── Reply ────────────────────────────────────────────────────────────────
+
+    public Player getLastContact(UUID uuid) {
+        UUID target = lastContact.get(uuid);
+        return target != null ? Bukkit.getPlayer(target) : null;
+    }
+
+    // ── Ignore ───────────────────────────────────────────────────────────────
+
+    /**
+     * Toggles ignore for {@code sender} toward {@code target}.
+     * @return true if now ignoring, false if un-ignored
+     */
+    public boolean toggleIgnore(UUID sender, UUID target) {
+        Set<UUID> set = ignoreList.computeIfAbsent(sender, k -> ConcurrentHashMap.newKeySet());
+        if (set.contains(target)) {
+            set.remove(target);
+            return false;
+        }
+        set.add(target);
+        return true;
+    }
+
+    public boolean isIgnoring(UUID sender, UUID target) {
+        Set<UUID> set = ignoreList.get(sender);
+        return set != null && set.contains(target);
+    }
+
+    // ── Social spy ───────────────────────────────────────────────────────────
+
+    /**
+     * @return true if spy is now active, false if deactivated
+     */
+    public boolean toggleSpy(UUID uuid) {
+        if (socialSpy.contains(uuid)) {
+            socialSpy.remove(uuid);
+            return false;
+        }
+        socialSpy.add(uuid);
+        return true;
+    }
+
+    public boolean isSpying(UUID uuid) {
+        return socialSpy.contains(uuid);
+    }
+
+    // ── Cleanup ──────────────────────────────────────────────────────────────
+
+    public void unload(UUID uuid) {
+        lastContact.remove(uuid);
+        socialSpy.remove(uuid);
+        // Drop the quitting player's ignore set — keeps the map bounded
+        // over long uptimes. Also purge any dangling references TO them
+        // so other players' sets don't leak stale UUIDs.
+        ignoreList.remove(uuid);
+        for (Set<UUID> set : ignoreList.values()) {
+            set.remove(uuid);
+        }
+        // Reverse lastContact purge too — no point pointing back at a quitter.
+        lastContact.values().removeIf(uuid::equals);
+    }
+}

@@ -1,0 +1,617 @@
+package gg.theapex.core.managers;
+
+import gg.theapex.core.ApexCore;
+import gg.theapex.core.data.Punishment;
+import gg.theapex.core.utils.ActionBar;
+import gg.theapex.core.utils.BukkitSerialization;
+import gg.theapex.core.utils.ChatUtil;
+import org.bukkit.*;
+import org.bukkit.configuration.ConfigurationSection;
+import org.bukkit.configuration.file.FileConfiguration;
+import org.bukkit.configuration.file.YamlConfiguration;
+import org.bukkit.entity.Player;
+import org.bukkit.inventory.ItemStack;
+import org.bukkit.inventory.meta.ItemMeta;
+import org.bukkit.scheduler.BukkitRunnable;
+
+import java.io.File;
+import java.io.IOException;
+import java.util.*;
+import java.util.concurrent.TimeUnit;
+
+public class JailManager {
+
+    private final ApexCore plugin;
+    private final File file;
+    private FileConfiguration jailConfig;
+
+    private Location jailLocation;
+    private Location minePos1;
+    private Location minePos2;
+
+    private final Map<String, Boolean> flags = new HashMap<>();
+
+    // jailedPlayers = players who are explicitly in the jail system (not just banned)
+    private final Set<UUID> jailedPlayers = new HashSet<>();
+
+    private final Map<UUID, Integer> blocksMined    = new HashMap<>();
+    private final Map<UUID, Integer> blocksRequired  = new HashMap<>();
+    private final Map<Location, Material> regeneratingBlocks = new HashMap<>();
+
+    private final Map<Integer, Integer> tierScaling = new TreeMap<>();
+    private int defaultBlocks   = 8000;
+    private int permanentBlocks = 25000;
+    private List<String> whitelistedCommands = new ArrayList<>();
+
+    public JailManager(ApexCore plugin) {
+        this.plugin = plugin;
+        this.file = new File(plugin.getDataFolder(), "jails.yml");
+
+        flags.put("break-blocks", false);
+        flags.put("place-blocks", false);
+        flags.put("chatting",     false);
+        flags.put("use-commands", false);
+        flags.put("drop-items",   false);
+        flags.put("pickup-items", false);
+
+        loadData();
+        loadScalingConfig();
+        startActionBarTask();
+    }
+
+    // ─────────────────────────────────────────────
+    // CONFIG
+    // ─────────────────────────────────────────────
+
+    public void loadScalingConfig() {
+        FileConfiguration mc = plugin.getConfig();
+        whitelistedCommands = mc.getStringList("jail.command-whitelist");
+        if (whitelistedCommands.isEmpty())
+            whitelistedCommands = Arrays.asList("msg", "r", "reply", "tell", "help", "labor", "jailinfo", "credits");
+
+        ConfigurationSection s = mc.getConfigurationSection("jail-scaling");
+        if (s == null) return;
+        defaultBlocks   = s.getInt("default-credits", 8000);
+        permanentBlocks = s.getInt("permanent-credits", 25000);
+
+        tierScaling.clear();
+        if (s.contains("tiers")) {
+            for (Map<?, ?> m : s.getMapList("tiers")) {
+                tierScaling.put(((Number) m.get("days")).intValue(), ((Number) m.get("credits")).intValue());
+            }
+        }
+    }
+
+    // ─────────────────────────────────────────────
+    // ACTION BAR TASK + labor bar + jail status
+    // ─────────────────────────────────────────────
+
+    private void startActionBarTask() {
+        new BukkitRunnable() {
+            @Override
+            public void run() {
+                for (UUID uuid : new HashSet<>(jailedPlayers)) {
+                    Player p = Bukkit.getPlayer(uuid);
+                    if (p == null || !p.isOnline()) continue;
+
+                    int mined    = blocksMined.getOrDefault(uuid, 0);
+                    int required = blocksRequired.getOrDefault(uuid, 0);
+                    if (required <= 0) continue;
+
+                    Punishment active = plugin.getPunishmentManager()
+                            .getActivePunishment(uuid, Punishment.Type.BAN);
+                    String timeLeft = (active != null && active.getExpiry() != -1L)
+                            ? formatDuration(active.getExpiry() - System.currentTimeMillis())
+                            : (active != null ? "&4PERM" : "&aExpired");
+
+                    ActionBar.send(p,
+                            "&e&lLABOR: &f" + mined + "&7/&6" + required
+                                    + " &8| &7Time Left: &c" + timeLeft
+                                    + " &8(&c" + (required - mined) + " credits left&8)"
+                    );
+                }
+            }
+        }.runTaskTimer(plugin, 20L, 40L);
+    }
+
+    /** Full status message — sent on join and via /labor */
+    public void sendJailStatus(Player p) {
+        UUID u = p.getUniqueId();
+        int mined    = blocksMined.getOrDefault(u, 0);
+        int required = blocksRequired.getOrDefault(u, 0);
+
+        Punishment active = plugin.getPunishmentManager()
+                .getActivePunishment(u, Punishment.Type.BAN);
+
+        String timeStr;
+        if (active == null) {
+            timeStr = "&aExpired";
+        } else if (active.getExpiry() == -1L) {
+            timeStr = "&4Permanent";
+        } else {
+            long msLeft = active.getExpiry() - System.currentTimeMillis();
+            timeStr = msLeft > 0 ? "&c" + formatDuration(msLeft) : "&aExpired";
+        }
+
+        p.sendMessage(ChatUtil.color("&8&m                                        "));
+        p.sendMessage(ChatUtil.color("  &c&lJAIL SENTENCE"));
+        p.sendMessage(ChatUtil.color(""));
+        p.sendMessage(ChatUtil.color("  &7Ban Time Remaining: " + timeStr));
+        p.sendMessage(ChatUtil.color("  &7Mining Credits: &f" + mined + " &7/ &6" + required));
+        p.sendMessage(ChatUtil.color("  &7Credits Remaining: &c" + Math.max(0, required - mined)));
+        p.sendMessage(ChatUtil.color(""));
+        p.sendMessage(ChatUtil.color("  &7Mine credits to &ahalve &7your ban duration."));
+        p.sendMessage(ChatUtil.color("  &7Or wait for your ban to &aexpire naturally&7."));
+        p.sendMessage(ChatUtil.color("&8&m                                        "));
+    }
+
+    private void sendLaborBar(Player p, int mined, int required) {
+        Punishment active = plugin.getPunishmentManager()
+                .getActivePunishment(p.getUniqueId(), Punishment.Type.BAN);
+        String timeLeft = (active != null && active.getExpiry() != -1L)
+                ? formatDuration(active.getExpiry() - System.currentTimeMillis())
+                : (active != null ? "&4PERM" : "&aExpired");
+
+        ActionBar.send(p,
+                "&e&lLABOR: &f" + mined + "&7/&6" + required
+                        + " &8| &c" + (required - mined) + " left &8| &7Ban: &c" + timeLeft
+        );
+    }
+
+    public String formatDuration(long ms) {
+        if (ms <= 0) return "0s";
+        long seconds = ms / 1000;
+        long d = seconds / 86400; seconds %= 86400;
+        long h = seconds / 3600;  seconds %= 3600;
+        long m = seconds / 60;    seconds %= 60;
+        StringBuilder sb = new StringBuilder();
+        if (d > 0) sb.append(d).append("d ");
+        if (h > 0) sb.append(h).append("h ");
+        if (m > 0) sb.append(m).append("m ");
+        if (d == 0 && h == 0) sb.append(seconds).append("s");
+        return sb.toString().trim();
+    }
+
+    // ─────────────────────────────────────────────
+    // MINE CUBOID
+    // ─────────────────────────────────────────────
+
+    public ItemStack createJailPickaxe() {
+        ItemStack pick = new ItemStack(Material.DIAMOND_PICKAXE);
+        try {
+            String v = Bukkit.getServer().getClass().getPackage().getName().split("\\.")[3];
+            Class<?> craftItemClass = Class.forName("org.bukkit.craftbukkit." + v + ".inventory.CraftItemStack");
+            Object nmsItem = craftItemClass.getMethod("asNMSCopy", ItemStack.class).invoke(null, pick);
+            Class<?> nbtClass = Class.forName("net.minecraft.server." + v + ".NBTTagCompound");
+            Object tag = nmsItem.getClass().getMethod("getTag").invoke(nmsItem);
+            if (tag == null) tag = nbtClass.newInstance();
+            tag.getClass().getMethod("setBoolean", String.class, boolean.class)
+                    .invoke(tag, "Unbreakable", true);
+            nmsItem.getClass().getMethod("setTag", nbtClass).invoke(nmsItem, tag);
+            ItemStack result = (ItemStack) craftItemClass
+                    .getMethod("asBukkitCopy", nmsItem.getClass().getSuperclass())
+                    .invoke(null, nmsItem);
+            ItemMeta meta = result.getItemMeta();
+            meta.addItemFlags(org.bukkit.inventory.ItemFlag.HIDE_UNBREAKABLE);
+            meta.setDisplayName(ChatUtil.color("&c&lJail Pickaxe"));
+            meta.setLore(Arrays.asList(
+                    ChatUtil.color("&7Mine blocks to earn credits."),
+                    ChatUtil.color("&7Type &f/labor &7for your status.")
+            ));
+            result.setItemMeta(meta);
+            return result;
+        } catch (Exception e) {
+            plugin.getLogger().warning("[JailManager] Could not apply Unbreakable NBT: " + e.getMessage());
+            return pick;
+        }
+    }
+
+
+    public boolean isInsideMine(Location loc) {
+        if (minePos1 == null || minePos2 == null) return false;
+        if (!loc.getWorld().equals(minePos1.getWorld())) return false;
+
+        int x1 = Math.min(minePos1.getBlockX(), minePos2.getBlockX());
+        int y1 = Math.min(minePos1.getBlockY(), minePos2.getBlockY());
+        int z1 = Math.min(minePos1.getBlockZ(), minePos2.getBlockZ());
+        int x2 = Math.max(minePos1.getBlockX(), minePos2.getBlockX());
+        int y2 = Math.max(minePos1.getBlockY(), minePos2.getBlockY());
+        int z2 = Math.max(minePos1.getBlockZ(), minePos2.getBlockZ());
+
+        int x = loc.getBlockX(), y = loc.getBlockY(), z = loc.getBlockZ();
+        return x >= x1 && x <= x2 && y >= y1 && y <= y2 && z >= z1 && z <= z2;
+    }
+
+    /**
+     * Full mine reset — fills the entire cuboid with STONE.
+     * Call this on server start and via /jail resetmine.
+     */
+    public void regenerateMine() {
+        if (minePos1 == null || minePos2 == null) return;
+
+        World world = minePos1.getWorld();
+        int x1 = Math.min(minePos1.getBlockX(), minePos2.getBlockX());
+        int y1 = Math.min(minePos1.getBlockY(), minePos2.getBlockY());
+        int z1 = Math.min(minePos1.getBlockZ(), minePos2.getBlockZ());
+        int x2 = Math.max(minePos1.getBlockX(), minePos2.getBlockX());
+        int y2 = Math.max(minePos1.getBlockY(), minePos2.getBlockY());
+        int z2 = Math.max(minePos1.getBlockZ(), minePos2.getBlockZ());
+
+        // Mix of ores matching a prison mine feel
+        List<Material> palette = Arrays.asList(
+                Material.STONE,     Material.STONE,     Material.STONE,
+                Material.STONE,     Material.STONE,     Material.STONE,
+                Material.COAL_ORE,  Material.COAL_ORE,
+                Material.IRON_ORE
+        );
+        Random rng = new Random();
+
+        for (int x = x1; x <= x2; x++) {
+            for (int y = y1; y <= y2; y++) {
+                for (int z = z1; z <= z2; z++) {
+                    world.getBlockAt(x, y, z).setType(palette.get(rng.nextInt(palette.size())));
+                }
+            }
+        }
+
+        regeneratingBlocks.clear();
+        Bukkit.getLogger().info("[JailManager] Mine regenerated.");
+    }
+
+    // ─────────────────────────────────────────────
+    // CREDIT CALCULATION
+    // ─────────────────────────────────────────────
+
+
+    public void calculateMiningGoal(Player p) {
+        UUID u = p.getUniqueId();
+        Punishment active = plugin.getPunishmentManager().getActivePunishment(u, Punishment.Type.BAN);
+        int goal = defaultBlocks;
+
+        if (active != null) {
+            long end = active.getExpiry();
+            if (end == -1L) {
+                goal = permanentBlocks;
+            } else {
+                long msLeft = end - System.currentTimeMillis();
+                if (msLeft <= 0) {
+                    // Ban expired mid-session
+                    unjailPlayer(u);
+                    return;
+                }
+                // Ceiling: 6.5 days -> 7 days tier, not 6
+                int days = (int) Math.ceil((double) msLeft / 86_400_000.0);
+                if (days < 1) days = 1;
+
+                goal = defaultBlocks; // fallback if no tier matches
+                for (Map.Entry<Integer, Integer> e : tierScaling.entrySet()) {
+                    if (days <= e.getKey()) {
+                        goal = e.getValue();
+                        break;
+                    }
+                }
+            }
+        }
+
+        blocksRequired.put(u, goal);
+        blocksMined.putIfAbsent(u, 0);
+        saveData();
+    }
+
+    // ─────────────────────────────────────────────
+    // BLOCK BREAK HANDLER
+    // ─────────────────────────────────────────────
+
+    public void handleBlockBreak(Player p) {
+        UUID u = p.getUniqueId();
+
+        if (!blocksRequired.containsKey(u) || blocksRequired.get(u) <= 0) {
+            calculateMiningGoal(p);
+            // If calculateMiningGoal unjailed them (expired ban), bail out
+            if (!jailedPlayers.contains(u)) return;
+        }
+
+        int current  = blocksMined.getOrDefault(u, 0) + 1;
+        int required = blocksRequired.get(u);
+        blocksMined.put(u, current);
+
+        sendLaborBar(p, current, required);
+
+        if (current % 10 == 0) saveData();
+
+        if (current >= required) {
+            blocksMined.put(u, 0);
+            reduceBanDuration(p, u);
+        }
+    }
+
+    private void reduceBanDuration(Player p, UUID u) {
+        Punishment active = plugin.getPunishmentManager().getActivePunishment(u, Punishment.Type.BAN);
+
+        if (active == null) {
+            unjailPlayer(u);
+            return;
+        }
+
+        long expiry = active.getExpiry();
+
+        if (expiry == -1L) {
+            // Permanent ban: labor completed = full revoke
+            plugin.getPunishmentManager().revokePunishment(
+                    Bukkit.getConsoleSender(), p.getName(), u, Punishment.Type.BAN
+            );
+            p.sendMessage(ChatUtil.color("&a&lLABOR COMPLETE! &aYour permanent ban has been lifted."));
+            unjailPlayer(u);
+            return;
+        }
+
+        long now      = System.currentTimeMillis();
+        long msLeft   = expiry - now;
+
+        if (msLeft <= 0) {
+            // Already expired
+            unjailPlayer(u);
+            return;
+        }
+
+        // Halve remaining duration
+        long newExpiry = now + (msLeft / 2);
+        active.setExpiry(newExpiry);
+        plugin.getPunishmentManager().saveData();
+
+        p.sendMessage(ChatUtil.color("&a&lLABOR COMPLETE! &7Your ban duration has been halved."));
+        p.sendMessage(ChatUtil.color("&7New remaining time: &f" + formatDuration(newExpiry - now)));
+
+        // Recalculate credits for the new remaining duration
+        calculateMiningGoal(p);
+    }
+
+    // ─────────────────────────────────────────────
+    // JAIL / UNJAIL
+    // ─────────────────────────────────────────────
+
+    public void jailPlayer(UUID u) {
+        jailedPlayers.add(u);
+        Player p = Bukkit.getPlayer(u);
+        if (p != null) {
+            saveInventory(p);
+            p.getInventory().clear();
+            p.getInventory().setArmorContents(null);
+            p.setGameMode(GameMode.SURVIVAL);
+            p.setAllowFlight(false);
+            p.setFlying(false);
+            p.getInventory().setItem(0, createJailPickaxe());
+            p.updateInventory();
+            if (jailLocation != null) p.teleport(jailLocation);
+            calculateMiningGoal(p);
+
+            new BukkitRunnable() {
+                @Override
+                public void run() {
+                    if (p.isOnline()) {
+                        p.kickPlayer(ChatUtil.color(
+                                "&c&lJAILED!\n\n&7You have been sent to jail.\n&aPlease rejoin to begin your labor."));
+                    }
+                }
+            }.runTaskLater(plugin, 2L);
+        }
+        saveData();
+    }
+
+    public void unjailPlayer(UUID u) {
+        if (!jailedPlayers.contains(u)) return;
+        jailedPlayers.remove(u);
+        blocksMined.remove(u);
+        blocksRequired.remove(u);
+
+        Player p = Bukkit.getPlayer(u);
+        if (p != null) {
+            p.getInventory().clear();
+            restoreInventory(p);
+            p.sendMessage(ChatUtil.color("&a&lFREEDOM! &aYou have been released from jail."));
+            p.teleport(p.getWorld().getSpawnLocation());
+        }
+        saveData();
+    }
+
+    public void jailPlayer(Player p, String reason)                         { jailPlayer(p.getUniqueId()); }
+    public void jailPlayer(Player p, int credits, String reason)            { jailPlayer(p.getUniqueId()); }
+    public void jailPlayer(String name, UUID uuid, int credits, String r)   { jailPlayer(uuid); }
+    public void unjailPlayer(Player p)                                       { unjailPlayer(p.getUniqueId()); }
+    public void forceOfflineUnjail(UUID uuid)                                { unjailPlayer(uuid); }
+
+    // ─────────────────────────────────────────────
+    // JAILED CHECK — only players in jailedPlayers set
+    // A normal banned player is NOT jailed until jailPlayer() is called
+    // ─────────────────────────────────────────────
+
+    public boolean isJailed(UUID u) {
+        return jailedPlayers.contains(u);
+    }
+
+    public boolean isJailed(Player p) {
+        return p != null && isJailed(p.getUniqueId());
+    }
+
+    /**
+     * Called on join: if player has an active ban AND is in jailedPlayers,
+     * ensure their goal is set. If their ban has expired, unjail them.
+     */
+    public void checkAndUnjail(Player p) {
+        UUID u = p.getUniqueId();
+        Punishment active = plugin.getPunishmentManager().getActivePunishment(u, Punishment.Type.BAN);
+
+        if (active == null) {
+            // Ban expired while offline — release if they were jailed
+            if (jailedPlayers.contains(u)) {
+                unjailPlayer(u);
+            }
+            return;
+        }
+
+        // Has an active ban — ensure they are in the jailed set
+        if (!jailedPlayers.contains(u)) {
+            // Banned player joining for the first time — send them to jail
+            jailedPlayers.add(u);
+            saveInventory(p);
+            p.getInventory().clear();
+            p.getInventory().setArmorContents(null);
+            p.setGameMode(GameMode.SURVIVAL);
+            p.setAllowFlight(false);
+            p.getInventory().setItem(0, createJailPickaxe());
+            p.updateInventory();
+        }
+
+        // Ensure goal is set
+        if (!blocksRequired.containsKey(u) || blocksRequired.get(u) <= 0) {
+            calculateMiningGoal(p);
+            if (!jailedPlayers.contains(u)) return; // calculateMiningGoal may unjail
+        }
+
+        if (jailLocation != null) p.teleport(jailLocation);
+
+        // Welcome back message with full status
+        sendJailStatus(p);
+    }
+
+    // ─────────────────────────────────────────────
+    // INVENTORY SAVE / RESTORE
+    // ─────────────────────────────────────────────
+
+    private void saveInventory(Player p) {
+        String path = "inventories." + p.getUniqueId();
+        if (jailConfig.contains(path)) return; // never overwrite — prevent dupe on double-jail
+
+        jailConfig.set(path + ".content", BukkitSerialization.toBase64(p.getInventory().getContents()));
+        jailConfig.set(path + ".armor",   BukkitSerialization.toBase64(p.getInventory().getArmorContents()));
+        try { jailConfig.save(file); } catch (Exception ignored) {}
+    }
+
+    public void restoreInventory(Player p) {
+        String path = "inventories." + p.getUniqueId();
+        if (!jailConfig.contains(path)) return;
+        try {
+            String content64 = jailConfig.getString(path + ".content");
+            String armor64   = jailConfig.getString(path + ".armor");
+            if (content64 != null && !content64.isEmpty())
+                p.getInventory().setContents(BukkitSerialization.itemStackArrayFromBase64(content64));
+            if (armor64 != null && !armor64.isEmpty())
+                p.getInventory().setArmorContents(BukkitSerialization.itemStackArrayFromBase64(armor64));
+            jailConfig.set(path, null);
+            jailConfig.save(file);
+        } catch (Exception e) {
+            e.printStackTrace();
+        }
+    }
+
+    // ─────────────────────────────────────────────
+    // PERSISTENCE
+    // ─────────────────────────────────────────────
+
+    public void loadData() {
+        if (!file.exists()) { try { file.createNewFile(); } catch (IOException ignored) {} }
+        jailConfig = YamlConfiguration.loadConfiguration(file);
+
+        if (jailConfig.contains("location"))  this.jailLocation = parseLoc("location");
+        if (jailConfig.contains("mine-pos1")) this.minePos1     = parseLoc("mine-pos1");
+        if (jailConfig.contains("mine-pos2")) this.minePos2     = parseLoc("mine-pos2");
+
+        jailedPlayers.clear();
+        for (String s : jailConfig.getStringList("players")) {
+            try { jailedPlayers.add(UUID.fromString(s)); } catch (Exception ignored) {}
+        }
+
+        if (jailConfig.contains("flags")) {
+            for (String k : jailConfig.getConfigurationSection("flags").getKeys(false)) {
+                flags.put(k, jailConfig.getBoolean("flags." + k));
+            }
+        }
+
+        if (jailConfig.contains("labor")) {
+            for (String uS : jailConfig.getConfigurationSection("labor").getKeys(false)) {
+                try {
+                    UUID u = UUID.fromString(uS);
+                    blocksMined.put(u,    jailConfig.getInt("labor." + uS + ".mined"));
+                    blocksRequired.put(u, jailConfig.getInt("labor." + uS + ".required"));
+                } catch (Exception ignored) {}
+            }
+        }
+    }
+
+    public void saveData() {
+        // Preserve inventories section in-place — don't wipe and recreate
+        YamlConfiguration fresh = new YamlConfiguration();
+
+        // Copy inventories section safely
+        if (jailConfig.contains("inventories")) {
+            fresh.set("inventories", jailConfig.get("inventories"));
+        }
+
+        List<String> list = new ArrayList<>();
+        for (UUID u : jailedPlayers) list.add(u.toString());
+        fresh.set("players", list);
+
+        saveLoc(fresh, "location", jailLocation);
+        saveLoc(fresh, "mine-pos1", minePos1);
+        saveLoc(fresh, "mine-pos2", minePos2);
+
+        for (Map.Entry<String, Boolean> e : flags.entrySet()) {
+            fresh.set("flags." + e.getKey(), e.getValue());
+        }
+
+        for (Map.Entry<UUID, Integer> entry : blocksRequired.entrySet()) {
+            UUID u = entry.getKey();
+            fresh.set("labor." + u + ".required", entry.getValue());
+            fresh.set("labor." + u + ".mined",    blocksMined.getOrDefault(u, 0));
+        }
+
+        this.jailConfig = fresh;
+        try { jailConfig.save(file); } catch (IOException ignored) {}
+    }
+
+    private Location parseLoc(String path) {
+        World world = Bukkit.getWorld(jailConfig.getString(path + ".world", "world"));
+        return new Location(world,
+                jailConfig.getDouble(path + ".x"), jailConfig.getDouble(path + ".y"),
+                jailConfig.getDouble(path + ".z"),
+                (float) jailConfig.getDouble(path + ".yaw",   0),
+                (float) jailConfig.getDouble(path + ".pitch", 0));
+    }
+
+    private void saveLoc(YamlConfiguration cfg, String path, Location loc) {
+        if (loc == null || loc.getWorld() == null) return;
+        cfg.set(path + ".world", loc.getWorld().getName());
+        cfg.set(path + ".x",     loc.getX());
+        cfg.set(path + ".y",     loc.getY());
+        cfg.set(path + ".z",     loc.getZ());
+        cfg.set(path + ".yaw",   loc.getYaw());
+        cfg.set(path + ".pitch", loc.getPitch());
+    }
+
+    // ─────────────────────────────────────────────
+    // REGEN BLOCK TRACKING
+    // ─────────────────────────────────────────────
+
+    public void addRegeneratingBlock(Location loc, Material original)   { regeneratingBlocks.put(loc, original); }
+    public void removeRegeneratingBlock(Location loc)                    { regeneratingBlocks.remove(loc); }
+    public void restoreAllBlocks() {
+        for (Map.Entry<Location, Material> e : regeneratingBlocks.entrySet()) {
+            e.getKey().getBlock().setType(e.getValue());
+        }
+        regeneratingBlocks.clear();
+    }
+
+    // ─────────────────────────────────────────────
+    // GETTERS / SETTERS
+    // ─────────────────────────────────────────────
+
+    public List<String>  getWhitelistedCommands()           { return whitelistedCommands; }
+    public boolean       getGlobalFlag(String f)            { return flags.getOrDefault(f, false); }
+    public void          setGlobalFlag(String f, boolean v) { flags.put(f, v); saveData(); }
+    public Location      getJailLocation()                  { return jailLocation; }
+    public void          setJailLocation(Location loc)      { this.jailLocation = loc; saveData(); }
+    public void          setMinePos1(Location loc)          { this.minePos1 = loc; saveData(); }
+    public void          setMinePos2(Location loc)          { this.minePos2 = loc; saveData(); }
+    public int           getRequiredCredits(UUID u)         { return blocksRequired.getOrDefault(u, 0); }
+    public int           getBlocksMined(UUID u)             { return blocksMined.getOrDefault(u, 0); }
+}
