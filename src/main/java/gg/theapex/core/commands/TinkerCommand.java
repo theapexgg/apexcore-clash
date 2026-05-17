@@ -72,7 +72,7 @@ public class TinkerCommand implements CommandExecutor, Listener {
     private static final String TITLE =
             ChatColor.DARK_GRAY + "" + ChatColor.BOLD + "✦ " + ChatColor.GOLD + ChatColor.BOLD + "Tinker" + ChatColor.DARK_GRAY + ChatColor.BOLD + " ✦";
 
-    // Salvage XP rewards per tier×level
+    // Salvage XP at max book level for each rarity (must stay below buy cost for that tier)
     private static final int SALVAGE_COMMON    = 5;
     private static final int SALVAGE_RARE      = 12;
     private static final int SALVAGE_LEGENDARY = 22;
@@ -85,7 +85,6 @@ public class TinkerCommand implements CommandExecutor, Listener {
     private static final int[] SALVAGE_INPUT_SLOTS = {20, 21, 22, 23, 24};
     private static final int SALVAGE_SLOT_CONFIRM = 40;
     private static final int SALVAGE_SLOT_BACK    = 36;
-    private static final int SALVAGE_SLOT_CLOSE   = 44;
 
     // Slot layout
     private static final int SLOT_BANNER    = 4;
@@ -95,7 +94,6 @@ public class TinkerCommand implements CommandExecutor, Listener {
     private static final int SLOT_INFO      = 31;
     private static final int SLOT_SALVAGE   = 37;
     private static final int SLOT_ENCHLIST  = 40;
-    private static final int SLOT_CLOSE     = 49;
 
         // Track which players have this GUI open (guards ghost-click edge cases)
     private final Map<UUID, Boolean> openMenus = new HashMap<>();
@@ -174,9 +172,10 @@ public class TinkerCommand implements CommandExecutor, Listener {
                 ChatColor.GRAY + "Recycle unwanted CE books",
                 ChatColor.GRAY + "for XP levels.",
                 "",
-                ChatColor.GREEN + "Common   " + ChatColor.GRAY + "» " + ChatColor.WHITE + SALVAGE_COMMON + " XP",
-                ChatColor.YELLOW + "Rare     " + ChatColor.GRAY + "» " + ChatColor.WHITE + SALVAGE_RARE + " XP",
-                ChatColor.GOLD + "Legendary" + ChatColor.GRAY + "» " + ChatColor.WHITE + SALVAGE_LEGENDARY + " XP",
+                ChatColor.GREEN + "Common   " + ChatColor.GRAY + "» up to " + ChatColor.WHITE + SALVAGE_COMMON + " XP",
+                ChatColor.YELLOW + "Rare     " + ChatColor.GRAY + "» up to " + ChatColor.WHITE + SALVAGE_RARE + " XP",
+                ChatColor.GOLD + "Legendary" + ChatColor.GRAY + "» up to " + ChatColor.WHITE + SALVAGE_LEGENDARY + " XP",
+                ChatColor.GRAY + "Reward scales with book level (I/II/III).",
                 "",
                 ChatColor.YELLOW + "Click to open Salvage.",
                 ChatColor.DARK_GRAY + "▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬"));
@@ -188,11 +187,6 @@ public class TinkerCommand implements CommandExecutor, Listener {
                 ChatColor.GRAY + "its description, and how to apply it.",
                 "",
                 ChatColor.YELLOW + "Click to open the full list."));
-
-        // Slot 49 — close
-        inv.setItem(SLOT_CLOSE, makeItem(Material.ARROW, 0,
-                ChatColor.RED + "← Close",
-                ChatColor.DARK_GRAY + "Return to your inventory."));
 
         openMenus.put(p.getUniqueId(), Boolean.TRUE);
         p.openInventory(inv);
@@ -219,13 +213,6 @@ public class TinkerCommand implements CommandExecutor, Listener {
         clickCooldown.put(p.getUniqueId(), now);
 
         int    slot = e.getRawSlot();
-
-        // ── Close ─────────────────────────────────────────────────────────
-        if (slot == SLOT_CLOSE) {
-            p.closeInventory();
-            p.playSound(p.getLocation(), Sound.CLICK, 0.8f, 1f);
-            return;
-        }
 
         // ── Browse all enchants shortcut ──────────────────────────────────
         if (slot == SLOT_ENCHLIST) {
@@ -391,9 +378,10 @@ public class TinkerCommand implements CommandExecutor, Listener {
                 ChatColor.GRAY + "Place up to 5 CE books below.",
                 ChatColor.GRAY + "Click Confirm to receive XP.",
                 "",
-                ChatColor.GREEN + "Common   " + ChatColor.GRAY + "» " + ChatColor.WHITE + SALVAGE_COMMON + " XP/book",
-                ChatColor.YELLOW + "Rare     " + ChatColor.GRAY + "» " + ChatColor.WHITE + SALVAGE_RARE + " XP/book",
-                ChatColor.GOLD + "Legendary" + ChatColor.GRAY + "» " + ChatColor.WHITE + SALVAGE_LEGENDARY + " XP/book",
+                ChatColor.GREEN + "Common   " + ChatColor.GRAY + "» up to " + ChatColor.WHITE + SALVAGE_COMMON + " XP/book",
+                ChatColor.YELLOW + "Rare     " + ChatColor.GRAY + "» up to " + ChatColor.WHITE + SALVAGE_RARE + " XP/book",
+                ChatColor.GOLD + "Legendary" + ChatColor.GRAY + "» up to " + ChatColor.WHITE + SALVAGE_LEGENDARY + " XP/book",
+                ChatColor.GRAY + "Reward scales with book level (I/II/III).",
                 ChatColor.DARK_GRAY + "▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬"));
 
         // Confirm button
@@ -407,11 +395,6 @@ public class TinkerCommand implements CommandExecutor, Listener {
         inv.setItem(SALVAGE_SLOT_BACK, makeItem(Material.ARROW, 0,
                 ChatColor.YELLOW + "← Back to Tinker",
                 ChatColor.GRAY + "Return to the main Tinker menu."));
-
-        // Close button
-        inv.setItem(SALVAGE_SLOT_CLOSE, makeItem(Material.BARRIER, 0,
-                ChatColor.RED + "✗ Close",
-                ChatColor.GRAY + "Books in slots will be returned."));
 
         salvageMenus.put(p.getUniqueId(), Boolean.TRUE);
         p.openInventory(inv);
@@ -452,12 +435,6 @@ public class TinkerCommand implements CommandExecutor, Listener {
             return;
         }
 
-        if (rawSlot == SALVAGE_SLOT_CLOSE) {
-            p.closeInventory();
-            p.playSound(p.getLocation(), Sound.CLICK, 0.8f, 1f);
-            return;
-        }
-
         if (rawSlot == SALVAGE_SLOT_CONFIRM) {
             performSalvage(p, e.getInventory());
         }
@@ -485,10 +462,8 @@ public class TinkerCommand implements CommandExecutor, Listener {
             ApexEnchant enchant = resolveApexEnchantFromBook(item);
             if (enchant == null) continue;
 
-            int tier = enchant.getRarityTier();
-            int level = resolveBookLevel(item, enchant);
-            level = Math.max(1, Math.min(level, enchant.getMaxLevel()));
-            int xpPerBook = getSalvageXp(tier) * level;
+            int bookLevel = resolveBookLevel(item, enchant);
+            int xpPerBook = getSalvageXp(enchant.getRarityTier(), bookLevel, enchant.getMaxLevel());
             totalXp += xpPerBook;
             bookCount++;
             inv.setItem(slot, null);
@@ -522,43 +497,51 @@ public class TinkerCommand implements CommandExecutor, Listener {
     /** Same resolution as {@link gg.theapex.core.listeners.EnchantListener} drag-drop apply. */
     private ApexEnchant resolveApexEnchantFromBook(ItemStack book) {
         if (!book.hasItemMeta() || !book.getItemMeta().hasDisplayName()) return null;
-        String raw = ChatColor.stripColor(book.getItemMeta().getDisplayName()).trim();
+        String raw = stripBookDisplayName(book.getItemMeta().getDisplayName());
         for (ApexEnchant ae : ApexEnchant.values()) {
             if (raw.startsWith(ae.getDisplayName())) return ae;
         }
         return null;
     }
 
+    /** Parses roman level suffix from the book title (defaults to I). */
     private int resolveBookLevel(ItemStack book, ApexEnchant enchant) {
         if (!book.hasItemMeta() || !book.getItemMeta().hasDisplayName()) return 1;
-        String raw = ChatColor.stripColor(book.getItemMeta().getDisplayName()).trim();
+        String raw = stripBookDisplayName(book.getItemMeta().getDisplayName());
+        String base = enchant.getDisplayName();
+        if (!raw.startsWith(base)) return 1;
+        return parseRoman(raw.substring(base.length()).trim());
+    }
+
+    private String stripBookDisplayName(String displayName) {
+        String raw = ChatColor.stripColor(displayName).trim();
         if (raw.endsWith(" Book")) {
             raw = raw.substring(0, raw.length() - 5).trim();
         }
-        String base = enchant.getDisplayName();
-        if (!raw.startsWith(base)) return 1;
-        return parseRomanNumeral(raw.substring(base.length()).trim());
+        return raw;
     }
 
-    private int parseRomanNumeral(String s) {
+    private int parseRoman(String s) {
         if (s == null || s.trim().isEmpty()) return 1;
         s = s.trim().toUpperCase();
-        if (s.equals("I")) return 1;
-        if (s.equals("II")) return 2;
+        if (s.equals("I"))   return 1;
+        if (s.equals("II"))  return 2;
         if (s.equals("III")) return 3;
-        if (s.equals("IV")) return 4;
-        if (s.equals("V")) return 5;
-        try {
-            return Integer.parseInt(s);
-        } catch (NumberFormatException ex) {
-            return 1;
-        }
+        if (s.equals("IV"))  return 4;
+        if (s.equals("V"))   return 5;
+        try { return Integer.parseInt(s); } catch (NumberFormatException ex) { return 1; }
     }
 
-    private int getSalvageXp(int tier) {
-        if (tier == 3) return SALVAGE_LEGENDARY;
-        if (tier == 2) return SALVAGE_RARE;
-        return SALVAGE_COMMON;
+    /** Max-level books return the tier cap; lower levels scale proportionally. */
+    private int getSalvageXp(int tier, int bookLevel, int maxLevel) {
+        int base;
+        if (tier == 3) base = SALVAGE_LEGENDARY;
+        else if (tier == 2) base = SALVAGE_RARE;
+        else base = SALVAGE_COMMON;
+
+        int safeMax = Math.max(1, maxLevel);
+        int safeLevel = Math.max(1, Math.min(bookLevel, safeMax));
+        return Math.max(1, (base * safeLevel + safeMax - 1) / safeMax);
     }
 
     private boolean isSalvageTitle(Inventory inv) {

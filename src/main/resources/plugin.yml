@@ -20,7 +20,7 @@ commands:
 
   mobcoins:
     description: View and manage MobCoins
-    usage: /<command> [shop]
+    usage: /<command> [shop|baltop|give|globalbooster|personalbooster]
     aliases: [mc]
 
   mobshop:
@@ -41,7 +41,7 @@ commands:
 
   pet:
     description: Pet management
-    usage: /pet <upgrade|info|give|clearcooldown>
+    usage: /pet <upgrade|info|give|clearcooldown|fixheld>
 
   setupgrade:
     description: Upgrade equipped special set
@@ -60,8 +60,7 @@ commands:
 
   hardpoint:
     description: Hardpoint rotating zone event management
-    usage: /hardpoint <start|stop|status|reload|info>
-    permission: apex.admin
+    usage: /hardpoint [start|stop|status|reload|info]
     aliases: [hp, hardpointevent]
 
   keyall:
@@ -81,6 +80,10 @@ commands:
     permission: apex.playtime
     permission-message: "No permission!"
 
+  afk:
+    description: Teleport to the AFK pool
+    usage: /afk [rewards]
+
   rewards:
     description: Opens rewards GUI
     usage: /<command>
@@ -99,6 +102,10 @@ commands:
 
   fishingcontest:
     aliases: [fc]
+
+  silverfishcontest:
+    description: Manage silverfish kill contest
+    aliases: [sfc]
 
   gorlock:
     description: Boss info
@@ -189,7 +196,6 @@ commands:
   invsee:
     description: Inspect inventory
     usage: /invsee <player>
-    permission: apex.admin.invsee
 
   endersee:
     description: Inspect ender chest
@@ -295,6 +301,11 @@ commands:
     description: Server Guide and Wiki
     usage: /<command>
     aliases: [guide, wiki, info]
+
+  sets:
+    description: Browse legendary armor sets and synergy weapons
+    usage: /<command>
+    aliases: [setlist, setbonus]
 
   vote:
     description: Server Voting
@@ -408,7 +419,7 @@ commands:
     permission: apex.admin
 
   player:
-    description: Admin player management (set levels, balance, stats)
+    description: Admin player management (set levels, balance, stats, pending gifts/AH bin)
     usage: /player <target> <action> [args]
     permission: apex.admin
 
@@ -427,7 +438,7 @@ commands:
   msg:
     description: Send a private message to a player
     usage: /msg <player> <message>
-    aliases: [tell, pm, w]
+    aliases: [tell, pm, w, m]
 
   r:
     description: Reply to your last private message
@@ -467,3 +478,15 @@ commands:
     description: ApexCore administration (map / season reset)
     usage: /apexcore seasonreset [confirm]
     permission: apex.admin
+
+# Default player access — without these, /daily /playtime /rewards show "No permission!"
+permissions:
+  apex.daily:
+    description: Open daily rewards
+    default: true
+  apex.playtime:
+    description: Open playtime rewards
+    default: true
+  apex.rewards:
+    description: Open rewards menu (daily GUI)
+    default: true

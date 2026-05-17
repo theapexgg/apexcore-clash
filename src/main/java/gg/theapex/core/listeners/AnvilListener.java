@@ -92,16 +92,22 @@ public class AnvilListener implements Listener {
         ItemStack first  = inv.getItem(0);
         ItemStack second = inv.getItem(1);
 
+        if (first != null && first.getType() != Material.AIR && isRenameProtected(first)) {
+            inv.setItem(2, null);
+            return;
+        }
+        if (second != null && second.getType() != Material.AIR && isRenameProtected(second)) {
+            inv.setItem(2, null);
+            return;
+        }
+
         if (first == null || second == null ||
                 first.getType() == Material.AIR || second.getType() == Material.AIR) {
             inv.setItem(2, null);
             return;
         }
 
-        // Block crate keys (tripwire hooks) from being combined with anything except enchanted books.
-        // Enchanted books are allowed for renaming/enchanting only — but since crate keys are
-        // custom display-named TripwireHooks with no valid enchant targets, we block both slots.
-        if (isCrateKey(first) || isCrateKey(second)) {
+        if (isRenameProtected(first) || isRenameProtected(second)) {
             inv.setItem(2, null);
             return;
         }
@@ -109,8 +115,9 @@ public class AnvilListener implements Listener {
         boolean firstIsBook  = first.getType() == Material.ENCHANTED_BOOK;
         boolean secondIsBook = second.getType() == Material.ENCHANTED_BOOK;
         boolean isSameItem   = first.getType() == second.getType();
+        boolean materialRepair = isMaterialRepairPair(first, second);
 
-        if (!isSameItem && !firstIsBook && !secondIsBook) {
+        if (!isSameItem && !firstIsBook && !secondIsBook && !materialRepair) {
             inv.setItem(2, null);
             return;
         }
@@ -120,6 +127,10 @@ public class AnvilListener implements Listener {
             // Accept book in either slot — target is always the gear piece
             ItemStack target    = firstIsBook ? second : first;
             ItemStack sacrifice = firstIsBook ? first : second;
+            result = createMergedItem(target, sacrifice);
+        } else if (isMaterialRepairPair(first, second)) {
+            ItemStack target    = isRepairGear(first) ? first : second;
+            ItemStack sacrifice = target == first ? second : first;
             result = createMergedItem(target, sacrifice);
         } else {
             result = createMergedItem(first, second);
@@ -154,6 +165,13 @@ public class AnvilListener implements Listener {
         Inventory inv   = e.getInventory();
         ItemStack left  = inv.getItem(0);
         ItemStack right = inv.getItem(1);
+
+        if ((left != null && isRenameProtected(left)) || (right != null && isRenameProtected(right))) {
+            e.setCancelled(true);
+            inv.setItem(2, null);
+            p.sendMessage(ChatColor.RED + "That item cannot be renamed in an anvil.");
+            return;
+        }
 
         if (left != null && right != null) {
             e.setCancelled(true);
@@ -198,31 +216,40 @@ public class AnvilListener implements Listener {
                     p.playSound(p.getLocation(), Sound.ANVIL_USE, 1f, 1f);
                 }
 
-                boolean isMaterialRepair = right.getType() != Material.ENCHANTED_BOOK
-                        && !isRepairable(right.getType())
-                        && left.getType().getMaxDurability() > 0;
-
-                if (isMaterialRepair) {
-                    int damageRepaired  = left.getDurability() - result.getDurability();
-                    if (damageRepaired > 0) {
-                        int maxDurability          = left.getType().getMaxDurability();
-                        double durabilityPerMat    = maxDurability * 0.25;
-                        int materialsNeeded        = (int) Math.ceil(damageRepaired / durabilityPerMat);
-                        materialsNeeded            = Math.min(materialsNeeded, right.getAmount());
-                        if (right.getAmount() > materialsNeeded) {
-                            right.setAmount(right.getAmount() - materialsNeeded);
-                            inv.setItem(1, right);
-                        } else {
-                            inv.setItem(1, null);
-                        }
-                    } else {
-                        inv.setItem(1, null);
-                    }
-                } else {
-                    inv.setItem(1, null);
+                int gearSlot = 0;
+                int matSlot = 1;
+                ItemStack gear = left;
+                ItemStack material = right;
+                if (!isMaterialRepairPair(left, right)) {
+                    gearSlot = -1;
+                } else if (!isRepairGear(left)) {
+                    gear = right;
+                    material = left;
+                    gearSlot = 1;
+                    matSlot = 0;
                 }
 
-                inv.setItem(0, null);
+                if (gearSlot >= 0) {
+                    int damageRepaired = gear.getDurability() - result.getDurability();
+                    if (damageRepaired > 0 && material != null) {
+                        int maxDurability       = gear.getType().getMaxDurability();
+                        double durabilityPerMat = maxDurability * 0.25;
+                        int materialsNeeded     = (int) Math.ceil(damageRepaired / durabilityPerMat);
+                        materialsNeeded         = Math.max(1, Math.min(materialsNeeded, material.getAmount()));
+                        if (material.getAmount() > materialsNeeded) {
+                            material.setAmount(material.getAmount() - materialsNeeded);
+                            inv.setItem(matSlot, material);
+                        } else {
+                            inv.setItem(matSlot, null);
+                        }
+                    } else {
+                        inv.setItem(matSlot, null);
+                    }
+                    inv.setItem(gearSlot, null);
+                } else {
+                    inv.setItem(1, null);
+                    inv.setItem(0, null);
+                }
                 inv.setItem(2, null);
                 p.updateInventory();
             }
@@ -238,6 +265,7 @@ public class AnvilListener implements Listener {
         int cost = 1; // Base anvil fee
 
         if (isRepairable(target.getType()) && target.getDurability() > 0) cost += 2;
+        if (isMaterialRepairPair(target, sacrifice)) cost += 1;
 
         Map<Object, Integer> sacrificeEnchants = new HashMap<>();
         loadEnchants(sacrifice, sacrificeEnchants);
@@ -278,6 +306,8 @@ public class AnvilListener implements Listener {
             int newDamage           = target.getDurability() - (sacrificeRemaining + bonus);
             if (newDamage < 0) newDamage = 0;
             result.setDurability((short) newDamage);
+        } else if (isMaterialRepairPair(target, sacrifice)) {
+            applyMaterialDurabilityRepair(result, target, sacrifice);
         }
 
         // --- 2. LOAD ENCHANTS FROM BOTH INPUTS ---
@@ -431,6 +461,48 @@ public class AnvilListener implements Listener {
         return type.getMaxDurability() > 0 && type != Material.ENCHANTED_BOOK;
     }
 
+    private boolean isRepairGear(ItemStack item) {
+        return item != null && item.getType() != Material.AIR && isRepairable(item.getType());
+    }
+
+    /** Gear + ingot/gem repair (e.g. diamond sword + diamond). */
+    private boolean isMaterialRepairPair(ItemStack a, ItemStack b) {
+        if (a == null || b == null) return false;
+        return isMaterialRepairFor(a, b) || isMaterialRepairFor(b, a);
+    }
+
+    private boolean isMaterialRepairFor(ItemStack gear, ItemStack material) {
+        if (!isRepairGear(gear) || material == null) return false;
+        Material expected = getRepairMaterial(gear.getType());
+        return expected != null && material.getType() == expected;
+    }
+
+    /** Vanilla-style repair ingredient for tools/armor (1.8). */
+    private Material getRepairMaterial(Material gearType) {
+        String name = gearType.name();
+        if (name.startsWith("DIAMOND_")) return Material.DIAMOND;
+        if (name.startsWith("IRON_") || name.startsWith("CHAINMAIL_")) return Material.IRON_INGOT;
+        if (name.startsWith("GOLD_")) return Material.GOLD_INGOT;
+        if (name.startsWith("STONE_")) return Material.COBBLESTONE;
+        if (name.startsWith("WOOD_")) return Material.WOOD;
+        if (name.startsWith("LEATHER_")) return Material.LEATHER;
+        return null;
+    }
+
+    /** Each repair unit restores 25% of max durability (vanilla anvil rule). */
+    private void applyMaterialDurabilityRepair(ItemStack result, ItemStack target, ItemStack sacrifice) {
+        int maxDurability = target.getType().getMaxDurability();
+        if (maxDurability <= 0) return;
+
+        int perUnit = (int) Math.ceil(maxDurability * 0.25);
+        if (perUnit < 1) perUnit = 1;
+
+        int repairPool = perUnit * Math.max(1, sacrifice.getAmount());
+        int currentDamage = target.getDurability();
+        int newDamage = Math.max(0, currentDamage - repairPool);
+        result.setDurability((short) newDamage);
+    }
+
     private int getMaxLevel(Object key) {
         if (key instanceof ApexEnchant) return ((ApexEnchant) key).getMaxLevel();
         if (key instanceof Enchantment)  return ((Enchantment)  key).getMaxLevel();
@@ -519,11 +591,8 @@ public class AnvilListener implements Listener {
         return extra;
     }
 
-    private boolean isCrateKey(ItemStack item) {
-        return item != null
-                && item.getType() == Material.TRIPWIRE_HOOK
-                && item.hasItemMeta()
-                && item.getItemMeta().hasDisplayName();
+    private boolean isRenameProtected(ItemStack item) {
+        return plugin.getItemManager() != null && plugin.getItemManager().isRenameProtected(item);
     }
 
     private int parseRoman(String roman) {

@@ -8,6 +8,7 @@ import gg.theapex.core.utils.ChatUtil;
 import org.bukkit.Bukkit;
 import org.bukkit.ChatColor;
 import org.bukkit.Material;
+import org.bukkit.configuration.ConfigurationSection;
 import org.bukkit.enchantments.Enchantment;
 import org.bukkit.entity.Player;
 import org.bukkit.inventory.Inventory;
@@ -19,9 +20,9 @@ import java.util.*;
 
 public class OutpostGUI {
 
-    public static final String TITLE = ChatUtil.color("&8\u00BB &6&lOUTPOST &8\u00AB &7Territory");
+    public static final String TITLE = ChatUtil.color("&8&l✦ &6&lOutposts &8&l✦");
 
-    private static final String BAR = ChatColor.DARK_GRAY + "\u25ac\u25ac\u25ac\u25ac\u25ac\u25ac\u25ac\u25ac\u25ac\u25ac\u25ac\u25ac\u25ac\u25ac\u25ac\u25ac\u25ac\u25ac\u25ac\u25ac\u25ac\u25ac\u25ac\u25ac";
+    private static final String SEPARATOR = ChatColor.DARK_GRAY + "▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬";
 
     private final ApexCore plugin;
 
@@ -34,11 +35,7 @@ public class OutpostGUI {
     // =========================================================================
 
     public void open(Player p) {
-        Collection<Outpost> all = plugin.getOutpostManager().getAllOutposts();
-        List<Outpost> visible = new ArrayList<Outpost>();
-        for (Outpost op : all) {
-            if (!op.isHidden()) visible.add(op);
-        }
+        List<Outpost> visible = plugin.getOutpostManager().getMenuOutposts();
 
         Inventory inv = Bukkit.createInventory(null, 54, TITLE);
         fillBackground(inv);
@@ -84,11 +81,14 @@ public class OutpostGUI {
         boolean isYours   = secured && viewerClan != null && owner.getId().equals(viewerClan.getId());
 
         List<String> lore = new ArrayList<String>();
-        lore.add(BAR);
+        lore.add(SEPARATOR);
 
         // Role tagline
         String role = roleTagline(op.getId());
-        if (role != null) lore.add(role);
+        if (role != null) {
+            lore.add(role);
+        }
+        lore.add(formatCoordinatesLine(op.getId()));
         lore.add("");
 
         // Buffs
@@ -123,7 +123,7 @@ public class OutpostGUI {
         lore.add(c("  &8\u25b8 " + lockLine));
         lore.add("");
 
-        lore.add(BAR);
+        lore.add(SEPARATOR);
 
         // Status
         if (contested && owner == null) {
@@ -142,7 +142,7 @@ public class OutpostGUI {
             lore.add(c("  &fHeld by  &8\u00bb &7None"));
         }
 
-        lore.add(BAR);
+        lore.add(SEPARATOR);
 
         // Hidden ID for GUIListener lookup
         lore.add(ChatColor.DARK_GRAY + op.getId());
@@ -297,17 +297,18 @@ public class OutpostGUI {
     // =========================================================================
 
     private ItemStack buildHeaderItem() {
-        ItemStack item = new ItemStack(Material.BEACON);
+        ItemStack item = new ItemStack(Material.NETHER_STAR);
         ItemMeta meta = item.getItemMeta();
-        meta.setDisplayName(c("&6&lTERRITORY CONTROL"));
+        meta.setDisplayName(c("&e&lOutpost Control"));
         List<String> lore = new ArrayList<String>();
-        lore.add(BAR);
-        lore.add(c("&7Capture &eoutposts &7to earn buffs and rewards"));
-        lore.add(c("&7for your clan. Only clans can capture."));
+        lore.add(SEPARATOR);
+        lore.add(c("&7Capture outposts to grant your clan"));
+        lore.add(c("&7passive buffs, bank rewards, and points."));
         lore.add("");
-        lore.add(c("&8\u25b8 &7Sites go &cneutral &7after &f2 hours &7of no activity."));
-        lore.add(c("&8\u25b8 &7Rewards route to &eclan vault &7or &ebank&7."));
-        lore.add(BAR);
+        lore.add(c("&8┃ &eHold territory to secure long-term value."));
+        lore.add(c("&8┃ &7Outposts neutralize after inactivity."));
+        lore.add(c("&8┃ &7Rewards route to clan vault/bank."));
+        lore.add(SEPARATOR);
         meta.setLore(lore);
         meta.addItemFlags(ItemFlag.HIDE_ATTRIBUTES);
         item.setItemMeta(meta);
@@ -317,16 +318,18 @@ public class OutpostGUI {
     private ItemStack buildInfoItem() {
         ItemStack item = new ItemStack(Material.BOOK);
         ItemMeta meta = item.getItemMeta();
-        meta.setDisplayName(c("&6&lHow to Capture"));
+        meta.setDisplayName(c("&6&lCapture Guide"));
         List<String> lore = new ArrayList<String>();
-        lore.add(BAR);
-        lore.add(c(" &7Stand in the &6capture zone &7with"));
-        lore.add(c(" &7clanmates until progress hits &a100%&7."));
+        lore.add(SEPARATOR);
+        lore.add(c("&e1. &7Stand in the capture zone."));
+        lore.add(c("&e2. &7Bring clanmates to speed up progress."));
+        lore.add(c("&e3. &7Reach &a100% &7to secure control."));
         lore.add("");
-        lore.add(c(" &8\u25b8 &7Solo players cannot take progress."));
-        lore.add(c(" &8\u25b8 &7More clanmates = faster capture."));
-        lore.add(c(" &8\u25b8 &7Enemy players contest and slow you down."));
-        lore.add(BAR);
+        lore.add(c("&8┃ &7Solo players cannot capture."));
+        lore.add(c("&8┃ &7Enemy clans contest and slow progress."));
+        lore.add(c("&8┃ &7Set coordinates in &fconfig.yml &7under each"));
+        lore.add(c("&8┃ &7outpost &8→ &fcoords.x/y/z"));
+        lore.add(SEPARATOR);
         meta.setLore(lore);
         item.setItemMeta(meta);
         return item;
@@ -337,14 +340,15 @@ public class OutpostGUI {
     // =========================================================================
 
     private void fillBackground(Inventory inv) {
-        ItemStack dark  = borderPane((short) 7);
-        ItemStack black = borderPane((short) 15);
+        ItemStack dark = borderPane((short) 15); // black
+        ItemStack gold = borderPane((short) 1);  // orange
+        ItemStack fill = borderPane((short) 7);  // gray
 
-        for (int i = 0; i < 54; i++) inv.setItem(i, dark);
-        for (int i = 0;  i < 9;  i++) inv.setItem(i, black);          // top row
-        for (int i = 45; i < 54; i++) inv.setItem(i, black);          // bottom row
-        for (int i = 0;  i < 54; i += 9) inv.setItem(i, black);       // left col
-        for (int i = 8;  i < 54; i += 9) inv.setItem(i, black);       // right col
+        for (int i = 0; i < 54; i++) inv.setItem(i, fill);
+        for (int i = 0; i < 9; i++) inv.setItem(i, gold);         // top row
+        for (int i = 45; i < 54; i++) inv.setItem(i, gold);       // bottom row
+        for (int i = 9; i < 45; i += 9) inv.setItem(i, dark);     // left col
+        for (int i = 17; i < 54; i += 9) inv.setItem(i, dark);    // right col
     }
 
     private ItemStack borderPane(short data) {
@@ -361,6 +365,30 @@ public class OutpostGUI {
 
     private String c(String s) {
         return ChatColor.translateAlternateColorCodes('&', s);
+    }
+
+    private String formatCoordinatesLine(String outpostId) {
+        ConfigurationSection coords = plugin.getConfig().getConfigurationSection("outposts." + outpostId + ".coords");
+        if (coords == null) {
+            return c("&8┃ &7Coords: &cNot set");
+        }
+
+        String x = valueOrDefault(coords.get("x"), "SET_X");
+        String y = valueOrDefault(coords.get("y"), "SET_Y");
+        String z = valueOrDefault(coords.get("z"), "SET_Z");
+        boolean hasPlaceholder = x.startsWith("SET_")
+                || y.startsWith("SET_")
+                || z.startsWith("SET_");
+
+        return c("&8┃ &7Coords: " + (hasPlaceholder ? "&c" : "&a") + x + ", " + y + ", " + z);
+    }
+
+    private String valueOrDefault(Object raw, String fallback) {
+        if (raw == null) {
+            return fallback;
+        }
+        String val = String.valueOf(raw).trim();
+        return val.isEmpty() ? fallback : val;
     }
 
     private String roman(int n) {

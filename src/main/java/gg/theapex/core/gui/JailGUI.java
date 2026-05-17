@@ -61,8 +61,6 @@ public class JailGUI implements Listener {
         inv.setItem(23, createToggleItem("pickup-items", Material.CHEST, "Item Pickup"));
         inv.setItem(24, createToggleItem("chatting", Material.BOOK_AND_QUILL, "Chatting"));
 
-        inv.setItem(40, createItem(Material.BARRIER, "&c&lClose", "&7Click to close menu."));
-
         player.openInventory(inv);
     }
 
@@ -112,7 +110,7 @@ public class JailGUI implements Listener {
 
         int slot = e.getSlot();
 
-        if (e.getCurrentItem().getType() == Material.BARRIER || (e.getCurrentItem().getType() == Material.STAINED_CLAY && slot == 33)) {
+        if (e.getCurrentItem().getType() == Material.STAINED_CLAY && slot == 33) {
             p.closeInventory();
             playSound(p, Sound.CLICK);
             return;

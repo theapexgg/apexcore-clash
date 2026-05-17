@@ -14,11 +14,13 @@ import org.bukkit.Sound;
 import org.bukkit.enchantments.Enchantment;
 import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
+import org.bukkit.event.EventPriority;
 import org.bukkit.event.HandlerList;
 import org.bukkit.event.Listener;
 import org.bukkit.event.entity.EntityDamageByEntityEvent;
 import org.bukkit.event.entity.PlayerDeathEvent;
 import org.bukkit.event.player.PlayerQuitEvent;
+import org.bukkit.event.player.PlayerRespawnEvent;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.PlayerInventory;
 import org.bukkit.potion.PotionEffect;
@@ -429,22 +431,22 @@ public class RedRoverEvent extends GameEvent implements Listener {
 
         // Win check
         checkTeamWipe();
+    }
 
-        // Spectate after respawn (skip if match already ended)
-        new BukkitRunnable() {
-            @Override public void run() {
-                if (ended || !p.isOnline()) return;
-                p.spigot().respawn();
-                new BukkitRunnable() {
-                    @Override public void run() {
-                        if (ended || !p.isOnline()) return;
-                        p.setGameMode(GameMode.SPECTATOR);
-                        if (specSpawn != null) p.teleport(specSpawn);
-                        p.sendMessage(ChatUtil.color("&c&lELIMINATED! &7You are now spectating."));
-                    }
-                }.runTaskLater(plugin, 2L);
-            }
-        }.runTaskLater(plugin, 2L);
+    @EventHandler(priority = EventPriority.MONITOR)
+    public void onRespawn(PlayerRespawnEvent e) {
+        Player p = e.getPlayer();
+        if (!deadPlayers.contains(p.getUniqueId())) return;
+        if (ended || !manager.isEventRunning()) return;
+        if (specSpawn == null) return;
+
+        Location spec = specSpawn.clone();
+        Bukkit.getScheduler().runTaskLater(plugin, () -> {
+            if (!p.isOnline() || ended || !manager.isEventRunning()) return;
+            p.teleport(spec);
+            p.setGameMode(GameMode.SPECTATOR);
+            p.sendMessage(ChatUtil.color("&c&lELIMINATED! &7You are now spectating."));
+        }, 1L);
     }
 
     @EventHandler
@@ -507,30 +509,42 @@ public class RedRoverEvent extends GameEvent implements Listener {
         if (draftPickTimer != null) { draftPickTimer.cancel(); draftPickTimer = null; }
         if (fightTimer != null) { fightTimer.cancel(); fightTimer = null; }
 
-        Bukkit.broadcastMessage("§8§m                                          ");
-        Bukkit.broadcastMessage("        §6§l✦  RED ROVER RESULTS  ✦");
-        Bukkit.broadcastMessage("          §e§lWINNER: §f" + winnerLabel.toUpperCase());
-
         Set<UUID> winners = winnerLabel.toLowerCase().contains("red") ? teamRed
                 : winnerLabel.toLowerCase().contains("blue") ? teamBlue
                 : Collections.emptySet();
+        EventManager.MinigameWinReward rewardPerWinner = EventManager.MinigameWinReward.NONE;
         for (UUID uuid : winners) {
             Player winner = Bukkit.getPlayer(uuid);
             plugin.getStatsManager().addStat(uuid, "wins", 1);
             plugin.getStatsManager().addStat(uuid, "redrover_wins", 1);
-            if (winner != null) manager.giveToken(winner, 1);
+            if (winner != null) rewardPerWinner = manager.giveToken(winner, 1);
         }
 
-        // Top kills
+        java.util.List<String> extraLines = new java.util.ArrayList<>();
         kills.entrySet().stream()
                 .sorted(Map.Entry.<UUID, Integer>comparingByValue().reversed())
                 .limit(3)
                 .forEach(e -> {
                     Player p = Bukkit.getPlayer(e.getKey());
                     String name = p != null ? p.getName() : "?";
-                    Bukkit.broadcastMessage("  §e" + name + " §8— §f" + e.getValue() + " kill(s)");
+                    extraLines.add("&7Top kills: &e" + name + " &8— &f" + e.getValue());
                 });
-        Bukkit.broadcastMessage("§8§m                                          ");
+
+        if (!winners.isEmpty()) {
+            manager.announceTeamMinigameWin(
+                    "&6&l✦ RED ROVER — &e" + winnerLabel.toUpperCase() + " WINS!",
+                    null,
+                    1, rewardPerWinner,
+                    extraLines.toArray(new String[0]));
+        } else {
+            Bukkit.broadcastMessage("§8§m                                          ");
+            Bukkit.broadcastMessage("        §6§l✦  RED ROVER RESULTS  ✦");
+            Bukkit.broadcastMessage("          §e§lWINNER: §f" + winnerLabel.toUpperCase());
+            for (String line : extraLines) {
+                Bukkit.broadcastMessage(ChatUtil.color("  " + line));
+            }
+            Bukkit.broadcastMessage("§8§m                                          ");
+        }
 
         broadcastTitle(ChatUtil.color("&6&l" + winnerLabel), ChatUtil.color("&7Red Rover ended!"));
         broadcastSound(Sound.FIREWORK_LAUNCH, 1f, 1.2f);

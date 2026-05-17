@@ -1,7 +1,7 @@
 package gg.theapex.core.managers;
 
 import gg.theapex.core.ApexCore;
-import gg.theapex.core.data.Clan;
+import gg.theapex.core.utils.StackableItemUtil;
 import net.md_5.bungee.api.chat.BaseComponent;
 import net.md_5.bungee.api.chat.ClickEvent;
 import net.md_5.bungee.api.chat.ComponentBuilder;
@@ -9,6 +9,7 @@ import net.md_5.bungee.api.chat.HoverEvent;
 import net.md_5.bungee.api.chat.TextComponent;
 import org.bukkit.Bukkit;
 import org.bukkit.ChatColor;
+import org.bukkit.Material;
 import org.bukkit.Sound;
 import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
@@ -224,7 +225,8 @@ public class ChatGameManager implements Listener {
         broadcast("");
         // Single cc() — no nested cc() (would double-translate § and break colors).
         // ASCII separators only (Unicode em-dash / middle-dot show as in many clients).
-        broadcast(cc(INDENT + "&e&l" + gameTypeTag(gameType) + " &8| &7Reward: ") + rewardColored(reward));
+        broadcast(cc(INDENT + "&e&l" + gameTypeTag(gameType) + " &8| &7Reward: ")
+                + rewardWithClanPointsColored(reward, getChatGameClanPoints(1)));
         broadcast("");
 
         // Question line — legacy colors must use fromLegacyText (raw TextComponent breaks §).
@@ -319,19 +321,12 @@ public class ChatGameManager implements Listener {
         String timeStr = String.format("%.2f", seconds);
 
         giveReward(winner, finalReward);
-        int progressionXp = plugin.getConfig().getInt("progression-xp.chat-game-win", 35);
+        int progressionXp = plugin.getConfig().getInt("progression-xp.chat-game-win", 50);
         plugin.getPlayerDataManager().addProgressionXp(winner, progressionXp);
 
-        // Clan points
-        String clanLine = "";
+        double clanPoints = getChatGameClanPoints(streak);
         try {
-            Clan clan = plugin.getClanManager().getClanByPlayer(winner);
-            if (clan != null) {
-                int pts = (streak >= 3) ? 20 : 10;
-                plugin.getClanManager().addCompetitivePoints(clan, pts, true);
-                plugin.getClanManager().saveClan(clan);
-                clanLine = cc(INDENT + "&7Clan Points: &a+" + pts);
-            }
+            plugin.getClanManager().awardClanPoints(winner, clanPoints, true, false, "chat-game");
         } catch (Exception ignored) {}
 
         // Streak line — only shown if streak >= 2
@@ -347,9 +342,8 @@ public class ChatGameManager implements Listener {
 
         broadcast("");
         broadcast(cc(INDENT + "&a&l" + winner.getName() + " &7wins in &f" + timeStr + "s"));
-        broadcast(cc(INDENT + "&7Reward: ") + rewardColored(finalReward));
+        broadcast(cc(INDENT + "&7Reward: ") + rewardWithClanPointsColored(finalReward, clanPoints));
         if (!streakLine.isEmpty()) broadcast(streakLine);
-        if (!clanLine.isEmpty())   broadcast(clanLine);
         broadcast("");
 
         winner.playSound(winner.getLocation(), Sound.LEVEL_UP, 1f, 1.8f);
@@ -377,7 +371,9 @@ public class ChatGameManager implements Listener {
             case BOOK_COMMON:   item = im.getMysteryBook("Common");           break;
             case BOOK_RARE:     item = im.getMysteryBook("Rare");             break;
             case SUPPLY_SIGNAL: item = im.getSupplySignal();                  break;
-            case XP_BOTTLE:     item = im.createXPBottle(500);               break;
+            case XP_BOTTLE:
+                StackableItemUtil.giveToPlayer(p, StackableItemUtil.createVanillaStack(Material.EXP_BOTTLE, 64));
+                break;
             case STATTRAK:      item = im.getStatTrak();                      break;
         }
 
@@ -405,6 +401,14 @@ public class ChatGameManager implements Listener {
 
     // ── UX helpers ────────────────────────────────────────────────────────────
 
+    private double getChatGameClanPoints(int streak) {
+        double base = plugin.getClanManager().getConfiguredClanPoints("chat-game-win");
+        if (base <= 0) base = 50;
+        if (streak < 3) return base;
+        double streakBonus = plugin.getClanManager().getConfiguredClanPoints("chat-game-win-streak");
+        return streakBonus > 0 ? streakBonus : base * 2;
+    }
+
     private String rewardColored(RewardTier tier) {
         switch (tier) {
             case MONEY_SMALL:   return cc("&f"    + tier.displayName);
@@ -417,6 +421,11 @@ public class ChatGameManager implements Listener {
             case SUPPLY_SIGNAL: return cc("&6&l"  + tier.displayName);
             default:            return tier.displayName;
         }
+    }
+
+    private String rewardWithClanPointsColored(RewardTier tier, double clanPoints) {
+        return rewardColored(tier)
+                + cc(" &8+ &a" + ClanManager.formatClanPoints(clanPoints) + " Clan Points");
     }
 
     private String gameTypeTag(GameType type) {

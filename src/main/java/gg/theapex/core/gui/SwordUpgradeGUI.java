@@ -4,6 +4,7 @@ import de.tr7zw.changeme.nbtapi.NBTItem;
 import gg.theapex.core.ApexCore;
 import gg.theapex.core.utils.ChatUtil;
 import org.bukkit.Bukkit;
+import org.bukkit.ChatColor;
 import org.bukkit.Material;
 import org.bukkit.Sound;
 import org.bukkit.entity.Player;
@@ -21,7 +22,7 @@ import org.bukkit.inventory.meta.ItemMeta;
 import java.util.*;
 
 /**
- * Sword Upgrade Forge — upgrades a Berserker Blade (+5%) to Berserker Blade (+10%).
+ * Sword Upgrade Forge — upgrades eligible swords by +1% PvP damage per level.
  *
  * Layout (27 slots, 3 rows):
  *   Row 0: decorative frame
@@ -56,7 +57,7 @@ public class SwordUpgradeGUI implements Listener {
 
     public SwordUpgradeGUI(ApexCore plugin) {
         this.plugin = plugin;
-        this.upgradeCost = plugin.getConfig().getDouble("sword-upgrades.costs.plus5-to-plus10", 250_000.0);
+        this.upgradeCost = plugin.getConfig().getDouble("sword-upgrades.costs.per-level", 35_000.0);
         Bukkit.getPluginManager().registerEvents(this, plugin);
     }
 
@@ -86,29 +87,34 @@ public class SwordUpgradeGUI implements Listener {
 
         // Preview slot
         if (canUpgrade) {
-            ItemStack preview = plugin.getItemManager().createDamageSword(10);
+            int current = getDamageBonus(inputItem);
+            int target = Math.min(10, current + 1);
+            ItemStack preview = inputItem.clone();
             ItemMeta m = preview.getItemMeta();
-            List<String> l = new ArrayList<>(m.getLore() == null ? new ArrayList<>() : m.getLore());
+            List<String> l = new ArrayList<>(m != null && m.getLore() != null ? m.getLore() : new ArrayList<>());
             l.add("");
+            l.add(ChatUtil.color("&7PvP Damage: &e+" + current + "% &8→ &a+" + target + "%"));
             l.add(ChatUtil.color("&7Upgrade cost: &6$" + String.format("%,.0f", upgradeCost)));
-            m.setLore(l);
-            preview.setItemMeta(m);
+            if (m != null) {
+                m.setLore(l);
+                preview.setItemMeta(m);
+            }
             inv.setItem(SLOT_PREVIEW, preview);
         } else if (hasInput) {
             inv.setItem(SLOT_PREVIEW, pane((short) 14, "&cInvalid item",
-                    "&7Only a Berserker Blade (+5%)",
-                    "&7can be upgraded here."));
+                    "&7This sword cannot be upgraded."));
         } else {
             inv.setItem(SLOT_PREVIEW, pane((short) 8, "&7Place your sword",
-                    "&7Put a &6Berserker Blade (+5%)",
-                    "&7in the left slot to preview",
-                    "&7the upgrade."));
+                    "&7Each upgrade adds &a+1% PvP damage",
+                    "&7up to the configured hard cap."));
         }
 
         // Confirm button
         if (canUpgrade) {
+            int current = getDamageBonus(inputItem);
+            int target = Math.min(10, current + 1);
             inv.setItem(SLOT_CONFIRM, pane((short) 5, "&a&lCONFIRM UPGRADE",
-                    "&7Berserker Blade &8(+5%) &8→ &6(+10%)",
+                    "&7PvP Damage &8(+" + current + "%) &8→ &6(+" + target + "%)",
                     "&7Cost: &6$" + String.format("%,.0f", upgradeCost),
                     "",
                     "&eClick to upgrade!"));
@@ -138,45 +144,28 @@ public class SwordUpgradeGUI implements Listener {
         boolean isBottomClick = raw >= topSize;
 
         if (isBottomClick) {
-            // Allow shift-click from bottom only if input is empty
-            if (e.isShiftClick()) {
-                ItemStack clicked = e.getCurrentItem();
-                if (clicked == null || clicked.getType() == Material.AIR) return;
-                if (top.getItem(SLOT_INPUT) == null || top.getItem(SLOT_INPUT).getType() == Material.AIR) {
-                    e.setCancelled(true);
-                    top.setItem(SLOT_INPUT, clicked.clone());
-                    holder.setInputItem(clicked.clone());
-                    e.setCurrentItem(null);
-                    refreshGui(player, top, holder);
-                } else {
-                    e.setCancelled(true);
-                }
+            // Let vanilla move from player inventory only when input is empty.
+            if (!e.isShiftClick()) return;
+            ItemStack clicked = e.getCurrentItem();
+            if (clicked == null || clicked.getType() == Material.AIR) return;
+
+            if (top.getItem(SLOT_INPUT) == null || top.getItem(SLOT_INPUT).getType() == Material.AIR) {
+                e.setCancelled(false);
+                Bukkit.getScheduler().runTask(plugin, () -> refreshGui(player, top, holder));
+            } else {
+                e.setCancelled(true);
             }
+            return;
+        }
+
+        if (e.getSlot() == SLOT_INPUT) {
+            // Safe path: let vanilla handle slot transfer, then redraw.
+            e.setCancelled(false);
+            Bukkit.getScheduler().runTask(plugin, () -> refreshGui(player, top, holder));
             return;
         }
 
         e.setCancelled(true);
-
-        if (e.getSlot() == SLOT_INPUT) {
-            // Place or take item from input slot
-            ItemStack cursor = e.getCursor();
-            ItemStack current = top.getItem(SLOT_INPUT);
-            boolean currentEmpty = current == null || current.getType() == Material.AIR;
-            boolean cursorEmpty  = cursor == null || cursor.getType() == Material.AIR;
-
-            if (!cursorEmpty && currentEmpty) {
-                top.setItem(SLOT_INPUT, cursor.clone());
-                holder.setInputItem(cursor.clone());
-                e.getView().setCursor(null);
-                refreshGui(player, top, holder);
-            } else if (cursorEmpty && !currentEmpty) {
-                e.getView().setCursor(current.clone());
-                top.setItem(SLOT_INPUT, null);
-                holder.setInputItem(null);
-                refreshGui(player, top, holder);
-            }
-            return;
-        }
 
         if (e.getSlot() == SLOT_CONFIRM) {
             handleConfirm(player, top, holder);
@@ -193,25 +182,20 @@ public class SwordUpgradeGUI implements Listener {
         Inventory top = e.getView().getTopInventory();
         if (top == null || !(top.getHolder() instanceof SwordUpgradeHolder)) return;
         int topSize = top.getSize();
-        boolean touchesTop = e.getRawSlots().stream().anyMatch(s -> s < topSize);
-        if (touchesTop) {
-            e.setCancelled(true);
-            // If drag only into input slot from cursor, handle it manually
-            if (e.getRawSlots().size() == 1 && e.getRawSlots().contains(SLOT_INPUT)) {
-                SwordUpgradeHolder holder = (SwordUpgradeHolder) top.getHolder();
-                Player player = (Player) e.getWhoClicked();
-                ItemStack dragItem = e.getOldCursor();
-                if (dragItem != null && dragItem.getType() != Material.AIR) {
-                    ItemStack existing = top.getItem(SLOT_INPUT);
-                    if (existing == null || existing.getType() == Material.AIR) {
-                        top.setItem(SLOT_INPUT, dragItem.clone());
-                        holder.setInputItem(dragItem.clone());
-                        e.getView().setCursor(null);
-                        Bukkit.getScheduler().runTask(plugin, () -> refreshGui(player, top, holder));
-                    }
-                }
+
+        for (int raw : e.getRawSlots()) {
+            if (raw < topSize && raw != SLOT_INPUT) {
+                e.setCancelled(true);
+                return;
             }
         }
+
+        // Allow drag into input slot only, then redraw.
+        Bukkit.getScheduler().runTask(plugin, () -> {
+            Player player = (Player) e.getWhoClicked();
+            SwordUpgradeHolder holder = (SwordUpgradeHolder) top.getHolder();
+            refreshGui(player, top, holder);
+        });
     }
 
     @EventHandler
@@ -230,7 +214,7 @@ public class SwordUpgradeGUI implements Listener {
     private void handleConfirm(Player player, Inventory inv, SwordUpgradeHolder holder) {
         ItemStack input = inv.getItem(SLOT_INPUT);
         if (input == null || input.getType() == Material.AIR) {
-            player.sendMessage(ChatUtil.color("&cPlace your Berserker Blade (+5%) in the input slot first."));
+            player.sendMessage(ChatUtil.color("&cPlace an eligible sword in the input slot first."));
             return;
         }
         if (!isUpgradeable(input)) {
@@ -240,7 +224,7 @@ public class SwordUpgradeGUI implements Listener {
         }
 
         // Refresh cost from config (in case of hot reload)
-        upgradeCost = plugin.getConfig().getDouble("sword-upgrades.costs.plus5-to-plus10", 250_000.0);
+        upgradeCost = plugin.getConfig().getDouble("sword-upgrades.costs.per-level", 35_000.0);
 
         if (plugin.getEconomy() == null || !plugin.getEconomy().has(player, upgradeCost)) {
             player.sendMessage(ChatUtil.color("&cYou need &6$" + String.format("%,.0f", upgradeCost)
@@ -250,13 +234,15 @@ public class SwordUpgradeGUI implements Listener {
         }
 
         plugin.getEconomy().withdrawPlayer(player, upgradeCost);
-        ItemStack upgraded = plugin.getItemManager().createDamageSword(10);
+        int current = getDamageBonus(input);
+        int target = Math.min(10, current + 1);
+        ItemStack upgraded = applyDamageBonus(input.clone(), target);
 
         inv.setItem(SLOT_INPUT, upgraded);
         holder.setInputItem(upgraded);
 
         player.playSound(player.getLocation(), Sound.ANVIL_USE, 1f, 1.3f);
-        player.sendMessage(ChatUtil.color("&6&lFORGE &8» &aBerserker Blade upgraded to &6(+10%)&a!"));
+        player.sendMessage(ChatUtil.color("&6&lFORGE &8» &aSword upgraded to &6(+" + target + "%)&a!"));
         player.sendMessage(ChatUtil.color("&7Cost: &6$" + String.format("%,.0f", upgradeCost)));
 
         refreshGui(player, inv, holder);
@@ -283,16 +269,36 @@ public class SwordUpgradeGUI implements Listener {
         leftOver.values().forEach(stack -> player.getWorld().dropItemNaturally(player.getLocation(), stack));
     }
 
-    /** Returns true if the item is a Berserker Blade with apex_pvp_damage_bonus == 5 (upgradeable to 10). */
     private boolean isUpgradeable(ItemStack item) {
         if (item == null || item.getType() != Material.DIAMOND_SWORD) return false;
-        try {
-            NBTItem nbt = new NBTItem(item);
-            Integer bonus = nbt.getInteger("apex_pvp_damage_bonus");
-            return bonus != null && bonus == 5;
-        } catch (Exception ignored) {
+        String name = "";
+        if (item.hasItemMeta() && item.getItemMeta().hasDisplayName()) {
+            name = ChatColor.stripColor(item.getItemMeta().getDisplayName());
+        }
+        int bonus = getDamageBonus(item);
+        if (name != null && name.toLowerCase().contains("immortal")) return false;
+        if (bonus >= 10) return false;
+        if (name != null && name.toLowerCase().contains("berserker") && bonus >= 8) return false;
+        if (bonus == 0 && (name == null || !name.toLowerCase().contains("armando"))) {
             return false;
         }
+        return true;
+    }
+
+    private int getDamageBonus(ItemStack item) {
+        try {
+            NBTItem nbt = new NBTItem(item);
+            if (nbt.hasKey("apex_pvp_damage_bonus")) {
+                return Math.max(0, nbt.getInteger("apex_pvp_damage_bonus"));
+            }
+        } catch (Exception ignored) {}
+        return 0;
+    }
+
+    private ItemStack applyDamageBonus(ItemStack item, int bonus) {
+        NBTItem nbt = new NBTItem(item);
+        nbt.setInteger("apex_pvp_damage_bonus", bonus);
+        return nbt.getItem();
     }
 
     private static ItemStack pane(short data, String name, String... lore) {

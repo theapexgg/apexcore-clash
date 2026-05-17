@@ -3,17 +3,15 @@ package gg.theapex.core.duels;
 import org.bukkit.Material;
 import org.bukkit.enchantments.Enchantment;
 import org.bukkit.inventory.ItemStack;
-import org.bukkit.inventory.meta.ItemMeta;
 import org.bukkit.potion.Potion;
 import org.bukkit.potion.PotionType;
-
-import java.util.Arrays;
-import java.util.HashMap;
-import java.util.Map;
 
 /**
  * Predefined duel kits. Each kit provides a full loadout.
  * Add new kits here — they auto-appear in /duel invite flow.
+ *
+ * <p>Layout follows MMC / practice-style archetypes: pearls + Speed II on combat kits,
+ * NoDebuff = heal splash wall (no gapples), Gapple = diamond + apple sustain.
  */
 public enum DuelKit {
 
@@ -22,85 +20,77 @@ public enum DuelKit {
         @Override public ItemStack[] getContents() { return null; }
     },
 
-    NO_DEBUFF("NoDebuff", Material.DIAMOND_SWORD, "Full diamond, no debuff pots") {
+    NO_DEBUFF("NoDebuff", Material.DIAMOND_SWORD, "Classic NoDebuff") {
         @Override
         public ItemStack[] getArmor() {
-            ItemStack helmet  = enchant(new ItemStack(Material.DIAMOND_HELMET),  Enchantment.PROTECTION_ENVIRONMENTAL, 4);
-            ItemStack chest   = enchant(new ItemStack(Material.DIAMOND_CHESTPLATE), Enchantment.PROTECTION_ENVIRONMENTAL, 4);
-            ItemStack legs    = enchant(new ItemStack(Material.DIAMOND_LEGGINGS),  Enchantment.PROTECTION_ENVIRONMENTAL, 4);
-            ItemStack boots   = enchant(new ItemStack(Material.DIAMOND_BOOTS),    Enchantment.PROTECTION_ENVIRONMENTAL, 4);
-            applyUnbreaking(helmet, chest, legs, boots);
-            return new ItemStack[]{ boots, legs, chest, helmet };
+            return diamondProtArmor(true);
         }
+
         @Override
         public ItemStack[] getContents() {
-            ItemStack sword = enchant(new ItemStack(Material.DIAMOND_SWORD), Enchantment.DAMAGE_ALL, 5);
-            enchant(sword, Enchantment.DURABILITY, 3);
-
-            // Health II splash x16
-            ItemStack healthPot = makeSplashPotion(PotionType.INSTANT_HEAL, true, false);
-            // Speed II splash x4
             ItemStack speedPot = makeSplashPotion(PotionType.SPEED, true, true);
-            // Golden apples x4
-            ItemStack gapple = new ItemStack(Material.GOLDEN_APPLE, 4);
+            ItemStack healPot  = makeSplashPotion(PotionType.INSTANT_HEAL, true, false);
 
             ItemStack[] inv = new ItemStack[36];
-            inv[0] = sword;
-            for (int i = 1; i <= 16; i++) inv[i] = healthPot.clone();
-            for (int i = 17; i <= 20; i++) inv[i] = speedPot.clone();
-            inv[21] = gapple;
+            inv[0] = diamondSharpSword();
+            inv[1] = new ItemStack(Material.ENDER_PEARL, 16);
+            inv[2] = speedPot.clone();        // 1× Speed II in hotbar
+            fillSlots(inv, 9, 11, speedPot);  // extra speeds in inventory
+            fillSlots(inv, 3, 7, healPot);    // hotbar healing
+            inv[8] = new ItemStack(Material.COOKED_BEEF, 64);
+            fillSlots(inv, 12, 35, healPot);  // inventory healing
             return inv;
         }
     },
 
-    GAPPLE("Gapple", Material.GOLDEN_APPLE, "Sharp 2 iron sword, prot 2 iron, gapples") {
+    GAPPLE("Gapple", Material.GOLDEN_APPLE, "") {
         @Override
         public ItemStack[] getArmor() {
-            ItemStack helmet  = enchant(new ItemStack(Material.IRON_HELMET),     Enchantment.PROTECTION_ENVIRONMENTAL, 2);
-            ItemStack chest   = enchant(new ItemStack(Material.IRON_CHESTPLATE), Enchantment.PROTECTION_ENVIRONMENTAL, 2);
-            ItemStack legs    = enchant(new ItemStack(Material.IRON_LEGGINGS),   Enchantment.PROTECTION_ENVIRONMENTAL, 2);
-            ItemStack boots   = enchant(new ItemStack(Material.IRON_BOOTS),      Enchantment.PROTECTION_ENVIRONMENTAL, 2);
-            applyUnbreaking(helmet, chest, legs, boots);
-            return new ItemStack[]{ boots, legs, chest, helmet };
+            return diamondProtArmor(false);
         }
+
         @Override
         public ItemStack[] getContents() {
-            ItemStack sword = enchant(new ItemStack(Material.IRON_SWORD), Enchantment.DAMAGE_ALL, 2);
-            enchant(sword, Enchantment.DURABILITY, 3);
-
-            ItemStack gapple  = new ItemStack(Material.GOLDEN_APPLE, 16);
-            ItemStack gapple2 = new ItemStack(Material.GOLDEN_APPLE, 16); // stack cap
+            ItemStack speedPot = makeSplashPotion(PotionType.SPEED, true, true);
 
             ItemStack[] inv = new ItemStack[36];
-            inv[0] = sword;
-            inv[1] = gapple;
-            inv[2] = gapple2;
+            inv[0] = diamondSharpSword();
+            inv[1] = new ItemStack(Material.ENDER_PEARL, 16);
+            inv[2] = speedPot.clone();
+            inv[3] = new ItemStack(Material.GOLDEN_APPLE, 64, (short) 1); // enchanted (notch) apples
+            fillSlots(inv, 9, 10, speedPot);  // 2 extra speeds in inventory
             return inv;
         }
     },
 
-    ARCHER("Archer", Material.BOW, "Bow, arrows, light armor") {
+    ARCHER("Archer", Material.BOW, "Bow pressure — rod, pearls, Speed II, light armor") {
         @Override
         public ItemStack[] getArmor() {
-            ItemStack helmet  = enchant(new ItemStack(Material.CHAINMAIL_HELMET),     Enchantment.PROTECTION_ENVIRONMENTAL, 2);
-            ItemStack chest   = enchant(new ItemStack(Material.CHAINMAIL_CHESTPLATE), Enchantment.PROTECTION_ENVIRONMENTAL, 2);
-            ItemStack legs    = enchant(new ItemStack(Material.CHAINMAIL_LEGGINGS),   Enchantment.PROTECTION_ENVIRONMENTAL, 2);
-            ItemStack boots   = enchant(new ItemStack(Material.CHAINMAIL_BOOTS),      Enchantment.PROTECTION_PROJECTILE, 4);
+            ItemStack helmet = enchant(new ItemStack(Material.LEATHER_HELMET), Enchantment.PROTECTION_ENVIRONMENTAL, 2);
+            ItemStack chest  = enchant(new ItemStack(Material.CHAINMAIL_CHESTPLATE), Enchantment.PROTECTION_ENVIRONMENTAL, 2);
+            ItemStack legs   = enchant(new ItemStack(Material.LEATHER_LEGGINGS), Enchantment.PROTECTION_ENVIRONMENTAL, 2);
+            ItemStack boots  = enchant(new ItemStack(Material.CHAINMAIL_BOOTS), Enchantment.PROTECTION_PROJECTILE, 4);
             return new ItemStack[]{ boots, legs, chest, helmet };
         }
+
         @Override
         public ItemStack[] getContents() {
             ItemStack bow = enchant(new ItemStack(Material.BOW), Enchantment.ARROW_DAMAGE, 5);
             enchant(bow, Enchantment.ARROW_INFINITE, 1);
-            ItemStack arrows  = new ItemStack(Material.ARROW, 1); // infinite bow needs 1 arrow
-            ItemStack sword   = enchant(new ItemStack(Material.STONE_SWORD), Enchantment.DAMAGE_ALL, 2);
-            ItemStack healthP = makeSplashPotion(PotionType.INSTANT_HEAL, true, false);
+            enchant(bow, Enchantment.ARROW_KNOCKBACK, 2);
+
+            ItemStack sword    = enchant(new ItemStack(Material.STONE_SWORD), Enchantment.DAMAGE_ALL, 2);
+            ItemStack speedPot = makeSplashPotion(PotionType.SPEED, true, true);
+            ItemStack healPot  = makeSplashPotion(PotionType.INSTANT_HEAL, true, false);
 
             ItemStack[] inv = new ItemStack[36];
             inv[0] = bow;
             inv[1] = sword;
-            inv[2] = arrows;
-            for (int i = 3; i <= 8; i++) inv[i] = healthP.clone();
+            inv[2] = new ItemStack(Material.ARROW, 1);
+            inv[3] = new ItemStack(Material.FISHING_ROD);
+            inv[4] = new ItemStack(Material.ENDER_PEARL, 16);
+            fillSlots(inv, 5, 8, speedPot);    // 4× Speed II splash
+            fillSlots(inv, 9, 14, healPot);    // 6× Instant Health II splash
             return inv;
         }
     };
@@ -120,7 +110,6 @@ public enum DuelKit {
     public Material getIcon()      { return icon; }
     public String getDescription() { return description; }
 
-    // Subclasses override these
     public abstract ItemStack[] getArmor();
     public abstract ItemStack[] getContents();
 
@@ -131,7 +120,37 @@ public enum DuelKit {
     }
 
     protected static void applyUnbreaking(ItemStack... items) {
-        for (ItemStack item : items) item.addUnsafeEnchantment(Enchantment.DURABILITY, 3);
+        for (ItemStack item : items) {
+            item.addUnsafeEnchantment(Enchantment.DURABILITY, 3);
+        }
+    }
+
+    protected static ItemStack[] diamondProtArmor(boolean featherFallingBoots) {
+        ItemStack helmet = enchant(new ItemStack(Material.DIAMOND_HELMET), Enchantment.PROTECTION_ENVIRONMENTAL, 4);
+        ItemStack chest  = enchant(new ItemStack(Material.DIAMOND_CHESTPLATE), Enchantment.PROTECTION_ENVIRONMENTAL, 4);
+        ItemStack legs   = enchant(new ItemStack(Material.DIAMOND_LEGGINGS), Enchantment.PROTECTION_ENVIRONMENTAL, 4);
+        ItemStack boots  = enchant(new ItemStack(Material.DIAMOND_BOOTS), Enchantment.PROTECTION_ENVIRONMENTAL, 4);
+        if (featherFallingBoots) {
+            enchant(boots, Enchantment.PROTECTION_FALL, 4);
+        }
+        applyUnbreaking(helmet, chest, legs, boots);
+        return new ItemStack[]{ boots, legs, chest, helmet };
+    }
+
+    protected static ItemStack diamondSharpSword() {
+        ItemStack sword = enchant(new ItemStack(Material.DIAMOND_SWORD), Enchantment.DAMAGE_ALL, 5);
+        enchant(sword, Enchantment.DURABILITY, 3);
+        return sword;
+    }
+
+    protected static void fillSlots(ItemStack[] inv, int fromInclusive, int toInclusive, ItemStack template) {
+        if (template == null) return;
+        int start = Math.max(0, fromInclusive);
+        int end = Math.min(inv.length - 1, toInclusive);
+        ItemStack stack = template.clone();
+        for (int i = start; i <= end; i++) {
+            inv[i] = stack.clone();
+        }
     }
 
     @SuppressWarnings("deprecation")
@@ -145,5 +164,33 @@ public enum DuelKit {
             if (k.name().equalsIgnoreCase(name) || k.displayName.equalsIgnoreCase(name)) return k;
         }
         return OWN_ITEMS;
+    }
+
+    /** Applies tournament/duel loadout (not {@link #OWN_ITEMS}). */
+    public void applyTo(org.bukkit.entity.Player player) {
+        if (this == OWN_ITEMS || player == null) return;
+        player.getInventory().clear();
+        ItemStack[] armor = getArmor();
+        if (armor != null) {
+            player.getInventory().setArmorContents(armor);
+        }
+        ItemStack[] contents = getContents();
+        if (contents != null) {
+            player.getInventory().setContents(contents);
+        }
+        player.updateInventory();
+    }
+
+    public static DuelKit forTournament(String name) {
+        DuelKit kit = fromName(name);
+        return kit == OWN_ITEMS ? GAPPLE : kit;
+    }
+
+    public static String[] tournamentKitNames() {
+        java.util.List<String> names = new java.util.ArrayList<>();
+        for (DuelKit k : values()) {
+            if (k != OWN_ITEMS) names.add(k.name().toLowerCase());
+        }
+        return names.toArray(new String[0]);
     }
 }

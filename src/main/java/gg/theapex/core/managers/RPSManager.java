@@ -59,6 +59,14 @@ public class RPSManager {
         runningGames.remove(gui);
     }
 
+    public RPSGameGUI getRunningGameFor(Player player) {
+        UUID id = player.getUniqueId();
+        for (RPSGameGUI gui : runningGames) {
+            if (gui.isParticipant(id)) return gui;
+        }
+        return null;
+    }
+
     public void createGame(Player player, double amount) {
         // Prevent duplicate games (safe iteration with CopyOnWriteArrayList)
         for (RPSGame g : activeGames) {

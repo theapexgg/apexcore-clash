@@ -70,6 +70,22 @@ public class GiftGUI implements Listener {
         }
     }
 
+    /** Staff read-only view of another player's gift inbox. */
+    public static final class GiftStaffInboxHolder implements InventoryHolder {
+        final UUID targetUuid;
+        final String targetName;
+
+        GiftStaffInboxHolder(UUID targetUuid, String targetName) {
+            this.targetUuid = targetUuid;
+            this.targetName = targetName;
+        }
+
+        @Override
+        public Inventory getInventory() {
+            return null;
+        }
+    }
+
     public static final class GiftComposeHolder implements InventoryHolder {
         final UUID targetUuid;
         final String targetName;
@@ -146,6 +162,39 @@ public class GiftGUI implements Listener {
         }
         glass.setItemMeta(gm);
         return glass;
+    }
+
+    public static String staffInboxTitle(String targetName) {
+        return ChatUtil.color("&8» &dGifts &7» &f" + targetName);
+    }
+
+    public static void openStaffInbox(Player staff, ApexCore plugin, UUID targetUuid, String targetName) {
+        List<GiftEntry> entries = plugin.getGiftManager().listGifts(targetUuid);
+        inboxSnapshots.put(staff.getUniqueId(), entries);
+
+        Inventory inv = Bukkit.createInventory(new GiftStaffInboxHolder(targetUuid, targetName), 54, staffInboxTitle(targetName));
+        drawBorder(inv);
+
+        int slotIdx = 0;
+        for (GiftEntry entry : entries) {
+            if (slotIdx >= INTERIOR_SLOTS.length) break;
+            inv.setItem(INTERIOR_SLOTS[slotIdx], entry.getDisplayIcon());
+            slotIdx++;
+        }
+
+        ItemStack info = new ItemStack(Material.BOOK);
+        ItemMeta im = info.getItemMeta();
+        im.setDisplayName(ChatUtil.color("&6&lSTAFF VIEW"));
+        im.setLore(Arrays.asList(
+                ChatUtil.color("&7Player: &f" + targetName),
+                ChatUtil.color("&7Pending gifts: &d" + entries.size()),
+                ChatUtil.color("&8Read-only — player claims via &d/gifts")
+        ));
+        info.setItemMeta(im);
+        inv.setItem(49, info);
+
+        staff.openInventory(inv);
+        staff.playSound(staff.getLocation(), Sound.CHEST_OPEN, 1f, 1f);
     }
 
     public static void openInbox(Player p, ApexCore plugin) {
@@ -337,6 +386,11 @@ public class GiftGUI implements Listener {
             return;
         }
 
+        if (holder instanceof GiftStaffInboxHolder) {
+            e.setCancelled(true);
+            return;
+        }
+
         if (holder instanceof GiftInboxHolder && top.getTitle().equals(TITLE_INBOX)) {
             e.setCancelled(true);
             ItemStack clickedItem = e.getCurrentItem();
@@ -392,7 +446,7 @@ public class GiftGUI implements Listener {
         Inventory inv = e.getInventory();
         if (inv == null) return;
 
-        if (inv.getHolder() instanceof GiftInboxHolder) {
+        if (inv.getHolder() instanceof GiftInboxHolder || inv.getHolder() instanceof GiftStaffInboxHolder) {
             inboxSnapshots.remove(p.getUniqueId());
         }
 

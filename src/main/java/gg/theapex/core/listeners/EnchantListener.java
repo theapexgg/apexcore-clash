@@ -20,6 +20,7 @@ import org.bukkit.event.player.PlayerQuitEvent;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.meta.ItemMeta;
 
+import java.util.HashMap;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -137,7 +138,7 @@ public class EnchantListener implements Listener {
     // DRAG-DROP BOOK APPLY
     // ─────────────────────────────────────────────────────────────────────────
 
-    @EventHandler
+    @EventHandler(priority = EventPriority.HIGHEST)
     public void onApply(InventoryClickEvent e) {
         ItemStack book = e.getCursor();
         ItemStack gear = e.getCurrentItem();
@@ -177,29 +178,33 @@ public class EnchantListener implements Listener {
         }
         if (foundEnchant == null) return;
 
+        if (!(e.getWhoClicked() instanceof Player)) return;
         Player p = (Player) e.getWhoClicked();
+        final ItemStack bookRefund = book.clone();
 
         // Validate the item type accepts this enchant
         if (!canApply(foundEnchant, gear.getType())) {
+            denyApply(p, e, bookRefund);
             p.sendMessage(ChatColor.RED + foundEnchant.getDisplayName() + " cannot be applied to that item!");
             p.playSound(p.getLocation(), Sound.VILLAGER_NO, 1f, 1f);
-            e.setCancelled(true);
             return;
         }
 
         // Check Poison <-> Wither mutual exclusion
-        if (!checkConflicts(foundEnchant, gear)) {
-            p.sendMessage(ChatColor.RED + foundEnchant.getDisplayName() + " conflicts with an existing enchant!");
+        ApexEnchant conflict = getConflict(foundEnchant, gear);
+        if (conflict != null) {
+            denyApply(p, e, bookRefund);
+            p.sendMessage(ChatColor.RED + foundEnchant.getDisplayName()
+                    + " cannot be combined with " + conflict.getDisplayName() + " on the same item!");
             p.playSound(p.getLocation(), Sound.VILLAGER_NO, 1f, 1f);
-            e.setCancelled(true);
             return;
         }
 
         // Check per-item enchant cap
         if (!checkCap(foundEnchant, gear)) {
+            denyApply(p, e, bookRefund);
             p.sendMessage(ChatColor.RED + "This item has reached its enchantment limit!");
             p.playSound(p.getLocation(), Sound.VILLAGER_NO, 1f, 1f);
-            e.setCancelled(true);
             return;
         }
 
@@ -219,28 +224,39 @@ public class EnchantListener implements Listener {
             }
         }
 
-        // FIX: Previously the code blocked ALL re-applications (even upgrades).
-        // Now we only block if the existing level is EQUAL OR HIGHER.
-        if (existingIndex != -1 && foundLevel <= existingLevel) {
-            p.sendMessage(ChatColor.RED + "Item already has "
-                    + foundEnchant.getDisplayName() + " " + toRoman(existingLevel) + " or higher!");
-            p.playSound(p.getLocation(), Sound.VILLAGER_NO, 1f, 1f);
-            e.setCancelled(true);
-            return;
+        // Same merge rules as AnvilListener: higher book replaces; equal level upgrades +1 (I+I=II).
+        int applyLevel = foundLevel;
+        if (existingIndex != -1) {
+            if (foundLevel < existingLevel) {
+                denyApply(p, e, bookRefund);
+                p.sendMessage(ChatColor.RED + "Item already has "
+                        + foundEnchant.getDisplayName() + " " + toRoman(existingLevel) + " or higher!");
+                p.playSound(p.getLocation(), Sound.VILLAGER_NO, 1f, 1f);
+                return;
+            }
+            if (foundLevel == existingLevel) {
+                applyLevel = existingLevel + 1;
+                if (applyLevel > foundEnchant.getMaxLevel()) {
+                    denyApply(p, e, bookRefund);
+                    p.sendMessage(ChatColor.RED + foundEnchant.getDisplayName()
+                            + " is already max level (" + toRoman(existingLevel) + ")!");
+                    p.playSound(p.getLocation(), Sound.VILLAGER_NO, 1f, 1f);
+                    return;
+                }
+            }
         }
 
-        // Apply / upgrade
         String newLine = foundEnchant.getRarity().getColor()
-                + foundEnchant.getDisplayName() + " " + toRoman(foundLevel);
+                + foundEnchant.getDisplayName() + " " + toRoman(applyLevel);
 
         if (existingIndex != -1) {
             lore.set(existingIndex, newLine);
             p.sendMessage(ChatColor.GOLD + "Upgraded " + foundEnchant.getDisplayName()
-                    + " " + toRoman(existingLevel) + " → " + toRoman(foundLevel));
+                    + " " + toRoman(existingLevel) + " → " + toRoman(applyLevel));
         } else {
             lore.add(newLine);
             p.sendMessage(ChatColor.GOLD + "" + ChatColor.BOLD
-                    + "Applied " + foundEnchant.getDisplayName() + " " + toRoman(foundLevel));
+                    + "Applied " + foundEnchant.getDisplayName() + " " + toRoman(applyLevel));
         }
 
         gearMeta.setLore(lore);
@@ -290,19 +306,45 @@ public class EnchantListener implements Listener {
     }
 
     /** Poison and Wither are mutually exclusive. */
-    private boolean checkConflicts(ApexEnchant incoming, ItemStack gear) {
-        if (!gear.hasItemMeta() || !gear.getItemMeta().hasLore()) return true;
+    private ApexEnchant getConflict(ApexEnchant incoming, ItemStack gear) {
+        if (!gear.hasItemMeta() || !gear.getItemMeta().hasLore()) return null;
         if (incoming == ApexEnchant.POISON) {
-            for (String line : gear.getItemMeta().getLore())
-                if (ChatColor.stripColor(line).trim().startsWith(ApexEnchant.WITHER.getDisplayName()))
-                    return false;
+            for (String line : gear.getItemMeta().getLore()) {
+                if (ChatColor.stripColor(line).trim().startsWith(ApexEnchant.WITHER.getDisplayName())) {
+                    return ApexEnchant.WITHER;
+                }
+            }
         }
         if (incoming == ApexEnchant.WITHER) {
-            for (String line : gear.getItemMeta().getLore())
-                if (ChatColor.stripColor(line).trim().startsWith(ApexEnchant.POISON.getDisplayName()))
-                    return false;
+            for (String line : gear.getItemMeta().getLore()) {
+                if (ChatColor.stripColor(line).trim().startsWith(ApexEnchant.POISON.getDisplayName())) {
+                    return ApexEnchant.POISON;
+                }
+            }
         }
-        return true;
+        return null;
+    }
+
+    /**
+     * 1.8 drag-drop can consume the cursor book even when the click is cancelled — refund explicitly.
+     */
+    private void denyApply(Player p, InventoryClickEvent e, ItemStack bookRefund) {
+        e.setCancelled(true);
+        ItemStack refund = bookRefund.clone();
+        e.setCursor(refund);
+        Bukkit.getScheduler().runTask(plugin, () -> {
+            ItemStack cursor = p.getItemOnCursor();
+            boolean bookMissing = cursor == null
+                    || cursor.getType() == Material.AIR
+                    || cursor.getType() != Material.ENCHANTED_BOOK;
+            if (bookMissing) {
+                HashMap<Integer, ItemStack> leftover = p.getInventory().addItem(refund);
+                for (ItemStack drop : leftover.values()) {
+                    p.getWorld().dropItemNaturally(p.getLocation(), drop);
+                }
+            }
+            p.updateInventory();
+        });
     }
 
     /** Max custom enchants per gear piece (must match {@link AnvilListener}). */

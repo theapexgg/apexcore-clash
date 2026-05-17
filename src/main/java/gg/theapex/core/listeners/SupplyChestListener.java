@@ -1,7 +1,7 @@
 package gg.theapex.core.listeners;
 
 import gg.theapex.core.ApexCore;
-import org.bukkit.ChatColor;
+import gg.theapex.core.utils.ChatUtil;
 import org.bukkit.Material;
 import org.bukkit.block.Block;
 import org.bukkit.event.EventHandler;
@@ -28,7 +28,7 @@ public class SupplyChestListener implements Listener {
         if (plugin.getSupplySignalManager().isChestLocked(block.getLocation(), event.getPlayer())) {
             event.setCancelled(true);
             String owner = plugin.getSupplySignalManager().getOwnerName(block.getLocation());
-            event.getPlayer().sendMessage(ChatColor.RED + "LOCKED! " + owner + " has exclusive access!");
+            event.getPlayer().sendMessage(ChatUtil.color("&6&lAPEX &8» &cLocked &7— &f" + owner + " &7has first claim."));
             return;
         }
     }

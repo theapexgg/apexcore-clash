@@ -1,0 +1,28 @@
+---
+description: ApexCore targets Spigot/Paper 1.8.9 only — no dual wield or modern APIs
+alwaysApply: true
+---
+
+# Minecraft 1.8.9 (ApexCore)
+
+This project is **Spigot/Paper 1.8.9 only**. Treat every change as 1.8.9 KitPvP unless the user says otherwise.
+
+## Platform constraints
+
+- **Single hand only** — no off-hand slot, no `PlayerInteractEvent.getHand()`, no `getItemInOffHand()` / `setItemInOffHand()`.
+- **NMS package:** `v1_8_R3` when touching NMS/CraftBukkit.
+- **Build:** `pom.xml` uses `spigot 1.8.8-R0.1-SNAPSHOT` (1.8.8/1.8.9 compatible).
+- **Do not** add 1.9+ APIs: dual wield, shields, attack cooldown, off-hand interact events, etc.
+
+## Common 1.8.9 patterns in this codebase
+
+- Item data/durability for variants (e.g. god apple = `GOLDEN_APPLE` data `1`).
+- `updateInventory()` after cancelled interacts to fix client desync.
+- Cooldowns enforced on **interact start** where possible (see pearl / god apple in `CooldownListener`).
+- Eating is interruptible by damage (vanilla) — long eat animations fail under hit spam.
+
+## When reviewing or implementing combat/item code
+
+- Assume one held item: `player.getItemInHand()`.
+- Ignore or do not extend dead reflection paths for off-hand unless upgrading Minecraft version.
+- Prefer existing 1.8 utilities (`StackableItemUtil`, NBT-API, existing listeners).

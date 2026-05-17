@@ -3,13 +3,14 @@ package gg.theapex.core.managers;
 import gg.theapex.core.ApexCore;
 import gg.theapex.core.duels.DuelArena;
 import gg.theapex.core.duels.DuelBase;
-import gg.theapex.core.duels.DuelKit;
+import gg.theapex.core.managers.DuelKitManager;
 import gg.theapex.core.duels.DuelState;
 import gg.theapex.core.utils.MapUtils;
 import gg.theapex.core.utils.Pair;
 
 import org.bukkit.Bukkit;
 import org.bukkit.ChatColor;
+import org.bukkit.GameMode;
 import org.bukkit.Location;
 import org.bukkit.entity.Entity;
 import org.bukkit.entity.Player;
@@ -39,14 +40,17 @@ public class DuelManager implements Listener {
     private final List<DuelArena> activeArenas    = new ArrayList<>();
     private final List<DuelArena.Available> availableArenas = new ArrayList<>();
     private final Map<Player, Player>   duelRequests      = new ConcurrentHashMap<>();
-    private final Map<Player, DuelKit>  pendingKits       = new ConcurrentHashMap<>(); // kit chosen per invite
+    private final Map<Player, String>  pendingKits       = new ConcurrentHashMap<>(); // kit chosen per invite
     private final Map<Player, Double>   pendingWagers     = new ConcurrentHashMap<>(); // optional money wager
 
     // Rematch tracking: last opponent + kit after a duel ends
     private final Map<Player, Player>   rematchOpponents  = new ConcurrentHashMap<>();
-    private final Map<Player, DuelKit>  rematchKits       = new ConcurrentHashMap<>();
+    private final Map<Player, String>  rematchKits       = new ConcurrentHashMap<>();
     private final Map<Player, Double>   rematchWagers     = new ConcurrentHashMap<>();
     private final Map<Player, Player>   rematchRequests   = new ConcurrentHashMap<>(); // sender → receiver
+
+    /** Players who disconnected mid-duel — must return to spawn on next join. */
+    private final Set<UUID> pendingSpawnReturn = ConcurrentHashMap.newKeySet();
 
     private static final List<String> ALLOWED_COMMANDS = Arrays.asList(
             "/msg", "/tell", "/r", "/reply", "/w", "/report"
@@ -90,27 +94,28 @@ public class DuelManager implements Listener {
 
     // ── Request system ────────────────────────────────────────────────────────
 
-    public void sendRequest(Player sender, Player receiver, DuelKit kit) {
-        sendRequest(sender, receiver, kit, 0);
+    public void sendRequest(Player sender, Player receiver, String kitId) {
+        sendRequest(sender, receiver, kitId, 0);
     }
 
-    public void sendRequest(Player sender, Player receiver, DuelKit kit, double wager) {
+    public void sendRequest(Player sender, Player receiver, String kitId, double wager) {
         if (isDuelBlockedByCombat(sender, receiver)) return;
 
         duelRequests.put(sender, receiver);
-        pendingKits.put(sender, kit);
+        pendingKits.put(sender, kitId);
         if (wager > 0) pendingWagers.put(sender, wager);
 
         String wagerSuffix = wager > 0 ? ChatColor.GOLD + " (wager: $" + String.format("%.0f", wager) + ")" : "";
+        String kitDisplay = plugin.getDuelKitManager().getDisplayName(kitId);
 
         // Notify sender
         sender.sendMessage(ChatColor.YELLOW + "✔ Duel invite sent to " + receiver.getName() + wagerSuffix);
-        sender.sendMessage(ChatColor.GRAY + "  Kit: " + kit.getDisplayName());
+        sender.sendMessage(ChatColor.GRAY + "  Kit: " + kitDisplay);
 
         // Notify receiver with clickable accept/deny buttons
         receiver.sendMessage("");
         receiver.sendMessage(ChatColor.GOLD + "" + ChatColor.BOLD + "DUEL INVITE " + ChatColor.GRAY + "from " + ChatColor.WHITE + sender.getName() + wagerSuffix);
-        receiver.sendMessage(ChatColor.GRAY + "  Kit: " + kit.getDisplayName());
+        receiver.sendMessage(ChatColor.GRAY + "  Kit: " + kitDisplay);
 
         net.md_5.bungee.api.chat.TextComponent accept = new net.md_5.bungee.api.chat.TextComponent(ChatColor.GREEN + "" + ChatColor.BOLD + "[ACCEPT]");
         accept.setClickEvent(new net.md_5.bungee.api.chat.ClickEvent(
@@ -148,12 +153,13 @@ public class DuelManager implements Listener {
 
     // Legacy overload
     public void sendRequest(Player sender, Player receiver) {
-        sendRequest(sender, receiver, DuelKit.OWN_ITEMS, 0);
+        sendRequest(sender, receiver, DuelKitManager.OWN_ITEMS_ID, 0);
     }
 
     // Wager helpers
     public void setPendingWager(Player sender, double wager) { pendingWagers.put(sender, wager); }
     public double getPendingWager(Player sender) { return pendingWagers.getOrDefault(sender, 0.0); }
+    public void clearPendingWager(Player sender) { pendingWagers.remove(sender); }
 
     public boolean acceptRequest(Player receiver) {
         if (!isHaveRequest(receiver)) return false;
@@ -162,7 +168,7 @@ public class DuelManager implements Listener {
 
         if (isDuelBlockedByCombat(sender, receiver, true)) return false;
 
-        DuelKit kit    = pendingKits.getOrDefault(sender, DuelKit.OWN_ITEMS);
+        String kitId   = pendingKits.getOrDefault(sender, DuelKitManager.OWN_ITEMS_ID);
         double  wager  = pendingWagers.getOrDefault(sender, 0.0);
         duelRequests.remove(sender);
         pendingKits.remove(sender);
@@ -183,14 +189,26 @@ public class DuelManager implements Listener {
             }
         }
 
-        if (!availableArenas.isEmpty()) {
-            DuelArena.Available arena = availableArenas.get(0);
-            DuelArena duelArena = arena.activate(sender, receiver, kit);
-            duelArena.setWager(wager);
-            duelArena.start();
-            return true;
+        DuelArena.Available arena = getNextFreeArena();
+        if (arena == null) {
+            sender.sendMessage(ChatColor.RED + "✖ No duel arenas are currently available.");
+            receiver.sendMessage(ChatColor.RED + "✖ No duel arenas are currently available.");
+            return false;
         }
-        return false;
+
+        DuelArena duelArena = arena.activate(sender, receiver, kitId);
+        duelArena.setWager(wager);
+        duelArena.start();
+        return true;
+    }
+
+    private DuelArena.Available getNextFreeArena() {
+        for (DuelArena.Available arena : new ArrayList<>(availableArenas)) {
+            boolean occupied = activeArenas.stream()
+                    .anyMatch(active -> active.getArenaName().equalsIgnoreCase(arena.getArenaName()));
+            if (!occupied) return arena;
+        }
+        return null;
     }
 
     private boolean isDuelBlockedByCombat(Player a, Player b) {
@@ -257,16 +275,78 @@ public class DuelManager implements Listener {
         return null;
     }
 
+    public DuelArena getArenaForSpectator(Player player) {
+        for (DuelArena a : activeArenas) if (a.isSpectator(player)) return a;
+        return null;
+    }
+
+    public void markPendingSpawnReturn(UUID uuid) {
+        if (uuid != null) pendingSpawnReturn.add(uuid);
+    }
+
+    public void clearPendingSpawnReturn(UUID uuid) {
+        if (uuid != null) pendingSpawnReturn.remove(uuid);
+    }
+
+    /** Reconnect safety after disconnecting mid-duel (mirrors tournament stale-state cleanup). */
+    public void releaseDisconnectedDuelist(Player p) {
+        if (p == null || !p.isOnline()) return;
+
+        if (plugin.getEventManager() != null) {
+            plugin.getEventManager().markSkipNextRespawnKit(p.getUniqueId());
+        }
+
+        if (p.isDead()) {
+            p.spigot().respawn();
+            new BukkitRunnable() {
+                @Override public void run() { finishReleaseDisconnectedDuelist(p); }
+            }.runTaskLater(plugin, 1L);
+        } else {
+            finishReleaseDisconnectedDuelist(p);
+        }
+    }
+
+    private void finishReleaseDisconnectedDuelist(Player p) {
+        if (p == null || !p.isOnline()) return;
+
+        InventoryManager im = plugin.getInventoryManager();
+        if (im.hasSavedInventory(p)) {
+            im.restoreInventory(p);
+        }
+
+        CombatManager combat = plugin.getCombatManager();
+        if (combat != null) {
+            combat.clearTag(p);
+            combat.allowNextTeleport(p);
+        }
+
+        plugin.getSpawnManager().teleportToSpawn(p);
+        p.setGameMode(GameMode.SURVIVAL);
+        p.setHealth(p.getMaxHealth());
+        p.setFoodLevel(20);
+        p.setFireTicks(0);
+        p.setAllowFlight(false);
+        p.setFlying(false);
+
+        for (Player other : Bukkit.getOnlinePlayers()) {
+            other.showPlayer(p);
+            p.showPlayer(other);
+        }
+
+        clearPendingSpawnReturn(p.getUniqueId());
+        p.sendMessage(ChatColor.GRAY + "Returned to spawn after disconnecting from a duel.");
+    }
+
     // ── Events ────────────────────────────────────────────────────────────────
 
     // ── Rematch ───────────────────────────────────────────────────────────────
 
     /** Record last duel info so both players can /duel rematch. */
-    public void recordDuelEnd(Player p1, Player p2, DuelKit kit, double wager) {
+    public void recordDuelEnd(Player p1, Player p2, String kitId, double wager) {
         rematchOpponents.put(p1, p2);
         rematchOpponents.put(p2, p1);
-        rematchKits.put(p1, kit);
-        rematchKits.put(p2, kit);
+        rematchKits.put(p1, kitId);
+        rematchKits.put(p2, kitId);
         if (wager > 0) { rematchWagers.put(p1, wager); rematchWagers.put(p2, wager); }
     }
 
@@ -278,7 +358,7 @@ public class DuelManager implements Listener {
         Player opponent = rematchOpponents.get(player);
         if (opponent == null || !opponent.isOnline()) return false;
 
-        DuelKit kit = rematchKits.getOrDefault(player, DuelKit.OWN_ITEMS);
+        String kitId = rematchKits.getOrDefault(player, DuelKitManager.OWN_ITEMS_ID);
         double wager = rematchWagers.getOrDefault(player, 0.0);
 
         // If opponent has already requested a rematch with us, accept it.
@@ -295,7 +375,7 @@ public class DuelManager implements Listener {
             rematchRequests.remove(opponent);
             clearRematch(player);
             clearRematch(opponent);
-            sendRequest(player, opponent, kit, wager);
+            sendRequest(player, opponent, kitId, wager);
             return true;
         }
 
@@ -336,6 +416,17 @@ public class DuelManager implements Listener {
     }
 
     @EventHandler
+    public void onJoin(PlayerJoinEvent e) {
+        Player p = e.getPlayer();
+        if (pendingSpawnReturn.contains(p.getUniqueId())
+                || plugin.getInventoryManager().hasSavedInventory(p)) {
+            new BukkitRunnable() {
+                @Override public void run() { releaseDisconnectedDuelist(p); }
+            }.runTaskLater(plugin, 1L);
+        }
+    }
+
+    @EventHandler
     public void onQuit(PlayerQuitEvent e) {
         Player player = e.getPlayer();
         duelRequests.remove(player);
@@ -343,6 +434,12 @@ public class DuelManager implements Listener {
         pendingWagers.remove(player);
         rematchRequests.remove(player);
         duelRequests.values().removeIf(t -> t.equals(player));
+
+        boolean wasInDuel = getPlayerArena(player) != null || isSpectating(player);
+        if (wasInDuel) {
+            markPendingSpawnReturn(player.getUniqueId());
+        }
+
         for (DuelArena arena : new ArrayList<>(activeArenas)) {
             if (arena.isSpectator(player)) {
                 arena.leave(player, false);
@@ -350,7 +447,17 @@ public class DuelManager implements Listener {
             }
         }
         DuelArena arena = getPlayerArena(player);
-        if (arena != null) arena.leave(player, true);
+        if (arena != null) {
+            DuelBase opponentBase = arena.getFirstBase().getPlayers().contains(player)
+                    ? arena.getSecondBase()
+                    : arena.getFirstBase();
+            arena.leave(player, true);
+            for (Player opponent : opponentBase.getPlayers()) {
+                if (opponent != null && opponent.isOnline()) {
+                    opponent.sendMessage(ChatColor.GREEN + "✔ Opponent disconnected. Duel ended in your favor.");
+                }
+            }
+        }
     }
 
     @EventHandler(priority = EventPriority.HIGHEST)
@@ -377,15 +484,7 @@ public class DuelManager implements Listener {
         DuelArena arena = getPlayerArena(player);
         if (arena == null) return;
         if (isSpectating(player)) { e.setCancelled(true); return; }
-
-        if (arena.getState() == DuelState.LOOTING) {
-            // Only winner can pick up, and only tracked loot items
-            boolean isWinner = arena.getWinner() != null && arena.getWinner().getPlayers().contains(player);
-            boolean isLootItem = arena.getLootItems().contains(e.getItem());
-            e.setCancelled(!isWinner || !isLootItem);
-        } else {
-            e.setCancelled(true);
-        }
+        e.setCancelled(true);
     }
 
     @EventHandler
@@ -470,82 +569,75 @@ public class DuelManager implements Listener {
 
         if (arena.getState() != DuelState.FIGHTING) return;
 
-        e.setDeathMessage(null);
+        // Death message is set by KillListener for KitPvP broadcast formatting.
 
-        // FIX: For OWN_ITEMS duels — track dropped items so cleanup doesn't eat them
-        DuelBase loserBase = arena.getParticipant(player);
-        if (loserBase != null && loserBase.getKit() == DuelKit.OWN_ITEMS) {
-            // Drop items and track them BEFORE clearing drops list
-            // Items drop naturally on death; we register them after next tick
-            arena.registerDeathLoot(player.getLocation());
-        } else {
-            // Kit duel — no drops
-            e.getDrops().clear();
-        }
+        // No duel mode should create transferable loot drops.
+        e.getDrops().clear();
 
         e.setDroppedExp(0);
 
         DuelBase participant = arena.getParticipant(player);
         if (participant != null) participant.kill(player);
         if (participant != null && participant.isLost()) arena.letsLoot();
+        // Loser stays on death screen until they click respawn; onRespawn() moves them to spectator.
+    }
+
+    /**
+     * After the player clicks respawn on the death screen — never force {@code spigot().respawn()},
+     * which skips the fall pose and snaps them upright before they vanish.
+     */
+    @EventHandler(priority = EventPriority.HIGH)
+    public void onRespawn(PlayerRespawnEvent e) {
+        Player player = e.getPlayer();
+        DuelArena arena = getPlayerArena(player);
+        if (arena == null) return;
+
+        DuelBase base = arena.getParticipant(player);
+        if (base == null || base.getAlivePlayers().contains(player)) return;
+
+        Location respawnAt = player.getLocation().clone();
+        e.setRespawnLocation(respawnAt);
 
         new BukkitRunnable() {
             @Override public void run() {
                 if (!player.isOnline()) return;
-                player.spigot().respawn();
-                new BukkitRunnable() {
-                    @Override public void run() {
-                        if (!player.isOnline()) return;
 
-                        DuelBase loser = arena.getParticipant(player);
-                        boolean ownItemsDuel = loser != null && loser.getKit() == DuelKit.OWN_ITEMS;
-                        if (ownItemsDuel) {
-                            // OWN_ITEMS: loser exits immediately; winner keeps 30s loot window.
-                            arena.leave(player, false);
-                            return;
-                        }
+                DuelBase loser = arena.getParticipant(player);
+                boolean ownItemsDuel = loser != null && plugin.getDuelKitManager().isOwnItems(loser.getKitId());
+                if (ownItemsDuel) {
+                    arena.leave(player, false);
+                    return;
+                }
 
-                        if (arena.getState() == DuelState.FIGHTING || arena.getState() == DuelState.LOOTING) {
-                            arena.spectate(player);
-                        }
-                    }
-                }.runTaskLater(plugin, 1L);
+                if (arena.getState() == DuelState.FIGHTING || arena.getState() == DuelState.LOOTING) {
+                    arena.spectate(player);
+                }
             }
-        }.runTaskLater(plugin, 2L);
+        }.runTaskLater(plugin, 1L);
     }
 
     /**
-     * Cancel ender pearl teleports for duel participants who are not yet FIGHTING,
-     * and during LOOTING (prevents warping out of the arena before cleanup).
+     * Cancel all ender-pearl landing teleports for duel participants (prevents arena escape/re-entry).
      */
     @EventHandler(priority = EventPriority.HIGH)
     public void onTeleport(PlayerTeleportEvent e) {
         if (e.getCause() != PlayerTeleportEvent.TeleportCause.ENDER_PEARL) return;
         Player player = e.getPlayer();
-        DuelArena arena = getPlayerArena(player);
-        if (arena == null) return;
-        DuelState state = arena.getState();
-        if (state != DuelState.FIGHTING) {
-            e.setCancelled(true);
-        }
+        if (getPlayerArena(player) == null) return;
+        e.setCancelled(true);
+        player.sendMessage(ChatColor.RED + "✖ Ender pearl teleports are disabled during duels.");
     }
 
-    /**
-     * Block pearl throws in-arena during WAITING/STARTING only. Pending invites
-     * do not block pearls; {@link #onTeleport} cancels pearl landings until FIGHTING.
-     */
+    /** Block pearl throws for duel participants in every in-arena state. */
     @EventHandler(priority = EventPriority.HIGH)
     public void onProjectileLaunch(ProjectileLaunchEvent e) {
         if (!(e.getEntity() instanceof EnderPearl)) return;
         if (!(e.getEntity().getShooter() instanceof Player)) return;
         Player player = (Player) e.getEntity().getShooter();
-        DuelArena arena = getPlayerArena(player);
-        if (arena == null) return;
-        DuelState state = arena.getState();
-        if (state == DuelState.WAITING || state == DuelState.STARTING) {
-            e.setCancelled(true);
-            player.updateInventory();
-        }
+        if (getPlayerArena(player) == null) return;
+        e.setCancelled(true);
+        player.updateInventory();
+        player.sendMessage(ChatColor.RED + "✖ Ender pearls are disabled during duels.");
     }
 
     @EventHandler
@@ -564,7 +656,7 @@ public class DuelManager implements Listener {
     // ── Getters ───────────────────────────────────────────────────────────────
 
     public Map<Player, Player> getDuelRequests()             { return duelRequests; }
-    public Map<Player, DuelKit> getPendingKits()             { return pendingKits; }
+    public Map<Player, String> getPendingKits()             { return pendingKits; }
     public List<DuelArena.Available> getAvailableArenas()    { return availableArenas; }
     public List<DuelArena> getActiveArenas()                 { return activeArenas; }
 }

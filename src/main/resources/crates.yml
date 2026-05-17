@@ -70,25 +70,26 @@ crates:
       items:
       - POTION 1 8270
     - name: '&a&l$1,500 Cash'
-      chance: 9.9
+      chance: 6.5
       preview-material: PAPER
       commands:
       - eco give %player% 1500
     - name: '&a&l$2,500 Cash'
-      chance: 6.93
+      chance: 3.5
       preview-material: PAPER
       commands:
       - eco give %player% 2500
     - name: '&a&l$4,000 Cash'
-      chance: 4.95
+      chance: 1.8
       preview-material: PAPER
       commands:
       - eco give %player% 4000
-    - name: '&a&l$6,000 Cash'
+    - name: '&b&l+1 Private Vault Unlocker'
       chance: 2.97
+      broadcast: true
       preview-material: PAPER
       commands:
-      - eco give %player% 6000
+      - giveitem vault_unlocker %player%
     - name: '&b&l6x Diamonds'
       chance: 3.96
       preview-material: DIAMOND
@@ -105,12 +106,12 @@ crates:
       preview-material: TRIPWIRE_HOOK
       commands:
       - keyall vote 1
-    - name: '&2&l$10,000 Cash Bonus'
-      chance: 0.1
+    - name: '&6&lStatTrak Module'
+      chance: 0.6
       broadcast: true
-      preview-material: BOOK
+      preview-material: NAME_TAG
       commands:
-      - eco give %player% 10000
+      - giveitem stattrak %player%
     - name: '&2&lP3U3 Diamond Helmet'
       chance: 1.49
       broadcast: true
@@ -142,17 +143,17 @@ crates:
       preview-material: REDSTONE_TORCH_ON
       commands:
       - giveitem supplysignal %player%
-    - name: '&4&lKoTH Signal Flare'
+    - name: '&4&lKoTH Starter'
       chance: 0.79
       broadcast: true
       preview-material: REDSTONE_TORCH_ON
       commands:
       - giveitem flare %player%
-    - name: '&c&lCombat Web x8'
+    - name: '&c&lCombat Web x2'
       chance: 2.48
       preview-material: WEB
       commands:
-      - giveitem combatweb %player%
+      - giveitem rarecombatweb %player%
     - name: '&c&lPoison Splash Potion (1:20)'
       chance: 5.94
       preview-material: POTION 1 16452
@@ -160,7 +161,7 @@ crates:
       - POTION 1 16452
     - name: '&b&lStrength I'
       preview-material: POTION 1 8201
-      chance: 5.94
+      chance: 2.97
       items:
       - POTION 1 8201
     - name: '&7&lSlowness Splash Potion (3:00)'
@@ -186,88 +187,210 @@ crates:
     - ''
     - '&ePARKOUR &8» &7Parkour Crate Key'
     rewards:
+    # Bad tier (~38%)
+    - name: '&7&l$500 Cash'
+      chance: 8.0
+      preview-material: PAPER
+      commands:
+      - eco give %player% 500
+    - name: '&7&l$750 Cash'
+      chance: 6.0
+      preview-material: PAPER
+      commands:
+      - eco give %player% 750
+    - name: '&7&l$1,000 Cash'
+      chance: 5.0
+      preview-material: PAPER
+      commands:
+      - eco give %player% 1000
+    - name: '&74x Ender Pearls'
+      chance: 4.0
+      preview-material: ENDER_PEARL
+      items:
+      - ENDER_PEARL 4
+    - name: '&716x XP Bottles'
+      chance: 4.0
+      preview-material: EXP_BOTTLE
+      items:
+      - EXP_BOTTLE 16
+    - name: '&71x Golden Apple'
+      chance: 3.5
+      preview-material: GOLDEN_APPLE
+      items:
+      - GOLDEN_APPLE 1
+    - name: '&7Slowness Splash (3:00)'
+      chance: 3.0
+      preview-material: POTION 1 16458
+      items:
+      - POTION 1 16458
+    - name: '&7Leather Boots (Feather Falling I)'
+      chance: 2.5
+      preview-material: LEATHER_BOOTS
+      items:
+      - LEATHER_BOOTS 1 feather_falling:1
+    - name: '&71x Diamond'
+      chance: 2.0
+      preview-material: DIAMOND
+      items:
+      - DIAMOND 1
+    # Good tier (~52%)
     - name: '&e&lParkour Helmet'
-      chance: 4.07
+      chance: 3.0
       broadcast: true
       items:
       - DIAMOND_HELMET 1 protection:2 name:&e&lParkour_Helm
     - name: '&e&lParkour Chestplate'
-      chance: 4.07
+      chance: 3.0
       broadcast: true
       items:
       - DIAMOND_CHESTPLATE 1 protection:2 name:&e&lParkour_Chest
     - name: '&e&lParkour Leggings'
-      chance: 4.07
+      chance: 3.0
       broadcast: true
       items:
       - DIAMOND_LEGGINGS 1 protection:2 name:&e&lParkour_Legs
     - name: '&e&lParkour Boots'
-      chance: 4.07
+      chance: 3.0
       broadcast: true
       items:
       - DIAMOND_BOOTS 1 protection:2 name:&e&lParkour_Boots
     - name: '&e&lParkour Sword'
-      chance: 4.07
+      chance: 3.0
       broadcast: true
       items:
       - DIAMOND_SWORD 1 sharpness:2 name:&e&lParkour_Sword
     - name: '&a&l$2,000 Cash'
-      chance: 23.53
+      chance: 7.0
       preview-material: PAPER
       commands:
       - eco give %player% 2000
     - name: '&a&l$3,500 Cash'
-      chance: 14.48
+      chance: 5.0
       preview-material: PAPER
       commands:
       - eco give %player% 3500
     - name: '&a&l$5,000 Cash'
-      chance: 9.05
+      chance: 2.5
       preview-material: PAPER
       commands:
       - eco give %player% 5000
-    - name: '&a&l$10,000 Cash'
-      chance: 2.71
-      preview-material: PAPER
-      commands:
-      - eco give %player% 10000
-    - name: '&b&l2x Diamonds'
-      chance: 7.24
+    - name: '&b&l4x Diamonds'
+      chance: 4.0
       preview-material: DIAMOND
       items:
-      - DIAMOND 2
+      - DIAMOND 4
     - name: '&e&l32x XP Bottles'
-      chance: 5.43
+      chance: 4.0
       preview-material: EXP_BOTTLE
       items:
       - EXP_BOTTLE 32
-    - name: '&b&lStrength I'
-      preview-material: POTION 1 8201
-      chance: 5.43
-      items:
-      - POTION 1 8201
-    - name: Ender Pearls
-      chance: 4.52
+    - name: '&b&l16x Ender Pearls'
+      chance: 3.5
       preview-material: ENDER_PEARL
       items:
       - ENDER_PEARL 16
+    - name: '&b&lStrength I'
+      chance: 2.5
+      preview-material: POTION 1 8201
+      items:
+      - POTION 1 8201
     - name: '&d&l2x Enchanted Golden Apples'
-      chance: 3.62
+      chance: 3.0
       preview-material: GOLDEN_APPLE
       items:
       - GOLDEN_APPLE 2 1
-    - name: '&e&lRare Enchant Book'
-      chance: 2.71
+    - name: '&f&lRename Item Token'
+      chance: 2.0
+      preview-material: PAPER
+      commands:
+      - giveitem rename %player%
+    - name: '&c&lCombat Web'
+      chance: 2.5
+      preview-material: WEB
+      commands:
+      - giveitem rarecombatweb %player%
+    - name: '&e&lBard Kit'
+      chance: 2.0
+      broadcast: true
+      preview-material: MAGMA_CREAM
+      commands:
+      - giveitem kittokenbard %player%
+    - name: '&d&lVote Key'
+      chance: 1.5
+      preview-material: TRIPWIRE_HOOK
+      commands:
+      - crate key %player% vote 1
+    # Really good tier (~10%)
+    - name: '&7&lP5 Iron Relic Chestplate'
+      chance: 1.5
+      broadcast: true
+      preview-material: IRON_CHESTPLATE
+      items:
+      - IRON_CHESTPLATE 1 protection:5 unbreaking:5 name:&7&lP5_Iron_Chestplate
+    - name: '&6&lAether Set Piece'
+      chance: 1.2
+      broadcast: true
+      preview-material: DIAMOND_CHESTPLATE
+      commands:
+      - giveitem set_aether_random %player%
+    - name: '&2&lP3U3 Diamond Chestplate'
+      chance: 1.0
+      broadcast: true
+      items:
+      - DIAMOND_CHESTPLATE 1 protection:3 unbreaking:3
+    - name: '&6&lStatTrak Module'
+      chance: 1.0
+      broadcast: true
+      preview-material: NAME_TAG
+      commands:
+      - giveitem stattrak %player%
+    - name: '&c&lSupply Signal'
+      chance: 1.0
+      broadcast: true
+      preview-material: REDSTONE_TORCH_ON
+      commands:
+      - giveitem supplysignal %player%
+    - name: '&4&lKill Key'
+      chance: 1.0
+      broadcast: true
+      preview-material: TRIPWIRE_HOOK
+      commands:
+      - crate key %player% kill 1
+    - name: '&e&lSpring Key'
+      chance: 0.8
+      broadcast: true
+      preview-material: TRIPWIRE_HOOK
+      commands:
+      - crate key %player% spring 1
+    - name: '&e&l2x Parkour Keys'
+      chance: 0.8
+      broadcast: true
+      preview-material: TRIPWIRE_HOOK
+      commands:
+      - crate key %player% parkour 2
+    - name: '&6&lCheetah Pet (Speed III)'
+      chance: 0.5
+      broadcast: true
+      commands:
+      - pet give %player% cheetah 1
+    - name: '&6&lRare Mystery Book'
+      chance: 0.5
       broadcast: true
       preview-material: ENCHANTED_BOOK
       commands:
       - giveitem book_rare %player%
-    - name: '&6&lLegendary Enchant Book'
-      chance: 0.9
+    - name: '&4&lEnhanced PvP Sword (+5%)'
+      chance: 0.4
       broadcast: true
-      preview-material: ENCHANTED_BOOK
+      preview-material: DIAMOND_SWORD
       commands:
-      - giveitem book_legendary %player%
+      - giveitem damagesword %player%
+    - name: '&6&lImmortal Set Piece'
+      chance: 0.3
+      broadcast: true
+      preview-material: DIAMOND_CHESTPLATE
+      commands:
+      - giveitem set_immortal_random %player%
   kill:
     name: '&4&lKILL'
     preview-glass: 14
@@ -317,17 +440,17 @@ crates:
       items:
       - GOLDEN_APPLE 1 1
     - name: '&a&l$1,200 Cash'
-      chance: 9.26
+      chance: 6.0
       preview-material: PAPER
       commands:
       - eco give %player% 1200
     - name: '&a&l$2,500 Cash'
-      chance: 8.33
+      chance: 4.0
       preview-material: PAPER
       commands:
       - eco give %player% 2500
     - name: '&a&l$5,000 Cash'
-      chance: 3.7
+      chance: 1.5
       preview-material: PAPER
       commands:
       - eco give %player% 5000
@@ -353,7 +476,7 @@ crates:
       - POTION 1 16426
     - name: '&b&lStrength I'
       preview-material: POTION 1 8201
-      chance: 4.63
+      chance: 2.32
       items:
       - POTION 1 8201
     - name: '&c&lSupply Signal'
@@ -367,29 +490,29 @@ crates:
       preview-material: WEB
       commands:
       - giveitem combatweb %player%
-    - name: '&a&lCommon Enchant Book'
+    - name: '&f&lRename Item Token'
       chance: 8.33
-      preview-material: ENCHANTED_BOOK
+      preview-material: PAPER
       commands:
-      - giveitem book_common %player%
-    - name: '&e&lRare Enchant Book'
+      - giveitem rename %player%
+    - name: '&b&l+1 Private Vault Unlocker'
       chance: 2.78
       broadcast: true
-      preview-material: ENCHANTED_BOOK
+      preview-material: PAPER
       commands:
-      - giveitem book_rare %player%
-    - name: '&6&lLegendary Enchant Book'
+      - giveitem vault_unlocker %player%
+    - name: '&6&lStatTrak Module'
       chance: 1.39
       broadcast: true
-      preview-material: ENCHANTED_BOOK
+      preview-material: NAME_TAG
       commands:
-      - giveitem book_legendary %player%
+      - giveitem stattrak %player%
     - name: '&b&lEvent Key'
       chance: 2.31
       broadcast: true
       preview-material: TRIPWIRE_HOOK
       commands:
-      - crate key %player% Event 1
+      - crate key %player% event 1
     - name: '&4&lKill Key All!'
       chance: 0.93
       broadcast: true
@@ -406,14 +529,14 @@ crates:
   koth:
     name: '&a&lKOTH'
     preview-glass: 14
-    key-name: '&b&lKOTH Key'
+    key-name: '&a&lKOTH Key'
     key-lore:
     - '&8 '
-    - '&b&l✦ &fKing of the Hill!'
-    - '&b&l✦ &fEvent Victory!'
+    - '&a&l✦ &fKing of the Hill!'
+    - '&a&l✦ &fEvent Victory!'
     - '&7&oRight-click a crate to open.'
     - ''
-    - '&bKOTH &8» &7KoTH Crate Key'
+    - '&aKOTH &8» &7KoTH Crate Key'
     - '&8 '
     rewards:
     - name: '&a&lKoTH Helmet'
@@ -448,7 +571,7 @@ crates:
       - DIAMOND_SWORD 1 sharpness:5 fire_aspect:2 unbreaking:3 name:&a&lKoTH_Sword
     - name: '&b&lStrength I'
       preview-material: POTION 1 8265
-      chance: 6.86
+      chance: 3.43
       items:
       - POTION 1 8265
     - name: Ender Pearls
@@ -462,22 +585,23 @@ crates:
       commands:
       - giveitem rarecombatweb %player%
     - name: '&a&l$8,000 Cash'
-      chance: 13.73
+      chance: 9.0
       preview-material: EMERALD
       commands:
       - eco give %player% 8000
-    - name: '&a&l$18,000 Cash'
-      chance: 8.82
-      preview-material: EMERALD
+    - name: '&6&lImmortal Set Piece'
+      chance: 0.75
+      broadcast: true
+      preview-material: DIAMOND_CHESTPLATE
       commands:
-      - eco give %player% 18000
+      - giveitem set_immortal_random %player%
     - name: '&b&l3x KoTH Keys'
       chance: 1.96
       broadcast: true
       preview-material: TRIPWIRE_HOOK
       commands:
       - crate key %player% koth 3
-    - name: '&b&lSpring Key'
+    - name: '&e&lSpring Key'
       chance: 2.94
       broadcast: true
       preview-material: TRIPWIRE_HOOK
@@ -526,7 +650,7 @@ crates:
       commands:
       - giveitem armandossword %player%
     - name: '&6&lLion Pet (Strength II)'
-      chance: 0.98
+      chance: 0.49
       broadcast: true
       commands:
       - pet give %player% lion 1
@@ -548,14 +672,14 @@ crates:
   spring:
     name: '&e&lSPRING'
     preview-glass: 3
-    key-name: '&b&lSpring Key'
+    key-name: '&e&lSpring Key'
     key-lore:
     - '&8'
-    - '&b&l✦ &fSpring Event Rewards!'
-    - '&b&l✦ &fLimited Time Only!'
+    - '&e&l✦ &fSpring Event Rewards!'
+    - '&e&l✦ &fLimited Time Only!'
     - '&7&oRight-click a crate to open.'
     - ''
-    - '&bSPRING &8» &7Spring Crate Key'
+    - '&eSPRING &8» &7Spring Crate Key'
     rewards:
     - name: '&b&lGod Helmet'
       chance: 7.29
@@ -588,17 +712,17 @@ crates:
       items:
       - BOW 1 punch:2 unbreaking:5 infinite:1 name:&b&lGod_Bow
     - name: '&b&l$12,000 Cash'
-      chance: 9.38
+      chance: 3.5
       preview-material: GOLD_INGOT
       commands:
       - eco give %player% 12000
-    - name: '&b&l$28,000 Cash'
-      chance: 5.21
+    - name: '&b&l$20,000 Cash'
+      chance: 0.8
       preview-material: GOLD_INGOT
       commands:
-      - eco give %player% 28000
+      - eco give %player% 20000
     - name: '&b&l2x Strength I'
-      chance: 5.21
+      chance: 2.61
       preview-material: POTION 2 8265
       items:
       - POTION 2 8265
@@ -643,7 +767,7 @@ crates:
       commands:
       - keyall spring 1
     - name: '&6&lStrength Lion Pet (Strength II)'
-      chance: 1.04
+      chance: 0.52
       broadcast: true
       commands:
       - pet give %player% lion 1
@@ -667,25 +791,25 @@ crates:
       broadcast: true
       preview-material: DIAMOND_HELMET
       commands:
-      - giveitem set_blackbeard_diamond_helmet %player%
+      - giveitem set_blackbeard_random %player%
     - name: '&6&lBarbossa''s Set Piece'
       chance: 1.04
       broadcast: true
       preview-material: DIAMOND_CHESTPLATE
       commands:
-      - giveitem set_barbossa_diamond_chestplate %player%
+      - giveitem set_barbossa_random %player%
     - name: '&6&lDavy Jones''s Set Piece'
       chance: 1.04
       broadcast: true
       preview-material: DIAMOND_LEGGINGS
       commands:
-      - giveitem set_davy_jones_diamond_leggings %player%
+      - giveitem set_davy_jones_random %player%
     - name: '&6&lArmando''s Set Piece'
       chance: 1.04
       broadcast: true
       preview-material: DIAMOND_BOOTS
       commands:
-      - giveitem set_armando_diamond_boots %player%
+      - giveitem set_armando_random %player%
     - name: '&c&lEnhanced PvP Sword (+5%)'
       chance: 1.04
       broadcast: true
@@ -707,11 +831,13 @@ crates:
   event:
     name: '&6&lEVENT'
     preview-glass: 4
-    key-name: '&b&lEvent Key'
+    key-name: '&6&lEvent Key'
     key-lore:
     - '&8 '
-    - '&b&l✦ &fGod Tier Rewards!'
+    - '&6&l✦ &fGod Tier Rewards!'
     - '&7&oRight-click a crate to open.'
+    - ''
+    - '&6EVENT &8» &7Event Crate Key'
     rewards:
     - name: '&b&lGod Helmet'
       chance: 4.49
@@ -744,25 +870,27 @@ crates:
       items:
       - GOLDEN_APPLE 2 1
     - name: '&b&l$3,500 Cash'
-      chance: 14.94
+      chance: 8.0
       preview-material: GOLD_INGOT
       commands:
       - eco give %player% 3500
     - name: '&b&l$6,000 Cash'
-      chance: 11.2
+      chance: 4.5
       preview-material: GOLD_INGOT
       commands:
       - eco give %player% 6000
-    - name: '&b&l$10,000 Cash'
-      chance: 4.67
-      preview-material: GOLD_INGOT
+    - name: '&6&lAether Set Piece'
+      chance: 1.8
+      broadcast: true
+      preview-material: DIAMOND_CHESTPLATE
       commands:
-      - eco give %player% 10000
-    - name: '&b&l$18,000 Cash'
-      chance: 1.87
-      preview-material: GOLD_INGOT
+      - giveitem set_aether_random %player%
+    - name: '&6&lImmortal Set Piece'
+      chance: 1.0
+      broadcast: true
+      preview-material: DIAMOND_CHESTPLATE
       commands:
-      - eco give %player% 18000
+      - giveitem set_immortal_random %player%
     - name: '&b&l8x Diamonds'
       chance: 9.34
       preview-material: DIAMOND
@@ -780,7 +908,7 @@ crates:
       - POTION 1 16388
     - name: '&b&lStrength I'
       preview-material: POTION 1 8265
-      chance: 8.4
+      chance: 4.2
       items:
       - POTION 1 8265
     - name: '&d&l✦ StatTrak Token ✦'
@@ -794,7 +922,7 @@ crates:
       preview-material: BLAZE_POWDER
       commands:
       - giveitem flare %player%
-    - name: '&b&lSpring Key'
+    - name: '&e&lSpring Key'
       chance: 0.09
       broadcast: true
       preview-material: TRIPWIRE_HOOK
@@ -813,215 +941,125 @@ crates:
     - ''
     - '&5APEX &8» &7APEX Crate Key'
     rewards:
-    - name: '&d&l8x Enchanted Golden Apples'
-      chance: 3.84
-      preview-material: GOLDEN_APPLE
+    - name: '&5&lAPEX God Helmet'
+      chance: 6.5
+      broadcast: true
       items:
-      - GOLDEN_APPLE 8 1
-    - name: '&6&l$15,000 Cash'
-      chance: 7.68
-      preview-material: GOLD_INGOT
-      commands:
-      - eco give %player% 15000
-    - name: '&6&l$22,000 Cash'
-      chance: 6.14
-      preview-material: GOLD_BLOCK
-      commands:
-      - eco give %player% 22000
+      - DIAMOND_HELMET 1 protection:5 unbreaking:5 name:&5&lAPEX_God_Helmet
+    - name: '&5&lAPEX God Chestplate'
+      chance: 6.0
+      broadcast: true
+      items:
+      - DIAMOND_CHESTPLATE 1 protection:5 unbreaking:5 name:&5&lAPEX_God_Chestplate
+    - name: '&5&lAPEX God Leggings'
+      chance: 6.0
+      broadcast: true
+      items:
+      - DIAMOND_LEGGINGS 1 protection:5 unbreaking:5 name:&5&lAPEX_God_Leggings
+    - name: '&5&lAPEX God Boots'
+      chance: 6.0
+      broadcast: true
+      items:
+      - DIAMOND_BOOTS 1 protection:5 unbreaking:5 name:&5&lAPEX_God_Boots
+    - name: '&5&lAPEX God Sword'
+      chance: 4.5
+      broadcast: true
+      items:
+      - DIAMOND_SWORD 1 sharpness:5 unbreaking:5 fire_aspect:2 name:&5&lAPEX_God_Sword
+    - name: '&5&lAPEX God Bow'
+      chance: 3.5
+      broadcast: true
+      preview-material: BOW
+      items:
+      - BOW 1 punch:2 power:5 unbreaking:5 infinite:1 name:&5&lAPEX_God_Bow
     - name: '&b&l1x APEX Crate Key'
-      chance: 4.61
+      chance: 1.2
       broadcast: true
       preview-material: TRIPWIRE_HOOK
       commands:
       - crate key %player% apex 1
-    - name: '&6&l1x Legendary Book'
-      chance: 4.61
+    - name: '&6&lStatTrak Module'
+      chance: 2.4
       broadcast: true
-      preview-material: ENCHANTED_BOOK
+      preview-material: NAME_TAG
       commands:
-      - giveitem book_legendary %player%
-    - name: '&c&l16x Combat Web'
-      chance: 3.84
-      preview-material: WEB
-      commands:
-      - giveitem combatweb %player%
-    - name: '&6&l$35,000 Cash'
-      chance: 0.77
-      preview-material: GOLD_INGOT
-      commands:
-      - eco give %player% 35000
-    - name: '&b&l2x Spring Keys'
-      chance: 3.84
+      - giveitem stattrak %player%
+    - name: '&6&lSpring Set Box'
+      chance: 0.7
       broadcast: true
-      preview-material: TRIPWIRE_HOOK
+      preview-material: CHEST
       commands:
-      - crate key %player% spring 2
-    - name: '&b&lPunch II God Bow'
-      chance: 3.07
+      - giveitem setbox_spring %player%
+    - name: '&6&lEaster Set Box'
+      chance: 0.7
       broadcast: true
-      preview-material: BOW
-      items:
-      - BOW 1 punch:2 unbreaking:5 infinite:1 name:&b&lGod_Bow
-    - name: '&6&l2x Legendary Books'
-      chance: 3.07
-      broadcast: true
-      preview-material: ENCHANTED_BOOK
+      preview-material: CHEST
       commands:
-      - giveitem book_legendary %player%
-      - giveitem book_legendary %player%
-    - name: '&e&lAPEX Battlepass'
-      chance: 0.77
-      broadcast: true
-      preview-material: NETHER_STAR
-      commands:
-      - giveitem apexpass %player%
-    - name: '&6&lStrength Pet'
-      chance: 2.3
-      broadcast: true
-      commands:
-      - pet give %player% lion 1
-    - name: '&6&lSpeed Pet'
-      chance: 2.3
-      broadcast: true
-      commands:
-      - pet give %player% cheetah 1
-    - name: '&6&lAbsorption Pet'
-      chance: 2.3
-      broadcast: true
-      commands:
-      - pet give %player% rhino 1
-    - name: '&6&lCage Pet'
-      chance: 2.3
-      broadcast: true
-      commands:
-      - pet give %player% cage 1
-    - name: '&6&lBard&e&l+ Kit Token'
-      chance: 3.07
-      broadcast: true
-      preview-material: MAGMA_CREAM
-      commands:
-      - giveitem kittokenbardplus %player%
-    - name: '&5&lProt V Set Piece'
-      chance: 3.07
+      - giveitem setbox_easter %player%
+    - name: '&5&lBlackbeard Set Piece'
+      chance: 2.0
       broadcast: true
       preview-material: DIAMOND_CHESTPLATE
       commands:
       - giveitem set_blackbeard_random %player%
-    - name: '&4&lArmando''s Sword'
-      chance: 3.07
-      broadcast: true
-      preview-material: DIAMOND_SWORD
-      commands:
-      - giveitem armandossword %player%
-    - name: '&6&l$75,000 Cash'
-      chance: 0.08
-      broadcast: true
-      preview-material: GOLD_BLOCK
-      commands:
-      - eco give %player% 75000
-    - name: '&5&lFull Prot V Set'
-      chance: 0.15
-      broadcast: true
-      preview-material: DIAMOND_HELMET
-      commands:
-      - giveitem set_blackbeard_diamond_helmet %player%
-      - giveitem set_blackbeard_diamond_chestplate %player%
-      - giveitem set_blackbeard_diamond_leggings %player%
-      - giveitem set_blackbeard_diamond_boots %player%
-    - name: '&5&lWarrior Rank'
-      chance: 0.77
-      broadcast: true
-      preview-material: NETHER_STAR
-      commands:
-      - giveitem redeemwarrior %player%
-    - name: '&b&l3x Spring Keys'
-      chance: 2.3
-      broadcast: true
-      preview-material: TRIPWIRE_HOOK
-      commands:
-      - crate key %player% spring 3
-    - name: '&6&l5x Legendary Books'
-      chance: 1.54
-      broadcast: true
-      preview-material: ENCHANTED_BOOK
-      commands:
-      - giveitem book_legendary %player%
-      - giveitem book_legendary %player%
-      - giveitem book_legendary %player%
-      - giveitem book_legendary %player%
-      - giveitem book_legendary %player%
-    - name: '&5&lFull Prot V + God Sword Bundle'
-      chance: 0.08
-      broadcast: true
-      preview-material: DIAMOND_SWORD
-      commands:
-      - giveitem set_blackbeard_diamond_helmet %player%
-      - giveitem set_blackbeard_diamond_chestplate %player%
-      - giveitem set_blackbeard_diamond_leggings %player%
-      - giveitem set_blackbeard_diamond_boots %player%
-      - giveitem armandossword %player%
-    - name: '&6&lBlackbeard''s Helmet'
-      chance: 3.51
-      broadcast: true
-      preview-material: DIAMOND_HELMET
-      commands:
-      - giveitem set_blackbeard_diamond_helmet %player%
-    - name: '&6&lBarbossa''s Chestplate'
-      chance: 3.51
+    - name: '&5&lBarbossa Set Piece'
+      chance: 1.8
       broadcast: true
       preview-material: DIAMOND_CHESTPLATE
       commands:
-      - giveitem set_barbossa_diamond_chestplate %player%
-    - name: '&6&lDavy Jones''s Leggings'
-      chance: 3.51
+      - giveitem set_barbossa_random %player%
+    - name: '&5&lArmando Set Piece'
+      chance: 1.8
       broadcast: true
-      preview-material: DIAMOND_LEGGINGS
+      preview-material: DIAMOND_CHESTPLATE
       commands:
-      - giveitem set_davy_jones_diamond_leggings %player%
-    - name: '&6&lArmando''s Boots'
-      chance: 3.51
+      - giveitem set_armando_random %player%
+    - name: '&5&lAether Set Piece'
+      chance: 1.5
       broadcast: true
-      preview-material: DIAMOND_BOOTS
+      preview-material: DIAMOND_CHESTPLATE
       commands:
-      - giveitem set_armando_diamond_boots %player%
-    - name: '&c&lEnhanced PvP Sword (+5%)'
-      chance: 3.46
+      - giveitem set_aether_random %player%
+    - name: '&5&lImmortal Set Piece'
+      chance: 1.2
+      broadcast: true
+      preview-material: DIAMOND_CHESTPLATE
+      commands:
+      - giveitem set_immortal_random %player%
+    - name: '&5&lDavy Jones Set Piece'
+      chance: 1.4
+      broadcast: true
+      preview-material: DIAMOND_CHESTPLATE
+      commands:
+      - giveitem set_davy_jones_random %player%
+    - name: '&5&lOblivion Set Piece'
+      chance: 1.3
+      broadcast: true
+      preview-material: DIAMOND_CHESTPLATE
+      commands:
+      - giveitem set_oblivion_random %player%
+    - name: '&5&lFull Prot V Set + Armando Sword'
+      chance: 0.3
       broadcast: true
       preview-material: DIAMOND_SWORD
       commands:
-      - giveitem damagesword %player%
-    - name: '&4&lEnhanced PvP Sword (+10%)'
-      chance: 3.46
-      broadcast: true
-      preview-material: DIAMOND_SWORD
-      commands:
-      - giveitem damagesword_10 %player%
-    - name: '&4&lArmando''s Sword'
-      chance: 3.46
-      broadcast: true
-      preview-material: DIAMOND_SWORD
-      commands:
+      - giveitem set_blackbeard_diamond_helmet %player%
+      - giveitem set_blackbeard_diamond_chestplate %player%
+      - giveitem set_blackbeard_diamond_leggings %player%
+      - giveitem set_blackbeard_diamond_boots %player%
       - giveitem armandossword %player%
-    - name: '&6&lStrength Lion Pet (Strength II)'
-      chance: 2.3
+    - name: '&5&lImmortal''s Sword'
+      chance: 0.6
       broadcast: true
+      preview-material: DIAMOND_SWORD
       commands:
-      - pet give %player% lion 1
-    - name: '&6&lAbsorption Rhino Pet (Absorption V)'
-      chance: 2.3
+      - giveitem immortalsword %player%
+    - name: '&4&lBlackbeard''s Sword'
+      chance: 0.8
       broadcast: true
+      preview-material: DIAMOND_SWORD
       commands:
-      - pet give %player% rhino 1
-    - name: '&6&lSpeed Cheetah Pet (Speed III)'
-      chance: 2.3
-      broadcast: true
-      commands:
-      - pet give %player% cheetah 1
-    - name: '&6&lCage Pet (Spawns Cage)'
-      chance: 2.3
-      broadcast: true
-      commands:
-      - pet give %player% cage 1
+      - giveitem blackbeardsword %player%
 locations:
 - world,2018,94,2026,koth
 - world,2005,94,2025,kill

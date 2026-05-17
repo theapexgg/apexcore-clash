@@ -39,13 +39,13 @@ public final class ApexTheme {
 
     /** Supply drop ticker (already translated). */
     public static String barSupplyTicker(int cratesLeft, long mins, long secs) {
-        return ChatUtil.color("&6&lSupply Drop &8| &7Crates &f" + cratesLeft + " &8| &7Time &c"
+        return ChatUtil.color("&6&lAPEX &8» &7Caches &f" + cratesLeft + " &8| &c"
                 + mins + ":" + String.format("%02d", secs));
     }
 
     /** Raw {@code &} suffix for merging into combat bar (CombatManager translates the full line). */
     public static String envoyCombatSuffixRaw(int cratesLeft, long mins, long secs) {
-        return "&6&lSupply Drop &8| &f" + cratesLeft + " &7left &8| &c" + mins + ":" + String.format("%02d", secs);
+        return "&6&lAPEX &8» &f" + cratesLeft + " &7caches &8| &c" + mins + ":" + String.format("%02d", secs);
     }
 
     // ── Season 2 broadcast helpers ────────────────────────────────────────────
@@ -68,6 +68,11 @@ public final class ApexTheme {
     /** Outpost capture bar segment. */
     public static String barOutpost(String outpostName, String capturer, int pct) {
         return ChatUtil.color("&6&lOUTPOST &8| &e" + outpostName + " &8| &7" + capturer + " &8| &c" + pct + "%");
+    }
+
+    /** KoTH capture bar segment. */
+    public static String barKoth(String hillName, String capturer, String progress) {
+        return ChatUtil.color("&6&lKOTH &8| &e" + hillName + " &8| &7" + capturer + " &8| &c" + progress);
     }
 
     /** Lottery ticket buy / draw segment. */

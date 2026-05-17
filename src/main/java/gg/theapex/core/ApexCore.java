@@ -81,10 +81,14 @@ public class ApexCore extends JavaPlugin {
     private CombatManager combatManager;
     private CooldownManager cooldownManager;
     private DuelManager duelManager;
+    private DuelKitManager duelKitManager;
+    private NicknameManager nicknameManager;
     private DuelKitSelectorGUI duelKitSelectorGUI;
     private OutpostManager outpostManager;
     private KothManager kothManager;
     private TournamentManager tournamentManager;
+    private gg.theapex.core.gui.TournamentArenaGUIHandler tournamentArenaGUIHandler;
+    private gg.theapex.core.gui.TournamentKitEditorGUIHandler tournamentKitEditorGUIHandler;
     private gg.theapex.core.managers.ClanWarManager clanWarManager;
     private EventManager eventManager;
     private QueueManager queueManager;
@@ -255,6 +259,8 @@ public class ApexCore extends JavaPlugin {
         this.bardManager = new BardManager(this);
         this.cooldownManager = new CooldownManager(this);
         this.combatManager = new CombatManager(this);
+        this.duelKitManager = new DuelKitManager(this);
+        this.nicknameManager = new NicknameManager();
         this.duelManager = new DuelManager(this);
         this.duelKitSelectorGUI = new DuelKitSelectorGUI(this);
         this.itemManager = new ItemManager(this);
@@ -300,6 +306,10 @@ public class ApexCore extends JavaPlugin {
         this.eventManager = new EventManager(this);
         this.queueManager = new QueueManager(this);
         this.tournamentManager = new TournamentManager(this);
+        this.tournamentArenaGUIHandler = new gg.theapex.core.gui.TournamentArenaGUIHandler(this);
+        getServer().getPluginManager().registerEvents(tournamentArenaGUIHandler, this);
+        this.tournamentKitEditorGUIHandler = new gg.theapex.core.gui.TournamentKitEditorGUIHandler(this);
+        getServer().getPluginManager().registerEvents(tournamentKitEditorGUIHandler, this);
         this.clanWarManager = new gg.theapex.core.managers.ClanWarManager(this);
         this.kothManager = new KothManager(this);
         this.targetEventManager = new TargetEventManager(this);
@@ -510,6 +520,7 @@ public class ApexCore extends JavaPlugin {
                 new TokenListener(this),
                 new EnchantListener(this),
                 new AnvilListener(this),
+                new RepairAnvilListener(this),
                 new BanAliasListener(),
                 this.combatEnchantListener = new CombatEnchantListener(this),
                 new BardListener(this),
@@ -555,9 +566,11 @@ public class ApexCore extends JavaPlugin {
         reg("stats", new StatsCommand(this));
         reg("pv", new VaultCommand(this));
         reg("fishingcontest", new FishingContestCommand(this));
+        reg("silverfishcontest", new SilverfishContestCommand(this));
         reg("daily", new RetentionCommand(this));
         reg("playtime", new RetentionCommand(this));
         reg("rewards", new RetentionCommand(this));
+        reg("afk", new AfkCommand(this));
         reg("apexpass", new ApexPassCommand(this));
         reg("shop", new ShopCommand(this));
         reg("ec", enderChestCommand);
@@ -600,6 +613,7 @@ public class ApexCore extends JavaPlugin {
         reg("discord", new LinkCommand(discordLinkManager, "Discord", "discord.gg/theapex", false));
         reg("ndt", new NdtCommand(this));
         reg("help", new GuideCommand(this));
+        reg("sets", new SetsCommand(this));
         reg("vote", new VoteCommand(this));
         reg("fix", new FixCommand(this));
         reg("crate", new CrateCommand(this));
@@ -853,9 +867,19 @@ public class ApexCore extends JavaPlugin {
     public ChatFilterManager getChatFilterManager() { return chatFilterManager; }
     public ChatTagManager getChatTagManager() { return chatTagManager; }
     public DuelManager getDuelManager() { return duelManager; }
+    public DuelKitManager getDuelKitManager() { return duelKitManager; }
+    public NicknameManager getNicknameManager() { return nicknameManager; }
     public FilterManager getFilterManager() { return filterManager; }
     public ApexEnvoy getEnvoyManager() { return envoyManager; }
     public TournamentManager getTournamentManager() { return tournamentManager; }
+
+    public gg.theapex.core.gui.TournamentArenaGUIHandler getTournamentArenaGUIHandler() {
+        return tournamentArenaGUIHandler;
+    }
+
+    public gg.theapex.core.gui.TournamentKitEditorGUIHandler getTournamentKitEditorGUIHandler() {
+        return tournamentKitEditorGUIHandler;
+    }
     public gg.theapex.core.managers.ClanWarManager getClanWarManager() { return clanWarManager; }
     public TradeManager getTradeManager() { return tradeManager; }
     public NameMCManager getNameMCManager() { return nameMCManager; }

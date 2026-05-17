@@ -187,7 +187,10 @@ public class BlockPartyEvent extends GameEvent implements Listener {
         }
 
         round++;
-        timer = Math.max(3, 12 - round);
+        int baseSeconds = plugin.getConfig().getInt("events.blockparty.base-seconds", 10);
+        int minSeconds = plugin.getConfig().getInt("events.blockparty.min-seconds", 2);
+        int reductionPerRound = plugin.getConfig().getInt("events.blockparty.reduction-per-round", 1);
+        timer = Math.max(minSeconds, baseSeconds - (round * reductionPerRound));
         targetColor = (byte) ThreadLocalRandom.current().nextInt(16);
         isColorDrop = false;
         roundResolving = false;
@@ -315,11 +318,11 @@ public class BlockPartyEvent extends GameEvent implements Listener {
             if (winner != null) {
                 plugin.getStatsManager().addStat(winner.getUniqueId(), "wins", 1);
                 plugin.getStatsManager().addStat(winner.getUniqueId(), "blockparty_wins", 1);
-                manager.giveToken(winner, 1);
-                manager.broadcast("");
-                manager.broadcast("&d&l★ BLOCK PARTY WINNER ★");
-                manager.broadcast("&f" + winner.getName() + " &7survived all rounds and won!");
-                manager.broadcast("");
+                EventManager.MinigameWinReward reward = manager.giveToken(winner, 1);
+                manager.announceMinigameWinner(
+                        "&d&l★ BLOCK PARTY WINNER ★",
+                        "&f" + winner.getName() + " &7survived all rounds and won!",
+                        1, reward);
             }
         }
 

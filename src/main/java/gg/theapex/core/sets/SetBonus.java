@@ -9,9 +9,9 @@ import org.bukkit.inventory.ItemStack;
 public enum SetBonus {
 
     BLACKBEARD("Blackbeard's Set", 0.05, SetType.PVP_DAMAGE),
-    BARBOSSA("Barbossa's Set", 0.10, SetType.PVP_DAMAGE_COINS),
+    BARBOSSA("Barbossa's Set", 0.08, SetType.PVP_DAMAGE_COINS),
     DAVY_JONES("Davy Jones's Set", 0.20, SetType.FISH_ECONOMY),
-    ARMANDO("Armando's Set", 0.20, SetType.NETHERSTAR_ECONOMY),
+    ARMANDO("Armando's Set", 0.10, SetType.NETHERSTAR_ECONOMY),
     /** Full set: less damage taken (scales with level like other sets). */
     AETHER("Aether Set", 0.05, SetType.PVP_TAKEN_REDUCTION),
     OBLIVION("Oblivion Set", 0.10, SetType.PVP_TAKEN_REDUCTION),
@@ -114,9 +114,9 @@ public enum SetBonus {
 
     public enum SetType {
         PVP_DAMAGE,              // +5% PvP damage (Blackbeard)
-        PVP_DAMAGE_COINS,        // +10% PvP damage + double coins on kill (Barbossa)
+        PVP_DAMAGE_COINS,        // +8% PvP damage + double coins on kill (Barbossa)
         FISH_ECONOMY,            // +20% fishing sell price (Davy Jones)
-        NETHERSTAR_ECONOMY,      // +20% chance to double nether star drops (Armando)
+        NETHERSTAR_ECONOMY,      // +% nether star sell price (Armando)
         PVP_TAKEN_REDUCTION,     // % less incoming PvP damage (Aether / Oblivion)
         PVP_TUNING_MIRROR        // Immortal: same % DR on victim + same % damage boost on attacker
     }

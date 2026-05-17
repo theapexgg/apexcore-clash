@@ -43,6 +43,7 @@ public class EventListener implements Listener {
         if (em.getCurrentEvent() == null) return;
 
         Player victim = event.getEntity();
+        if (!em.isPlayerInEvent(victim)) return;
 
         // Only delegate to events that opt-in via onPlayerDeath.
         // TDMEvent leaves this as a no-op on purpose (respawn path).

@@ -27,6 +27,14 @@ public class RespawnListener implements Listener {
     public void onRespawn(PlayerRespawnEvent e) {
         Player player = e.getPlayer();
 
+        // Duel/tournament death flow owns respawn location + spectator transition.
+        if (plugin.getDuelManager() != null && plugin.getDuelManager().isInDuel(player)) {
+            return;
+        }
+        if (plugin.getTournamentManager() != null && plugin.getTournamentManager().isFighting(player)) {
+            return;
+        }
+
         // [BUG FIX] Clear fire ticks and potion effects immediately upon respawn
         player.setFireTicks(0);
         for (PotionEffect effect : player.getActivePotionEffects()) {

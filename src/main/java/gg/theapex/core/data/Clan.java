@@ -322,6 +322,14 @@ public class Clan {
         if (logs.size() > 50) logs.remove(0);
     }
 
+    public void addContributionLog(String source, double amount, String playerName) {
+        String safeSource = (source == null || source.trim().isEmpty()) ? "unknown" : source;
+        String safePlayer = (playerName == null || playerName.trim().isEmpty()) ? "system" : playerName;
+        addLog(org.bukkit.ChatColor.GOLD + "+CP " + String.format("%.2f", amount)
+                + org.bukkit.ChatColor.GRAY + " source=" + safeSource
+                + " player=" + safePlayer);
+    }
+
     // ─────────────────────────────────────────────────────────────────────────
     // Strikes
     // ─────────────────────────────────────────────────────────────────────────

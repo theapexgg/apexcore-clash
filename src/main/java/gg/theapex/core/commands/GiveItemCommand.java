@@ -245,9 +245,9 @@ public class GiveItemCommand implements CommandExecutor {
 
             // ── Combat Items ──────────────────────────────────────────────
             case "combatweb":
-                return plugin.getItemManager().getCombatWeb(8);
+                return plugin.getItemManager().getCombatWeb(4);
             case "rarecombatweb":
-                return plugin.getItemManager().getRareCombatWeb(4);
+                return plugin.getItemManager().getRareCombatWeb(2);
             case "damagesword":
                 return plugin.getItemManager().createDamageSword(5);
             case "damagesword_10":
@@ -258,6 +258,10 @@ public class GiveItemCommand implements CommandExecutor {
                 return plugin.getItemManager().createImmortalSword();
             case "armandossword":
                 return plugin.getItemManager().createArmandosSword();
+            case "corsairscleave":
+                return plugin.getItemManager().createCorsairsCleave();
+            case "warlordsfury":
+                return plugin.getItemManager().createWarlordsFury();
 
             // ── Combat Potions ────────────────────────────────────────────
             case "pot_strength3":
@@ -274,18 +278,22 @@ public class GiveItemCommand implements CommandExecutor {
                 return createSplashPotion(PotionType.SLOWNESS, true);
 
             // ── God Armor & Weapons ───────────────────────────────────────
+            case "p5_iron_piece":
+                return createRandomP5IronPiece();
             case "p5u5_piece":
-                return createRandomP5U5Piece();
+                return plugin.getItemManager().createRandomP5U5Piece();
             case "p5u5_helmet":
-                return createP5U5Armor(Material.DIAMOND_HELMET);
+                return plugin.getItemManager().createP5U5Armor(Material.DIAMOND_HELMET);
             case "p5u5_chestplate":
-                return createP5U5Armor(Material.DIAMOND_CHESTPLATE);
+                return plugin.getItemManager().createP5U5Armor(Material.DIAMOND_CHESTPLATE);
             case "p5u5_leggings":
-                return createP5U5Armor(Material.DIAMOND_LEGGINGS);
+                return plugin.getItemManager().createP5U5Armor(Material.DIAMOND_LEGGINGS);
             case "p5u5_boots":
-                return createP5U5Armor(Material.DIAMOND_BOOTS);
+                return plugin.getItemManager().createP5U5Armor(Material.DIAMOND_BOOTS);
             case "p5u5_sword":
                 return createP5U5Sword();
+            case "apex_god_bow":
+                return plugin.getKitManager().createApexGodBow();
 
             // ── Loadout Vouchers ──────────────────────────────────────────
             case "voucher_serpent_monthly":
@@ -438,24 +446,24 @@ public class GiveItemCommand implements CommandExecutor {
         return potion.toItemStack(1);
     }
 
-    private ItemStack createRandomP5U5Piece() {
+    private ItemStack createRandomP5IronPiece() {
         Material[] pieces = {
-                Material.DIAMOND_HELMET,
-                Material.DIAMOND_CHESTPLATE,
-                Material.DIAMOND_LEGGINGS,
-                Material.DIAMOND_BOOTS
+                Material.IRON_HELMET,
+                Material.IRON_CHESTPLATE,
+                Material.IRON_LEGGINGS,
+                Material.IRON_BOOTS
         };
-        return createP5U5Armor(pieces[new Random().nextInt(pieces.length)]);
+        return createP5IronArmor(pieces[new Random().nextInt(pieces.length)]);
     }
 
-    private ItemStack createP5U5Armor(Material type) {
+    private ItemStack createP5IronArmor(Material type) {
         ItemStack piece = new ItemStack(type);
         piece.addUnsafeEnchantment(org.bukkit.enchantments.Enchantment.PROTECTION_ENVIRONMENTAL, 5);
         piece.addUnsafeEnchantment(org.bukkit.enchantments.Enchantment.DURABILITY, 5);
         ItemMeta meta = piece.getItemMeta();
         if (meta != null) {
-            meta.setDisplayName(ChatColor.AQUA + "" + ChatColor.BOLD
-                    + type.name().replace("DIAMOND_", "").replace("_", " ") + " P5U5");
+            meta.setDisplayName(ChatColor.GRAY + "" + ChatColor.BOLD
+                    + type.name().replace("IRON_", "").replace("_", " ") + " P5 Iron");
             piece.setItemMeta(meta);
         }
         return piece;

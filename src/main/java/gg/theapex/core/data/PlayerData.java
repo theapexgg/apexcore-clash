@@ -26,8 +26,126 @@ public class PlayerData {
     private int targetKills     = 0;
     private int targetSurvivals = 0;
 
-    // ── Profile XP (permanent, never resets — 1000 XP per level) ───────────
+    // ── Profile XP (permanent, never resets) ──
     private int profileXp = 0;
+    /**
+     * Progression curve:
+     * - Levels 1-100: easy (early + mid brackets should match in config)
+     * - Levels 100+: long-term prestige grind; grows every N levels + per-century bonus
+     */
+    private static volatile int xpPerLevelEarly = 600; // levels 1-50
+    private static volatile int xpPerLevelMid = 600;   // levels 50-100
+    private static volatile int xpPerLevelLate = 12000; // levels 100+
+    private static volatile int xpPerLevelLateGrowthEvery = 10;
+    private static volatile int xpPerLevelLateGrowthAmount = 2000;
+    private static volatile int xpPerLevelCenturyBonus = 5000;
+    private static volatile int prestigeMaxSteps = 3;
+    private static volatile double prestigeHeartsPerStep = 1.0D;
+    private static volatile double prestigeDamagePercentPerStep = 1.0D;
+
+    /** Legacy setter (kept for compatibility): uses one value for all brackets. */
+    public static void setXpPerLevel(int perLevel) {
+        int safe = Math.max(100, perLevel);
+        configureProgressionCurve(safe, safe, safe, 50, 0, 0);
+    }
+
+    /** Legacy getter (kept for compatibility): returns early bracket value. */
+    public static int getXpPerLevel() {
+        return xpPerLevelEarly;
+    }
+
+    public static void configureProgressionCurve(int early, int mid, int late, int lateGrowthEvery, int lateGrowthAmount) {
+        configureProgressionCurve(early, mid, late, lateGrowthEvery, lateGrowthAmount, 0);
+    }
+
+    public static void configureProgressionCurve(int early, int mid, int late, int lateGrowthEvery,
+                                                 int lateGrowthAmount, int centuryBonus) {
+        xpPerLevelEarly = Math.max(100, early);
+        xpPerLevelMid = Math.max(xpPerLevelEarly, mid);
+        xpPerLevelLate = Math.max(xpPerLevelMid, late);
+        xpPerLevelLateGrowthEvery = Math.max(1, lateGrowthEvery);
+        xpPerLevelLateGrowthAmount = Math.max(0, lateGrowthAmount);
+        xpPerLevelCenturyBonus = Math.max(0, centuryBonus);
+    }
+
+    public static void configurePrestigeBonuses(int maxSteps, double heartsPerStep, double damagePercentPerStep) {
+        prestigeMaxSteps = Math.max(0, maxSteps);
+        prestigeHeartsPerStep = Math.max(0.0D, heartsPerStep);
+        prestigeDamagePercentPerStep = Math.max(0.0D, damagePercentPerStep);
+    }
+
+    private static int getXpRequiredForCurrentLevel(int currentLevel) {
+        if (currentLevel < 50) return xpPerLevelEarly;
+        if (currentLevel < 100) return xpPerLevelMid;
+        int growthSteps = (currentLevel - 100) / xpPerLevelLateGrowthEvery;
+        int centurySteps = Math.max(0, (currentLevel - 100) / 100);
+        return xpPerLevelLate
+                + (growthSteps * xpPerLevelLateGrowthAmount)
+                + (centurySteps * xpPerLevelCenturyBonus);
+    }
+
+    private static int addLateCurveXp(int levelStart, int transitions) {
+        int total = 0;
+        int level = Math.max(100, levelStart);
+        for (int i = 0; i < transitions; i++) {
+            total += getXpRequiredForCurrentLevel(level);
+            level++;
+        }
+        return total;
+    }
+
+    private static LevelProgress resolveLevelProgress(int totalXp) {
+        int xp = Math.max(0, totalXp);
+        int earlyBand = 49 * xpPerLevelEarly; // levels 1->50
+        int midBand = 50 * xpPerLevelMid;     // levels 50->100
+
+        if (xp < earlyBand) {
+            int level = 1 + (xp / xpPerLevelEarly);
+            int into = xp % xpPerLevelEarly;
+            return new LevelProgress(level, into, xpPerLevelEarly);
+        }
+
+        xp -= earlyBand;
+        if (xp < midBand) {
+            int level = 50 + (xp / xpPerLevelMid);
+            int into = xp % xpPerLevelMid;
+            return new LevelProgress(level, into, xpPerLevelMid);
+        }
+
+        xp -= midBand;
+        int level = 100;
+        while (true) {
+            int req = getXpRequiredForCurrentLevel(level);
+            if (xp < req) {
+                return new LevelProgress(level, xp, req);
+            }
+            xp -= req;
+            level++;
+        }
+    }
+
+    /**
+     * Total profile XP needed to be exactly at the start of {@code targetLevel}.
+     * Example: level 1 => 0 XP, level 2 => XP needed for level 1->2.
+     */
+    public static int getTotalXpForLevel(int targetLevel) {
+        int level = Math.max(1, targetLevel);
+        int transitions = level - 1;
+        if (transitions <= 0) return 0;
+
+        int earlyCount = Math.min(transitions, 49);
+        int total = earlyCount * xpPerLevelEarly;
+        transitions -= earlyCount;
+
+        int midCount = Math.min(transitions, 50);
+        total += midCount * xpPerLevelMid;
+        transitions -= midCount;
+
+        if (transitions > 0) {
+            total += addLateCurveXp(100, transitions);
+        }
+        return total;
+    }
 
     // ── Duels / CoinFlip ────────────────────────────────────────────────────
     private int    cfWins    = 0;
@@ -195,7 +313,7 @@ public class PlayerData {
     }
 
     // ─────────────────────────────────────────────────────────────────────────
-    // Profile XP & Level  (permanent — 1000 XP per level, never resets)
+    // Profile XP & Level  (permanent — xp-per-level from config, never resets)
     //
     //  USE THIS for: scoreboard level display, tab level, profile GUIs
     //  DO NOT use this for Battle Pass tiers — use PlayerDataManager.getApexLevel()
@@ -209,7 +327,7 @@ public class PlayerData {
 
     /** Level derived from profileXp. Always consistent — never stored separately. */
     public int getProfileLevel() {
-        return (profileXp / 1000) + 1;
+        return resolveLevelProgress(profileXp).level;
     }
 
     /**
@@ -220,30 +338,35 @@ public class PlayerData {
         return getProfileLevel() / 100;
     }
 
-    /**
-     * +1.0 damage per 100 profile levels.
-     * 100 => +1.0, 200 => +2.0
-     */
-    public double getPrestigeDamageBonus() {
-        return getPrestigeSteps() * 1.0D;
+    /** Prestige steps that count toward capped HP / damage bonuses. */
+    public int getEffectivePrestigeSteps() {
+        return Math.min(prestigeMaxSteps, getPrestigeSteps());
     }
 
     /**
-     * +1.0 hearts max health per 100 profile levels.
-     * 100 => +1.0 hearts, 200 => +2.0 hearts
+     * +1% PvP damage per effective prestige step (100 profile levels each).
+     * Capped at {@link #prestigeMaxSteps} steps (default 3% at level 300+).
+     */
+    public double getPrestigeDamageBonus() {
+        return getEffectivePrestigeSteps() * prestigeDamagePercentPerStep;
+    }
+
+    /**
+     * +1.0 hearts max health per effective prestige step.
+     * Capped at {@link #prestigeMaxSteps} steps (default 3 hearts at level 300+).
      */
     public double getPrestigeHealthBonusHearts() {
-        return getPrestigeSteps() * 1.0D;
+        return getEffectivePrestigeSteps() * prestigeHeartsPerStep;
     }
 
     /** XP accumulated within the current level (0–999). */
     public int getXpIntoCurrentLevel() {
-        return profileXp % 1000;
+        return resolveLevelProgress(profileXp).xpIntoLevel;
     }
 
-    /** XP required to reach the next level (always 1000 flat). */
+    /** XP required to reach the next level on the current progression bracket. */
     public int getXpForNextLevel() {
-        return 1000;
+        return resolveLevelProgress(profileXp).xpForNextLevel;
     }
 
     /**
@@ -264,6 +387,18 @@ public class PlayerData {
     public String getProgressPercent() {
         int pct = (int) ((getXpIntoCurrentLevel() / (double) getXpForNextLevel()) * 100);
         return pct + "%";
+    }
+
+    private static final class LevelProgress {
+        private final int level;
+        private final int xpIntoLevel;
+        private final int xpForNextLevel;
+
+        private LevelProgress(int level, int xpIntoLevel, int xpForNextLevel) {
+            this.level = level;
+            this.xpIntoLevel = xpIntoLevel;
+            this.xpForNextLevel = xpForNextLevel;
+        }
     }
 
     // ─────────────────────────────────────────────────────────────────────────

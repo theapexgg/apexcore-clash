@@ -50,7 +50,6 @@ public class ClanAdminGUI implements Listener {
     private static final int SLOT_ANNOUNCE    = 30;
     private static final int SLOT_RENAME      = 32;
     private static final int SLOT_TRANSFER    = 34;
-    private static final int SLOT_CLOSE       = 49;
 
     private final ApexCore plugin;
 
@@ -137,10 +136,6 @@ public class ClanAdminGUI implements Listener {
                 Arrays.asList(cc("&7Use chat command:"),
                         cc("&e/clan admin transfer " + clan.getName() + " <player>"))));
 
-        // ── Close ─────────────────────────────────────────────────────────
-        inv.setItem(SLOT_CLOSE, makeItem(Material.BARRIER,
-                cc("&c&lCLOSE"), Collections.singletonList(cc("&7Close this menu."))));
-
         staff.openInventory(inv);
     }
 
@@ -208,10 +203,6 @@ public class ClanAdminGUI implements Listener {
                 } else {
                     staff.sendMessage(ChatColor.RED + "Shift+Click to confirm disband.");
                 }
-                break;
-
-            case SLOT_CLOSE:
-                staff.closeInventory();
                 break;
         }
     }

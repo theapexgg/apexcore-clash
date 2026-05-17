@@ -11,7 +11,9 @@ import org.bukkit.inventory.Inventory;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.meta.ItemMeta;
 
+import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.List;
 import java.util.concurrent.TimeUnit;
 
 public class RetentionGUI {
@@ -104,7 +106,6 @@ public class RetentionGUI {
         PlayerData data = plugin.getPlayerDataManager().getData(p);
 
         int[] milestones = plugin.getRetentionManager().getPlaytimeMilestones();
-        double[] money = plugin.getRetentionManager().getPlaytimeMoney();
 
         // Player Info Block
         ItemStack info = new ItemStack(Material.SKULL_ITEM, 1, (short) 3);
@@ -138,13 +139,13 @@ public class RetentionGUI {
 
             ItemMeta meta = item.getItemMeta();
             meta.setDisplayName(ChatColor.GOLD + "" + ChatColor.BOLD + plugin.getRetentionManager().formatTime(milestones[i]) + " Milestone");
-            meta.setLore(Arrays.asList(
-                    ChatColor.DARK_GRAY + "" + ChatColor.STRIKETHROUGH + "--------------------",
-                    ChatColor.GRAY + "Reward: " + ChatColor.GREEN + "$" + (int) money[i],
-                    "",
-                    ChatColor.translateAlternateColorCodes('&', status),
-                    ChatColor.DARK_GRAY + "" + ChatColor.STRIKETHROUGH + "--------------------"
-            ));
+            List<String> lore = new ArrayList<>();
+            lore.add(ChatColor.DARK_GRAY + "" + ChatColor.STRIKETHROUGH + "--------------------");
+            lore.addAll(plugin.getRetentionManager().getPlaytimeRewardLoreLines(i));
+            lore.add("");
+            lore.add(ChatColor.translateAlternateColorCodes('&', status));
+            lore.add(ChatColor.DARK_GRAY + "" + ChatColor.STRIKETHROUGH + "--------------------");
+            meta.setLore(lore);
             item.setItemMeta(meta);
             inv.setItem(PLAYTIME_REWARD_SLOTS[i], item);
         }

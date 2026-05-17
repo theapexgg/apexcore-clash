@@ -41,7 +41,6 @@ public class ItemCoinflipManager {
                 ChatColor.YELLOW + "/cf item create",
                 "",
                 ChatColor.GRAY + "Join by clicking an offer."));
-        inv.setItem(22, guiItem(Material.BARRIER, 0, ChatColor.RED + "Close"));
 
         List<ItemCoinflipGame> list = new ArrayList<>(games.values());
         list.sort(Comparator.comparingLong(ItemCoinflipGame::getCreatedAt).reversed());

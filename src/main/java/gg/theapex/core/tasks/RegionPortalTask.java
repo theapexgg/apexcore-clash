@@ -17,17 +17,21 @@ import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
+import org.bukkit.event.player.PlayerJoinEvent;
 import org.bukkit.event.player.PlayerMoveEvent;
+import org.bukkit.event.player.PlayerQuitEvent;
 import org.bukkit.scheduler.BukkitRunnable;
 import org.bukkit.util.Vector;
 
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
@@ -52,11 +56,15 @@ public class RegionPortalTask extends BukkitRunnable implements Listener {
     // Loaded portal definitions — keyed by lowercase id
     private final Map<String, Portal> portals = new LinkedHashMap<String, Portal>();
 
-    // Per-player cooldown window (prevents bounce)
+    // Per-player cooldown window (prevents double-fires on the same edge)
     private final ConcurrentHashMap<UUID, Long> cooldowns = new ConcurrentHashMap<UUID, Long>();
+
+    // Portal id the player was already standing in last check — only fire on change (region enter).
+    private final ConcurrentHashMap<UUID, String> insidePortal = new ConcurrentHashMap<UUID, String>();
 
     // Tuning (overridable in config.yml)
     private long cooldownMs      = 2000L;
+    private boolean debug        = false;
     private double exitVelocity  = 0.45;
     private int pollIntervalTicks = 5;
 
@@ -74,6 +82,7 @@ public class RegionPortalTask extends BukkitRunnable implements Listener {
         FileConfiguration cfg = plugin.getConfig();
 
         this.cooldownMs       = Math.max(500L, cfg.getLong("portals.cooldown-ms", 2000L));
+        this.debug            = cfg.getBoolean("portals.debug", false);
         this.exitVelocity     = Math.max(0.0,  cfg.getDouble("portals.exit-velocity", 0.45));
         this.pollIntervalTicks= Math.max(1,    cfg.getInt("portals.poll-interval-ticks", 5));
 
@@ -103,6 +112,7 @@ public class RegionPortalTask extends BukkitRunnable implements Listener {
         FileConfiguration cfg = plugin.getConfig();
         cfg.set("portals.poll-interval-ticks", 5);
         cfg.set("portals.cooldown-ms", 2000);
+        cfg.set("portals.debug", false);
         cfg.set("portals.exit-velocity", 0.45);
 
         // End entrance
@@ -141,6 +151,7 @@ public class RegionPortalTask extends BukkitRunnable implements Listener {
     public synchronized void save() {
         FileConfiguration cfg = plugin.getConfig();
         cfg.set("portals.cooldown-ms", cooldownMs);
+        cfg.set("portals.debug", debug);
         cfg.set("portals.exit-velocity", exitVelocity);
         cfg.set("portals.poll-interval-ticks", pollIntervalTicks);
 
@@ -200,12 +211,40 @@ public class RegionPortalTask extends BukkitRunnable implements Listener {
 
         long now = System.currentTimeMillis();
         for (Player p : Bukkit.getOnlinePlayers()) {
-            if (isCoolingDown(p.getUniqueId(), now)) continue;
-            tryPortal(p, wg);
+            tryPortal(p, wg, now);
         }
 
-        // Drop stale cooldown entries so the map doesn't grow unbounded
+        // Drop stale entries so the maps don't grow unbounded
         cooldowns.entrySet().removeIf(e -> now - e.getValue() > 30_000L);
+        insidePortal.keySet().removeIf(uuid -> Bukkit.getPlayer(uuid) == null);
+    }
+
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
+    public void onQuit(PlayerQuitEvent e) {
+        UUID uuid = e.getPlayer().getUniqueId();
+        cooldowns.remove(uuid);
+        insidePortal.remove(uuid);
+    }
+
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
+    public void onJoin(PlayerJoinEvent e) {
+        if (portals.isEmpty()) return;
+
+        Player p = e.getPlayer();
+        UUID uuid = p.getUniqueId();
+
+        WorldGuardPlugin wg = (WorldGuardPlugin) Bukkit.getPluginManager().getPlugin("WorldGuard");
+        if (wg == null) return;
+
+        Portal match = findBestPortalAt(p.getLocation(), wg);
+        if (match != null && match.id != null) {
+            insidePortal.put(uuid, match.id);
+            debug(p, "join-seed inside=" + match.id);
+        } else {
+            insidePortal.remove(uuid);
+            debug(p, "join-seed inside=<none>");
+        }
+        cooldowns.remove(uuid);
     }
 
     // ── Move-event instant trigger ────────────────────────────────────────────
@@ -224,12 +263,10 @@ public class RegionPortalTask extends BukkitRunnable implements Listener {
         }
 
         Player p = e.getPlayer();
-        if (isCoolingDown(p.getUniqueId(), System.currentTimeMillis())) return;
-
         WorldGuardPlugin wg = (WorldGuardPlugin) Bukkit.getPluginManager().getPlugin("WorldGuard");
         if (wg == null) return;
 
-        tryPortal(p, wg);
+        tryPortal(p, wg, System.currentTimeMillis());
     }
 
     private boolean isCoolingDown(UUID uuid, long now) {
@@ -239,7 +276,7 @@ public class RegionPortalTask extends BukkitRunnable implements Listener {
 
     // ── Portal resolution ─────────────────────────────────────────────────────
 
-    private void tryPortal(Player p, WorldGuardPlugin wg) {
+    private void tryPortal(Player p, WorldGuardPlugin wg, long now) {
         Location loc = p.getLocation();
         World world = loc.getWorld();
         if (world == null) return;
@@ -254,30 +291,123 @@ public class RegionPortalTask extends BukkitRunnable implements Listener {
             return;
         }
 
-        for (ProtectedRegion region : set) {
-            String rid = region.getId().toLowerCase(Locale.ROOT);
-            Portal match = findPortalByRegion(rid);
+        Portal match = findBestPortal(set);
+        String portalId = match != null ? match.id : null;
+        UUID uuid = p.getUniqueId();
+
+        // Only trigger when the player newly enters a portal region, not while standing inside.
+        String wasInside = insidePortal.get(uuid);
+        if (Objects.equals(portalId, wasInside)) {
+            return;
+        }
+        if (portalId != null) {
+            insidePortal.put(uuid, portalId);
+        } else {
+            insidePortal.remove(uuid);
+        }
+        debug(p, "edge from=" + (wasInside == null ? "<none>" : wasInside) + " to=" + (portalId == null ? "<none>" : portalId));
+
+        // Still update region state while cooling down so post-teleport checks
+        // don't "re-enter" a destination portal the moment cooldown expires.
+        if (isCoolingDown(uuid, now)) {
             if (match != null) {
-                fire(p, match);
-                return;
+                debug(p, "suppressed by cooldown portal=" + match.id);
             }
+            return;
+        }
+
+        if (match != null) {
+            debug(p, "firing portal=" + match.id);
+            fire(p, match);
         }
     }
 
-    private Portal findPortalByRegion(String regionId) {
-        for (Portal portal : portals.values()) {
-            for (String pattern : portal.enterRegions) {
-                if (regionId.equals(pattern) || regionId.contains(pattern)) {
-                    return portal;
+    private Portal findBestPortalAt(Location loc, WorldGuardPlugin wg) {
+        World world = loc.getWorld();
+        if (world == null) return null;
+
+        RegionManager rm = wg.getRegionManager(world);
+        if (rm == null) return null;
+
+        ApplicableRegionSet set;
+        try {
+            set = rm.getApplicableRegions(loc);
+        } catch (Throwable t) {
+            return null;
+        }
+        return findBestPortal(set);
+    }
+
+    private Portal findBestPortal(ApplicableRegionSet set) {
+        Portal bestPortal = null;
+        int bestScore = Integer.MIN_VALUE;
+        List<ProtectedRegion> ordered = new ArrayList<ProtectedRegion>();
+        for (ProtectedRegion region : set) {
+            ordered.add(region);
+        }
+        // Higher-priority regions should win when scores tie.
+        ordered.sort(Comparator.comparingInt(ProtectedRegion::getPriority).reversed());
+
+        for (ProtectedRegion region : ordered) {
+            String regionId = region.getId().toLowerCase(Locale.ROOT);
+            int regionPriorityBonus = Math.max(0, region.getPriority()) * 10;
+            for (Portal portal : portals.values()) {
+                int baseScore = portalMatchScore(portal, regionId);
+                // Never select a portal unless at least one enter-region pattern matched.
+                if (baseScore == Integer.MIN_VALUE) {
+                    continue;
+                }
+                int score = baseScore + regionPriorityBonus;
+                if (score > bestScore) {
+                    bestScore = score;
+                    bestPortal = portal;
                 }
             }
         }
-        return null;
+        return bestPortal;
+    }
+
+    private int portalMatchScore(Portal portal, String regionId) {
+        int best = Integer.MIN_VALUE;
+        for (String pattern : portal.enterRegions) {
+            best = Math.max(best, portalMatchScore(pattern, regionId));
+        }
+        return best;
+    }
+
+    private int portalMatchScore(String rawPattern, String regionId) {
+        if (rawPattern == null) return Integer.MIN_VALUE;
+        String pattern = rawPattern.toLowerCase(Locale.ROOT).trim();
+        if (pattern.isEmpty()) return Integer.MIN_VALUE;
+
+        if (regionId.equals(pattern)) {
+            return 200_000 + pattern.length();
+        }
+
+        // Optional wildcard syntax for explicit flexible matching.
+        if (pattern.contains("*")) {
+            String regex = pattern.replace(".", "\\.").replace("*", ".*");
+            if (regionId.matches(regex)) {
+                return 100_000 + pattern.replace("*", "").length();
+            }
+        }
+
+        // Backward-compat fallback for existing configs using broad fragments.
+        if (regionId.contains(pattern)) {
+            return 10_000 + pattern.length();
+        }
+        return Integer.MIN_VALUE;
     }
 
     // ── Teleport execution ────────────────────────────────────────────────────
 
     private void fire(Player p, Portal portal) {
+        if (plugin.getCombatManager() != null) {
+            // Portals are always allowed, even in combat.
+            // PlayerTeleportEvent still enforces combat rules globally, so grant one-shot bypass here.
+            plugin.getCombatManager().allowNextTeleport(p);
+        }
+
         UUID uuid = p.getUniqueId();
         long now  = System.currentTimeMillis();
 
@@ -297,6 +427,13 @@ public class RegionPortalTask extends BukkitRunnable implements Listener {
         if (target.getYaw() == 0f && target.getPitch() == 0f) {
             target.setYaw(p.getLocation().getYaw());
             target.setPitch(0f);
+        }
+        if (target.getChunk() != null && !target.getChunk().isLoaded()) {
+            target.getChunk().load();
+        }
+        if (target.getY() <= 1.0 && target.getWorld() != null) {
+            int safeY = target.getWorld().getHighestBlockYAt(target) + 1;
+            if (safeY > 1) target.setY(safeY);
         }
 
         p.setFallDistance(0f);
@@ -353,6 +490,11 @@ public class RegionPortalTask extends BukkitRunnable implements Listener {
 
     private static String color(String s) {
         return s == null ? "" : org.bukkit.ChatColor.translateAlternateColorCodes('&', s);
+    }
+
+    private void debug(Player p, String msg) {
+        if (!debug) return;
+        plugin.getLogger().info("[PortalsDebug] " + p.getName() + " " + msg);
     }
 
     // ── Model ─────────────────────────────────────────────────────────────────

@@ -147,13 +147,24 @@ public class VoteManager {
             int totalXp = baseXp * multiplier;
             plugin.getPlayerDataManager().addApexXp(player, totalXp);
 
+            int mobMin = plugin.getConfig().getInt("vote.rewards.mobcoins-min", 50);
+            int mobMax = plugin.getConfig().getInt("vote.rewards.mobcoins-max", 100);
+            if (mobMax < mobMin) mobMax = mobMin;
+            int baseMobCoins = mobMin >= mobMax
+                    ? mobMin
+                    : ThreadLocalRandom.current().nextInt(mobMin, mobMax + 1);
+            int mobCoins = baseMobCoins * multiplier;
+            if (mobCoins > 0 && plugin.getMobCoinManager() != null) {
+                plugin.getMobCoinManager().addMobCoins(player, mobCoins);
+            }
+
             if (plugin.getQuestManager() != null) {
                 plugin.getQuestManager().onVote(player);
             }
 
             recordMonthlyVote(player);
 
-            sendVoteRewardSummary(player, money, keys, totalXp, clanPointsGranted, doubleVotesActive);
+            sendVoteRewardSummary(player, money, keys, totalXp, mobCoins, clanPointsGranted, doubleVotesActive);
             player.playSound(player.getLocation(), Sound.LEVEL_UP, 1f, 1.2f);
         } catch (Exception e) {
             player.sendMessage(ChatColor.RED + "An error occurred with your vote rewards. Please contact an admin.");
@@ -166,13 +177,16 @@ public class VoteManager {
      *
      * @param clanPointsAwarded clan points actually granted this vote ({@code 0} if not in a clan)
      */
-    public void sendVoteRewardSummary(Player player, double money, int keys, int xp, int clanPointsAwarded, boolean doubleActive) {
+    public void sendVoteRewardSummary(Player player, double money, int keys, int xp, int mobCoins, int clanPointsAwarded, boolean doubleActive) {
         String moneyStr = String.format(Locale.US, "%,.2f", money);
         String keyWord = keys == 1 ? "vote key" : "vote keys";
         StringBuilder line = new StringBuilder();
         line.append("&a$").append(moneyStr);
         line.append("&7 · &e").append(keys).append(" ").append(keyWord);
         line.append("&7 · &b").append(xp).append(" Apex XP");
+        if (mobCoins > 0) {
+            line.append("&7 · &6").append(mobCoins).append(" MobCoins");
+        }
         if (clanPointsAwarded > 0) {
             line.append("&7 · &6+").append(clanPointsAwarded).append(" clan pts");
         }

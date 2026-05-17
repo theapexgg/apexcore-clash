@@ -2,7 +2,6 @@ package gg.theapex.core.commands;
 
 import gg.theapex.core.ApexCore;
 import gg.theapex.core.duels.DuelArena;
-import gg.theapex.core.duels.DuelKit;
 import gg.theapex.core.managers.DuelManager;
 import gg.theapex.core.utils.ChatUtil;
 import gg.theapex.core.utils.MapUtils;
@@ -135,7 +134,7 @@ public class DuelCommand implements CommandExecutor {
                         player.sendMessage(cc("    &c" + a.getArenaName()
                                 + " &8| &f" + p1name + " &7vs &f" + p2name
                                 + " &8| &7State: &e" + a.getState().name()
-                                + " &8| &7Kit: &e" + a.getFirstBase().getKit().getDisplayName()));
+                                + " &8| &7Kit: &e" + plugin.getDuelKitManager().getDisplayName(a.getFirstBase().getKitId())));
                     }
                     player.sendMessage(cc(""));
                     return true;
@@ -297,9 +296,9 @@ public class DuelCommand implements CommandExecutor {
             case "kits": {
                 player.sendMessage(cc(""));
                 player.sendMessage(cc("  &6&lAVAILABLE KITS"));
-                for (DuelKit k : DuelKit.values()) {
-                    player.sendMessage(cc("  &e" + k.getDisplayName()
-                            + " &8— &7" + k.getDescription()
+                for (String kitId : plugin.getDuelKitManager().getSelectableKitIds()) {
+                    player.sendMessage(cc("  &e" + plugin.getDuelKitManager().getDisplayName(kitId)
+                            + " &8(&7" + kitId + "&8)"
                             + " &8| &7Use: &e/duel invite <player>"));
                 }
                 player.sendMessage(cc(""));

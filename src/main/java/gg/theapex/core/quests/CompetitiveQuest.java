@@ -32,6 +32,7 @@ public class CompetitiveQuest {
     private final ItemStack itemReward; // Optional
     private final long startTime;
     private final long expiryTime; // For weekly quests
+    private boolean rewardClaimed;
 
     public CompetitiveQuest(String id, String templateId, String name, String description, QuestType type,
                             QuestDifficulty difficulty, int baseTarget, double baseCoinReward,
@@ -49,6 +50,7 @@ public class CompetitiveQuest {
         this.progress = 0;
         this.startTime = System.currentTimeMillis();
         this.expiryTime = expiryTime;
+        this.rewardClaimed = false;
     }
 
     // Getters
@@ -104,11 +106,20 @@ public class CompetitiveQuest {
         return expiryTime;
     }
 
+    public boolean isRewardClaimed() {
+        return rewardClaimed;
+    }
+
+    public void setRewardClaimed(boolean rewardClaimed) {
+        this.rewardClaimed = rewardClaimed;
+    }
+
     public Document toPersistenceDocument() {
         return new Document("tpl", templateId)
                 .append("diff", difficulty.name())
                 .append("prg", progress)
-                .append("exp", expiryTime);
+                .append("exp", expiryTime)
+                .append("clm", rewardClaimed);
     }
 
     public void addProgress(int amount) {

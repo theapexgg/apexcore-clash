@@ -10,6 +10,7 @@ import org.bukkit.entity.Fish;
 import org.bukkit.entity.Player;
 import org.bukkit.entity.Projectile;
 import org.bukkit.event.EventHandler;
+import org.bukkit.event.EventPriority;
 import org.bukkit.event.HandlerList;
 import org.bukkit.event.Listener;
 import org.bukkit.event.block.BlockBreakEvent;
@@ -17,6 +18,7 @@ import org.bukkit.event.block.BlockPlaceEvent;
 import org.bukkit.event.entity.EntityDamageByEntityEvent;
 import org.bukkit.event.entity.PlayerDeathEvent;
 import org.bukkit.event.player.PlayerQuitEvent;
+import org.bukkit.event.player.PlayerRespawnEvent;
 import org.bukkit.projectiles.ProjectileSource;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.scheduler.BukkitRunnable;
@@ -189,33 +191,29 @@ public class TDMEvent extends GameEvent implements Listener {
             manager.broadcast("&c" + victim.getName() + " &7died.");
         }
 
-        // Mark eliminated — no respawn, move to spectator after death screen.
+        // Mark eliminated — spectator after the player clicks respawn on the death screen.
         eliminated.add(victim.getUniqueId());
-
-        final UUID victimId = victim.getUniqueId();
-        new BukkitRunnable() {
-            @Override public void run() {
-                if (ended || !manager.isEventRunning()) return;
-                Player p = Bukkit.getPlayer(victimId);
-                if (p == null || !p.isOnline()) return;
-                p.spigot().respawn();
-                new BukkitRunnable() {
-                    @Override public void run() {
-                        if (ended || !manager.isEventRunning()) return;
-                        Player p2 = Bukkit.getPlayer(victimId);
-                        if (p2 == null) return;
-                        p2.setGameMode(org.bukkit.GameMode.SPECTATOR);
-                        if (specSpawn != null) p2.teleport(specSpawn);
-                        p2.sendMessage(ChatUtil.color("&c&lELIMINATED! &7Your team must survive!"));
-                    }
-                }.runTaskLater(plugin, 2L);
-            }
-        }.runTaskLater(plugin, 2L);
 
         // Check for team wipe on the next tick after elimination is recorded.
         new BukkitRunnable() {
             @Override public void run() { checkTeamWipe(); }
         }.runTaskLater(plugin, 1L);
+    }
+
+    @EventHandler(priority = EventPriority.MONITOR)
+    public void onRespawn(PlayerRespawnEvent e) {
+        Player p = e.getPlayer();
+        if (!eliminated.contains(p.getUniqueId())) return;
+        if (ended || !manager.isEventRunning()) return;
+        if (specSpawn == null) return;
+
+        Location spec = specSpawn.clone();
+        Bukkit.getScheduler().runTaskLater(plugin, () -> {
+            if (!p.isOnline() || ended || !manager.isEventRunning()) return;
+            p.teleport(spec);
+            p.setGameMode(GameMode.SPECTATOR);
+            p.sendMessage(ChatUtil.color("&c&lELIMINATED! &7Your team must survive!"));
+        }, 1L);
     }
 
     @EventHandler
@@ -327,20 +325,29 @@ public class TDMEvent extends GameEvent implements Listener {
         if ("red".equals(winningTeam))       winners = new ArrayList<>(redTeam);
         else if ("blue".equals(winningTeam)) winners = new ArrayList<>(blueTeam);
 
+        EventManager.MinigameWinReward rewardPerWinner = EventManager.MinigameWinReward.NONE;
         if (winners != null) {
             for (UUID uuid : winners) {
                 plugin.getStatsManager().addStat(uuid, "wins", 1);
                 plugin.getStatsManager().addStat(uuid, "tdm_wins", 1);
                 Player winner = Bukkit.getPlayer(uuid);
-                if (winner != null) manager.giveToken(winner, 1);
+                if (winner != null) rewardPerWinner = manager.giveToken(winner, 1);
             }
         }
 
-        manager.broadcast("");
-        manager.broadcast(msg);
-        manager.broadcast("&8» &cRed &7kills: &c" + getTeamScore("red")
-                + " &8| &9Blue &7kills: &9" + getTeamScore("blue"));
-        manager.broadcast("");
+        if (winners != null && !winners.isEmpty()) {
+            manager.announceTeamMinigameWin(
+                    msg,
+                    "&8» &cRed &7kills: &c" + getTeamScore("red")
+                            + " &8| &9Blue &7kills: &9" + getTeamScore("blue"),
+                    1, rewardPerWinner);
+        } else {
+            manager.broadcast("");
+            manager.broadcast(msg);
+            manager.broadcast("&8» &cRed &7kills: &c" + getTeamScore("red")
+                    + " &8| &9Blue &7kills: &9" + getTeamScore("blue"));
+            manager.broadcast("");
+        }
 
         Bukkit.getScheduler().runTask(plugin,
                 () -> manager.endEvent(ChatColor.stripColor(ChatUtil.color(msg))));

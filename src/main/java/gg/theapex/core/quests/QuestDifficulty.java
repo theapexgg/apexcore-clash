@@ -5,13 +5,16 @@ import org.bukkit.ChatColor;
 /**
  * Quest difficulty levels for competitive KitPvP.
  * Higher difficulties offer better rewards but require more effort.
+ * <p>
+ * Weekly templates store final weekly targets in {@code QuestTemplate} — only
+ * {@link #rewardMultiplier} applies to weeklies, not {@link #targetMultiplier}.
  */
 public enum QuestDifficulty {
 
     EASY(ChatColor.GREEN + "Easy", ChatColor.GREEN, 1.0, 1.0),
     NORMAL(ChatColor.YELLOW + "Normal", ChatColor.YELLOW, 1.5, 2.0),
     HARD(ChatColor.RED + "Hard", ChatColor.RED, 2.5, 3.5),
-    WEEKLY(ChatColor.LIGHT_PURPLE + "Weekly", ChatColor.LIGHT_PURPLE, 5.0, 10.0);
+    WEEKLY(ChatColor.LIGHT_PURPLE + "Weekly", ChatColor.LIGHT_PURPLE, 1.0, 10.0);
 
     private final String displayName;
     private final ChatColor color;

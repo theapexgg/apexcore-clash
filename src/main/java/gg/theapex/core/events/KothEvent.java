@@ -5,8 +5,11 @@ import com.sk89q.worldguard.protection.managers.RegionManager;
 import com.sk89q.worldguard.protection.regions.ProtectedRegion;
 import gg.theapex.core.ApexCore;
 import gg.theapex.core.data.Clan;
+import gg.theapex.core.managers.KothHill;
 import gg.theapex.core.quests.QuestType;
+import gg.theapex.core.util.EventBonusLoot;
 import gg.theapex.core.utils.ActionBar;
+import gg.theapex.core.utils.ApexTheme;
 import gg.theapex.core.utils.BroadcastUtil;
 import gg.theapex.core.utils.ChatUtil;
 import org.bukkit.Bukkit;
@@ -22,12 +25,16 @@ public class KothEvent extends GameEvent {
     private final String regionName;
     private final int maxTime;
     private final KothType type;
+    private final KothHill hill;
 
     // --- STANDARD KoTH State ---
     private String cappingId = null;
     private String cappingName = "None";
     private Player dominantPlayer = null;
     private Clan cappingClan = null;
+    /** Seconds held on the current uninterrupted cap (resets on contest / empty / new capper). */
+    private int capStreakSeconds = 0;
+    /** Seconds remaining until capture by cumulative hold; {@code maxTime - currentCapperTotal}. */
     private int timer;
 
     // Standard KoTH time leaderboard — tracks cumulative seconds per clan/player
@@ -67,20 +74,29 @@ public class KothEvent extends GameEvent {
     private final String displayName;
 
     public KothEvent(ApexCore plugin, int maxTime, KothType type) {
-        super(plugin, plugin.getEventManager());
-        this.regionName = (type == KothType.CONQUEST)
-                ? plugin.getKothManager().getConquestRegion()
-                : plugin.getKothManager().getKothRegion();
-        this.maxTime = maxTime;
-        this.timer = maxTime;
-        this.type = type;
-        this.displayName = (type == KothType.STANDARD)
-                ? plugin.getKothManager().getKothDisplayName()
-                : buildDisplayName(regionName);
+        this(plugin, maxTime, type, KothHill.SNOW);
+    }
 
-        if (this.type == KothType.CONQUEST) {
+    public KothEvent(ApexCore plugin, int maxTime, KothType type, KothHill hill) {
+        super(plugin, plugin.getEventManager());
+        this.type = type;
+        this.hill = type == KothType.STANDARD ? (hill != null ? hill : KothHill.SNOW) : null;
+        this.maxTime = maxTime;
+        this.capStreakSeconds = 0;
+        this.timer = maxTime;
+
+        if (type == KothType.CONQUEST) {
+            this.regionName = plugin.getKothManager().getConquestRegion();
+            this.displayName = plugin.getKothManager().getConquestDisplayName();
             this.prefix = "&5&lCONQUEST &8» &r";
+        } else {
+            this.regionName = plugin.getKothManager().getRegionForHill(this.hill);
+            this.displayName = plugin.getKothManager().getDisplayNameForHill(this.hill);
         }
+    }
+
+    public KothHill getHill() {
+        return hill;
     }
 
     /**
@@ -179,12 +195,11 @@ public class KothEvent extends GameEvent {
             kothClanNames.clear();
             kothRepresentatives.clear();
 
-            BroadcastUtil.frame(
-                "&8\u2500\u2500\u2500 &6&lKING OF THE HILL &8\u2500\u2500\u2500",
-                "&7Capture and hold the hill to win.",
-                "&8\u2503 &7Hold for &e" + (maxTime / 60) + " min &8\u2503 &7Scored by time held",
-                "&8\u2503 &7Money and crate keys for top &63",
-                "&eHead to the &cWarzone &eto take the hill!"
+            ApexTheme.announce(
+                "&e&lKing of the Hill",
+                "&7First clan to &f" + formatTime(maxTime) + " &7total hold wins.",
+                "&7Top &f3 &7by total hold still get rewards.",
+                "&7Fight in the &cWarzone &7for control of &f" + displayName + "&7."
             );
         }
     }
@@ -231,7 +246,7 @@ public class KothEvent extends GameEvent {
         // Tiered rewards: #1 $20k + 8 keys | #2 $10k + 4 keys | #3 $5k + 2 keys
         int[] keyAmounts   = {8, 4, 2};
         double[] deposits  = {20000, 10000, 5000};
-        double[] points    = {2500, 1000, 500};
+        double[] points    = {5000, 1000, 500};
         String[] placements = {"#1", "#2", "#3"};
 
         for (int rank = 0; rank < Math.min(3, sorted.size()); rank++) {
@@ -271,11 +286,12 @@ public class KothEvent extends GameEvent {
                     plugin.getCompetitiveQuestManager().addProgress(rep, QuestType.PLACE_TOP_3, 1);
                 }
                 if (rank == 0) {
-                    int xp = plugin.getConfig().getInt("progression-xp.koth-capture", 120);
+                    int xp = plugin.getConfig().getInt("progression-xp.koth-capture", 180);
                     plugin.getPlayerDataManager().addProgressionXp(rep, xp);
                     if (plugin.getCompetitiveQuestManager() != null) {
                         plugin.getCompetitiveQuestManager().addProgress(rep, QuestType.WIN_KOTH, 1);
                     }
+                    EventBonusLoot.rollKothWinBonus(plugin, rep);
                 }
             }
 
@@ -314,7 +330,7 @@ public class KothEvent extends GameEvent {
 
     private void handleStandardEnd() {
         if (kothTimeHeld.isEmpty()) {
-            BroadcastUtil.frame("&6&lKOTH ENDED", "&cNobody held the zone.");
+            ApexTheme.announce("&6&lKoTH Ended", "&7Nobody held the hill.");
             return;
         }
 
@@ -329,9 +345,9 @@ public class KothEvent extends GameEvent {
             lbKoth.append(cc("&8#" + (i + 1) + " &e")).append(cName).append(cc(" &8— &f")).append(formatTime(sorted.get(i).getValue()));
         }
 
-        BroadcastUtil.frame(
-            "&6&lKOTH CAPTURED",
-            "&6" + winnerName + " &7holds the hill!",
+        ApexTheme.announce(
+            "&6&lKoTH Captured",
+            "&6" + winnerName + " &7reached &f" + formatTime(maxTime) + " &7total hold.",
             lbKoth.toString()
         );
 
@@ -392,11 +408,12 @@ public class KothEvent extends GameEvent {
                     plugin.getCompetitiveQuestManager().addProgress(rep, QuestType.PLACE_TOP_3, 1);
                 }
                 if (rank == 0) {
-                    int xp = plugin.getConfig().getInt("progression-xp.koth-capture", 120);
+                    int xp = plugin.getConfig().getInt("progression-xp.koth-capture", 180);
                     plugin.getPlayerDataManager().addProgressionXp(rep, xp);
                     if (plugin.getCompetitiveQuestManager() != null) {
                         plugin.getCompetitiveQuestManager().addProgress(rep, QuestType.WIN_KOTH, 1);
                     }
+                    EventBonusLoot.rollKothWinBonus(plugin, rep);
                 }
             } else if (clanKey.startsWith("SOLO_") && plugin.getEventManager() != null) {
                 // Offline solo winner: queue keys so they are delivered on next login
@@ -406,7 +423,7 @@ public class KothEvent extends GameEvent {
                 } catch (IllegalArgumentException ignored) {}
             }
 
-            BroadcastUtil.inline("&6" + places[rank] + " &8— &f" + clanName
+            ApexTheme.line("&6" + places[rank] + " &8— &f" + clanName
                     + " &8» &e" + keyCount + "x Keys &7+ &a$" + String.format("%,.0f", deposits[rank])
                     + (pts[rank] > 0 ? " &7+ &6" + (int) pts[rank] + " Pts" : ""));
         }
@@ -576,7 +593,6 @@ public class KothEvent extends GameEvent {
 
         if (entitiesInZone.isEmpty()) {
             if (cappingId != null) {
-                Bukkit.broadcastMessage(cc(prefix + "&c" + cappingName + " &7lost control!"));
                 resetCapData();
             } else {
                 kothStatus = KothStatus.IDLE;
@@ -586,7 +602,7 @@ public class KothEvent extends GameEvent {
 
         if (entitiesInZone.size() > 1) {
             kothStatus = KothStatus.CONTESTED;
-            sendActionBarToAll("&c&lCONTESTED! Timer Paused.");
+            sendActionBarToAll(ApexTheme.barKoth(displayName, "Contested", "&ccontested"));
             return;
         }
 
@@ -597,34 +613,34 @@ public class KothEvent extends GameEvent {
             dominantPlayer = playersInZone.get(0);
             cappingClan = plugin.getClanManager().getClanByPlayer(dominantPlayer);
             cappingName = (cappingClan != null) ? cappingClan.getName() : dominantPlayer.getName();
+            capStreakSeconds = 0;
             timer = maxTime;
             kothStatus = KothStatus.ACTIVE;
-            Bukkit.broadcastMessage(cc(prefix + "&6" + dominantPlayer.getName()
-                    + " &7is capturing &e" + displayName + " &7for &e" + cappingName + "!"));
+            ApexTheme.broadcast("&6" + cappingName + " &7is capping &f" + displayName + "&7.");
             return;
         }
 
         kothStatus = KothStatus.ACTIVE;
         if (!playersInZone.contains(dominantPlayer)) dominantPlayer = playersInZone.get(0);
 
-        // Accumulate time held for leaderboard rewards
+        // Accumulate time held for leaderboard rewards (whole event, all cap sessions)
         String timeKey  = (cappingClan != null) ? cappingClan.getId() : "SOLO_" + (dominantPlayer != null ? dominantPlayer.getUniqueId().toString() : "UNKNOWN");
         String timeName = (cappingClan != null) ? cappingClan.getName() : (dominantPlayer != null ? dominantPlayer.getName() : "Unknown");
         kothTimeHeld.merge(timeKey, 1, Integer::sum);
+        int heldTotal = kothTimeHeld.getOrDefault(timeKey, 0);
         kothClanNames.put(timeKey, timeName);
         kothRepresentatives.putIfAbsent(timeKey, dominantPlayer != null ? dominantPlayer.getUniqueId() : null);
 
-        timer--;
+        // Keep tracking uninterrupted streak for admin UI context.
+        capStreakSeconds++;
+        timer = Math.max(0, maxTime - heldTotal);
+        sendActionBarToAll(ApexTheme.barKoth(
+                displayName,
+                cappingName,
+                formatTime(heldTotal) + " / " + formatTime(maxTime) + " &7(" + formatTime(timer) + " left&7)"
+        ));
 
-        int held = kothTimeHeld.getOrDefault(timeKey, 0);
-        sendActionBarToAll("&6&l" + cappingName + " &7capturing &8| &e" + formatTime(timer)
-                + " &8| &f" + formatTime(held));
-
-        if (timer == 180 || timer == 60 || timer == 30 || timer <= 3) {
-            Bukkit.broadcastMessage(cc(prefix + "&e" + cappingName + " &7captures in &c" + formatTime(timer)));
-        }
-
-        if (timer <= 0) {
+        if (heldTotal >= maxTime) {
             plugin.getKothManager().stopKoth();
         }
     }
@@ -669,6 +685,7 @@ public class KothEvent extends GameEvent {
     }
 
     private void resetCapData() {
+        this.capStreakSeconds = 0;
         this.timer = maxTime;
         this.cappingId = null;
         this.cappingName = "None";
@@ -706,7 +723,23 @@ public class KothEvent extends GameEvent {
     public Clan getCapper() { return type == KothType.CONQUEST ? conquestCappingClan : cappingClan; }
     public String getCapperName() { return type == KothType.CONQUEST ? "N/A" : cappingName; }
     public Player getKing() { return type == KothType.CONQUEST ? conquestDominantPlayer : dominantPlayer; }
+    /** Seconds remaining for the active capper to reach total-hold victory (0 when idle). */
     public int getTimer() { return timer; }
+    /** Seconds held on the current uninterrupted cap. */
+    public int getCapStreakSeconds() { return capStreakSeconds; }
+    /** Current capper cumulative held seconds (total across all uncontested sessions). */
+    public int getCurrentCapperTotalSeconds() {
+        if (type != KothType.STANDARD || cappingId == null) return 0;
+        String key = cappingClan != null ? cappingClan.getId()
+                : (dominantPlayer != null ? "SOLO_" + dominantPlayer.getUniqueId() : null);
+        if (key == null) return 0;
+        return kothTimeHeld.getOrDefault(key, 0);
+    }
+    /** Current leader cumulative held seconds (best total among all clans/players). */
+    public int getLeadingHoldSeconds() {
+        if (type != KothType.STANDARD || kothTimeHeld.isEmpty()) return 0;
+        return kothTimeHeld.values().stream().mapToInt(Integer::intValue).max().orElse(0);
+    }
     public int getMaxTime() { return maxTime; }
     public String getRegionName() { return regionName; }
     public String getDisplayName() { return displayName; }

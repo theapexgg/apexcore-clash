@@ -108,9 +108,6 @@ public class FilterGUI implements Listener {
             inv.setItem(ITEM_SLOTS[i], buildFilterItem(mat, isFiltered));
         }
 
-        // Close
-        inv.setItem(49, buildClose());
-
         player.openInventory(inv);
         player.playSound(player.getLocation(), Sound.CHEST_OPEN, 0.6f, 1.1f);
     }
@@ -135,12 +132,6 @@ public class FilterGUI implements Listener {
             fm.toggleFilter(player);
             player.playSound(player.getLocation(), Sound.CLICK, 0.5f, 1.2f);
             open(player);
-            return;
-        }
-
-        // Close
-        if (slot == 49) {
-            player.closeInventory();
             return;
         }
 
@@ -251,15 +242,6 @@ public class FilterGUI implements Listener {
         }
         lore.add("");
         meta.setLore(lore);
-        item.setItemMeta(meta);
-        return item;
-    }
-
-    private ItemStack buildClose() {
-        ItemStack item = new ItemStack(Material.BARRIER);
-        ItemMeta meta = item.getItemMeta();
-        meta.setDisplayName(ChatUtil.color("&c&lClose"));
-        meta.setLore(Arrays.asList(ChatUtil.color("&7Click to close.")));
         item.setItemMeta(meta);
         return item;
     }

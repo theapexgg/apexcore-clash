@@ -1,8 +1,13 @@
 package gg.theapex.core.managers;
 
 import gg.theapex.core.ApexCore;
+import gg.theapex.core.tournament.TournamentInventoryUtil;
 import gg.theapex.core.tournament.TournamentMatch;
+import gg.theapex.core.tournament.TournamentMessages;
 import gg.theapex.core.tournament.TournamentTeam;
+import gg.theapex.core.utils.BroadcastUtil;
+import gg.theapex.core.utils.ChatUtil;
+import gg.theapex.core.utils.SpawnRegionUtil;
 import net.md_5.bungee.api.chat.ClickEvent;
 import net.md_5.bungee.api.chat.ComponentBuilder;
 import net.md_5.bungee.api.chat.HoverEvent;
@@ -10,13 +15,10 @@ import net.md_5.bungee.api.chat.TextComponent;
 import org.bukkit.Bukkit;
 import org.bukkit.GameMode;
 import org.bukkit.Location;
-import org.bukkit.Material;
 import org.bukkit.Sound;
 import org.bukkit.configuration.ConfigurationSection;
-import org.bukkit.enchantments.Enchantment;
 import org.bukkit.entity.Player;
 import org.bukkit.inventory.ItemStack;
-import org.bukkit.inventory.PlayerInventory;
 import org.bukkit.potion.PotionEffect;
 import org.bukkit.scheduler.BukkitRunnable;
 import org.bukkit.scheduler.BukkitTask;
@@ -25,18 +27,21 @@ import java.util.*;
 
 public class TournamentManager {
 
+    private static final String BACKUP_ROOT = "tournament.backups.";
+
     private final ApexCore plugin;
 
-    private boolean active = false;
-    private boolean registrationOpen = false;
-    private int teamSize = 1; // players per team (1v1 … 10v10)
+    private boolean active;
+    private boolean registrationOpen;
+    private int teamSize = 1;
     private BukkitTask timeoutTask;
+    private String activeKitId = DuelKitManager.DEFAULT_TOURNAMENT_KIT;
+    private String activePrizeKey = "default";
+    private Location lobbyLocation;
 
     private final List<TournamentTeam> teams = new ArrayList<>();
-    // Partial teams waiting to be filled (captain UUID → team)
     private final Map<UUID, TournamentTeam> partialTeams = new HashMap<>();
     private final Set<UUID> spectators = new HashSet<>();
-    private final Map<UUID, UUID> invites = new HashMap<>();
 
     private final Map<String, Location[]> arenaCache = new HashMap<>();
     private final Set<String> busyArenas = new HashSet<>();
@@ -46,31 +51,51 @@ public class TournamentManager {
     private final Map<UUID, ItemStack[]> savedInventory = new HashMap<>();
     private final Map<UUID, ItemStack[]> savedArmor = new HashMap<>();
     private final List<String> blockedCommands = new ArrayList<>();
-    private String activePrizeKey = "default";
 
     public TournamentManager(ApexCore plugin) {
         this.plugin = plugin;
         loadBlockedCommands();
+        loadLobby();
         loadArenas();
     }
 
-    // ── Arena loading ─────────────────────────────────────────────────────────
+    // ── Arena ─────────────────────────────────────────────────────────────────
 
     public void loadArenas() {
         arenaCache.clear();
         ConfigurationSection section = plugin.getConfig().getConfigurationSection("tournament.arenas");
-        if (section != null) {
-            for (String key : section.getKeys(false)) {
-                Location p1 = parseLoc(section.getString(key + ".pos1"));
-                Location p2 = parseLoc(section.getString(key + ".pos2"));
-                if (p1 != null && p2 != null) {
-                    arenaCache.put(key.toLowerCase(), new Location[]{p1, p2});
-                }
-            }
-            plugin.getLogger().info("[Tournament] Cached " + arenaCache.size() + " arenas.");
-        } else {
+        if (section == null) {
             plugin.getLogger().warning("[Tournament] No arenas found in config!");
+            return;
         }
+        boolean migrated = false;
+        for (String key : new ArrayList<>(section.getKeys(false))) {
+            String normalized = key.toLowerCase(Locale.ROOT);
+            if (!key.equals(normalized)) {
+                Object node = plugin.getConfig().get("tournament.arenas." + key);
+                plugin.getConfig().set("tournament.arenas." + key, null);
+                plugin.getConfig().set("tournament.arenas." + normalized, node);
+                migrated = true;
+            }
+        }
+        if (migrated) plugin.saveConfig();
+
+        section = plugin.getConfig().getConfigurationSection("tournament.arenas");
+        if (section == null) return;
+
+        for (String key : section.getKeys(false)) {
+            String normalized = key.toLowerCase(Locale.ROOT);
+            Location p1 = parseLoc(section.getString(key + ".pos1"));
+            Location p2 = parseLoc(section.getString(key + ".pos2"));
+            if (p1 != null && p2 != null) {
+                arenaCache.put(normalized, new Location[]{p1, p2});
+            }
+        }
+        plugin.getLogger().info("[Tournament] Cached " + arenaCache.size() + " arenas.");
+    }
+
+    private void loadLobby() {
+        lobbyLocation = parseLoc(plugin.getConfig().getString("tournament.lobby"));
     }
 
     private Location parseLoc(String raw) {
@@ -87,32 +112,87 @@ public class TournamentManager {
 
     public List<String> getArenaNames() { return new ArrayList<>(arenaCache.keySet()); }
 
+    /** All arena keys in config (including incomplete). */
+    public List<String> getAllArenaConfigKeys() {
+        ConfigurationSection section = plugin.getConfig().getConfigurationSection("tournament.arenas");
+        if (section == null) return Collections.emptyList();
+        List<String> keys = new ArrayList<>();
+        for (String key : section.getKeys(false)) {
+            keys.add(key.toLowerCase(Locale.ROOT));
+        }
+        Collections.sort(keys);
+        return keys;
+    }
+
+    public Location[] getArenaConfigLocations(String name) {
+        if (name == null) return null;
+        String key = resolveArenaConfigKey(name);
+        if (key == null) return null;
+        ConfigurationSection section = plugin.getConfig().getConfigurationSection("tournament.arenas." + key);
+        if (section == null) return null;
+        return new Location[]{parseLoc(section.getString("pos1")), parseLoc(section.getString("pos2"))};
+    }
+
+    public String resolveArenaConfigKey(String name) {
+        ConfigurationSection section = plugin.getConfig().getConfigurationSection("tournament.arenas");
+        if (section == null) return null;
+        String target = name.toLowerCase(Locale.ROOT);
+        for (String key : section.getKeys(false)) {
+            if (key.equalsIgnoreCase(target)) return key;
+        }
+        return null;
+    }
+
     public void deleteArena(String name, org.bukkit.command.CommandSender sender) {
-        String target = name.toLowerCase();
-        if (!arenaCache.containsKey(target)) { sender.sendMessage("§c§lTOURNAMENT §8» §cArena not found."); return; }
-        plugin.getConfig().set("tournament.arenas." + target, null);
+        ConfigurationSection section = plugin.getConfig().getConfigurationSection("tournament.arenas");
+        if (section == null || name == null) {
+            TournamentMessages.send(sender, "&cArena not found.");
+            return;
+        }
+        String target = name.toLowerCase(Locale.ROOT);
+        boolean removed = false;
+        for (String key : new ArrayList<>(section.getKeys(false))) {
+            if (!key.equalsIgnoreCase(target)) continue;
+            if (isArenaBusy(key)) {
+                TournamentMessages.send(sender, "&cThat arena is in use by an active match.");
+                return;
+            }
+            plugin.getConfig().set("tournament.arenas." + key, null);
+            removed = true;
+        }
+        if (!removed) {
+            TournamentMessages.send(sender, "&cArena not found.");
+            return;
+        }
         plugin.saveConfig();
         loadArenas();
-        sender.sendMessage("§a§lTOURNAMENT §8» §7Successfully deleted arena: §e" + target);
+        TournamentMessages.send(sender, "&aDeleted arena &f" + target + "&a.");
     }
 
     // ── Accessors ─────────────────────────────────────────────────────────────
 
     public boolean isRegistrationOpen() { return registrationOpen; }
-    /** Legacy helper — true for 1v1 mode. */
     public boolean is1v1Mode() { return teamSize == 1; }
     public int getTeamSize() { return teamSize; }
     public String getModeString() { return teamSize + "v" + teamSize; }
+    public String getActiveKitId() { return activeKitId; }
+    public String getActiveKitName() { return activeKitId; }
 
-    // ── Hosting ───────────────────────────────────────────────────────────────
+    /** @deprecated Use {@link #getActiveKitId()} */
+    public gg.theapex.core.duels.DuelKit getActiveKit() {
+        gg.theapex.core.duels.DuelKit k = DuelKitManager.enumFromId(activeKitId);
+        return k != null ? k : gg.theapex.core.duels.DuelKit.GAPPLE;
+    }
 
-    /** Convenience — kept for callers using old boolean API. */
-    public void hostTournament(boolean mode1v1) { hostTournament(mode1v1 ? 1 : 2, "default"); }
-    public void hostTournament(boolean mode1v1, String prizeKey) { hostTournament(mode1v1 ? 1 : 2, prizeKey); }
-    public void hostTournament() { hostTournament(1, "default"); }
+    public void hostTournament(boolean mode1v1) { hostTournament(mode1v1 ? 1 : 2, "default", "gapple"); }
+    public void hostTournament(boolean mode1v1, String prizeKey) { hostTournament(mode1v1 ? 1 : 2, prizeKey, "gapple"); }
+    public void hostTournament() { hostTournament(1, "default", "gapple"); }
 
-    /** Main entry point. teamSize = players per team (1, 2, 3, 4, 5, or 10). */
     public void hostTournament(int teamSize, String prizeKey) {
+        hostTournament(teamSize, prizeKey, "gapple");
+    }
+
+    public void hostTournament(int teamSize, String prizeKey, String kitName) {
         if (active) return;
 
         this.active = true;
@@ -126,10 +206,11 @@ public class TournamentManager {
         this.busyArenas.clear();
         this.savedInventory.clear();
         this.savedArmor.clear();
-        this.invites.clear();
-        this.activePrizeKey = (prizeKey == null || prizeKey.trim().isEmpty()) ? "default" : prizeKey.toLowerCase();
+        this.activePrizeKey = (prizeKey == null || prizeKey.trim().isEmpty()) ? "default" : prizeKey.toLowerCase(Locale.ROOT);
+        this.activeKitId = plugin.getDuelKitManager().resolveTournamentKitId(kitName);
 
         loadArenas();
+        loadLobby();
 
         if (timeoutTask != null) timeoutTask.cancel();
         timeoutTask = new BukkitRunnable() {
@@ -144,52 +225,42 @@ public class TournamentManager {
         }.runTaskTimer(plugin, 600L, 600L);
 
         String modeStr = getModeString();
-        List<String> prizeLines = resolvePrizeLines(this.activePrizeKey, this.teamSize);
+        List<String> prizeLines = resolvePrizeLines(activePrizeKey, this.teamSize);
+        TournamentMessages.announceHost(modeStr, activePrizeKey, getActiveKitName(), prizeLines);
 
-        Bukkit.broadcastMessage("§8§m                                                  ");
-        Bukkit.broadcastMessage("        §6§l✦ APEX TOURNAMENT §8— §e" + modeStr.toUpperCase());
-        Bukkit.broadcastMessage(" ");
-        Bukkit.broadcastMessage("  §7A §e" + modeStr + " §7tournament has been announced!");
-        Bukkit.broadcastMessage("  §7Mode: §f" + modeStr + "  §8|  §7Prize: §f" + this.activePrizeKey);
-        Bukkit.broadcastMessage(" ");
-        Bukkit.broadcastMessage("  §e§lPRIZES:");
-        for (String line : prizeLines) Bukkit.broadcastMessage("  " + line);
-        Bukkit.broadcastMessage(" ");
-
-        TextComponent msg = new TextComponent("  §7");
+        TextComponent msg = new TextComponent(ChatUtil.color("  &7"));
         if (this.teamSize == 1) {
-            TextComponent click = new TextComponent("§e§l[CLICK TO REGISTER]");
-            click.setClickEvent(new ClickEvent(ClickEvent.Action.RUN_COMMAND, "/tournament join"));
-            click.setHoverEvent(new HoverEvent(HoverEvent.Action.SHOW_TEXT, new ComponentBuilder("§aRegister for the tournament!").create()));
+            TextComponent click = new TextComponent(ChatUtil.color("&e&l[CLICK TO REGISTER]"));
+            click.setClickEvent(new ClickEvent(ClickEvent.Action.RUN_COMMAND, "/t join"));
+            click.setHoverEvent(new HoverEvent(HoverEvent.Action.SHOW_TEXT, new ComponentBuilder(
+                    ChatUtil.color("&aRegister for the tournament!\n&8* &7Must be at &fspawn\n&8* &7Not in &fcombat")).create()));
             msg.addExtra(click);
         } else {
-            TextComponent click = new TextComponent("§e§l[CLICK TO CREATE TEAM]");
-            click.setClickEvent(new ClickEvent(ClickEvent.Action.RUN_COMMAND, "/tournament join"));
+            TextComponent click = new TextComponent(ChatUtil.color("&e&l[REGISTER TEAM]"));
+            click.setClickEvent(new ClickEvent(ClickEvent.Action.RUN_COMMAND, "/t join"));
             click.setHoverEvent(new HoverEvent(HoverEvent.Action.SHOW_TEXT, new ComponentBuilder(
-                    "§aCreate your " + modeStr + " team!\n§7Then invite teammates with §e/t join <player>").create()));
+                    ChatUtil.color("&aCreate your team (captain)\n&7Partner: &f/t join <captain>\n&8* &7Must be at &fspawn\n&8* &7Not in &fcombat")).create()));
             msg.addExtra(click);
-            msg.addExtra(new TextComponent("§7  (invite up to " + (this.teamSize - 1) + " teammate" + (this.teamSize > 2 ? "s" : "") + ")"));
+            msg.addExtra(new TextComponent(ChatUtil.color("  &8|  &7Captain &f/t join &7· Partner &f/t join <name>")));
         }
         for (Player p : Bukkit.getOnlinePlayers()) {
             p.spigot().sendMessage(msg);
             p.playSound(p.getLocation(), Sound.LEVEL_UP, 1f, 1.5f);
         }
-        Bukkit.broadcastMessage("§8§m                                                  ");
     }
 
-    // ── Cancel / leave ────────────────────────────────────────────────────────
-
     public void cancelTournament() {
-        if (!active) { Bukkit.broadcastMessage("§c§lTOURNAMENT §8» §cForce cancel failed (Not active)."); return; }
-        Bukkit.broadcastMessage("§c§lTOURNAMENT §8» §cCancelled by staff.");
+        if (!active) {
+            BroadcastUtil.inline("&6&lTOURNAMENT &8| &cNo active tournament to cancel.");
+            return;
+        }
+        BroadcastUtil.inline("&6&lTOURNAMENT &8| &cCancelled by staff.");
+        releaseAllParticipants();
         activeMatches.clear();
         busyArenas.clear();
         matchQueue.clear();
-        for (TournamentTeam team : new ArrayList<>(teams)) restoreTeam(team, true);
         teams.clear();
         partialTeams.clear();
-        invites.clear();
-        for (UUID uid : new HashSet<>(spectators)) { Player p = Bukkit.getPlayer(uid); if (p != null) removeSpectator(p); }
         spectators.clear();
         if (timeoutTask != null) timeoutTask.cancel();
         active = false;
@@ -197,63 +268,31 @@ public class TournamentManager {
     }
 
     public void leaveTournament(Player p) {
-        if (!registrationOpen) { p.sendMessage("§cYou cannot leave now. The tournament has started."); return; }
-
-        // Check full registered teams first
-        TournamentTeam team = getRegisteredTeam(p);
-        if (team != null) {
-            team.getMembers().remove(p.getUniqueId());
-            p.sendMessage("§aYou left the tournament.");
-            if (team.getMembers().isEmpty()) {
-                teams.remove(team);
-            } else {
-                for (UUID uid : team.getMembers()) {
-                    Player member = Bukkit.getPlayer(uid);
-                    if (member != null) member.sendMessage("§cYour teammate left the tournament. Your team has been removed.");
-                }
-                teams.remove(team);
-            }
+        if (!registrationOpen) {
+            TournamentMessages.error(p, "You cannot leave after brackets have started.");
             return;
         }
-
-        // Check partial teams (captain leaves → disband)
-        if (partialTeams.containsKey(p.getUniqueId())) {
-            TournamentTeam partial = partialTeams.remove(p.getUniqueId());
-            p.sendMessage("§aYou disbanded your team.");
-            for (UUID uid : partial.getMembers()) {
-                if (uid.equals(p.getUniqueId())) continue;
-                Player member = Bukkit.getPlayer(uid);
-                if (member != null) member.sendMessage("§cThe team captain left. Your partial team was disbanded.");
-            }
-            return;
-        }
-
-        // Check if player is in someone else's partial team
-        for (Map.Entry<UUID, TournamentTeam> entry : new HashMap<>(partialTeams).entrySet()) {
-            if (entry.getValue().contains(p)) {
-                entry.getValue().getMembers().remove(p.getUniqueId());
-                p.sendMessage("§aYou left the team.");
-                Player captain = Bukkit.getPlayer(entry.getKey());
-                if (captain != null) captain.sendMessage("§c" + p.getName() + " §cleft your team. (" + entry.getValue().getMembers().size() + "/" + teamSize + ")");
-                return;
-            }
-        }
-        p.sendMessage("§cYou are not in a team.");
+        removeFromRegistration(p.getUniqueId(), true);
+        teleportToMainSpawn(p);
+        TournamentMessages.send(p, "&aYou left the tournament.");
     }
 
-    // ── Brackets ──────────────────────────────────────────────────────────────
-
     public void startBrackets() {
-        // Flush any partial (incomplete) teams
         if (!partialTeams.isEmpty()) {
-            int removed = partialTeams.size();
+            for (Map.Entry<UUID, TournamentTeam> entry : new HashMap<>(partialTeams).entrySet()) {
+                for (UUID uid : entry.getValue().getMembers()) {
+                    Player member = Bukkit.getPlayer(uid);
+                    if (member != null) {
+                        TournamentMessages.send(member, "&cYour team was incomplete and was removed.");
+                    }
+                }
+            }
             partialTeams.clear();
-            Bukkit.broadcastMessage("§e§lTOURNAMENT §8» §7Removed §c" + removed + " §7incomplete team(s).");
         }
         teams.removeIf(team -> team.getMembers().size() != teamSize);
 
         if (teams.size() < 2) {
-            Bukkit.broadcastMessage("§c§lTOURNAMENT §8» §cCancelled. Not enough registered teams (need ≥ 2).");
+            BroadcastUtil.inline("&6&lTOURNAMENT &8| &cNot enough teams (need at least 2).");
             active = false;
             registrationOpen = false;
             return;
@@ -262,106 +301,125 @@ public class TournamentManager {
         registrationOpen = false;
         Collections.shuffle(teams);
 
-        String modeStr = getModeString();
-        Bukkit.broadcastMessage("§6§lTOURNAMENT §8» §e" + modeStr + " Brackets generated — §f" + teams.size() + " teams!");
-        Bukkit.broadcastMessage("§6§lTOURNAMENT §8» §7Matches starting in §e5 §7seconds…");
+        BroadcastUtil.inline("&6&lTOURNAMENT &8| &e" + getModeString() + " &7brackets — &f" + teams.size() + " &7teams.");
+        BroadcastUtil.inline("&6&lTOURNAMENT &8| &7Matches start in &e5 &7seconds…");
 
         new BukkitRunnable() {
             @Override public void run() { generateRoundMatches(); fillArenas(); }
         }.runTaskLater(plugin, 100L);
     }
 
-    // ── Team formation ────────────────────────────────────────────────────────
+    // ── Registration ──────────────────────────────────────────────────────────
+
+    public boolean canJoinTournament(Player p) {
+        if (!registrationOpen) {
+            TournamentMessages.error(p, "Registration is closed.");
+            return false;
+        }
+        if (getTeam(p) != null) {
+            TournamentMessages.error(p, "You are already on a team.");
+            return false;
+        }
+        if (plugin.getCombatManager() != null && plugin.getCombatManager().isTagged(p)) {
+            TournamentMessages.error(p, "You cannot join while in combat.");
+            return false;
+        }
+        if (plugin.getDuelManager() != null && plugin.getDuelManager().isInDuel(p)) {
+            TournamentMessages.error(p, "You cannot join while in a duel.");
+            return false;
+        }
+        if (plugin.getEventManager() != null && plugin.getEventManager().isPlayerInEvent(p)) {
+            TournamentMessages.error(p, "You cannot join during another event.");
+            return false;
+        }
+        if (!SpawnRegionUtil.isInSpawn(p)) {
+            TournamentMessages.error(p, "You must be at spawn to join.");
+            return false;
+        }
+        int maxTeams = plugin.getConfig().getInt("tournament.max-teams", 64);
+        if (teams.size() >= maxTeams) {
+            TournamentMessages.error(p, "This tournament is full.");
+            return false;
+        }
+        return true;
+    }
 
     public void requestTeam(Player sender, Player target) {
-        if (!registrationOpen) { sender.sendMessage("§cTournament registration is closed."); return; }
-        if (getTeam(sender) != null) { sender.sendMessage("§cYou are already registered in a team."); return; }
+        if (!canJoinTournament(sender)) return;
 
-        // 1v1: simple solo join
         if (teamSize == 1) {
-            if (target != null) { sender.sendMessage("§cThis is a 1v1 tournament. Use §e/t join §cwith no arguments."); return; }
+            if (target != null) {
+                TournamentMessages.error(sender, "Use &f/t join &7with no arguments for 1v1.");
+                return;
+            }
             createSoloTeam(sender);
             return;
         }
 
-        // Multi-player modes
         if (target == null) {
-            // Player is creating a new team slot (becomes captain)
-            // Check if they're already in a partial team
             for (TournamentTeam partial : partialTeams.values()) {
-                if (partial.contains(sender)) { sender.sendMessage("§cYou are already in a team. Ask your captain."); return; }
+                if (partial.contains(sender)) {
+                    TournamentMessages.error(sender, "You are already on a team. Ask your captain.");
+                    return;
+                }
             }
             TournamentTeam partial = new TournamentTeam(sender.getUniqueId());
             partialTeams.put(sender.getUniqueId(), partial);
-            sender.sendMessage("§a§lTEAM CREATED §8» §7You need §f" + (teamSize - 1) + " more member(s).");
-            sender.sendMessage("§7Share: §e/tournament join " + sender.getName());
+            TournamentMessages.send(sender, "&aTeam created. Need &f" + (teamSize - 1) + " &7more — partner runs &f/t join " + sender.getName());
+            teleportToLobby(sender);
             return;
         }
 
-        // Join target's open partial team
         TournamentTeam captainTeam = partialTeams.get(target.getUniqueId());
         if (captainTeam != null) {
             if (captainTeam.getMembers().size() >= teamSize) {
-                sender.sendMessage("§c" + target.getName() + "'s team is already full.");
+                TournamentMessages.error(sender, target.getName() + "'s team is full.");
                 return;
             }
             captainTeam.addMember(sender.getUniqueId());
             int current = captainTeam.getMembers().size();
-            sender.sendMessage("§a§lJOINED §8» §7You joined §f" + target.getName() + "§7's team! (" + current + "/" + teamSize + ")");
+            TournamentMessages.send(sender, "&aJoined &f" + target.getName() + "&a's team (&f" + current + "/" + teamSize + "&a).");
             Player captain = Bukkit.getPlayer(target.getUniqueId());
-            if (captain != null) captain.sendMessage("§a§lTEAM §8» §f" + sender.getName() + " §7joined! (" + current + "/" + teamSize + ")");
-            // Notify other members
-            for (UUID uid : captainTeam.getMembers()) {
-                if (uid.equals(sender.getUniqueId()) || uid.equals(target.getUniqueId())) continue;
-                Player member = Bukkit.getPlayer(uid);
-                if (member != null) member.sendMessage("§7§o" + sender.getName() + " joined your team! (" + current + "/" + teamSize + ")");
+            if (captain != null) {
+                TournamentMessages.send(captain, "&f" + sender.getName() + " &7joined your team (&f" + current + "/" + teamSize + "&7).");
             }
-            // Team is full — register it
+            teleportToLobby(sender);
+
             if (current >= teamSize) {
                 teams.add(captainTeam);
                 partialTeams.remove(target.getUniqueId());
                 for (UUID uid : captainTeam.getMembers()) {
-                    Player p = Bukkit.getPlayer(uid);
-                    if (p != null) p.sendMessage("§a§l✔ TEAM REGISTERED §8» §7Your §e" + getModeString() + " §7team is full and registered!");
+                    Player member = Bukkit.getPlayer(uid);
+                    if (member != null) {
+                        TournamentMessages.send(member, "&aTeam registered for &e" + getModeString() + "&a!");
+                        teleportToLobby(member);
+                    }
                 }
             }
             return;
         }
 
-        // 2v2 legacy invite system (mutual invite)
-        if (teamSize == 2) {
-            if (sender.getUniqueId().equals(target.getUniqueId())) { sender.sendMessage("§cYou cannot invite yourself."); return; }
-            if (getTeam(target) != null) { sender.sendMessage("§c" + target.getName() + " is already in a team."); return; }
-            if (invites.containsKey(target.getUniqueId()) && invites.get(target.getUniqueId()).equals(sender.getUniqueId())) {
-                createDuoTeam(target, sender);
-                invites.remove(target.getUniqueId());
-                return;
-            }
-            invites.put(sender.getUniqueId(), target.getUniqueId());
-            sender.sendMessage("§e§lTOURNAMENT §8» §7Invite sent to §f" + target.getName());
-            target.sendMessage("§e§lTOURNAMENT §8» §f" + sender.getName() + " §7invited you. Type §e/t join " + sender.getName() + " §7to accept.");
-            return;
-        }
-
-        // 3v3+: target has no open team — suggest they create one first
-        sender.sendMessage("§c" + target.getName() + " has no open team slot. Ask them to do §e/tournament join §cfirst to create one.");
+        TournamentMessages.error(sender, target.getName() + " has no team yet. They must run &f/t join &7first, then you run &f/t join " + target.getName() + "&7.");
     }
 
     private void createSoloTeam(Player p) {
-        TournamentTeam team = new TournamentTeam(p.getUniqueId());
-        teams.add(team);
-        p.sendMessage("§a§l✔ REGISTERED §8» §7You are in the §e1v1 §7tournament! (" + teams.size() + " registered)");
+        teams.add(new TournamentTeam(p.getUniqueId()));
+        TournamentMessages.send(p, "&aRegistered for &e1v1&a! (&f" + teams.size() + " &ateams)");
+        teleportToLobby(p);
     }
 
-    public void createDuoTeam(Player p1, Player p2) {
-        TournamentTeam team = new TournamentTeam(p1.getUniqueId());
-        team.addMember(p2.getUniqueId());
-        teams.add(team);
-        p1.sendMessage("§a§l✔ TEAM REGISTERED §8» §7Duo with §f" + p2.getName() + "§7! (" + teams.size() + " teams)");
-        p2.sendMessage("§a§l✔ TEAM REGISTERED §8» §7Duo with §f" + p1.getName() + "§7! (" + teams.size() + " teams)");
+    private void teleportToLobby(Player p) {
+        if (lobbyLocation != null && lobbyLocation.getWorld() != null) {
+            p.teleport(lobbyLocation.clone());
+        }
     }
 
-    // ── Match logic ───────────────────────────────────────────────────────────
+    private void teleportToMainSpawn(Player p) {
+        Location spawn = plugin.getSpawnManager().getSpawn();
+        if (spawn != null) p.teleport(spawn);
+    }
+
+    // ── Match flow ────────────────────────────────────────────────────────────
 
     private void generateRoundMatches() {
         matchQueue.clear();
@@ -371,7 +429,7 @@ public class TournamentManager {
             if (i + 1 < activeTeams) {
                 matchQueue.add(new TournamentMatch(teams.get(i), teams.get(i + 1), isBO3));
             } else {
-                teams.get(i).sendMessage("§a§lTOURNAMENT §8» §7Your team has a §eBYE §7this round.");
+                teams.get(i).sendMessage(TournamentMessages.prefix("&aYour team has a &eBYE &athis round."));
             }
         }
     }
@@ -381,99 +439,146 @@ public class TournamentManager {
             if (teams.size() <= 1) {
                 endTournament(teams.isEmpty() ? null : teams.get(0));
             } else {
-                Bukkit.broadcastMessage("§6§lTOURNAMENT §8» §eRound complete! §f" + teams.size() + " §7teams remaining.");
+                BroadcastUtil.inline("&6&lTOURNAMENT &8| &eRound complete — &f" + teams.size() + " &7teams left.");
                 new BukkitRunnable() {
                     @Override public void run() { generateRoundMatches(); fillArenas(); }
                 }.runTaskLater(plugin, 60L);
             }
             return;
         }
-        Iterator<String> arenaIt = arenaCache.keySet().iterator();
-        while (arenaIt.hasNext() && !matchQueue.isEmpty()) {
-            String arena = arenaIt.next();
-            if (!busyArenas.contains(arena)) startMatch(matchQueue.poll(), arena);
+        for (String arena : arenaCache.keySet()) {
+            if (!busyArenas.contains(arena) && !matchQueue.isEmpty()) {
+                startMatch(matchQueue.poll(), arena);
+            }
         }
     }
 
     private void startMatch(TournamentMatch match, String arena) {
         Location[] locs = arenaCache.get(arena);
         if (locs == null || locs[0] == null || locs[1] == null) {
-            plugin.getLogger().warning("Arena " + arena + " missing spawn points! Skipping.");
+            plugin.getLogger().warning("[Tournament] Arena " + arena + " missing spawns.");
             return;
         }
         busyArenas.add(arena);
         activeMatches.put(match.getTeamA(), match);
         activeMatches.put(match.getTeamB(), match);
         match.setArenaName(arena);
-        String format = match.isBO3() ? " §c(Best of 3)" : " §7(Best of 1)";
-        String msg = "§6§lMATCH §8» §e" + match.getTeamA().getName() + " §7vs §e" + match.getTeamB().getName() + format;
+        match.start();
+
+        String format = match.isBO3() ? " &7(BO3)" : "";
+        String msg = "&6&lMATCH &8| &e" + match.getTeamA().getName() + " &7vs &e" + match.getTeamB().getName() + format;
         if (teams.size() <= 4) {
-            Bukkit.broadcastMessage(msg);
+            BroadcastUtil.inline(msg);
         } else {
-            match.getTeamA().sendMessage(msg);
-            match.getTeamB().sendMessage(msg);
+            match.getTeamA().sendMessage(TournamentMessages.prefix(msg));
+            match.getTeamB().sendMessage(TournamentMessages.prefix(msg));
         }
         prepareTeam(match.getTeamA(), locs[0]);
         prepareTeam(match.getTeamB(), locs[1]);
-        match.start();
     }
 
     private void resolveStalledMatch(TournamentMatch match) {
-        if (!activeMatches.containsValue(match)) return;
-        Bukkit.broadcastMessage("§c§lTOURNAMENT §8» §7Match exceeded 10-minute limit. Forcing resolution by health.");
-        double healthA = getTeamHealth(match.getTeamA());
-        double healthB = getTeamHealth(match.getTeamB());
+        if (!activeMatches.containsValue(match) || !match.tryLockRound()) return;
+        BroadcastUtil.inline("&6&lTOURNAMENT &8| &7Match timed out — resolving by health.");
+        double healthA = getTeamHealth(match.getTeamA(), match);
+        double healthB = getTeamHealth(match.getTeamB(), match);
         TournamentTeam winner = healthA >= healthB ? match.getTeamA() : match.getTeamB();
-        TournamentTeam loser  = healthA >= healthB ? match.getTeamB() : match.getTeamA();
-        handleWin(winner, loser);
+        TournamentTeam loser = healthA >= healthB ? match.getTeamB() : match.getTeamA();
+        finalizeMatchVictory(match, winner, loser);
     }
 
-    private double getTeamHealth(TournamentTeam team) {
+    private double getTeamHealth(TournamentTeam team, TournamentMatch match) {
         double hp = 0;
         for (UUID id : team.getMembers()) {
+            if (match.isEliminated(id)) continue;
             Player p = Bukkit.getPlayer(id);
-            if (p != null && p.isOnline() && !isSpectator(p)) hp += p.getHealth();
+            if (p != null && p.isOnline()) hp += p.getHealth();
         }
         return hp;
     }
 
-    public void handleWin(TournamentTeam winner, TournamentTeam loser) {
-        TournamentMatch match = activeMatches.get(winner);
-        if (match == null) return;
+    /**
+     * Called after a player respawns from a tournament death. Returns true if the whole team was eliminated.
+     */
+    public boolean onPlayerEliminatedInMatch(Player dead, TournamentMatch match) {
+        if (match == null || !activeMatches.containsValue(match)) return false;
+
+        match.markEliminated(dead.getUniqueId());
+        spectateAtArena(dead, match);
+
+        TournamentTeam loserTeam = match.getTeam(dead);
+        if (loserTeam == null || !match.isTeamEliminated(loserTeam)) {
+            return false;
+        }
+
+        TournamentTeam winnerTeam = match.getOpponent(dead);
+        if (winnerTeam == null) return false;
+
+        finalizeMatchVictory(match, winnerTeam, loserTeam);
+        return true;
+    }
+
+    public void finalizeMatchVictory(TournamentMatch match, TournamentTeam winner, TournamentTeam loser) {
+        if (!match.tryLockRound()) return;
+
         if (match.isBO3()) {
             int winnerScore = match.addWin(winner);
-            int loserScore  = match.getWins().getOrDefault(loser, 0);
-            winner.sendMessage("§a§lROUND WON! §7Score: §a" + winnerScore + " §7- §c" + loserScore);
-            loser.sendMessage("§c§lROUND LOST! §7Score: §a" + winnerScore + " §7- §c" + loserScore);
+            int loserScore = match.getWins().getOrDefault(loser, 0);
+            winner.sendMessage(TournamentMessages.prefix("&aRound won! &7Score &a" + winnerScore + " &7- &c" + loserScore));
+            loser.sendMessage(TournamentMessages.prefix("&cRound lost. &7Score &a" + winnerScore + " &7- &c" + loserScore));
             if (winnerScore < 2) {
+                match.resetRoundState();
                 new BukkitRunnable() {
                     @Override public void run() {
                         String arena = match.getArenaName();
                         Location[] locs = arenaCache.get(arena);
+                        if (locs == null || locs[0] == null || locs[1] == null) {
+                            plugin.getLogger().warning("[Tournament] BO3 rematch missing arena " + arena);
+                            match.unlockRound();
+                            return;
+                        }
                         prepareTeam(winner, locs[0]);
-                        prepareTeam(loser,  locs[1]);
-                        winner.sendMessage("§e§lNEXT ROUND §8» §7Fight!");
-                        loser.sendMessage("§e§lNEXT ROUND §8» §7Fight!");
+                        prepareTeam(loser, locs[1]);
+                        winner.sendMessage(TournamentMessages.prefix("&eNext round — fight!"));
+                        loser.sendMessage(TournamentMessages.prefix("&eNext round — fight!"));
                     }
                 }.runTaskLater(plugin, 100L);
                 return;
             }
         }
-        Bukkit.broadcastMessage("§e§lTOURNAMENT §8» §a" + winner.getName() + " §7eliminated §c" + loser.getName());
+
+        BroadcastUtil.inline("&6&lTOURNAMENT &8| &a" + winner.getName() + " &7defeated &c" + loser.getName());
         activeMatches.remove(winner);
         activeMatches.remove(loser);
         busyArenas.remove(match.getArenaName());
         teams.remove(loser);
-        restoreTeam(winner, true);
-        restoreTeam(loser, false);
+
         for (UUID uuid : loser.getMembers()) {
             Player p = Bukkit.getPlayer(uuid);
-            if (p != null) { spectators.add(p.getUniqueId()); p.setGameMode(GameMode.SPECTATOR); }
+            if (p != null) {
+                spectators.add(uuid);
+                spectateAtArena(p, match);
+            }
         }
-        winner.sendMessage("§a§lVICTORY §8» §7You advance to the next round!");
+        for (UUID uuid : winner.getMembers()) {
+            Player p = Bukkit.getPlayer(uuid);
+            if (p != null) {
+                spectateAtArena(p, match);
+                TournamentMessages.send(p, "&aYou advance to the next round!");
+            }
+        }
+
         new BukkitRunnable() {
             @Override public void run() { fillArenas(); }
         }.runTaskLater(plugin, 40L);
+    }
+
+    /** @deprecated Use {@link #finalizeMatchVictory}; kept for listener transition. */
+    public void handleWin(TournamentTeam winner, TournamentTeam loser) {
+        TournamentMatch match = activeMatches.get(winner);
+        if (match == null) match = activeMatches.get(loser);
+        if (match == null) return;
+        finalizeMatchVictory(match, winner, loser);
     }
 
     private void endTournament(TournamentTeam winner) {
@@ -482,240 +587,164 @@ public class TournamentManager {
         if (timeoutTask != null) timeoutTask.cancel();
 
         if (winner != null) {
-            Bukkit.broadcastMessage("§8§m                                                  ");
-            Bukkit.broadcastMessage("        §6§l✦  TOURNAMENT CHAMPIONS  ✦");
-            Bukkit.broadcastMessage("          §e§l" + winner.getName().toUpperCase());
-            Bukkit.broadcastMessage(" ");
-            // Dispatch winner prizes
             List<String> prizeLines = resolvePrizeLines(activePrizeKey, teamSize);
-            Bukkit.broadcastMessage("  §7First Place Prizes:");
-            for (String line : prizeLines) Bukkit.broadcastMessage("  " + line);
-            Bukkit.broadcastMessage("§8§m                                                  ");
-            // Announce to members
+            TournamentMessages.announceChampion(winner.getName(), prizeLines);
             for (UUID uid : winner.getMembers()) {
                 Player p = Bukkit.getPlayer(uid);
                 if (p != null) {
                     p.playSound(p.getLocation(), Sound.ENDERDRAGON_DEATH, 1f, 1.2f);
-                    p.sendMessage("§6§l✦ CHAMPION §8» §7Congratulations! Staff will process your prize soon.");
+                    TournamentMessages.send(p, "&6&lChampion! &7Staff will process your prize.");
                 }
             }
-            for (Player p : Bukkit.getOnlinePlayers()) p.playSound(p.getLocation(), Sound.FIREWORK_LAUNCH, 1f, 1f);
+            for (Player p : Bukkit.getOnlinePlayers()) {
+                p.playSound(p.getLocation(), Sound.FIREWORK_LAUNCH, 1f, 1f);
+            }
         }
 
-        for (TournamentTeam team : new ArrayList<>(teams)) restoreTeam(team, true);
+        releaseAllParticipants();
         teams.clear();
-        for (UUID uid : new HashSet<>(spectators)) { Player p = Bukkit.getPlayer(uid); if (p != null) removeSpectator(p); }
+        partialTeams.clear();
         spectators.clear();
         activeMatches.clear();
         busyArenas.clear();
         matchQueue.clear();
-        partialTeams.clear();
-        invites.clear();
-        savedInventory.clear();
-        savedArmor.clear();
     }
 
-    // ── Team prep / restore ───────────────────────────────────────────────────
+    // ── Inventory backup / release ────────────────────────────────────────────
 
-    private void prepareTeam(TournamentTeam team, Location loc) {
-        for (UUID uuid : team.getMembers()) {
-            Player p = Bukkit.getPlayer(uuid);
-            if (p == null) continue;
-            if (!savedInventory.containsKey(uuid)) {
-                ItemStack[] contents = p.getInventory().getContents();
-                ItemStack[] armor    = p.getInventory().getArmorContents();
-                savedInventory.put(uuid, contents);
-                savedArmor.put(uuid, armor);
-                plugin.getConfig().set("backups." + uuid + ".inv",   contents);
-                plugin.getConfig().set("backups." + uuid + ".armor", armor);
-                plugin.saveConfig();
-            }
-            p.setGameMode(GameMode.SURVIVAL);
-            p.setHealth(p.getMaxHealth());
-            p.setFoodLevel(20);
-            p.setFireTicks(0);
-            for (PotionEffect effect : p.getActivePotionEffects()) p.removePotionEffect(effect.getType());
-            p.teleport(loc);
-            applyGappleKit(p);
+    private void saveBackupOnce(UUID uuid, Player p) {
+        if (savedInventory.containsKey(uuid)) return;
+        ItemStack[] contents = TournamentInventoryUtil.cloneItems(p.getInventory().getContents());
+        ItemStack[] armor = TournamentInventoryUtil.cloneItems(p.getInventory().getArmorContents());
+        savedInventory.put(uuid, contents);
+        savedArmor.put(uuid, armor);
+        String base = BACKUP_ROOT + uuid;
+        String invData = TournamentInventoryUtil.serialize(contents);
+        String armorData = TournamentInventoryUtil.serialize(armor);
+        if (invData != null) plugin.getConfig().set(base + ".inv", invData);
+        if (armorData != null) plugin.getConfig().set(base + ".armor", armorData);
+        plugin.saveConfig();
+    }
+
+    public boolean hasBackup(UUID uuid) {
+        return savedInventory.containsKey(uuid)
+                || plugin.getConfig().contains(BACKUP_ROOT + uuid);
+    }
+
+    public void releasePlayerFromTournament(Player p) {
+        if (p == null) return;
+        releasePlayerFromTournament(p.getUniqueId(), p);
+    }
+
+    public void releasePlayerFromTournament(UUID uuid, Player online) {
+        spectators.remove(uuid);
+        removeFromRegistration(uuid, false);
+
+        if (plugin.getEventManager() != null) {
+            plugin.getEventManager().markSkipNextRespawnKit(uuid);
         }
+
+        if (online != null && online.isOnline()) {
+            if (online.isDead()) {
+                online.spigot().respawn();
+            }
+            restoreBackupToPlayer(uuid, online);
+            online.setGameMode(GameMode.SURVIVAL);
+            teleportToMainSpawn(online);
+            online.setHealth(online.getMaxHealth());
+            online.setFireTicks(0);
+            for (PotionEffect effect : online.getActivePotionEffects()) {
+                online.removePotionEffect(effect.getType());
+            }
+            for (Player other : Bukkit.getOnlinePlayers()) {
+                other.showPlayer(online);
+                online.showPlayer(other);
+            }
+        }
+
+        savedInventory.remove(uuid);
+        savedArmor.remove(uuid);
+        plugin.getConfig().set(BACKUP_ROOT + uuid, null);
+        plugin.saveConfig();
     }
 
-    private void restoreTeam(TournamentTeam team, boolean teleportToSpawn) {
-        Location spawn = plugin.getSpawnManager().getSpawn();
-        for (UUID uuid : team.getMembers()) {
-            Player p = Bukkit.getPlayer(uuid);
-            if (p == null) continue;
-            p.getInventory().clear();
-            p.getInventory().setArmorContents(null);
-            for (PotionEffect effect : p.getActivePotionEffects()) p.removePotionEffect(effect.getType());
-            if (teleportToSpawn) { p.teleport(spawn); p.setGameMode(GameMode.SURVIVAL); }
-            if (savedInventory.containsKey(uuid)) {
-                p.getInventory().setContents(savedInventory.remove(uuid));
-                p.getInventory().setArmorContents(savedArmor.remove(uuid));
-                plugin.getConfig().set("backups." + uuid, null);
-                plugin.saveConfig();
+    private void restoreBackupToPlayer(UUID uuid, Player p) {
+        ItemStack[] contents = savedInventory.get(uuid);
+        ItemStack[] armor = savedArmor.get(uuid);
+        if (contents == null) {
+            String base = BACKUP_ROOT + uuid;
+            contents = TournamentInventoryUtil.deserialize(plugin.getConfig().getString(base + ".inv"));
+            armor = TournamentInventoryUtil.deserialize(plugin.getConfig().getString(base + ".armor"));
+        }
+        p.getInventory().clear();
+        p.getInventory().setArmorContents(null);
+        if (contents != null) p.getInventory().setContents(contents);
+        if (armor != null) p.getInventory().setArmorContents(armor);
+        p.updateInventory();
+    }
+
+    public void releaseAllParticipants() {
+        Set<UUID> toRelease = new HashSet<>();
+        toRelease.addAll(savedInventory.keySet());
+        ConfigurationSection backups = plugin.getConfig().getConfigurationSection("tournament.backups");
+        if (backups != null) {
+            for (String key : backups.getKeys(false)) {
+                try {
+                    toRelease.add(UUID.fromString(key));
+                } catch (IllegalArgumentException ignored) {
+                }
             }
-            p.setHealth(p.getMaxHealth());
-            p.setFireTicks(0);
+        }
+        for (UUID uid : spectators) toRelease.add(uid);
+        for (TournamentTeam team : teams) toRelease.addAll(team.getMembers());
+        for (TournamentTeam team : partialTeams.values()) toRelease.addAll(team.getMembers());
+
+        for (UUID uid : toRelease) {
+            Player p = Bukkit.getPlayer(uid);
+            releasePlayerFromTournament(uid, p);
         }
     }
 
     public void restoreFromBackup(Player target, org.bukkit.command.CommandSender sender) {
-        String path = "backups." + target.getUniqueId();
-        if (!plugin.getConfig().contains(path)) { sender.sendMessage("§c§lERROR §8» §7No backup found for " + target.getName()); return; }
-        try {
-            List<?> invList   = plugin.getConfig().getList(path + ".inv");
-            List<?> armorList = plugin.getConfig().getList(path + ".armor");
-            if (invList   != null) target.getInventory().setContents(invList.toArray(new ItemStack[0]));
-            if (armorList != null) target.getInventory().setArmorContents(armorList.toArray(new ItemStack[0]));
-            plugin.getConfig().set(path, null);
-            plugin.saveConfig();
-            target.sendMessage("§a§lTOURNAMENT §8» §7Your inventory was restored from backup.");
-            sender.sendMessage("§a§lSUCCESS §8» §7Restored inventory for " + target.getName());
-        } catch (Exception e) {
-            sender.sendMessage("§c§lERROR §8» §7Failed to parse backup data.");
+        UUID uuid = target.getUniqueId();
+        if (!hasBackup(uuid)) {
+            TournamentMessages.send(sender, "&cNo backup for &f" + target.getName() + "&c.");
+            return;
         }
-    }
-
-    // ── Kit ───────────────────────────────────────────────────────────────────
-
-    private void applyGappleKit(Player p) {
-        PlayerInventory inv = p.getInventory();
-        inv.clear();
-        inv.setHelmet(makeItem(Material.DIAMOND_HELMET,     "§b§lTournament Helm",  Enchantment.PROTECTION_ENVIRONMENTAL, 2, Enchantment.DURABILITY, 3));
-        inv.setChestplate(makeItem(Material.DIAMOND_CHESTPLATE, "§b§lTournament Chest", Enchantment.PROTECTION_ENVIRONMENTAL, 2, Enchantment.DURABILITY, 3));
-        inv.setLeggings(makeItem(Material.DIAMOND_LEGGINGS,  "§b§lTournament Legs",  Enchantment.PROTECTION_ENVIRONMENTAL, 2, Enchantment.DURABILITY, 3));
-        inv.setBoots(makeItem(Material.DIAMOND_BOOTS,       "§b§lTournament Boots", Enchantment.PROTECTION_ENVIRONMENTAL, 2, Enchantment.DURABILITY, 3, Enchantment.PROTECTION_FALL, 4));
-        inv.setItem(0, makeItem(Material.DIAMOND_SWORD, "§b§lTournament Sword", Enchantment.DAMAGE_ALL, 3, Enchantment.DURABILITY, 3, Enchantment.FIRE_ASPECT, 2));
-        inv.setItem(1, new ItemStack(Material.GOLDEN_APPLE, 32));
-        inv.setItem(2, new ItemStack(Material.BOW));
-        inv.setItem(3, new ItemStack(Material.FISHING_ROD, 1));
-        ItemStack egapple = new ItemStack(Material.GOLDEN_APPLE, 16);
-        egapple.setDurability((short) 1);
-        inv.setItem(7, egapple);
-        inv.setItem(8, new ItemStack(Material.ARROW, 64));
-        p.updateInventory();
-    }
-
-    private ItemStack makeItem(Material mat, String name, Object... enchants) {
-        ItemStack item = new ItemStack(mat);
-        org.bukkit.inventory.meta.ItemMeta meta = item.getItemMeta();
-        meta.setDisplayName(name);
-        item.setItemMeta(meta);
-        for (int i = 0; i < enchants.length; i += 2) {
-            if (i + 1 < enchants.length) item.addUnsafeEnchantment((Enchantment) enchants[i], (int) enchants[i + 1]);
+        restoreBackupToPlayer(uuid, target);
+        savedInventory.remove(uuid);
+        savedArmor.remove(uuid);
+        plugin.getConfig().set(BACKUP_ROOT + uuid, null);
+        plugin.saveConfig();
+        if (plugin.getEventManager() != null) {
+            plugin.getEventManager().markSkipNextRespawnKit(uuid);
         }
-        return item;
+        TournamentMessages.send(target, "&aInventory restored from tournament backup.");
+        TournamentMessages.send(sender, "&aRestored inventory for &f" + target.getName() + "&a.");
     }
 
-    // ── Spectator ─────────────────────────────────────────────────────────────
-
-    public void setSpectator(Player p) {
-        if (!active) { p.sendMessage("§cNo tournament is running."); return; }
-        spectators.add(p.getUniqueId());
-        p.setGameMode(GameMode.SPECTATOR);
-        if (activeMatches.isEmpty()) { p.sendMessage("§cNo matches currently running."); return; }
-        TournamentMatch match = activeMatches.values().iterator().next();
-        Location[] locs = arenaCache.get(match.getArenaName());
-        if (locs != null && locs[0] != null) p.teleport(locs[0].clone().add(0, 5, 0));
-        p.sendMessage("§b§lSPECTATOR §8» §7Watching " + match.getTeamA().getName() + " vs " + match.getTeamB().getName());
-    }
-
-    public void removeSpectator(Player p) {
-        if (spectators.remove(p.getUniqueId())) {
+    private void prepareTeam(TournamentTeam team, Location loc) {
+        for (UUID uuid : team.getMembers()) {
+            Player p = Bukkit.getPlayer(uuid);
+            if (p == null || p.isDead()) continue;
+            saveBackupOnce(uuid, p);
             p.setGameMode(GameMode.SURVIVAL);
-            p.teleport(plugin.getSpawnManager().getSpawn());
+            p.setHealth(p.getMaxHealth());
+            p.setFoodLevel(20);
             p.setFireTicks(0);
-            for (PotionEffect effect : p.getActivePotionEffects()) p.removePotionEffect(effect.getType());
-            p.sendMessage("§aYou are no longer spectating.");
-        }
-    }
-
-    public void clearInvites(Player p) {
-        invites.remove(p.getUniqueId());
-        invites.values().removeIf(uuid -> uuid.equals(p.getUniqueId()));
-    }
-
-    // ── Status / info ─────────────────────────────────────────────────────────
-
-    public void sendStatus(Player p) {
-        if (!active) { p.sendMessage("§cNo tournament is currently active."); return; }
-        p.sendMessage("§8§m                                          ");
-        p.sendMessage("  §6§lTOURNAMENT STATUS");
-        p.sendMessage("  §7Mode: §e" + getModeString() + "  §8|  §7State: " + (registrationOpen ? "§aRegistration Open" : "§eIn Progress"));
-        p.sendMessage("  §7Prize Pool: §f" + activePrizeKey + "  §8|  §7Teams: §f" + teams.size() + "  §8|  §7Partial: §f" + partialTeams.size());
-        if (registrationOpen && teamSize > 1) {
-            p.sendMessage("  §7Active partial teams:");
-            for (Map.Entry<UUID, TournamentTeam> entry : partialTeams.entrySet()) {
-                Player captain = Bukkit.getPlayer(entry.getKey());
-                String name = captain != null ? captain.getName() : entry.getKey().toString().substring(0, 8);
-                p.sendMessage("  §8» §f" + name + "'s team §8(" + entry.getValue().getMembers().size() + "/" + teamSize + ")");
+            for (PotionEffect effect : p.getActivePotionEffects()) {
+                p.removePotionEffect(effect.getType());
             }
-        }
-        if (!activeMatches.isEmpty()) {
-            p.sendMessage("  §7Active Matches §8(" + (activeMatches.size() / 2) + ")§7:");
-            Set<TournamentMatch> seen = new HashSet<>(activeMatches.values());
-            int count = 0;
-            for (TournamentMatch m : seen) {
-                if (count++ > 5) { p.sendMessage("  §8... and " + (seen.size() - 5) + " more."); break; }
-                String score = m.isBO3() ? " §8[§a" + m.getWins().getOrDefault(m.getTeamA(), 0) + "§7-§c" + m.getWins().getOrDefault(m.getTeamB(), 0) + "§8]" : "";
-                p.sendMessage("  §8» §e" + m.getTeamA().getName() + " §7vs §e" + m.getTeamB().getName() + score + " §8(" + m.getArenaName() + ")");
-            }
-        } else if (!registrationOpen) {
-            p.sendMessage("  §7Waiting for available arenas…");
-        }
-        p.sendMessage("§8§m                                          ");
-    }
-
-    public void sendTeamList(Player p) {
-        if (teams.isEmpty() && partialTeams.isEmpty()) { p.sendMessage("§cNo teams registered."); return; }
-        p.sendMessage("§6§lREGISTERED TEAMS §8(" + teams.size() + "§8):");
-        StringBuilder sb = new StringBuilder();
-        for (TournamentTeam team : teams) {
-            if (sb.length() > 0) sb.append("§7, ");
-            sb.append("§f").append(team.getName());
-        }
-        if (sb.length() > 0) p.sendMessage(sb.toString());
-        if (!partialTeams.isEmpty()) {
-            p.sendMessage("§7Partial teams §8(" + partialTeams.size() + "§8):");
-            for (Map.Entry<UUID, TournamentTeam> entry : partialTeams.entrySet()) {
-                Player captain = Bukkit.getPlayer(entry.getKey());
-                String name = captain != null ? captain.getName() : "?";
-                p.sendMessage("  §8» §7" + name + " §8(" + entry.getValue().getMembers().size() + "/" + teamSize + ")");
-            }
+            p.teleport(loc);
+            plugin.getDuelKitManager().applyTo(p, activeKitId);
         }
     }
 
-    // ── Queries ───────────────────────────────────────────────────────────────
-
-    public boolean isFighting(Player p) { return activeMatches.containsKey(getTeam(p)); }
-    public TournamentMatch getMatch(Player p) { return activeMatches.get(getTeam(p)); }
-
-    /** Returns the raw activeMatches map (teams → match). GUIs use this. */
-    public Map<TournamentTeam, TournamentMatch> getActiveMatches() { return activeMatches; }
-
-    /** Returns arena location pair, or null if unknown. */
-    public Location[] getArenaLocations(String arenaName) {
-        if (arenaName == null) return null;
-        return arenaCache.get(arenaName.toLowerCase());
-    }
-
-    /** Returns a copy of the arenaCache for the Arena CRUD GUI. */
-    public Map<String, Location[]> getArenaCache() { return Collections.unmodifiableMap(arenaCache); }
-
-    /** Whether a named arena is currently hosting an active match. */
-    public boolean isArenaBusy(String name) { return name != null && busyArenas.contains(name.toLowerCase()); }
-
-    /**
-     * Teleports a player to spectate a specific match.
-     * Handles adding them as a tournament spectator and positioning above the arena.
-     */
-    public void setSpectatorAtMatch(Player p, TournamentMatch match) {
+    private void spectateAtArena(Player p, TournamentMatch match) {
         spectators.add(p.getUniqueId());
         p.setGameMode(GameMode.SPECTATOR);
         Location[] locs = arenaCache.get(match.getArenaName());
-        if (locs != null && locs[0] != null) {
-            // Midpoint between the two spawn locations, raised 5 blocks
+        if (locs != null && locs[0] != null && locs[1] != null) {
             double midX = (locs[0].getX() + locs[1].getX()) / 2;
             double midY = Math.max(locs[0].getY(), locs[1].getY()) + 5;
             double midZ = (locs[0].getZ() + locs[1].getZ()) / 2;
@@ -723,28 +752,247 @@ public class TournamentManager {
         }
     }
 
-    /** Returns any team (registered or partial) the player is part of. */
+    // ── Quit / join safety ────────────────────────────────────────────────────
+
+    public void onPlayerQuit(Player p) {
+        UUID uuid = p.getUniqueId();
+
+        if (isFighting(p)) {
+            TournamentMatch match = getMatch(p);
+            TournamentTeam quitTeam = match != null ? match.getTeam(p) : null;
+            if (match != null && quitTeam != null) {
+                for (UUID member : quitTeam.getMembers()) {
+                    match.markEliminated(member);
+                }
+                TournamentTeam winner = match.getOpponent(p);
+                if (winner != null) {
+                    finalizeMatchVictory(match, winner, quitTeam);
+                }
+            }
+            releasePlayerFromTournament(p);
+            return;
+        }
+
+        if (isSpectator(p)) {
+            releasePlayerFromTournament(p);
+            return;
+        }
+
+        if (getTeam(p) != null || partialTeams.containsKey(uuid)) {
+            removeFromRegistration(uuid, true);
+        }
+    }
+
+    public void onPlayerJoin(Player p) {
+        UUID uuid = p.getUniqueId();
+        boolean stale = hasBackup(uuid)
+                || spectators.contains(uuid)
+                || getTeam(p) != null
+                || partialTeams.containsKey(uuid);
+        if (stale) {
+            releasePlayerFromTournament(p);
+            TournamentMessages.send(p, "&7You were removed from the tournament after disconnecting.");
+        }
+    }
+
+    private void removeFromRegistration(UUID uuid, boolean notifyTeammates) {
+        spectators.remove(uuid);
+
+        TournamentTeam registered = null;
+        for (TournamentTeam t : teams) {
+            if (t.contains(uuid)) {
+                registered = t;
+                break;
+            }
+        }
+        if (registered != null) {
+            registered.getMembers().remove(uuid);
+            if (notifyTeammates) {
+                for (UUID uid : new ArrayList<>(registered.getMembers())) {
+                    Player member = Bukkit.getPlayer(uid);
+                    if (member != null) {
+                        TournamentMessages.send(member, "&cA teammate left — your team was removed.");
+                        teleportToMainSpawn(member);
+                    }
+                }
+            }
+            teams.remove(registered);
+            return;
+        }
+
+        if (partialTeams.containsKey(uuid)) {
+            TournamentTeam partial = partialTeams.remove(uuid);
+            if (notifyTeammates) {
+                for (UUID uid : partial.getMembers()) {
+                    if (uid.equals(uuid)) continue;
+                    Player member = Bukkit.getPlayer(uid);
+                    if (member != null) {
+                        TournamentMessages.send(member, "&cThe captain left — team disbanded.");
+                        teleportToMainSpawn(member);
+                    }
+                }
+            }
+            return;
+        }
+
+        for (Map.Entry<UUID, TournamentTeam> entry : new HashMap<>(partialTeams).entrySet()) {
+            if (entry.getValue().contains(uuid)) {
+                entry.getValue().getMembers().remove(uuid);
+                if (notifyTeammates) {
+                    Player captain = Bukkit.getPlayer(entry.getKey());
+                    if (captain != null) {
+                        TournamentMessages.send(captain, "&7A player left your team (&f"
+                                + entry.getValue().getMembers().size() + "/" + teamSize + "&7).");
+                    }
+                }
+                return;
+            }
+        }
+    }
+
+    // ── Spectator ─────────────────────────────────────────────────────────────
+
+    public void setSpectator(Player p) {
+        if (!active) {
+            TournamentMessages.error(p, "No tournament is running.");
+            return;
+        }
+        spectators.add(p.getUniqueId());
+        p.setGameMode(GameMode.SPECTATOR);
+        if (activeMatches.isEmpty()) {
+            TournamentMessages.error(p, "No matches are running.");
+            return;
+        }
+        TournamentMatch match = activeMatches.values().iterator().next();
+        spectateAtArena(p, match);
+        TournamentMessages.send(p, "&7Spectating &f" + match.getTeamA().getName() + " &7vs &f" + match.getTeamB().getName());
+    }
+
+    public void removeSpectator(Player p) {
+        if (!spectators.contains(p.getUniqueId())) return;
+        releasePlayerFromTournament(p);
+        TournamentMessages.send(p, "&aYou are no longer spectating.");
+    }
+
+    public void setSpectatorAtMatch(Player p, TournamentMatch match) {
+        spectators.add(p.getUniqueId());
+        spectateAtArena(p, match);
+    }
+
+    // ── Status ────────────────────────────────────────────────────────────────
+
+    public void sendStatus(Player p) {
+        if (!active) {
+            TournamentMessages.error(p, "No tournament is active.");
+            return;
+        }
+        p.sendMessage(ChatUtil.color("&8&m━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"));
+        p.sendMessage(ChatUtil.color("  &6&lTOURNAMENT STATUS"));
+        p.sendMessage(ChatUtil.color("  &7Mode: &e" + getModeString()
+                + "  &8|  &7Kit: &f" + getActiveKitName()
+                + "  &8|  &7" + (registrationOpen ? "&aRegistration open" : "&eIn progress")));
+        p.sendMessage(ChatUtil.color("  &7Prize: &f" + activePrizeKey
+                + "  &8|  &7Teams: &f" + teams.size()
+                + "  &8|  &7Partial: &f" + partialTeams.size()));
+        if (!activeMatches.isEmpty()) {
+            Set<TournamentMatch> seen = new LinkedHashSet<>(activeMatches.values());
+            p.sendMessage(ChatUtil.color("  &7Matches (&f" + (seen.size()) + "&7):"));
+            int count = 0;
+            for (TournamentMatch m : seen) {
+                if (count++ > 5) {
+                    p.sendMessage(ChatUtil.color("  &8… and more."));
+                    break;
+                }
+                String score = m.isBO3()
+                        ? " &8[&a" + m.getWins().getOrDefault(m.getTeamA(), 0)
+                        + "&7-&c" + m.getWins().getOrDefault(m.getTeamB(), 0) + "&8]"
+                        : "";
+                p.sendMessage(ChatUtil.color("  &8» &e" + m.getTeamA().getName() + " &7vs &e" + m.getTeamB().getName()
+                        + score + " &8(" + m.getArenaName() + ")"));
+            }
+        }
+        p.sendMessage(ChatUtil.color("&8&m━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"));
+    }
+
+    public void sendTeamList(Player p) {
+        if (teams.isEmpty() && partialTeams.isEmpty()) {
+            TournamentMessages.error(p, "No teams registered.");
+            return;
+        }
+        TournamentMessages.send(p, "&7Registered (&f" + teams.size() + "&7):");
+        StringBuilder sb = new StringBuilder();
+        for (TournamentTeam team : teams) {
+            if (sb.length() > 0) sb.append(ChatUtil.color("&7, "));
+            sb.append(ChatUtil.color("&f")).append(team.getName());
+        }
+        if (sb.length() > 0) p.sendMessage(sb.toString());
+        if (!partialTeams.isEmpty()) {
+            p.sendMessage(ChatUtil.color("  &7Partial teams:"));
+            for (Map.Entry<UUID, TournamentTeam> entry : partialTeams.entrySet()) {
+                Player captain = Bukkit.getPlayer(entry.getKey());
+                String name = captain != null ? captain.getName() : "?";
+                p.sendMessage(ChatUtil.color("  &8» &f" + name + " &8("
+                        + entry.getValue().getMembers().size() + "/" + teamSize + ")"));
+            }
+        }
+    }
+
+    // ── Queries ───────────────────────────────────────────────────────────────
+
+    public boolean isFighting(Player p) {
+        TournamentTeam team = getRegisteredTeam(p);
+        return team != null && activeMatches.containsKey(team);
+    }
+
+    public boolean isInTournament(Player p) {
+        return isFighting(p) || isSpectator(p) || getTeam(p) != null || hasBackup(p.getUniqueId());
+    }
+
+    public TournamentMatch getMatch(Player p) {
+        TournamentTeam team = getRegisteredTeam(p);
+        return team == null ? null : activeMatches.get(team);
+    }
+
+    public Map<TournamentTeam, TournamentMatch> getActiveMatches() { return activeMatches; }
+
+    public Location[] getArenaLocations(String arenaName) {
+        if (arenaName == null) return null;
+        return arenaCache.get(arenaName.toLowerCase(Locale.ROOT));
+    }
+
+    public Map<String, Location[]> getArenaCache() { return Collections.unmodifiableMap(arenaCache); }
+
+    public boolean isArenaBusy(String name) {
+        return name != null && busyArenas.contains(name.toLowerCase(Locale.ROOT));
+    }
+
     public TournamentTeam getTeam(Player p) {
         for (TournamentTeam t : teams) if (t.contains(p)) return t;
         for (TournamentTeam t : partialTeams.values()) if (t.contains(p)) return t;
         return null;
     }
 
-    /** Returns only fully-registered teams the player is part of. */
     public TournamentTeam getRegisteredTeam(Player p) {
         for (TournamentTeam t : teams) if (t.contains(p)) return t;
         return null;
     }
 
     public boolean isSpectator(Player p) { return spectators.contains(p.getUniqueId()); }
-    public boolean isCommandBlocked(String cmd) { return blockedCommands.contains(cmd.toLowerCase()); }
+
+    public boolean isCommandBlocked(String cmd) { return blockedCommands.contains(cmd.toLowerCase(Locale.ROOT)); }
+
     public String getActivePrizeKey() { return activePrizeKey; }
+
     public boolean isActive() { return active; }
 
     public List<String> getPrizeKeys() {
         ConfigurationSection sec = plugin.getConfig().getConfigurationSection("tournament.prizes");
         if (sec == null) return Collections.singletonList("default");
         return new ArrayList<>(sec.getKeys(false));
+    }
+
+    public List<String> getKitNames() {
+        return plugin.getDuelKitManager().getTournamentKitIds();
     }
 
     // ── Internals ─────────────────────────────────────────────────────────────
@@ -757,51 +1005,29 @@ public class TournamentManager {
         ));
     }
 
-    private List<String> resolvePrizeLines(String prizeKey, int teamSize) {
+    private List<String> resolvePrizeLines(String prizeKey, int size) {
         String base = "tournament.prizes." + prizeKey;
         List<String> lines = plugin.getConfig().getStringList(base + ".lines");
-        if (!lines.isEmpty()) return lines;
-
-        // Built-in fallback prizes by team size
-        switch (teamSize) {
+        if (!lines.isEmpty()) {
+            List<String> translated = new ArrayList<>();
+            for (String line : lines) {
+                translated.add(ChatUtil.color(line.replace('§', '&')));
+            }
+            return translated;
+        }
+        switch (size) {
             case 1:
                 return Arrays.asList(
-                        "§6§l1st §7§l» §a$30 PayPal",
-                        "§7§l2nd §7§l» §a$20 Store Credit",
-                        "§7§l3rd §7§l» §a$10 Store Credit"
-                );
+                        ChatUtil.color("&6&l1st &7» &a$30 PayPal"),
+                        ChatUtil.color("&7&l2nd &7» &a$20 Store Credit"),
+                        ChatUtil.color("&7&l3rd &7» &a$10 Store Credit"));
             case 2:
                 return Arrays.asList(
-                        "§6§l1st §7§l» §a$30 PayPal §8(§7$15 per player§8)",
-                        "§7§l2nd §7§l» §a$30 Store Credit §8(§7$15 per player§8)",
-                        "§7§l3rd §7§l» §a$20 Store Credit §8(§7$10 per player§8)"
-                );
-            case 3:
-                return Arrays.asList(
-                        "§6§l1st §7§l» §a$45 Store Credit §8(§7$15/player§8)",
-                        "§7§l2nd §7§l» §a$30 Store Credit §8(§7$10/player§8)",
-                        "§7§l3rd §7§l» §a$15 Store Credit §8(§7$5/player§8)"
-                );
-            case 4:
-                return Arrays.asList(
-                        "§6§l1st §7§l» §a$60 Store Credit §8(§7$15/player§8)",
-                        "§7§l2nd §7§l» §a$40 Store Credit §8(§7$10/player§8)",
-                        "§7§l3rd §7§l» §a$20 Store Credit §8(§7$5/player§8)"
-                );
-            case 5:
-                return Arrays.asList(
-                        "§6§l1st §7§l» §a$75 Store Credit §8(§7$15/player§8)",
-                        "§7§l2nd §7§l» §a$50 Store Credit §8(§7$10/player§8)",
-                        "§7§l3rd §7§l» §a$25 Store Credit §8(§7$5/player§8)"
-                );
-            case 10:
-                return Arrays.asList(
-                        "§6§l1st §7§l» §a$150 Store Credit §8(§7$15/player§8)",
-                        "§7§l2nd §7§l» §a$100 Store Credit §8(§7$10/player§8)",
-                        "§7§l3rd §7§l» §a$50 Store Credit §8(§7$5/player§8)"
-                );
+                        ChatUtil.color("&6&l1st &7» &a$30 PayPal &8(&7$15/player&8)"),
+                        ChatUtil.color("&7&l2nd &7» &a$30 Store Credit &8(&7$15/player&8)"),
+                        ChatUtil.color("&7&l3rd &7» &a$20 Store Credit &8(&7$10/player&8)"));
             default:
-                return Arrays.asList("§7Prizes TBD by staff.");
+                return Collections.singletonList(ChatUtil.color("&7Prizes announced by staff."));
         }
     }
 

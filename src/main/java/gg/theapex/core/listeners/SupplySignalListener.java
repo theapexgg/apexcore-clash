@@ -5,6 +5,7 @@ import com.sk89q.worldguard.protection.ApplicableRegionSet;
 import com.sk89q.worldguard.protection.managers.RegionManager;
 import com.sk89q.worldguard.protection.regions.ProtectedRegion;
 import gg.theapex.core.ApexCore;
+import gg.theapex.core.utils.ChatUtil;
 import org.bukkit.ChatColor;
 import org.bukkit.Material;
 import org.bukkit.block.Block;
@@ -46,13 +47,13 @@ public class SupplySignalListener implements Listener {
 
             // 4. NEW: Check if inside Spawn Region
             if (isInSpawnRegion(player)) {
-                player.sendMessage(ChatColor.RED + "You cannot call a Supply Drop inside Spawn!");
+                player.sendMessage(ChatUtil.color("&6&lAPEX &8» &cSupply signals cannot be used in spawn."));
                 return;
             }
 
             // 5. Validation: Must be air
             if (targetBlock.getType() != Material.AIR) {
-                player.sendMessage(ChatColor.RED + "You can only call a Supply Drop on open ground!");
+                player.sendMessage(ChatUtil.color("&6&lAPEX &8» &cPlace on open ground."));
                 return;
             }
 
@@ -67,7 +68,7 @@ public class SupplySignalListener implements Listener {
                 }
                 player.updateInventory();
             } else {
-                player.sendMessage(ChatColor.RED + "You cannot call a Supply Drop here!");
+                player.sendMessage(ChatUtil.color("&6&lAPEX &8» &cCannot place a supply signal here."));
             }
         }
     }

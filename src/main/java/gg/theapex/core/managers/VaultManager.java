@@ -78,13 +78,22 @@ public class VaultManager {
     }
 
     public void openOtherVault(Player admin, OfflinePlayer target, int vaultId) {
+        String targetName = target.getName() != null ? target.getName() : target.getUniqueId().toString();
+        openOtherVault(admin, target.getUniqueId(), targetName, vaultId);
+    }
+
+    public void openOtherVault(Player admin, UUID targetId, String targetName, int vaultId) {
+        if (!isStaff(admin)) {
+            admin.sendMessage(ChatColor.RED + "Staff only.");
+            return;
+        }
         if (!admin.hasPermission("apex.admin.vault")) {
             admin.sendMessage(ChatColor.RED + "No permission to view other vaults.");
             return;
         }
-        admin.sendMessage(ChatColor.YELLOW + "Opening Vault #" + vaultId + " of " + target.getName() + "...");
-        LogUtil.logAdminAction(admin.getName(), "InvSee Vault #" + vaultId, target.getName());
-        loadAndOpen(admin, target.getUniqueId(), vaultId, true);
+        admin.sendMessage(ChatColor.YELLOW + "Opening Vault #" + vaultId + " of " + targetName + "...");
+        LogUtil.logAdminAction(admin.getName(), "InvSee Vault #" + vaultId, targetName);
+        loadAndOpen(admin, targetId, vaultId, true);
     }
 
     /**
@@ -116,7 +125,7 @@ public class VaultManager {
     }
 
     public Inventory loadVault(UUID ownerId, int vaultId, String viewerName) {
-        PlayerData data = plugin.getPlayerDataManager().getData(ownerId);
+        PlayerData data = plugin.getPlayerDataManager().getOrLoadData(ownerId, null);
         Inventory inv = Bukkit.createInventory(null, VAULT_SIZE, ChatColor.GOLD + "Vault #" + vaultId);
 
         if (data == null) return inv;
@@ -228,5 +237,9 @@ public class VaultManager {
         int count = 0;
         for (ItemStack item : contents) if (item != null) count += item.getAmount();
         return count;
+    }
+
+    private static boolean isStaff(Player player) {
+        return player.hasPermission("apex.staff") || player.hasPermission("apex.admin");
     }
 }

@@ -56,8 +56,8 @@ public class AdminItemGUI implements Listener {
         registerItem(AdminCategory.COMBAT, plugin.getItemManager().createBlackbeardSword(), "blackbeardsword");
         registerItem(AdminCategory.COMBAT, plugin.getItemManager().createImmortalSword(), "immortalsword");
         registerItem(AdminCategory.COMBAT, plugin.getItemManager().createDamageSword(5), "damagesword");
-        registerItem(AdminCategory.COMBAT, plugin.getItemManager().getCombatWeb(64), "combatweb");
-        registerItem(AdminCategory.COMBAT, plugin.getItemManager().getRareCombatWeb(64), "rarecombatweb");
+        registerItem(AdminCategory.COMBAT, plugin.getItemManager().getCombatWeb(8), "combatweb");
+        registerItem(AdminCategory.COMBAT, plugin.getItemManager().getRareCombatWeb(4), "rarecombatweb");
 
         registerItem(AdminCategory.POTIONS, plugin.getItemManager().createStrengthIIICombatPotion(), "pot_strength3");
         registerItem(AdminCategory.POTIONS, plugin.getItemManager().createStrengthIIBurstPotion(), "pot_strength2_burst");

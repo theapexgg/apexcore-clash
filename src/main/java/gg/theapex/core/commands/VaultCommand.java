@@ -10,6 +10,8 @@ import org.bukkit.command.CommandExecutor;
 import org.bukkit.command.CommandSender;
 import org.bukkit.entity.Player;
 
+import java.util.UUID;
+
 public class VaultCommand implements CommandExecutor {
     private final ApexCore plugin;
     private final VaultManager vaultManager;
@@ -48,6 +50,10 @@ public class VaultCommand implements CommandExecutor {
 
         // Command: /pv <id> <player> (ADMIN)
         if (args.length == 2) {
+            if (!isStaff(player)) {
+                player.sendMessage(ChatColor.RED + "Staff only.");
+                return true;
+            }
             if (!player.hasPermission("apex.admin.vault")) {
                 player.sendMessage(ChatColor.RED + "You lack the permissions to view other vaults.");
                 return true;
@@ -55,8 +61,18 @@ public class VaultCommand implements CommandExecutor {
 
             try {
                 int vaultId = Integer.parseInt(args[0]);
-                OfflinePlayer target = Bukkit.getOfflinePlayer(args[1]);
-                vaultManager.openOtherVault(player, target, vaultId);
+                String query = args[1];
+                Player onlineTarget = Bukkit.getPlayer(query);
+                UUID targetId = onlineTarget != null
+                        ? onlineTarget.getUniqueId()
+                        : plugin.getPlayerDataManager().resolveStoredUuidByName(query);
+                if (targetId == null) {
+                    player.sendMessage(ChatColor.RED + "Player never joined.");
+                    return true;
+                }
+                OfflinePlayer target = Bukkit.getOfflinePlayer(targetId);
+                String resolvedName = target.getName() != null ? target.getName() : query;
+                vaultManager.openOtherVault(player, targetId, resolvedName, vaultId);
             } catch (NumberFormatException e) {
                 player.sendMessage(ChatColor.RED + "Usage: /pv <1-6> <player>");
             }
@@ -64,5 +80,9 @@ public class VaultCommand implements CommandExecutor {
         }
 
         return true;
+    }
+
+    private static boolean isStaff(Player player) {
+        return player.hasPermission("apex.staff") || player.hasPermission("apex.admin");
     }
 }

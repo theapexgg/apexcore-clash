@@ -131,17 +131,17 @@ public class GuideCommand implements CommandExecutor, Listener {
                 "&7Capture plates in the warzone.",
                 "&8┃ &7Buffs for your clan when held"));
 
-        inv.setItem(28, icon(Material.CHEST, "&6&lSupply Drops & Envoy",
-                "&7Timed &6Supply Drop &7crates spawn in the envoy region.",
-                "&8┃ &7Punch a crate to pop it — loot drops at your feet",
-                "&8┃ &7Listen for broadcast when an envoy starts"));
+        inv.setItem(28, icon(Material.CHEST, "&6&lSupply Caches",
+                "&7Timed caches drop in the warzone envoy region.",
+                "&8┃ &7Punch to claim — or use a &6Supply Signal &7flare",
+                "&8┃ &7Fight supplies, keys, and mid-tier gear"));
 
         inv.setItem(29, icon(Material.GOLD_SWORD, "&e&lKoTH & Minigames",
                 "&7Scheduled PvP events & server games.",
                 "",
                 "&8┃ &e/koth &7— King of the Hill",
                 "&8┃ &e/event &7— mini games (staff / auto)",
-                "&8┃ &e/parkour &7· &e/tournament"));
+                "&8┃ &e/tournament"));
 
         inv.setItem(30, icon(Material.PAPER, "&c&lBounties",
                 "&8┃ &e/bounty &7— open GUI &8(&7no args&8)",

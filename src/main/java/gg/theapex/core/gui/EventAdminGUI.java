@@ -67,7 +67,6 @@ public class EventAdminGUI implements Listener {
             inv.setItem(22, createItem(Material.DIAMOND_SPADE, "&b&lSPLEEF", true, "&8Spleef Arena", "", "&7Break blocks to win.", "", "&e» Click to config"));
             inv.setItem(23, createItem(Material.BOW, "&c&lOITC", true, "&8One In The Chamber", "", "&7One shot bow kills.", "&7Configurable limits.", "", "&e» Click to config"));
             inv.setItem(24, createItem(Material.WOOL, "&d&lBLOCK PARTY", true, (short) 6, "&8Color matching", "", "&7Stand on the right color.", "", "&e» Click to config"));
-            inv.setItem(25, createItem(Material.LEATHER_BOOTS, "&a&lPARKOUR", true, "&8Obstacle Course", "", "&7Race to the finish.", "", "&e» Click to config"));
         }
 
         boolean autoOn = manager.isAutoScheduleEnabled();
@@ -166,7 +165,6 @@ public class EventAdminGUI implements Listener {
             else if (type == Material.DIAMOND_SPADE) openConfig(p, "SPLEEF");
             else if (type == Material.BOW) openConfig(p, "OITC");
             else if (type == Material.WOOL) openConfig(p, "BLOCKPARTY");
-            else if (type == Material.LEATHER_BOOTS) openConfig(p, "PARKOUR");
             else if (type == Material.TNT && e.isShiftClick()) { manager.endEvent("Terminated by Admin"); p.closeInventory(); }
             else if (type == Material.EMERALD && slot == 29) { plugin.getQueueManager().forceStart(); p.closeInventory(); }
             else if (type == Material.BEACON && slot == 31) { manager.broadcastJoinMessage(); p.closeInventory(); } else if (type == Material.WATCH && slot == 40) {
@@ -232,9 +230,6 @@ public class EventAdminGUI implements Listener {
                 } else if (session.type.equalsIgnoreCase("OITC")) {
                     event = new OITCEvent(plugin, manager, session.map, session.targetKills);
                     msg = "&6&lAPEX &8» &fOne In The Chamber initialized.";
-                } else if (session.type.equalsIgnoreCase("PARKOUR")) {
-                    event = new ParkourEvent(plugin, manager, session.map);
-                    msg = "&6&lAPEX &8» &fParkour Event initialized.";
                 } else {
                     event = new SumoEvent(plugin, manager, session.map);
                     msg = "&6&lAPEX &8» &fSumo Tournament initialized.";

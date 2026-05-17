@@ -145,14 +145,12 @@ public class AuctionGUI implements Listener {
 
                     if (target.getSeller().equals(p.getUniqueId())) {
                         // Cancel Listing
-                        plugin.getAuctionManager().expireAuction(target); // Assuming this method exists or similar
-                        p.sendMessage(ChatColor.GREEN + "Auction cancelled.");
+                        plugin.getAuctionManager().expireAuction(target);
+                        p.sendMessage(ChatColor.GREEN + "Auction cancelled. Item moved to /ah bin.");
                         open(p, currentPage);
                     } else {
-                        // Purchase Listing
-                        // You need to call your manager's purchase method here
-                        // Example: plugin.getAuctionManager().purchase(p, target);
-                        p.sendMessage(ChatColor.YELLOW + "Purchase logic triggered for: " + target.getItem().getType());
+                        plugin.getAuctionManager().purchase(p, target);
+                        open(p, currentPage);
                     }
                 }
             }

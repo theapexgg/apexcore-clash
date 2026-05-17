@@ -68,15 +68,6 @@ locations:
         z: 3538.7312431618484
         yaw: -153.6633
         pitch: 16.403612
-  parkour:
-    woods:
-      l1:
-        world: world
-        x: 1000.4838352040938
-        y: 95.0
-        z: 10500.305208330064
-        yaw: -30.740541
-        pitch: -1.6500094
   sumo:
     sand:
       1v1:

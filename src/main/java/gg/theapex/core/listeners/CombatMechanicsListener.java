@@ -1,6 +1,7 @@
 package gg.theapex.core.listeners;
 
 import gg.theapex.core.ApexCore;
+import gg.theapex.core.events.OITCEvent;
 import gg.theapex.core.quests.QuestType;
 import org.bukkit.Material;
 import org.bukkit.entity.*;
@@ -20,18 +21,20 @@ public class CombatMechanicsListener implements Listener {
     /**
      * Durability model — KitPvP drain, tuned for multi-fight sessions:
      *
-     *   Armor  : 1 per PvP hit (no Unbreaking skip).
-     *            Diamond chestplate (480 dura) @ ~3 hits/s connected = ~160s of combat.
-     *            Survives several fights; needs repair after extended play — not every death.
+     *   Armor  : sword 1 / axe 2 per PvP melee hit (no Unbreaking skip).
+     *            Axes shred armor faster than swords — trade-off for slower swing cadence.
      *   Weapons: 1 per connecting swing vs a player.
      *            Diamond sword (1561 dura) @ ~3 swings/s = ~520s of combat.
      *
      * Non-PvP (mobs, fall, fire, magic, explosions…) → always 0.
      * Unbreaking is ignored so drain is consistent regardless of enchant level.
-     * Adjust ARMOR_LOSS_PER_HIT if in-game feedback wants it faster or slower.
+     * Adjust ARMOR_LOSS_* constants if in-game feedback wants it faster or slower.
      */
 
-    private static final int ARMOR_LOSS_PER_HIT  = 1;
+    private static final int ARMOR_LOSS_SWORD_PER_HIT = 1;
+    private static final int ARMOR_LOSS_AXE_PER_HIT   = 2;
+    /** Bows / other projectiles — between sword and axe. */
+    private static final int ARMOR_LOSS_PROJECTILE_PER_HIT = 1;
     private static final int WEAPON_LOSS_PER_HIT = 1;
 
     public CombatMechanicsListener(ApexCore plugin) {
@@ -65,11 +68,15 @@ public class CombatMechanicsListener implements Listener {
 
         // Empty-hand fist hits: no durability loss
         if (cause == EntityDamageEvent.DamageCause.ENTITY_ATTACK) {
-            ItemStack hand = ((Player) resolvePlayer(damager)).getItemInHand();
+            Player attacker = resolvePlayer(damager);
+            if (attacker == null) { e.setDamage(0); return; }
+            ItemStack hand = attacker.getItemInHand();
             if (hand == null || hand.getType() == Material.AIR) { e.setDamage(0); return; }
+            e.setDamage(isAxe(hand.getType()) ? ARMOR_LOSS_AXE_PER_HIT : ARMOR_LOSS_SWORD_PER_HIT);
+            return;
         }
 
-        e.setDamage(ARMOR_LOSS_PER_HIT);
+        e.setDamage(ARMOR_LOSS_PROJECTILE_PER_HIT);
     }
 
     // ─────────────────────────────────────────────────────────────────────────
@@ -139,7 +146,12 @@ public class CombatMechanicsListener implements Listener {
 
         // ── Outpost combat buffs ──────────────────────────────────────────────
         // Applied BEFORE getFinalDamage() is used for rewards/quests.
-        if (attacker != null && !attacker.equals(victim)) {
+        if (attacker != null && !attacker.equals(victim)
+                && !(plugin.getEventManager() != null
+                && plugin.getEventManager().isEventRunning()
+                && plugin.getEventManager().getCurrentEvent() instanceof OITCEvent
+                && plugin.getEventManager().isPlayerInEvent(attacker)
+                && plugin.getEventManager().isPlayerInEvent(victim))) {
             double damage = e.getDamage();
 
             double boost = plugin.getOutpostManager().getDamageBoost(attacker);
@@ -176,5 +188,9 @@ public class CombatMechanicsListener implements Listener {
         if (m == null) return false;
         String n = m.name();
         return n.endsWith("_SWORD") || n.endsWith("_AXE");
+    }
+
+    private boolean isAxe(Material m) {
+        return m != null && m.name().endsWith("_AXE");
     }
 }

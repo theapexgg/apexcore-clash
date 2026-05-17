@@ -90,13 +90,6 @@ public class AuctionManager {
         if (p == null || item == null || item.getType() == org.bukkit.Material.AIR) return false;
         if (Double.isNaN(price) || Double.isInfinite(price) || price > MAX_PRICE || price <= 0) return false;
 
-        double listingFeePct = plugin.getConfig().getDouble("economy.auction-listing-fee-percent", 2.0);
-        double listingFee = price * (listingFeePct / 100.0);
-        if (listingFee > 0 && plugin.getEconomyManager() != null
-                && !plugin.getEconomyManager().has(p, listingFee)) {
-            return false;
-        }
-
         AuctionItem auction = new AuctionItem(
                 UUID.randomUUID(),
                 p.getUniqueId(),
@@ -107,9 +100,6 @@ public class AuctionManager {
         );
 
         activeAuctions.add(0, auction); // Add to top of list
-        if (listingFee > 0 && plugin.getEconomyManager() != null) {
-            plugin.getEconomyManager().withdraw(p, listingFee);
-        }
         // Note: Item removal is handled by the calling command to prevent desync
         saveAuction(auction);
         return true;
@@ -168,8 +158,13 @@ public class AuctionManager {
         }
 
         // Transaction — listing is already off the market at this point.
-        plugin.getEconomyManager().withdraw(buyer, auction.getPrice());
-        plugin.getEconomyManager().deposit(Bukkit.getOfflinePlayer(auction.getSeller()), auction.getPrice());
+        double price = auction.getPrice();
+        double feePct = plugin.getConfig().getDouble("economy.auction-listing-fee-percent", 2.0);
+        double saleFee = price * (feePct / 100.0);
+        double sellerPayout = Math.max(0, price - saleFee);
+
+        plugin.getEconomyManager().withdraw(buyer, price);
+        plugin.getEconomyManager().deposit(Bukkit.getOfflinePlayer(auction.getSeller()), sellerPayout);
 
         // Give item
         if (buyer.getInventory().firstEmpty() != -1) {
@@ -183,10 +178,15 @@ public class AuctionManager {
         CompletableFuture.runAsync(() -> plugin.getMongoManager().getAuctionCollection().deleteOne(new Document("_id", auction.getId().toString())));
 
         // Notifications
-        buyer.sendMessage(ChatColor.GREEN + "Purchased item for $" + formatCurrency(auction.getPrice()));
+        buyer.sendMessage(ChatColor.GREEN + "Purchased item for $" + formatCurrency(price));
         Player seller = Bukkit.getPlayer(auction.getSeller());
         if (seller != null) {
-            seller.sendMessage(ChatColor.GREEN + buyer.getName() + " bought your auction for $" + formatCurrency(auction.getPrice()));
+            if (saleFee > 0) {
+                seller.sendMessage(ChatColor.GREEN + buyer.getName() + " bought your listing for $" + formatCurrency(price)
+                        + ChatColor.GRAY + " (fee $" + formatCurrency(saleFee) + ", you received $" + formatCurrency(sellerPayout) + ")");
+            } else {
+                seller.sendMessage(ChatColor.GREEN + buyer.getName() + " bought your auction for $" + formatCurrency(sellerPayout));
+            }
         }
     }
 

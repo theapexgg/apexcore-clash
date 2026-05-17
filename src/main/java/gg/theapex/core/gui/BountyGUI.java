@@ -61,9 +61,6 @@ public class BountyGUI {
             inv.setItem(validSlots[index++], createBountyHead(target, entry.getValue()));
         }
 
-        // 5. Close Button (Slot 49)
-        inv.setItem(49, createItem(Material.BARRIER, "&c&lCLOSE", "&7Return to game."));
-
         player.openInventory(inv);
     }
 

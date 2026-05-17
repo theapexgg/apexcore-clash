@@ -16,7 +16,6 @@ import org.bukkit.entity.ArmorStand;
 import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.Listener;
-import org.bukkit.event.player.PlayerMoveEvent;
 import org.bukkit.material.Ladder;
 import org.bukkit.plugin.Plugin;
 import org.bukkit.scheduler.BukkitTask;
@@ -77,6 +76,10 @@ public class KingOfTheLadderManager implements Listener {
 
     public int getSecondsLeft() {
         return secondsLeft;
+    }
+
+    public int getPeakSeconds(UUID uuid) {
+        return topSeconds.getOrDefault(uuid, 0);
     }
 
     /**
@@ -181,12 +184,14 @@ public class KingOfTheLadderManager implements Listener {
         ApexTheme.announce(
                 "&e&lKing of the Ladder",
                 "&7Climb and stand on the &firon peak&7.",
-                "&7Most seconds held wins an &eevent key&7!",
+                "&7Most seconds held wins &eevent key&7, &a" + getRewardMobCoins() + " MobCoins &7+ &6"
+                        + getRewardClanPoints() + " Clan Points&7!",
                 "&7Duration &8» &f" + formatTime(secondsLeft));
 
         liveTask = Bukkit.getScheduler().runTaskTimer(plugin, () -> {
             if (!active) return;
             secondsLeft--;
+            tickPeakHolders();
             refreshHologram();
             if (secondsLeft <= 0) {
                 stopAndReward();
@@ -205,17 +210,15 @@ public class KingOfTheLadderManager implements Listener {
         ApexTheme.announce("&c&lKoTL stopped", "&7" + reason);
     }
 
-    @EventHandler
-    public void onMove(PlayerMoveEvent event) {
+    /**
+     * Adds exactly +1 second for each player currently on the peak.
+     * Called from the 1-second live task to avoid movement-spam inflation.
+     */
+    private void tickPeakHolders() {
         if (!active || topBlock == null) return;
-        if (event.getTo() == null) return;
-        if (!event.getPlayer().getWorld().equals(topBlock.getWorld())) return;
-
-        Location feet = event.getPlayer().getLocation();
-        if (feet.getBlockX() == topBlock.getBlockX()
-                && (feet.getBlockY() == topBlock.getBlockY() + 1 || feet.getBlockY() == topBlock.getBlockY())
-                && feet.getBlockZ() == topBlock.getBlockZ()) {
-            topSeconds.merge(event.getPlayer().getUniqueId(), 1, Integer::sum);
+        for (Player player : Bukkit.getOnlinePlayers()) {
+            if (!isStandingOnPeak(player)) continue;
+            topSeconds.merge(player.getUniqueId(), 1, Integer::sum);
         }
     }
 
@@ -241,9 +244,10 @@ public class KingOfTheLadderManager implements Listener {
             ApexTheme.announce(
                     "&e&lKing of the Ladder",
                     "&6" + winnerName + " &7held the peak for &f" + best + "s&7.",
-                    "&7Rewarded with an &eevent key&7!");
-            if (winner != null && plugin.getCrateManager() != null) {
-                plugin.getCrateManager().giveKey(winner, "event", 1);
+                    "&7Rewards: &eevent key&7, &a" + getRewardMobCoins() + " MobCoins &7+ &6"
+                            + getRewardClanPoints() + " Clan Points&7!");
+            if (winner != null) {
+                rewardWinner(winner);
             }
         } else {
             ApexTheme.announce(
@@ -359,6 +363,31 @@ public class KingOfTheLadderManager implements Listener {
     private static String formatTime(int totalSeconds) {
         int s = Math.max(0, totalSeconds);
         return String.format("%d:%02d", s / 60, s % 60);
+    }
+
+    private int getRewardClanPoints() {
+        if (plugin.getClanManager() == null) return 0;
+        return (int) plugin.getClanManager().getConfiguredClanPoints("kotl-win");
+    }
+
+    private int getRewardMobCoins() {
+        return plugin.getConfig().getInt("events.kotl.rewards.mobcoins", 400);
+    }
+
+    private void rewardWinner(Player winner) {
+        if (plugin.getCrateManager() != null) {
+            plugin.getCrateManager().giveKey(winner, "event", 1);
+        }
+        int mobcoins = getRewardMobCoins();
+        if (mobcoins > 0 && plugin.getMobCoinManager() != null) {
+            plugin.getMobCoinManager().addMobCoins(winner, mobcoins);
+        }
+        if (plugin.getClanManager() != null) {
+            int clanPoints = getRewardClanPoints();
+            if (clanPoints > 0) {
+                plugin.getClanManager().awardClanPoints(winner, clanPoints, true, true, "kotl-win");
+            }
+        }
     }
 
     private void removeHologramStands() {

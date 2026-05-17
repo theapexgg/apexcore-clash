@@ -3,8 +3,9 @@ package gg.theapex.core.listeners;
 import gg.theapex.core.ApexCore;
 import gg.theapex.core.managers.TournamentManager;
 import gg.theapex.core.tournament.TournamentMatch;
+import gg.theapex.core.tournament.TournamentMessages;
 import gg.theapex.core.tournament.TournamentTeam;
-import org.bukkit.Bukkit;
+import gg.theapex.core.utils.DeathRespawnUtil;
 import org.bukkit.GameMode;
 import org.bukkit.Location;
 import org.bukkit.entity.Player;
@@ -18,78 +19,131 @@ import org.bukkit.event.entity.PlayerDeathEvent;
 import org.bukkit.event.player.PlayerCommandPreprocessEvent;
 import org.bukkit.event.player.PlayerDropItemEvent;
 import org.bukkit.event.player.PlayerInteractEvent;
+import org.bukkit.event.player.PlayerJoinEvent;
+import org.bukkit.event.player.PlayerKickEvent;
 import org.bukkit.event.player.PlayerQuitEvent;
 import org.bukkit.event.player.PlayerRespawnEvent;
+import org.bukkit.scheduler.BukkitRunnable;
+
+import java.util.Map;
+import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
 
 public class TournamentListener implements Listener {
 
     private final ApexCore plugin;
+    /** Keep auto-respawn for tournament flow, but long enough for the vanilla death-fall pose. */
+    private static final long TOURNAMENT_FORCE_RESPAWN_DELAY_TICKS = 20L;
+
+    private static final class PendingTournamentDeath {
+        final TournamentTeam winnerTeam;
+        final TournamentTeam loserTeam;
+        final TournamentMatch match;
+
+        PendingTournamentDeath(TournamentTeam winnerTeam, TournamentTeam loserTeam, TournamentMatch match) {
+            this.winnerTeam = winnerTeam;
+            this.loserTeam = loserTeam;
+            this.match = match;
+        }
+    }
+
+    private final Map<UUID, PendingTournamentDeath> pendingDeaths = new ConcurrentHashMap<>();
 
     public TournamentListener(ApexCore plugin) {
         this.plugin = plugin;
+    }
+
+    public void clearPendingDeath(UUID uuid) {
+        pendingDeaths.remove(uuid);
+    }
+
+    public void clearAllPendingDeaths() {
+        pendingDeaths.clear();
     }
 
     @EventHandler(priority = EventPriority.LOWEST)
     public void onCommand(PlayerCommandPreprocessEvent event) {
         Player p = event.getPlayer();
         TournamentManager tm = plugin.getTournamentManager();
+        if (!tm.isFighting(p)) return;
 
-        if (tm.isFighting(p)) {
-            String cmd = event.getMessage().split(" ")[0].toLowerCase();
-
-            if (cmd.contains(":")) {
-                cmd = "/" + cmd.split(":")[1];
-            }
-
-            if (tm.isCommandBlocked(cmd)) {
-                event.setCancelled(true);
-                p.sendMessage("§c§lTOURNAMENT §8» §7You cannot use this command while in a match!");
-            }
+        String cmd = event.getMessage().split(" ")[0].toLowerCase();
+        if (cmd.contains(":")) {
+            cmd = "/" + cmd.split(":")[1];
+        }
+        if (tm.isCommandBlocked(cmd)) {
+            event.setCancelled(true);
+            TournamentMessages.send(p, "&cThat command is blocked during a match.");
         }
     }
 
-    @EventHandler
+    @EventHandler(priority = EventPriority.HIGH)
     public void onDeath(PlayerDeathEvent event) {
         Player p = event.getEntity();
         TournamentManager tm = plugin.getTournamentManager();
 
-        if (tm.isFighting(p)) {
-            event.getDrops().clear();
-            event.setDroppedExp(0);
-            event.setDeathMessage(null);
-            p.setFireTicks(0);
+        if (!tm.isFighting(p)) return;
 
-            TournamentMatch match = tm.getMatch(p);
-            if (match != null) {
-                TournamentTeam loserTeam = match.getTeam(p);
-                TournamentTeam winnerTeam = match.getOpponent(p);
-                Location deathLoc = p.getLocation();
+        event.getDrops().clear();
+        event.setDroppedExp(0);
+        event.setDeathMessage(null);
+        p.setFireTicks(0);
+        DeathRespawnUtil.playDeathAnimation(p);
 
-                Bukkit.getScheduler().runTaskLater(plugin, () -> {
-                    if (p.isOnline()) {
-                        p.spigot().respawn();
-                        p.teleport(deathLoc);
-                        p.setGameMode(GameMode.SPECTATOR);
-                        p.setHealth(p.getMaxHealth());
-                        p.setFireTicks(0);
+        TournamentMatch match = tm.getMatch(p);
+        if (match == null) return;
 
-                        tm.handleWin(winnerTeam, loserTeam);
-                    }
-                }, 1L);
+        TournamentTeam loserTeam = match.getTeam(p);
+        TournamentTeam winnerTeam = match.getOpponent(p);
+        if (loserTeam == null || winnerTeam == null) return;
+
+        pendingDeaths.put(p.getUniqueId(), new PendingTournamentDeath(winnerTeam, loserTeam, match));
+
+        new BukkitRunnable() {
+            @Override
+            public void run() {
+                if (p.isOnline() && p.isDead()) {
+                    p.spigot().respawn();
+                }
             }
-        }
+        }.runTaskLater(plugin, TOURNAMENT_FORCE_RESPAWN_DELAY_TICKS);
     }
 
-    @EventHandler(priority = EventPriority.HIGHEST)
+    @EventHandler(priority = EventPriority.HIGH)
     public void onRespawn(PlayerRespawnEvent event) {
-        event.getPlayer().setFireTicks(0);
+        Player p = event.getPlayer();
+        PendingTournamentDeath pending = pendingDeaths.remove(p.getUniqueId());
+        if (pending == null) {
+            p.setFireTicks(0);
+            return;
+        }
+
+        Location deathLoc = p.getLocation();
+        if (deathLoc.getWorld() != null) {
+            event.setRespawnLocation(deathLoc);
+        }
+
+        new BukkitRunnable() {
+            @Override
+            public void run() {
+                if (!p.isOnline()) return;
+                p.setFireTicks(0);
+                p.setGameMode(GameMode.SPECTATOR);
+                p.setHealth(p.getMaxHealth());
+
+                TournamentManager tm = plugin.getTournamentManager();
+                if (!tm.getActiveMatches().containsValue(pending.match)) return;
+
+                tm.onPlayerEliminatedInMatch(p, pending.match);
+            }
+        }.runTaskLater(plugin, 1L);
     }
 
     @EventHandler
     public void onItemDrop(PlayerDropItemEvent event) {
         if (plugin.getTournamentManager().isFighting(event.getPlayer())) {
             event.setCancelled(true);
-            event.getPlayer().sendMessage("§c§lTOURNAMENT §8» §7You cannot drop items during a match.");
+            TournamentMessages.send(event.getPlayer(), "&cYou cannot drop items during a match.");
         }
     }
 
@@ -113,32 +167,29 @@ public class TournamentListener implements Listener {
             event.setCancelled(true);
             return;
         }
-
-        if (event.getAction() == Action.PHYSICAL) {
-            if (plugin.getTournamentManager().isFighting(event.getPlayer())) {
-                event.setCancelled(true);
-            }
+        if (event.getAction() == Action.PHYSICAL
+                && plugin.getTournamentManager().isFighting(event.getPlayer())) {
+            event.setCancelled(true);
         }
     }
 
     @EventHandler
     public void onQuit(PlayerQuitEvent event) {
-        Player p = event.getPlayer();
-        TournamentManager tm = plugin.getTournamentManager();
+        handleDisconnect(event.getPlayer());
+    }
 
-        tm.removeSpectator(p);
-        tm.clearInvites(p);
+    @EventHandler
+    public void onKick(PlayerKickEvent event) {
+        handleDisconnect(event.getPlayer());
+    }
 
-        if (!tm.isFighting(p)) return;
+    private void handleDisconnect(Player p) {
+        pendingDeaths.remove(p.getUniqueId());
+        plugin.getTournamentManager().onPlayerQuit(p);
+    }
 
-        TournamentMatch match = tm.getMatch(p);
-        if (match == null) return;
-
-        TournamentTeam loserTeam = match.getTeam(p);
-        TournamentTeam winnerTeam = match.getOpponent(p);
-
-        if (loserTeam != null && winnerTeam != null) {
-            tm.handleWin(winnerTeam, loserTeam);
-        }
+    @EventHandler
+    public void onJoin(PlayerJoinEvent event) {
+        plugin.getTournamentManager().onPlayerJoin(event.getPlayer());
     }
 }

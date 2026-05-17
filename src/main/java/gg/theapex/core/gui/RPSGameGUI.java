@@ -11,7 +11,6 @@ import org.bukkit.event.EventHandler;
 import org.bukkit.event.HandlerList;
 import org.bukkit.event.Listener;
 import org.bukkit.event.inventory.InventoryClickEvent;
-import org.bukkit.event.inventory.InventoryCloseEvent;
 import org.bukkit.event.player.PlayerQuitEvent;
 import org.bukkit.inventory.Inventory;
 import org.bukkit.inventory.ItemStack;
@@ -22,6 +21,7 @@ import org.bukkit.scheduler.BukkitTask;
 
 import java.util.Arrays;
 import java.util.Random;
+import java.util.UUID;
 
 public class RPSGameGUI implements Listener {
 
@@ -111,21 +111,12 @@ public class RPSGameGUI implements Listener {
         if (state != GameState.WAITING) return;
 
         Player p = e.getPlayer();
-        if (p.getUniqueId().equals(creator.getUniqueId()) || p.getUniqueId().equals(challenger.getUniqueId())) {
-            handleForfeit(p, "Disconnected");
-        }
-    }
+        if (!isParticipant(p.getUniqueId())) return;
 
-    @EventHandler
-    public void onClose(InventoryCloseEvent e) {
-        if (state != GameState.WAITING) return;
-
-        if (!e.getInventory().equals(inv)) return;
-
-        Player p = (Player) e.getPlayer();
-        if (p.equals(creator) || p.equals(challenger)) {
-            // EXPLOIT FIX: Closing menu = Instant Loss
-            handleForfeit(p, "Closed Menu");
+        Player opponent = p.equals(creator) ? challenger : creator;
+        if (opponent != null && opponent.isOnline()) {
+            opponent.sendMessage(ChatColor.YELLOW + p.getName()
+                    + " disconnected — game continues. Random pick if timer runs out.");
         }
     }
 
@@ -179,21 +170,25 @@ public class RPSGameGUI implements Listener {
         }
     }
 
-    private void handleForfeit(Player loser, String reason) {
-        // Atomic state lock
-        state = GameState.FINISHED;
-        if (timerTask != null) timerTask.cancel();
+    public boolean isParticipant(UUID uuid) {
+        if (creator != null && creator.getUniqueId().equals(uuid)) return true;
+        return challenger != null && challenger.getUniqueId().equals(uuid);
+    }
 
-        Player winner = (loser.equals(creator)) ? challenger : creator;
+    public void reopen(Player player) {
+        if (inv == null || state == GameState.FINISHED || !isParticipant(player.getUniqueId())) return;
 
-        // Messaging
-        loser.sendMessage(ChatColor.RED + "You forfeited by " + reason + ".");
-        if (winner.isOnline()) {
-            winner.sendMessage(ChatColor.GREEN + "Opponent forfeited (" + reason + ")!");
+        if (state == GameState.WAITING) {
+            updateStatusSlot(9, creator, creatorChoice != 0);
+            updateStatusSlot(17, challenger, challengerChoice != 0);
+            if (timer <= 5) {
+                inv.setItem(4, createItem(Material.WATCH, "&eTime left: " + timer + "s"));
+            }
+            player.openInventory(inv);
+            player.sendMessage(ChatColor.YELLOW + "RPS game reopened. Make your choice!");
+        } else {
+            player.openInventory(inv);
         }
-
-        // Payout to winner
-        payout(winner, loser);
     }
 
     private void startRevealAnimation() {
@@ -264,27 +259,48 @@ public class RPSGameGUI implements Listener {
 
     private void payout(Player winner, Player loser) {
         state = GameState.FINISHED;
+
+        String winName = winner.getName();
+        String losName = loser.getName();
         double totalPot = game.getAmount() * 2;
         double housePct = plugin.getConfig().getDouble("economy.gambling-house-percent", 3.0) / 100.0;
         if (housePct < 0) housePct = 0;
         if (housePct > 0.5) housePct = 0.5;
-        double payout = totalPot * (1.0 - housePct);
+        double payoutAmt = totalPot * (1.0 - housePct);
+        String payoutFmt = String.format("%,.0f", payoutAmt);
+        String betFmt = String.format("%,.0f", game.getAmount());
 
-        plugin.getEconomyManager().deposit(winner, payout);
+        plugin.getEconomyManager().deposit(winner, payoutAmt);
 
         if (winner.isOnline()) {
-            winner.sendMessage(ChatColor.GREEN + "VICTORY! You won $" + String.format("%,.0f", payout));
             winner.playSound(winner.getLocation(), Sound.LEVEL_UP, 1f, 1f);
+            winner.playSound(winner.getLocation(), Sound.FIREWORK_BLAST, 0.9f, 1f);
+            winner.sendMessage("");
+            winner.sendMessage(ChatColor.translateAlternateColorCodes('&',
+                    "&a&l★ YOU WON RPS!"));
+            winner.sendMessage(ChatColor.translateAlternateColorCodes('&',
+                    "&7You won &a$" + payoutFmt + " &7from &c" + losName));
+            winner.sendMessage(ChatColor.translateAlternateColorCodes('&',
+                    "&8(+$" + payoutFmt + " added to your balance)"));
+            winner.sendMessage("");
         }
 
         if (loser.isOnline()) {
-            loser.sendMessage(ChatColor.RED + "DEFEAT! You lost $" + String.format("%,.0f", game.getAmount()));
+            loser.sendMessage("");
+            loser.sendMessage(ChatColor.translateAlternateColorCodes('&',
+                    "&c&l✘ YOU LOST RPS."));
+            loser.sendMessage(ChatColor.translateAlternateColorCodes('&',
+                    "&7You lost &c$" + betFmt + " &7to &a" + winName));
+            loser.sendMessage(ChatColor.translateAlternateColorCodes('&',
+                    "&8Better luck next time."));
+            loser.sendMessage("");
         }
 
-        // Global Broadcast for High Stakes
-        if (payout >= 10000) {
+        if (game.getAmount() >= 1_000) {
             Bukkit.broadcastMessage(ChatColor.translateAlternateColorCodes('&',
-                    "&8[&b&lRPS&8] &b" + winner.getName() + " &7beat &f" + loser.getName() + " &7for &b$" + String.format("%,.0f", payout) + "&7!"));
+                    "&6&l★ HIGH ROLLER &8» &a" + winName
+                            + " &7won &2$" + payoutFmt
+                            + " &7in RPS against &c" + losName + "&7!"));
         }
 
         shutdown();

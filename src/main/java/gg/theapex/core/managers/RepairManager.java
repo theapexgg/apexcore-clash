@@ -17,10 +17,17 @@ public class RepairManager {
     private final ApexCore plugin;
     private final Map<UUID, RepairData> usageMap = new HashMap<>();
 
-    // Permissions
+    // Permissions (highest matching rank wins)
     private static final String PERM_APEX = "apex.rank.apex";
     private static final String PERM_SERPENT = "apex.rank.serpent";
     private static final String PERM_VANGUARD = "apex.rank.vanguard";
+    private static final String PERM_WARRIOR = "apex.rank.warrior";
+
+    private static final long CONFIRM_WINDOW_MS = 15_000L;
+    private static final long REPAIR_SKIP_CONFIRM_MS = 20_000L;
+    private final Map<UUID, Long> fixConfirmations = new HashMap<>();
+    /** After a successful repair, skip the confirm prompt until this timestamp. */
+    private final Map<UUID, Long> repairSkipConfirmUntil = new HashMap<>();
 
     public RepairManager(ApexCore plugin) {
         this.plugin = plugin;
@@ -30,21 +37,21 @@ public class RepairManager {
      * Attempts to repair the item in the player's hand.
      * Handles validation, costs, and daily limits.
      */
-    public void fixHand(Player p) {
+    public boolean fixHand(Player p) {
         ItemStack item = p.getItemInHand();
 
         // 1. Validation
         if (item == null || item.getType() == Material.AIR) {
             msg(p, "&cYou are not holding an item.");
-            return;
+            return false;
         }
         if (!isRepairable(item)) {
             msg(p, "&cThis item cannot be repaired.");
-            return;
+            return false;
         }
         if (item.getDurability() == 0) {
             msg(p, "&cThis item is already fully repaired.");
-            return;
+            return false;
         }
 
         // 2. Data & Limits
@@ -61,7 +68,7 @@ public class RepairManager {
                 p.playSound(p.getLocation(), Sound.VILLAGER_NO, 1f, 1f);
                 msg(p, "&cYou have used your free daily repairs.");
                 msg(p, "&cRepair Cost: &e$" + cost + " &7(Insufficient Funds)");
-                return;
+                return false;
             }
             plugin.getEconomyManager().withdraw(p, cost);
         } else {
@@ -78,28 +85,108 @@ public class RepairManager {
         } else {
             msg(p, "&e&lREPAIR &8» &7Item repaired for &c$" + cost + "&7.");
         }
+        return true;
     }
 
     // --- Data Access for Command ---
 
     public int getRepairCost(Player p) {
-        if (p.hasPermission(PERM_APEX)) return 200;
-        if (p.hasPermission(PERM_SERPENT)) return 320;
-        if (p.hasPermission(PERM_VANGUARD)) return 450;
-        return 600; // Default
+        if (p.hasPermission(PERM_APEX)) return 600;
+        if (p.hasPermission(PERM_SERPENT)) return 700;
+        if (p.hasPermission(PERM_VANGUARD)) return 800;
+        if (p.hasPermission(PERM_WARRIOR)) return 900;
+        return 1000; // Default (no rank)
     }
 
     public int getMaxFreeRepairs(Player p) {
-        if (p.hasPermission(PERM_APEX)) return 9;
-        if (p.hasPermission(PERM_SERPENT)) return 6;
-        if (p.hasPermission(PERM_VANGUARD)) return 3;
-        return 0; // Default
+        if (p.hasPermission(PERM_APEX)) return 6;
+        if (p.hasPermission(PERM_SERPENT)) return 4;
+        if (p.hasPermission(PERM_VANGUARD)) return 2;
+        if (p.hasPermission(PERM_WARRIOR)) return 1;
+        return 0; // Default (no rank)
+    }
+
+    /**
+     * Shared {@code /fix} + anvil shift-left-click flow with confirm step.
+     *
+     * @param viaAnvil when true, confirm prompt mentions the anvil instead of only /fix
+     * @return true if handled (including confirm prompt)
+     */
+    public boolean handleFixRequest(Player p, boolean viaAnvil) {
+        if (p == null || !p.isOnline()) return true;
+
+        if (plugin.getCombatManager() != null && plugin.getCombatManager().isTagged(p)) {
+            msg(p, "&cYou cannot repair while in combat.");
+            return true;
+        }
+
+        ItemStack item = p.getItemInHand();
+        if (item == null || item.getType() == Material.AIR) {
+            msg(p, "&cYou are not holding an item.");
+            return true;
+        }
+
+        UUID uuid = p.getUniqueId();
+        long now = System.currentTimeMillis();
+
+        Long skipUntil = repairSkipConfirmUntil.get(uuid);
+        if (skipUntil != null && now < skipUntil) {
+            if (fixHand(p)) {
+                repairSkipConfirmUntil.put(uuid, now + REPAIR_SKIP_CONFIRM_MS);
+            }
+            return true;
+        }
+        repairSkipConfirmUntil.remove(uuid);
+
+        Long timestamp = fixConfirmations.get(uuid);
+
+        if (timestamp == null || (now - timestamp > CONFIRM_WINDOW_MS)) {
+            int limit = getMaxFreeRepairs(p);
+            int used = getUsedFreeRepairs(p);
+            int cost = getRepairCost(p);
+            int remaining = Math.max(0, limit - used);
+
+            p.sendMessage("");
+            p.sendMessage(ChatColor.YELLOW + "  Confirm Repair?");
+
+            if (remaining > 0) {
+                p.sendMessage(ChatColor.GRAY + "  Cost: " + ChatColor.GREEN + "FREE " + ChatColor.GRAY + "("
+                        + ChatColor.WHITE + remaining + ChatColor.GRAY + "/" + ChatColor.WHITE + limit
+                        + ChatColor.GRAY + " remaining today)");
+            } else {
+                p.sendMessage(ChatColor.GRAY + "  Cost: " + ChatColor.RED + "$" + cost + ChatColor.GRAY + " (Daily free repairs used)");
+            }
+
+            if (viaAnvil) {
+                p.sendMessage(ChatColor.GRAY + "  Shift + left-click the anvil again or type " + ChatColor.GOLD + "/fix"
+                        + ChatColor.GRAY + " to confirm.");
+            } else {
+                p.sendMessage(ChatColor.GRAY + "  Type " + ChatColor.GOLD + "/fix" + ChatColor.GRAY + " again to confirm.");
+            }
+            p.sendMessage("");
+
+            p.playSound(p.getLocation(), Sound.CLICK, 1f, 1.5f);
+            fixConfirmations.put(uuid, now);
+            return true;
+        }
+
+        fixConfirmations.remove(uuid);
+        if (fixHand(p)) {
+            repairSkipConfirmUntil.put(uuid, now + REPAIR_SKIP_CONFIRM_MS);
+        }
+        return true;
     }
 
     public int getUsedFreeRepairs(Player p) {
         RepairData data = getData(p.getUniqueId());
         checkReset(data);
         return data.used;
+    }
+
+    public int getRemainingFreeRepairs(Player p) {
+        int total = getMaxFreeRepairs(p);
+        int used = getUsedFreeRepairs(p);
+        return Math.max(0, total - used);
     }
 
     // --- Internals ---

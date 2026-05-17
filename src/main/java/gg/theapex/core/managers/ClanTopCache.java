@@ -2,8 +2,10 @@ package gg.theapex.core.managers;
 
 import gg.theapex.core.ApexCore;
 import gg.theapex.core.data.Clan;
+import gg.theapex.core.gui.ClanTopGUI;
 import org.bukkit.Bukkit;
 import org.bukkit.OfflinePlayer;
+import org.bukkit.inventory.ItemStack;
 import org.bukkit.scheduler.BukkitRunnable;
 
 import java.util.*;
@@ -29,14 +31,20 @@ public class ClanTopCache extends BukkitRunnable {
 
         List<CachedClan> newCache = new ArrayList<>();
 
-        // 2. Resolve offline players async to avoid Mojang API main-thread blocks
-        for (Clan clan : sorted) {
+        // 2. Resolve leaders + pre-build skull items async (setOwner HTTP must not run on main thread).
+        for (int i = 0; i < sorted.size(); i++) {
+            Clan clan = sorted.get(i);
+            int rank = i + 1;
             String leaderName = "Unknown";
             if (clan.getLeader() != null) {
                 OfflinePlayer op = Bukkit.getOfflinePlayer(clan.getLeader());
-                if (op.hasPlayedBefore() || op.isOnline()) leaderName = op.getName();
+                if (op.hasPlayedBefore() || op.isOnline()) {
+                    String name = op.getName();
+                    if (name != null && !name.isEmpty()) leaderName = name;
+                }
             }
-            newCache.add(new CachedClan(clan, leaderName));
+            ItemStack skull = ClanTopGUI.buildClanSkullItem(clan, leaderName, rank);
+            newCache.add(new CachedClan(clan, leaderName, rank, skull));
         }
 
         // 3. Thread-safe swap
@@ -60,10 +68,15 @@ public class ClanTopCache extends BukkitRunnable {
     public static class CachedClan {
         public final Clan clan;
         public final String leaderName;
+        public final int rank;
+        /** Pre-built on async cache tick — opening the GUI only clones this stack. */
+        public final ItemStack skullItem;
 
-        public CachedClan(Clan clan, String leaderName) {
+        public CachedClan(Clan clan, String leaderName, int rank, ItemStack skullItem) {
             this.clan = clan;
             this.leaderName = leaderName;
+            this.rank = rank;
+            this.skullItem = skullItem;
         }
     }
 }

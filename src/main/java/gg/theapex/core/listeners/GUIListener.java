@@ -1,12 +1,15 @@
 package gg.theapex.core.listeners;
 
 import gg.theapex.core.ApexCore;
+import gg.theapex.core.commands.AuctionCommand;
 import gg.theapex.core.commands.EnchantListCommand;
 import gg.theapex.core.commands.GuideCommand;
+import gg.theapex.core.commands.SetsCommand;
 import gg.theapex.core.crates.Crate;
 import gg.theapex.core.data.Clan;
 import gg.theapex.core.data.CoinflipGame;
 import gg.theapex.core.data.PlayerData;
+import gg.theapex.core.duels.DuelKitSelectorGUI;
 import gg.theapex.core.gui.*;
 import gg.theapex.core.gui.TournamentSpectateGUI;
 import gg.theapex.core.gui.TournamentArenaGUI;
@@ -35,6 +38,7 @@ import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.meta.SkullMeta;
 
 import java.util.HashMap;
+import java.util.Locale;
 import java.util.Map;
 import java.util.UUID;
 
@@ -97,6 +101,7 @@ public class GUIListener implements Listener {
                 title.equals(LeaderboardGUI.TITLE_STREAK) ||
                 title.equals(LeaderboardGUI.TITLE_TARGET) ||
                 title.equals(GuideCommand.GUI_MENU_TITLE) ||
+                title.equals(SetsCommand.GUI_MENU_TITLE) ||
                 title.equals(KothGUI.TITLE) ||
                 title.equals(KothSetupGUI.TITLE) ||
                 title.equals("Player Statistics") ||
@@ -135,6 +140,8 @@ public class GUIListener implements Listener {
                 title.contains("OPENING") ||
                 title.equals(TournamentSpectateGUI.TITLE) ||
                 title.equals(TournamentArenaGUI.TITLE) ||
+                title.equals(TournamentKitEditorGUI.TITLE) ||
+                title.equals(DuelKitSelectorGUI.TITLE) ||
                 title.equals(ClanWarAdminGUI.TITLE);
     }
 
@@ -158,10 +165,17 @@ public class GUIListener implements Listener {
 
         // Gift compose: deposit slots must accept drags — GiftGUI.onComposeDrag enforces borders only
         if (topHolder instanceof GiftGUI.GiftComposeHolder) return;
+        if (topHolder instanceof GiftGUI.GiftStaffInboxHolder) return;
+        if (topHolder instanceof AuctionCommand.StaffCollectionBinHolder) return;
         if (topHolder instanceof SetUpgradeGUI.SetUpgradeHolder) return;
+        if (topHolder instanceof SwordUpgradeGUI.SwordUpgradeHolder) return;
 
         // Holder-routed protected GUIs (immune to title renames)
-        boolean holderProtected = topHolder instanceof CoinflipRollGUI.RollHolder;
+        boolean holderProtected = topHolder instanceof CoinflipRollGUI.RollHolder
+                || topHolder instanceof KitManager.HubGUIHolder
+                || topHolder instanceof KitManager.SubGUIHolder
+                || topHolder instanceof KitManager.PreviewGUIHolder
+                || topHolder instanceof KitManager.AdminGUIHolder;
 
         if (!holderProtected && !isProtectedGuiTitle(title)) return;
 
@@ -190,8 +204,20 @@ public class GUIListener implements Listener {
 
         // Gift compose: handled exclusively in GiftGUI
         if (event.getView().getTopInventory().getHolder() instanceof GiftGUI.GiftComposeHolder) return;
+        if (event.getView().getTopInventory().getHolder() instanceof GiftGUI.GiftStaffInboxHolder) return;
+        if (event.getView().getTopInventory().getHolder() instanceof AuctionCommand.StaffCollectionBinHolder) return;
         // Set upgrade: handled exclusively in SetUpgradeGUI (needs free item placement in input slot)
         if (event.getView().getTopInventory().getHolder() instanceof SetUpgradeGUI.SetUpgradeHolder) return;
+        // Sword upgrade: handled exclusively in SwordUpgradeGUI (input slot uses vanilla transfer path)
+        if (event.getView().getTopInventory().getHolder() instanceof SwordUpgradeGUI.SwordUpgradeHolder) return;
+
+        // Tournament arena CRUD: handled exclusively in TournamentArenaGUIHandler
+        if (event.getView().getTopInventory().getHolder() instanceof TournamentArenaGUI) return;
+
+        // Tournament kit editor: dedicated handler
+        if (event.getView().getTopInventory().getHolder() instanceof TournamentKitEditorGUI) return;
+        if (event.getView().getTopInventory().getHolder() instanceof TournamentKitLoadoutGUI) return;
+        if (event.getView().getTopInventory().getHolder() instanceof DuelKitSelectorGUI.SelectorHolder) return;
 
         // Coinflip roll animation: cancel ALL clicks (no own listener exists)
         if (event.getView().getTopInventory().getHolder() instanceof CoinflipRollGUI.RollHolder) {
@@ -222,11 +248,6 @@ public class GUIListener implements Listener {
 
             ReportGUI.TypeSelectHolder h = (ReportGUI.TypeSelectHolder) topHolder;
 
-            if (item.getType() == Material.BARRIER) {
-                p.closeInventory();
-                p.playSound(p.getLocation(), Sound.CLICK, 1f, 1f);
-                return;
-            }
             if (item.getType() == Material.SKULL_ITEM) return;
             if (!item.hasItemMeta() || !item.getItemMeta().hasDisplayName()) return;
 
@@ -257,11 +278,6 @@ public class GUIListener implements Listener {
 
             ReportGUI.ReasonSelectHolder h = (ReportGUI.ReasonSelectHolder) topHolder;
 
-            if (item.getType() == Material.BARRIER) {
-                p.closeInventory();
-                p.playSound(p.getLocation(), Sound.CLICK, 1f, 1f);
-                return;
-            }
             if (item.getType() == Material.ARROW) {
                 Player target = Bukkit.getPlayer(h.getTargetUUID());
                 if (target != null) {
@@ -413,8 +429,32 @@ public class GUIListener implements Listener {
         // END REPORT ROUTING
         // ─────────────────────────────────────────────────────────────────────
 
-        // Now handle non-top-inventory clicks (shift-click protection etc.)
+        // Now handle non-top-inventory clicks (player inventory while a menu is open).
         if (!topInventoryClick) {
+            org.bukkit.inventory.InventoryHolder menuHolder =
+                    event.getView().getTopInventory() != null
+                            ? event.getView().getTopInventory().getHolder()
+                            : null;
+
+            // Kit preview/menus: block ALL player-inventory clicks — double-click "collect"
+            // matching stacks from the top GUI into the player's inventory (dupe vector).
+            if (menuHolder instanceof KitManager.HubGUIHolder
+                    || menuHolder instanceof KitManager.SubGUIHolder
+                    || menuHolder instanceof KitManager.PreviewGUIHolder
+                    || menuHolder instanceof KitManager.AdminGUIHolder) {
+                event.setCancelled(true);
+                return;
+            }
+
+            String strippedTitle = ChatColor.stripColor(title);
+            if (strippedTitle != null) {
+                String upper = strippedTitle.toUpperCase(Locale.ROOT);
+                if (upper.contains("PREVIEW") || upper.contains("OPENING")) {
+                    event.setCancelled(true);
+                    return;
+                }
+            }
+
             if (title.endsWith(INV_INVENTORY_PREFIX)) {
                 event.setCancelled(true);
                 return;
@@ -429,10 +469,7 @@ public class GUIListener implements Listener {
                 return;
             }
             if (protectedGui) {
-                ClickType click = event.getClick();
-                if (event.isShiftClick() || click.isKeyboardClick() || click == ClickType.NUMBER_KEY) {
-                    event.setCancelled(true);
-                }
+                event.setCancelled(true);
             }
             return;
         }
@@ -443,15 +480,17 @@ public class GUIListener implements Listener {
             return;
         }
 
-        // CRATES
+        // CRATES — block clicks during roll; key-in-hotbar preview only from preview GUI (not OPENING).
         if (title.contains("PREVIEW") || title.contains("OPENING")) {
             event.setCancelled(true);
-            ItemStack current = event.getCurrentItem();
-            if (current != null && current.getType() == Material.TRIPWIRE_HOOK && current.hasItemMeta()) {
-                Crate crate = plugin.getCrateManager().getCrateByKey(current);
-                if (crate != null) {
-                    p.closeInventory();
-                    openSafe(p, () -> CratePreviewGUI.open(p, crate));
+            if (CratePreviewGUI.isPreviewInventory(event.getView().getTopInventory())) {
+                ItemStack current = event.getCurrentItem();
+                if (current != null && current.getType() == Material.TRIPWIRE_HOOK && current.hasItemMeta()) {
+                    Crate crate = plugin.getCrateManager().getCrateByKey(current);
+                    if (crate != null) {
+                        p.closeInventory();
+                        openSafe(p, () -> CratePreviewGUI.open(p, crate));
+                    }
                 }
             }
             return;
@@ -488,11 +527,6 @@ public class GUIListener implements Listener {
 
         if (item == null || item.getType() == Material.AIR) return;
 
-        if (item.getType() == Material.BARRIER) {
-            p.closeInventory();
-            p.playSound(p.getLocation(), Sound.CLICK, 1f, 1f);
-            return;
-        }
 // CLAN UPGRADE
         if (title.equals(ClanUpgradeGUI.TITLE)) {
             Clan clan = plugin.getClanManager().getClanByPlayer(p);
@@ -683,10 +717,6 @@ public class GUIListener implements Listener {
         // ITEM COINFLIP
         if (title.equals(gg.theapex.core.managers.ItemCoinflipManager.GUI_TITLE)) {
             event.setCancelled(true);
-            if (event.getSlot() == 22) {
-                p.closeInventory();
-                return;
-            }
             int id = plugin.getItemCoinflipManager().getGameIdFromSlot(event.getSlot());
             if (id > 0) {
                 p.closeInventory();

@@ -3,7 +3,8 @@ package gg.theapex.core.gui;
 import gg.theapex.core.ApexCore;
 import gg.theapex.core.managers.TournamentManager;
 import gg.theapex.core.tournament.TournamentMatch;
-import gg.theapex.core.tournament.TournamentTeam;
+import gg.theapex.core.tournament.TournamentMessages;
+import gg.theapex.core.utils.ChatUtil;
 import org.bukkit.Bukkit;
 import org.bukkit.ChatColor;
 import org.bukkit.Location;
@@ -11,7 +12,6 @@ import org.bukkit.Material;
 import org.bukkit.Sound;
 import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
-import org.bukkit.event.HandlerList;
 import org.bukkit.event.Listener;
 import org.bukkit.event.inventory.InventoryClickEvent;
 import org.bukkit.event.inventory.InventoryCloseEvent;
@@ -29,7 +29,7 @@ import java.util.*;
  */
 public class TournamentSpectateGUI implements InventoryHolder, Listener {
 
-    public static final String TITLE = ChatColor.GOLD + "" + ChatColor.BOLD + "Tournament" + ChatColor.DARK_GRAY + " ✦ " + ChatColor.GRAY + "Spectate";
+    public static final String TITLE = ChatUtil.color("&6&lTournament &8✦ &7Spectate");
 
     private final ApexCore plugin;
     private final TournamentManager tm;
@@ -85,10 +85,6 @@ public class TournamentSpectateGUI implements InventoryHolder, Listener {
             }
         }
 
-        // ── Close button ──────────────────────────────────────────────────────
-        inventory.setItem(inventory.getSize() - 5, makeItem(Material.BARRIER,
-                ChatColor.RED + "" + ChatColor.BOLD + "Close", ChatColor.GRAY + "Close this menu."));
-
         if (!eventsRegistered) {
             Bukkit.getPluginManager().registerEvents(this, plugin);
             eventsRegistered = true;
@@ -112,12 +108,6 @@ public class TournamentSpectateGUI implements InventoryHolder, Listener {
         ItemStack clicked = e.getCurrentItem();
         if (clicked == null || clicked.getType() == Material.AIR) return;
 
-        // Close button
-        if (clicked.getType() == Material.BARRIER) {
-            p.closeInventory();
-            return;
-        }
-
         // Match item
         TournamentMatch match = slotToMatch.get(slot);
         if (match == null) return;
@@ -128,21 +118,20 @@ public class TournamentSpectateGUI implements InventoryHolder, Listener {
         String arenaName = match.getArenaName();
         Location[] locs = plugin.getTournamentManager().getArenaLocations(arenaName);
         if (locs == null || locs[0] == null) {
-            p.sendMessage(ChatColor.RED + "✖ Could not find arena location for this match.");
+            TournamentMessages.error(p, "Could not find that arena.");
             return;
         }
 
         tm.setSpectatorAtMatch(p, match);
-        p.sendMessage(ChatColor.GOLD + "✦ " + ChatColor.GRAY + "Now spectating: "
-                + ChatColor.WHITE + match.getTeamA().getName()
-                + ChatColor.GRAY + " vs " + ChatColor.WHITE + match.getTeamB().getName());
+        TournamentMessages.send(p, "&7Spectating &f" + match.getTeamA().getName()
+                + " &7vs &f" + match.getTeamB().getName());
         p.playSound(p.getLocation(), Sound.ENDERDRAGON_GROWL, 0.6f, 1.5f);
     }
 
     @EventHandler
     public void onClose(InventoryCloseEvent e) {
         if (e.getInventory().getHolder() == this) {
-            HandlerList.unregisterAll(this);
+            eventsRegistered = false;
         }
     }
 

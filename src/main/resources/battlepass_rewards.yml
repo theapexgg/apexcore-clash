@@ -1,44 +1,1256 @@
 # ==========================================
 # THE APEX - BATTLE PASS REWARDS (100 Tiers)
 # ==========================================
-# Editable per-season file. ApexPassManager loads this first; legacy season1_rewards.yml is used only if this file is missing on disk.
-# All rewards are command-driven. Use %player% as the placeholder (player name).
+# Loaded from plugins/ApexCore/battlepass_rewards.yml on the server.
+# season1_rewards.yml is legacy only (auto-migrated if battlepass file is missing).
+# Reload in-game: /pass reload
+# Use %player% in commands.
 
 levels:
   1:
     free:
-      name: "&7Basic Supply Drop"
-      icon: EXP_BOTTLE
+      name: "&7&lProgress Reward"
+      icon: INK_SACK
       commands:
-        - "eco give %player% 250"
+        - "eco give %player% 372"
     premium:
-      name: "&6&lAPEX+ Start Bonus"
+      name: "&6&lAPEX+ Boost"
       icon: GOLD_INGOT
       commands:
-        - "eco give %player% 1000"
-        - "lp user %player% permission set apex.trail.flame"
+        - "eco give %player% 976"
+        - "mobcoins give %player% 14"
+  2:
+    free:
+      name: "&7&lProgress Reward"
+      icon: INK_SACK
+      commands:
+        - "eco give %player% 394"
+    premium:
+      name: "&6&lAPEX+ Boost"
+      icon: GOLD_INGOT
+      commands:
+        - "eco give %player% 1002"
+        - "mobcoins give %player% 14"
+  3:
+    free:
+      name: "&7&lProgress Reward"
+      icon: INK_SACK
+      commands:
+        - "eco give %player% 416"
+    premium:
+      name: "&6&lAPEX+ Boost"
+      icon: GOLD_INGOT
+      commands:
+        - "eco give %player% 1028"
+        - "mobcoins give %player% 14"
+  4:
+    free:
+      name: "&7&lProgress Reward"
+      icon: INK_SACK
+      commands:
+        - "eco give %player% 438"
+    premium:
+      name: "&6&lAPEX+ Boost"
+      icon: GOLD_INGOT
+      commands:
+        - "eco give %player% 1054"
+        - "mobcoins give %player% 14"
   5:
     free:
-      name: "&7Warrior Gear"
-      icon: IRON_CHESTPLATE
+      name: "&7&lCombat Utility Bundle"
+      icon: WEB
       commands:
-        - "give %player% iron_chestplate 1"
-        - "eco give %player% 500"
+        - "giveitem combatweb %player%"
+        - "eco give %player% 790"
     premium:
-      name: "&6&lAPEX+ Key Bundle"
-      icon: TRIPWIRE_HOOK
+      name: "&6&lRename Item Token"
+      icon: PAPER
       commands:
-        - "crate key %player% rare 1"
-        - "eco give %player% 2000"
+        - "giveitem rename %player%"
+        - "eco give %player% 1740"
+        - "mobcoins give %player% 31"
+  6:
+    free:
+      name: "&7&lProgress Reward"
+      icon: INK_SACK
+      commands:
+        - "eco give %player% 482"
+    premium:
+      name: "&6&lAPEX+ Boost"
+      icon: GOLD_INGOT
+      commands:
+        - "eco give %player% 1106"
+        - "mobcoins give %player% 15"
+  7:
+    free:
+      name: "&7&lProgress Reward"
+      icon: INK_SACK
+      commands:
+        - "eco give %player% 504"
+    premium:
+      name: "&6&lAPEX+ Boost"
+      icon: GOLD_INGOT
+      commands:
+        - "eco give %player% 1132"
+        - "mobcoins give %player% 15"
+  8:
+    free:
+      name: "&7&lProgress Reward"
+      icon: INK_SACK
+      commands:
+        - "eco give %player% 526"
+    premium:
+      name: "&6&lAPEX+ Boost"
+      icon: GOLD_INGOT
+      commands:
+        - "eco give %player% 1158"
+        - "mobcoins give %player% 15"
+  9:
+    free:
+      name: "&7&lProgress Reward"
+      icon: INK_SACK
+      commands:
+        - "eco give %player% 548"
+    premium:
+      name: "&6&lAPEX+ Boost"
+      icon: GOLD_INGOT
+      commands:
+        - "eco give %player% 1184"
+        - "mobcoins give %player% 15"
   10:
     free:
-      name: "&7Rare Key Drop"
+      name: "&e&lTier 10 Milestone"
       icon: TRIPWIRE_HOOK
       commands:
-        - "crate key %player% rare 1"
+        - "crate key %player% vote 1"
+        - "eco give %player% 1800"
     premium:
-      name: "&6&lAPEX+ Exclusive Pet"
-      icon: BONE
+      name: "&6&lPremium Utility Pack"
+      icon: PAPER
       commands:
-        - "pets give %player% mini_serpent"
+        - "giveitem rename %player%"
+        - "giveitem stattrak %player%"
+        - "eco give %player% 2550"
+        - "mobcoins give %player% 60"
+  11:
+    free:
+      name: "&7&lProgress Reward"
+      icon: INK_SACK
+      commands:
+        - "eco give %player% 592"
+    premium:
+      name: "&6&lAPEX+ Boost"
+      icon: GOLD_INGOT
+      commands:
+        - "eco give %player% 1236"
+        - "mobcoins give %player% 15"
+  12:
+    free:
+      name: "&7&lProgress Reward"
+      icon: INK_SACK
+      commands:
+        - "eco give %player% 614"
+    premium:
+      name: "&6&lAPEX+ Boost"
+      icon: GOLD_INGOT
+      commands:
+        - "eco give %player% 1262"
+        - "mobcoins give %player% 16"
+  13:
+    free:
+      name: "&7&lProgress Reward"
+      icon: INK_SACK
+      commands:
+        - "eco give %player% 636"
+    premium:
+      name: "&6&lAPEX+ Boost"
+      icon: GOLD_INGOT
+      commands:
+        - "eco give %player% 1288"
+        - "mobcoins give %player% 16"
+  14:
+    free:
+      name: "&7&lProgress Reward"
+      icon: INK_SACK
+      commands:
+        - "eco give %player% 658"
+    premium:
+      name: "&6&lAPEX+ Boost"
+      icon: GOLD_INGOT
+      commands:
+        - "eco give %player% 1314"
+        - "mobcoins give %player% 16"
+  15:
+    free:
+      name: "&7&lCombat Utility Bundle"
+      icon: WEB
+      commands:
+        - "giveitem combatweb %player%"
+        - "eco give %player% 970"
+    premium:
+      name: "&6&lTitan Stimulant"
+      icon: POTION
+      commands:
+        - "giveitem pot_strength2_burst %player%"
+        - "eco give %player% 2020"
+        - "mobcoins give %player% 35"
+  16:
+    free:
+      name: "&7&lProgress Reward"
+      icon: INK_SACK
+      commands:
+        - "eco give %player% 702"
+    premium:
+      name: "&6&lAPEX+ Boost"
+      icon: GOLD_INGOT
+      commands:
+        - "eco give %player% 1366"
+        - "mobcoins give %player% 16"
+  17:
+    free:
+      name: "&7&lProgress Reward"
+      icon: INK_SACK
+      commands:
+        - "eco give %player% 724"
+    premium:
+      name: "&6&lAPEX+ Boost"
+      icon: GOLD_INGOT
+      commands:
+        - "eco give %player% 1392"
+        - "mobcoins give %player% 16"
+  18:
+    free:
+      name: "&7&lProgress Reward"
+      icon: INK_SACK
+      commands:
+        - "eco give %player% 746"
+    premium:
+      name: "&6&lAPEX+ Boost"
+      icon: GOLD_INGOT
+      commands:
+        - "eco give %player% 1418"
+        - "mobcoins give %player% 17"
+  19:
+    free:
+      name: "&7&lProgress Reward"
+      icon: INK_SACK
+      commands:
+        - "eco give %player% 768"
+    premium:
+      name: "&6&lAPEX+ Boost"
+      icon: GOLD_INGOT
+      commands:
+        - "eco give %player% 1444"
+        - "mobcoins give %player% 17"
+  20:
+    free:
+      name: "&e&lTier 20 Milestone"
+      icon: TRIPWIRE_HOOK
+      commands:
+        - "crate key %player% kill 1"
+        - "eco give %player% 2100"
+    premium:
+      name: "&6&lPremium Key Bundle"
+      icon: TRIPWIRE_HOOK
+      commands:
+        - "crate key %player% spring 1"
+        - "crate key %player% event 1"
+        - "eco give %player% 2900"
+        - "mobcoins give %player% 65"
+  21:
+    free:
+      name: "&7&lProgress Reward"
+      icon: INK_SACK
+      commands:
+        - "eco give %player% 812"
+    premium:
+      name: "&6&lAPEX+ Boost"
+      icon: GOLD_INGOT
+      commands:
+        - "eco give %player% 1496"
+        - "mobcoins give %player% 17"
+  22:
+    free:
+      name: "&7&lProgress Reward"
+      icon: INK_SACK
+      commands:
+        - "eco give %player% 834"
+    premium:
+      name: "&6&lAPEX+ Boost"
+      icon: GOLD_INGOT
+      commands:
+        - "eco give %player% 1522"
+        - "mobcoins give %player% 17"
+  23:
+    free:
+      name: "&7&lProgress Reward"
+      icon: INK_SACK
+      commands:
+        - "eco give %player% 856"
+    premium:
+      name: "&6&lAPEX+ Boost"
+      icon: GOLD_INGOT
+      commands:
+        - "eco give %player% 1548"
+        - "mobcoins give %player% 17"
+  24:
+    free:
+      name: "&7&lProgress Reward"
+      icon: INK_SACK
+      commands:
+        - "eco give %player% 878"
+    premium:
+      name: "&6&lAPEX+ Boost"
+      icon: GOLD_INGOT
+      commands:
+        - "eco give %player% 1574"
+        - "mobcoins give %player% 18"
+  25:
+    free:
+      name: "&7&lCombat Utility Bundle"
+      icon: WEB
+      commands:
+        - "giveitem combatweb %player%"
+        - "eco give %player% 1150"
+    premium:
+      name: "&6&lRage Serum"
+      icon: POTION
+      commands:
+        - "giveitem pot_strength3 %player%"
+        - "eco give %player% 2300"
+        - "mobcoins give %player% 38"
+  26:
+    free:
+      name: "&7&lProgress Reward"
+      icon: INK_SACK
+      commands:
+        - "eco give %player% 922"
+    premium:
+      name: "&6&lAPEX+ Boost"
+      icon: GOLD_INGOT
+      commands:
+        - "eco give %player% 1626"
+        - "mobcoins give %player% 18"
+  27:
+    free:
+      name: "&7&lProgress Reward"
+      icon: INK_SACK
+      commands:
+        - "eco give %player% 944"
+    premium:
+      name: "&6&lAPEX+ Boost"
+      icon: GOLD_INGOT
+      commands:
+        - "eco give %player% 1652"
+        - "mobcoins give %player% 18"
+  28:
+    free:
+      name: "&7&lProgress Reward"
+      icon: INK_SACK
+      commands:
+        - "eco give %player% 966"
+    premium:
+      name: "&6&lAPEX+ Boost"
+      icon: GOLD_INGOT
+      commands:
+        - "eco give %player% 1678"
+        - "mobcoins give %player% 18"
+  29:
+    free:
+      name: "&7&lProgress Reward"
+      icon: INK_SACK
+      commands:
+        - "eco give %player% 988"
+    premium:
+      name: "&6&lAPEX+ Boost"
+      icon: GOLD_INGOT
+      commands:
+        - "eco give %player% 1704"
+        - "mobcoins give %player% 18"
+  30:
+    free:
+      name: "&e&lTier 30 Milestone"
+      icon: TRIPWIRE_HOOK
+      commands:
+        - "crate key %player% vote 1"
+        - "eco give %player% 2400"
+    premium:
+      name: "&6&lBlackbeard Set Piece"
+      icon: DIAMOND_CHESTPLATE
+      commands:
+        - "giveitem set_blackbeard_random %player%"
+        - "eco give %player% 3250"
+        - "mobcoins give %player% 70"
+  31:
+    free:
+      name: "&7&lProgress Reward"
+      icon: INK_SACK
+      commands:
+        - "eco give %player% 1032"
+    premium:
+      name: "&6&lAPEX+ Boost"
+      icon: GOLD_INGOT
+      commands:
+        - "eco give %player% 1756"
+        - "mobcoins give %player% 19"
+  32:
+    free:
+      name: "&7&lProgress Reward"
+      icon: INK_SACK
+      commands:
+        - "eco give %player% 1054"
+    premium:
+      name: "&6&lAPEX+ Boost"
+      icon: GOLD_INGOT
+      commands:
+        - "eco give %player% 1782"
+        - "mobcoins give %player% 19"
+  33:
+    free:
+      name: "&7&lProgress Reward"
+      icon: INK_SACK
+      commands:
+        - "eco give %player% 1076"
+    premium:
+      name: "&6&lAPEX+ Boost"
+      icon: GOLD_INGOT
+      commands:
+        - "eco give %player% 1808"
+        - "mobcoins give %player% 19"
+  34:
+    free:
+      name: "&7&lProgress Reward"
+      icon: INK_SACK
+      commands:
+        - "eco give %player% 1098"
+    premium:
+      name: "&6&lAPEX+ Boost"
+      icon: GOLD_INGOT
+      commands:
+        - "eco give %player% 1834"
+        - "mobcoins give %player% 19"
+  35:
+    free:
+      name: "&7&lCombat Utility Bundle"
+      icon: WEB
+      commands:
+        - "giveitem combatweb %player%"
+        - "eco give %player% 1330"
+    premium:
+      name: "&6&lSpring Set Box"
+      icon: CHEST
+      commands:
+        - "giveitem setbox_spring %player%"
+        - "eco give %player% 2580"
+        - "mobcoins give %player% 41"
+  36:
+    free:
+      name: "&7&lProgress Reward"
+      icon: INK_SACK
+      commands:
+        - "eco give %player% 1142"
+    premium:
+      name: "&6&lAPEX+ Boost"
+      icon: GOLD_INGOT
+      commands:
+        - "eco give %player% 1886"
+        - "mobcoins give %player% 20"
+  37:
+    free:
+      name: "&7&lProgress Reward"
+      icon: INK_SACK
+      commands:
+        - "eco give %player% 1164"
+    premium:
+      name: "&6&lAPEX+ Boost"
+      icon: GOLD_INGOT
+      commands:
+        - "eco give %player% 1912"
+        - "mobcoins give %player% 20"
+  38:
+    free:
+      name: "&7&lProgress Reward"
+      icon: INK_SACK
+      commands:
+        - "eco give %player% 1186"
+    premium:
+      name: "&6&lAPEX+ Boost"
+      icon: GOLD_INGOT
+      commands:
+        - "eco give %player% 1938"
+        - "mobcoins give %player% 20"
+  39:
+    free:
+      name: "&7&lProgress Reward"
+      icon: INK_SACK
+      commands:
+        - "eco give %player% 1208"
+    premium:
+      name: "&6&lAPEX+ Boost"
+      icon: GOLD_INGOT
+      commands:
+        - "eco give %player% 1964"
+        - "mobcoins give %player% 20"
+  40:
+    free:
+      name: "&e&lTier 40 Milestone"
+      icon: TRIPWIRE_HOOK
+      commands:
+        - "crate key %player% event 1"
+        - "eco give %player% 2700"
+    premium:
+      name: "&6&lBarbossa Set Piece"
+      icon: DIAMOND_CHESTPLATE
+      commands:
+        - "giveitem set_barbossa_random %player%"
+        - "eco give %player% 3600"
+        - "mobcoins give %player% 75"
+  41:
+    free:
+      name: "&7&lProgress Reward"
+      icon: INK_SACK
+      commands:
+        - "eco give %player% 1252"
+    premium:
+      name: "&6&lAPEX+ Boost"
+      icon: GOLD_INGOT
+      commands:
+        - "eco give %player% 2016"
+        - "mobcoins give %player% 20"
+  42:
+    free:
+      name: "&7&lProgress Reward"
+      icon: INK_SACK
+      commands:
+        - "eco give %player% 1274"
+    premium:
+      name: "&6&lAPEX+ Boost"
+      icon: GOLD_INGOT
+      commands:
+        - "eco give %player% 2042"
+        - "mobcoins give %player% 21"
+  43:
+    free:
+      name: "&7&lProgress Reward"
+      icon: INK_SACK
+      commands:
+        - "eco give %player% 1296"
+    premium:
+      name: "&6&lAPEX+ Boost"
+      icon: GOLD_INGOT
+      commands:
+        - "eco give %player% 2068"
+        - "mobcoins give %player% 21"
+  44:
+    free:
+      name: "&7&lProgress Reward"
+      icon: INK_SACK
+      commands:
+        - "eco give %player% 1318"
+    premium:
+      name: "&6&lAPEX+ Boost"
+      icon: GOLD_INGOT
+      commands:
+        - "eco give %player% 2094"
+        - "mobcoins give %player% 21"
+  45:
+    free:
+      name: "&7&lCombat Utility Bundle"
+      icon: WEB
+      commands:
+        - "giveitem combatweb %player%"
+        - "eco give %player% 1510"
+    premium:
+      name: "&6&lEnhanced PvP Sword (+5%)"
+      icon: DIAMOND_SWORD
+      commands:
+        - "giveitem damagesword %player%"
+        - "eco give %player% 2860"
+        - "mobcoins give %player% 45"
+  46:
+    free:
+      name: "&7&lProgress Reward"
+      icon: INK_SACK
+      commands:
+        - "eco give %player% 1362"
+    premium:
+      name: "&6&lAPEX+ Boost"
+      icon: GOLD_INGOT
+      commands:
+        - "eco give %player% 2146"
+        - "mobcoins give %player% 21"
+  47:
+    free:
+      name: "&7&lProgress Reward"
+      icon: INK_SACK
+      commands:
+        - "eco give %player% 1384"
+    premium:
+      name: "&6&lAPEX+ Boost"
+      icon: GOLD_INGOT
+      commands:
+        - "eco give %player% 2172"
+        - "mobcoins give %player% 21"
+  48:
+    free:
+      name: "&7&lProgress Reward"
+      icon: INK_SACK
+      commands:
+        - "eco give %player% 1406"
+    premium:
+      name: "&6&lAPEX+ Boost"
+      icon: GOLD_INGOT
+      commands:
+        - "eco give %player% 2198"
+        - "mobcoins give %player% 22"
+  49:
+    free:
+      name: "&7&lProgress Reward"
+      icon: INK_SACK
+      commands:
+        - "eco give %player% 1428"
+    premium:
+      name: "&6&lAPEX+ Boost"
+      icon: GOLD_INGOT
+      commands:
+        - "eco give %player% 2224"
+        - "mobcoins give %player% 22"
+  50:
+    free:
+      name: "&e&lTier 50 Milestone"
+      icon: TRIPWIRE_HOOK
+      commands:
+        - "crate key %player% spring 1"
+        - "eco give %player% 3000"
+    premium:
+      name: "&6&lArmando Set Piece"
+      icon: DIAMOND_CHESTPLATE
+      commands:
+        - "giveitem set_armando_random %player%"
+        - "giveitem vault_unlocker %player%"
+        - "eco give %player% 3950"
+        - "mobcoins give %player% 80"
+  51:
+    free:
+      name: "&7&lProgress Reward"
+      icon: INK_SACK
+      commands:
+        - "eco give %player% 1472"
+    premium:
+      name: "&6&lAPEX+ Boost"
+      icon: GOLD_INGOT
+      commands:
+        - "eco give %player% 2276"
+        - "mobcoins give %player% 22"
+  52:
+    free:
+      name: "&7&lProgress Reward"
+      icon: INK_SACK
+      commands:
+        - "eco give %player% 1494"
+    premium:
+      name: "&6&lAPEX+ Boost"
+      icon: GOLD_INGOT
+      commands:
+        - "eco give %player% 2302"
+        - "mobcoins give %player% 22"
+  53:
+    free:
+      name: "&7&lProgress Reward"
+      icon: INK_SACK
+      commands:
+        - "eco give %player% 1516"
+    premium:
+      name: "&6&lAPEX+ Boost"
+      icon: GOLD_INGOT
+      commands:
+        - "eco give %player% 2328"
+        - "mobcoins give %player% 22"
+  54:
+    free:
+      name: "&7&lProgress Reward"
+      icon: INK_SACK
+      commands:
+        - "eco give %player% 1538"
+    premium:
+      name: "&6&lAPEX+ Boost"
+      icon: GOLD_INGOT
+      commands:
+        - "eco give %player% 2354"
+        - "mobcoins give %player% 23"
+  55:
+    free:
+      name: "&7&lCombat Utility Bundle"
+      icon: WEB
+      commands:
+        - "giveitem combatweb %player%"
+        - "eco give %player% 1690"
+    premium:
+      name: "&6&lRename Item Token"
+      icon: PAPER
+      commands:
+        - "giveitem rename %player%"
+        - "eco give %player% 3140"
+        - "mobcoins give %player% 48"
+  56:
+    free:
+      name: "&7&lProgress Reward"
+      icon: INK_SACK
+      commands:
+        - "eco give %player% 1582"
+    premium:
+      name: "&6&lAPEX+ Boost"
+      icon: GOLD_INGOT
+      commands:
+        - "eco give %player% 2406"
+        - "mobcoins give %player% 23"
+  57:
+    free:
+      name: "&7&lProgress Reward"
+      icon: INK_SACK
+      commands:
+        - "eco give %player% 1604"
+    premium:
+      name: "&6&lAPEX+ Boost"
+      icon: GOLD_INGOT
+      commands:
+        - "eco give %player% 2432"
+        - "mobcoins give %player% 23"
+  58:
+    free:
+      name: "&7&lProgress Reward"
+      icon: INK_SACK
+      commands:
+        - "eco give %player% 1626"
+    premium:
+      name: "&6&lAPEX+ Boost"
+      icon: GOLD_INGOT
+      commands:
+        - "eco give %player% 2458"
+        - "mobcoins give %player% 23"
+  59:
+    free:
+      name: "&7&lProgress Reward"
+      icon: INK_SACK
+      commands:
+        - "eco give %player% 1648"
+    premium:
+      name: "&6&lAPEX+ Boost"
+      icon: GOLD_INGOT
+      commands:
+        - "eco give %player% 2484"
+        - "mobcoins give %player% 23"
+  60:
+    free:
+      name: "&e&lTier 60 Milestone"
+      icon: TRIPWIRE_HOOK
+      commands:
+        - "crate key %player% koth 1"
+        - "eco give %player% 3300"
+    premium:
+      name: "&6&lAether Set Piece"
+      icon: DIAMOND_CHESTPLATE
+      commands:
+        - "giveitem set_aether_random %player%"
+        - "eco give %player% 4300"
+        - "mobcoins give %player% 85"
+  61:
+    free:
+      name: "&7&lProgress Reward"
+      icon: INK_SACK
+      commands:
+        - "eco give %player% 1692"
+    premium:
+      name: "&6&lAPEX+ Boost"
+      icon: GOLD_INGOT
+      commands:
+        - "eco give %player% 2536"
+        - "mobcoins give %player% 24"
+  62:
+    free:
+      name: "&7&lProgress Reward"
+      icon: INK_SACK
+      commands:
+        - "eco give %player% 1714"
+    premium:
+      name: "&6&lAPEX+ Boost"
+      icon: GOLD_INGOT
+      commands:
+        - "eco give %player% 2562"
+        - "mobcoins give %player% 24"
+  63:
+    free:
+      name: "&7&lProgress Reward"
+      icon: INK_SACK
+      commands:
+        - "eco give %player% 1736"
+    premium:
+      name: "&6&lAPEX+ Boost"
+      icon: GOLD_INGOT
+      commands:
+        - "eco give %player% 2588"
+        - "mobcoins give %player% 24"
+  64:
+    free:
+      name: "&7&lProgress Reward"
+      icon: INK_SACK
+      commands:
+        - "eco give %player% 1758"
+    premium:
+      name: "&6&lAPEX+ Boost"
+      icon: GOLD_INGOT
+      commands:
+        - "eco give %player% 2614"
+        - "mobcoins give %player% 24"
+  65:
+    free:
+      name: "&7&lCombat Utility Bundle"
+      icon: WEB
+      commands:
+        - "giveitem combatweb %player%"
+        - "eco give %player% 1870"
+    premium:
+      name: "&6&lTitan Stimulant"
+      icon: POTION
+      commands:
+        - "giveitem pot_strength2_burst %player%"
+        - "eco give %player% 3420"
+        - "mobcoins give %player% 51"
+  66:
+    free:
+      name: "&7&lProgress Reward"
+      icon: INK_SACK
+      commands:
+        - "eco give %player% 1802"
+    premium:
+      name: "&6&lAPEX+ Boost"
+      icon: GOLD_INGOT
+      commands:
+        - "eco give %player% 2666"
+        - "mobcoins give %player% 25"
+  67:
+    free:
+      name: "&7&lProgress Reward"
+      icon: INK_SACK
+      commands:
+        - "eco give %player% 1824"
+    premium:
+      name: "&6&lAPEX+ Boost"
+      icon: GOLD_INGOT
+      commands:
+        - "eco give %player% 2692"
+        - "mobcoins give %player% 25"
+  68:
+    free:
+      name: "&7&lProgress Reward"
+      icon: INK_SACK
+      commands:
+        - "eco give %player% 1846"
+    premium:
+      name: "&6&lAPEX+ Boost"
+      icon: GOLD_INGOT
+      commands:
+        - "eco give %player% 2718"
+        - "mobcoins give %player% 25"
+  69:
+    free:
+      name: "&7&lProgress Reward"
+      icon: INK_SACK
+      commands:
+        - "eco give %player% 1868"
+    premium:
+      name: "&6&lAPEX+ Boost"
+      icon: GOLD_INGOT
+      commands:
+        - "eco give %player% 2744"
+        - "mobcoins give %player% 25"
+  70:
+    free:
+      name: "&e&lTier 70 Milestone"
+      icon: TRIPWIRE_HOOK
+      commands:
+        - "crate key %player% kill 1"
+        - "eco give %player% 3600"
+    premium:
+      name: "&6&lImmortal Set Piece"
+      icon: DIAMOND_CHESTPLATE
+      commands:
+        - "giveitem set_immortal_random %player%"
+        - "eco give %player% 4650"
+        - "mobcoins give %player% 90"
+  71:
+    free:
+      name: "&7&lProgress Reward"
+      icon: INK_SACK
+      commands:
+        - "eco give %player% 1912"
+    premium:
+      name: "&6&lAPEX+ Boost"
+      icon: GOLD_INGOT
+      commands:
+        - "eco give %player% 2796"
+        - "mobcoins give %player% 25"
+  72:
+    free:
+      name: "&7&lProgress Reward"
+      icon: INK_SACK
+      commands:
+        - "eco give %player% 1934"
+    premium:
+      name: "&6&lAPEX+ Boost"
+      icon: GOLD_INGOT
+      commands:
+        - "eco give %player% 2822"
+        - "mobcoins give %player% 26"
+  73:
+    free:
+      name: "&7&lProgress Reward"
+      icon: INK_SACK
+      commands:
+        - "eco give %player% 1956"
+    premium:
+      name: "&6&lAPEX+ Boost"
+      icon: GOLD_INGOT
+      commands:
+        - "eco give %player% 2848"
+        - "mobcoins give %player% 26"
+  74:
+    free:
+      name: "&7&lProgress Reward"
+      icon: INK_SACK
+      commands:
+        - "eco give %player% 1978"
+    premium:
+      name: "&6&lAPEX+ Boost"
+      icon: GOLD_INGOT
+      commands:
+        - "eco give %player% 2874"
+        - "mobcoins give %player% 26"
+  75:
+    free:
+      name: "&7&lCombat Utility Bundle"
+      icon: WEB
+      commands:
+        - "giveitem combatweb %player%"
+        - "eco give %player% 2050"
+    premium:
+      name: "&6&lRage Serum"
+      icon: POTION
+      commands:
+        - "giveitem pot_strength3 %player%"
+        - "eco give %player% 3700"
+        - "mobcoins give %player% 55"
+  76:
+    free:
+      name: "&7&lProgress Reward"
+      icon: INK_SACK
+      commands:
+        - "eco give %player% 2022"
+    premium:
+      name: "&6&lAPEX+ Boost"
+      icon: GOLD_INGOT
+      commands:
+        - "eco give %player% 2926"
+        - "mobcoins give %player% 26"
+  77:
+    free:
+      name: "&7&lProgress Reward"
+      icon: INK_SACK
+      commands:
+        - "eco give %player% 2044"
+    premium:
+      name: "&6&lAPEX+ Boost"
+      icon: GOLD_INGOT
+      commands:
+        - "eco give %player% 2952"
+        - "mobcoins give %player% 26"
+  78:
+    free:
+      name: "&7&lProgress Reward"
+      icon: INK_SACK
+      commands:
+        - "eco give %player% 2066"
+    premium:
+      name: "&6&lAPEX+ Boost"
+      icon: GOLD_INGOT
+      commands:
+        - "eco give %player% 2978"
+        - "mobcoins give %player% 27"
+  79:
+    free:
+      name: "&7&lProgress Reward"
+      icon: INK_SACK
+      commands:
+        - "eco give %player% 2088"
+    premium:
+      name: "&6&lAPEX+ Boost"
+      icon: GOLD_INGOT
+      commands:
+        - "eco give %player% 3004"
+        - "mobcoins give %player% 27"
+  80:
+    free:
+      name: "&e&lTier 80 Milestone"
+      icon: TRIPWIRE_HOOK
+      commands:
+        - "crate key %player% event 1"
+        - "eco give %player% 3900"
+    premium:
+      name: "&6&lDavy Jones Set Piece"
+      icon: DIAMOND_CHESTPLATE
+      commands:
+        - "giveitem set_davy_jones_random %player%"
         - "eco give %player% 5000"
+        - "mobcoins give %player% 95"
+  81:
+    free:
+      name: "&7&lProgress Reward"
+      icon: INK_SACK
+      commands:
+        - "eco give %player% 2132"
+    premium:
+      name: "&6&lAPEX+ Boost"
+      icon: GOLD_INGOT
+      commands:
+        - "eco give %player% 3056"
+        - "mobcoins give %player% 27"
+  82:
+    free:
+      name: "&7&lProgress Reward"
+      icon: INK_SACK
+      commands:
+        - "eco give %player% 2154"
+    premium:
+      name: "&6&lAPEX+ Boost"
+      icon: GOLD_INGOT
+      commands:
+        - "eco give %player% 3082"
+        - "mobcoins give %player% 27"
+  83:
+    free:
+      name: "&7&lProgress Reward"
+      icon: INK_SACK
+      commands:
+        - "eco give %player% 2176"
+    premium:
+      name: "&6&lAPEX+ Boost"
+      icon: GOLD_INGOT
+      commands:
+        - "eco give %player% 3108"
+        - "mobcoins give %player% 27"
+  84:
+    free:
+      name: "&7&lProgress Reward"
+      icon: INK_SACK
+      commands:
+        - "eco give %player% 2198"
+    premium:
+      name: "&6&lAPEX+ Boost"
+      icon: GOLD_INGOT
+      commands:
+        - "eco give %player% 3134"
+        - "mobcoins give %player% 28"
+  85:
+    free:
+      name: "&7&lCombat Utility Bundle"
+      icon: WEB
+      commands:
+        - "giveitem combatweb %player%"
+        - "eco give %player% 2230"
+    premium:
+      name: "&6&lSpring Set Box"
+      icon: CHEST
+      commands:
+        - "giveitem setbox_spring %player%"
+        - "eco give %player% 3980"
+        - "mobcoins give %player% 58"
+  86:
+    free:
+      name: "&7&lProgress Reward"
+      icon: INK_SACK
+      commands:
+        - "eco give %player% 2242"
+    premium:
+      name: "&6&lAPEX+ Boost"
+      icon: GOLD_INGOT
+      commands:
+        - "eco give %player% 3186"
+        - "mobcoins give %player% 28"
+  87:
+    free:
+      name: "&7&lProgress Reward"
+      icon: INK_SACK
+      commands:
+        - "eco give %player% 2264"
+    premium:
+      name: "&6&lAPEX+ Boost"
+      icon: GOLD_INGOT
+      commands:
+        - "eco give %player% 3212"
+        - "mobcoins give %player% 28"
+  88:
+    free:
+      name: "&7&lProgress Reward"
+      icon: INK_SACK
+      commands:
+        - "eco give %player% 2286"
+    premium:
+      name: "&6&lAPEX+ Boost"
+      icon: GOLD_INGOT
+      commands:
+        - "eco give %player% 3238"
+        - "mobcoins give %player% 28"
+  89:
+    free:
+      name: "&7&lProgress Reward"
+      icon: INK_SACK
+      commands:
+        - "eco give %player% 2308"
+    premium:
+      name: "&6&lAPEX+ Boost"
+      icon: GOLD_INGOT
+      commands:
+        - "eco give %player% 3264"
+        - "mobcoins give %player% 28"
+  90:
+    free:
+      name: "&e&lTier 90 Milestone"
+      icon: TRIPWIRE_HOOK
+      commands:
+        - "crate key %player% spring 1"
+        - "eco give %player% 4200"
+    premium:
+      name: "&6&lSpecial Loadout Pack"
+      icon: PAPER
+      commands:
+        - "giveitem voucher_special_kit %player%"
+        - "giveitem voucher_apex_monthly %player%"
+        - "eco give %player% 5350"
+        - "mobcoins give %player% 100"
+  91:
+    free:
+      name: "&7&lProgress Reward"
+      icon: INK_SACK
+      commands:
+        - "eco give %player% 2352"
+    premium:
+      name: "&6&lAPEX+ Boost"
+      icon: GOLD_INGOT
+      commands:
+        - "eco give %player% 3316"
+        - "mobcoins give %player% 29"
+  92:
+    free:
+      name: "&7&lProgress Reward"
+      icon: INK_SACK
+      commands:
+        - "eco give %player% 2374"
+    premium:
+      name: "&6&lAPEX+ Boost"
+      icon: GOLD_INGOT
+      commands:
+        - "eco give %player% 3342"
+        - "mobcoins give %player% 29"
+  93:
+    free:
+      name: "&7&lProgress Reward"
+      icon: INK_SACK
+      commands:
+        - "eco give %player% 2396"
+    premium:
+      name: "&6&lAPEX+ Boost"
+      icon: GOLD_INGOT
+      commands:
+        - "eco give %player% 3368"
+        - "mobcoins give %player% 29"
+  94:
+    free:
+      name: "&7&lProgress Reward"
+      icon: INK_SACK
+      commands:
+        - "eco give %player% 2418"
+    premium:
+      name: "&6&lAPEX+ Boost"
+      icon: GOLD_INGOT
+      commands:
+        - "eco give %player% 3394"
+        - "mobcoins give %player% 29"
+  95:
+    free:
+      name: "&7&lCombat Utility Bundle"
+      icon: WEB
+      commands:
+        - "giveitem combatweb %player%"
+        - "eco give %player% 2410"
+    premium:
+      name: "&6&lEnhanced PvP Sword (+5%)"
+      icon: DIAMOND_SWORD
+      commands:
+        - "giveitem damagesword %player%"
+        - "eco give %player% 4260"
+        - "mobcoins give %player% 61"
+  96:
+    free:
+      name: "&7&lProgress Reward"
+      icon: INK_SACK
+      commands:
+        - "eco give %player% 2462"
+    premium:
+      name: "&6&lAPEX+ Boost"
+      icon: GOLD_INGOT
+      commands:
+        - "eco give %player% 3446"
+        - "mobcoins give %player% 30"
+  97:
+    free:
+      name: "&7&lProgress Reward"
+      icon: INK_SACK
+      commands:
+        - "eco give %player% 2484"
+    premium:
+      name: "&6&lAPEX+ Boost"
+      icon: GOLD_INGOT
+      commands:
+        - "eco give %player% 3472"
+        - "mobcoins give %player% 30"
+  98:
+    free:
+      name: "&7&lProgress Reward"
+      icon: INK_SACK
+      commands:
+        - "eco give %player% 2506"
+    premium:
+      name: "&6&lAPEX+ Boost"
+      icon: GOLD_INGOT
+      commands:
+        - "eco give %player% 3498"
+        - "mobcoins give %player% 30"
+  99:
+    free:
+      name: "&7&lProgress Reward"
+      icon: INK_SACK
+      commands:
+        - "eco give %player% 2528"
+    premium:
+      name: "&6&lAPEX+ Boost"
+      icon: GOLD_INGOT
+      commands:
+        - "eco give %player% 3524"
+        - "mobcoins give %player% 30"
+  100:
+    free:
+      name: "&6&lSeason Capstone"
+      icon: EMERALD
+      commands:
+        - "eco give %player% 7000"
+        - "crate key %player% event 1"
+        - "crate key %player% spring 1"
+    premium:
+      name: "&6&lAPEX+ Grand Prize"
+      icon: NETHER_STAR
+      commands:
+        - "crate key %player% apex 2"
+        - "giveitem voucher_apex_monthly %player%"
+        - "giveitem set_immortal_random %player%"
+        - "eco give %player% 15000"
+        - "mobcoins give %player% 250"

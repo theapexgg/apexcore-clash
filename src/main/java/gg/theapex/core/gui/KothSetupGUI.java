@@ -53,7 +53,7 @@ public class KothSetupGUI implements Listener {
                 "&dClick &7— stand in the Conquest cap."));
         inv.setItem(SLOT_ADD_SPAWN, icon(Material.EMERALD, "&a&lAdd event spawn",
                 "&7Adds your &fcurrent location &7to KoTH/Conquest",
-                "&7random spawns (&f/koth tp&7 when live).",
+                "&7Conquest spawn points (&fmenu teleport&7 when live).",
                 "",
                 "&aClick"));
         inv.setItem(SLOT_LIST_REGIONS, icon(Material.MAP, "&f&lWG regions here",

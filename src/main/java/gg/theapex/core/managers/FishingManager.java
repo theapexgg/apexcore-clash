@@ -2,6 +2,7 @@ package gg.theapex.core.managers;
 
 import gg.theapex.core.ApexCore;
 import gg.theapex.core.events.FishingContest;
+import gg.theapex.core.util.ContestDailyScheduler;
 import gg.theapex.core.quests.QuestType;
 import gg.theapex.core.listeners.FishingCaptchaListener;
 import gg.theapex.core.sets.SetBonus;
@@ -18,8 +19,8 @@ import org.bukkit.inventory.meta.PotionMeta;
 import org.bukkit.potion.PotionEffect;
 import org.bukkit.potion.PotionEffectType;
 import org.bukkit.scheduler.BukkitRunnable;
-import org.bukkit.scheduler.BukkitTask;
 
+import java.time.ZoneId;
 import java.util.*;
 import java.util.concurrent.ThreadLocalRandom;
 
@@ -42,7 +43,7 @@ public class FishingManager {
     // ── State ─────────────────────────────────────────────────────────────────
     private final ApexCore plugin;
     private FishingContest contest;
-    private BukkitTask schedulerTask;
+    private ContestDailyScheduler dailyScheduler;
 
     /**
      * UUID → unban timestamp (epoch ms).
@@ -104,16 +105,23 @@ public class FishingManager {
     // ── Automated Schedule ────────────────────────────────────────────────────
 
     private void startAutomatedSchedule() {
-        if (!plugin.getConfig().getBoolean("fishingcontest.enabled", true)) return;
+        String base = "events.fishingcontest";
+        if (!plugin.getConfig().getBoolean(base + ".enabled",
+                plugin.getConfig().getBoolean("fishingcontest.enabled", true))) return;
 
-        // Interval between contests (default 4 h) — configured in config.yml.
-        long intervalTicks = plugin.parseTimeToTicks(
-                plugin.getConfig().getString("fishingcontest.interval", "4h"));
-        int duration = plugin.getConfig().getInt("fishingcontest.duration", 1200);
+        int duration = plugin.getConfig().getInt(base + ".duration",
+                plugin.getConfig().getInt("fishingcontest.duration", 600));
+        List<String> times = plugin.getConfig().getStringList(base + ".daily-times");
+        if (times.isEmpty()) {
+            times = Arrays.asList("12:00", "16:00", "20:00", "00:00");
+        }
+        ZoneId zone = ContestDailyScheduler.parseZone(
+                plugin.getConfig().getString(base + ".timezone", "Europe/Berlin"));
 
-        schedulerTask = new BukkitRunnable() {
-            @Override public void run() { startContest(duration); }
-        }.runTaskTimer(plugin, intervalTicks, intervalTicks);
+        dailyScheduler = new ContestDailyScheduler(plugin, zone,
+                ContestDailyScheduler.parseTimes(times),
+                () -> startContest(duration));
+        dailyScheduler.start();
     }
 
     // ── Contest Control ───────────────────────────────────────────────────────
@@ -133,7 +141,7 @@ public class FishingManager {
     public FishingContest getFishingContest() { return contest; }
 
     public void shutdown() {
-        if (schedulerTask != null) schedulerTask.cancel();
+        if (dailyScheduler != null) dailyScheduler.stop();
         if (contest != null && contest.isActive()) contest.stop();
     }
 
@@ -221,7 +229,9 @@ public class FishingManager {
     }
 
     public void handleCatch(Player player) {
-        int progressionXp = plugin.getConfig().getInt("progression-xp.fishing-catch", 3);
+        awardVanillaCatchXp(player, 1);
+
+        int progressionXp = plugin.getConfig().getInt("progression-xp.fishing-catch", 4);
         plugin.getPlayerDataManager().addProgressionXp(player, progressionXp);
         if (plugin.getStatsManager() != null) {
             plugin.getStatsManager().addStat(player.getUniqueId(), "fish_caught", 1);
@@ -240,6 +250,12 @@ public class FishingManager {
             plugin.getCompetitiveQuestManager().addProgress(player, QuestType.CATCH_FISH, 1);
         }
 
+        if (plugin.getClanManager() != null) {
+            plugin.getClanManager().awardClanPoints(player, "fishing-catch", true);
+        }
+
+        // MobCoins: silvermite kills only (see config silvermite.mobcoins).
+
         // Limited-time fishing bonus: +1 clan point per catch
         if (isFishingBonusActive()) {
             gg.theapex.core.data.Clan clan = plugin.getClanManager().getClanByPlayer(player);
@@ -248,6 +264,22 @@ public class FishingManager {
                 gg.theapex.core.utils.TitleUtils.sendActionBar(player,
                         ChatUtil.color("&a+1 Clan Point &7(Fishing Bonus)"));
             }
+        }
+    }
+
+    /** Minecraft vanilla XP (green bar) per fish landed in the fishing arena. */
+    public void awardVanillaCatchXp(Player player, int fishCount) {
+        if (player == null || fishCount <= 0) return;
+        if (!plugin.getConfig().getBoolean("fishing.vanilla-xp.enabled", true)) return;
+
+        int min = Math.max(0, plugin.getConfig().getInt("fishing.vanilla-xp.min", 1));
+        int max = Math.max(min, plugin.getConfig().getInt("fishing.vanilla-xp.max", 3));
+        int total = 0;
+        for (int i = 0; i < fishCount; i++) {
+            total += min + ThreadLocalRandom.current().nextInt(max - min + 1);
+        }
+        if (total > 0) {
+            player.giveExp(total);
         }
     }
 
@@ -314,8 +346,8 @@ public class FishingManager {
      * - Instant Health II splash      5.0%
      * - Sharpness V sword             2.0%
      * - Sharpness V axe               1.5%
-     * - Prot III chestplate           1.0% (50% broken)
-     * - Prot III leggings             1.0% (50% broken)
+     * - Prot IV + Unb III chestplate  1.0% (50% broken)
+     * - Prot IV + Unb III leggings    1.0% (50% broken)
      * - Vote Key                      0.5%
      * - Kill Key                      0.3%
      * - ItemManager special           0.2%
@@ -328,8 +360,8 @@ public class FishingManager {
         if (roll < 5.0) return createInstantHealthSplash();
         if (roll < 7.0) return createSharpWeapon(Material.DIAMOND_SWORD, "&5&lSharpness V Sword");
         if (roll < 8.5) return createSharpWeapon(Material.DIAMOND_AXE, "&5&lSharpness V Axe");
-        if (roll < 9.5) return createProtArmor(Material.DIAMOND_CHESTPLATE, "&d&lProtection III Chestplate");
-        if (roll < 10.5) return createProtArmor(Material.DIAMOND_LEGGINGS, "&d&lProtection III Leggings");
+        if (roll < 9.5) return createProtArmor(Material.DIAMOND_CHESTPLATE, "&d&lProtection IV Chestplate");
+        if (roll < 10.5) return createProtArmor(Material.DIAMOND_LEGGINGS, "&d&lProtection IV Leggings");
         if (roll < 11.0) {
             giveKeyReward(player, "vote", "&bVote Key");
             return null;
@@ -422,7 +454,8 @@ public class FishingManager {
 
     private ItemStack createProtArmor(Material type, String name) {
         ItemStack item = new ItemStack(type);
-        item.addUnsafeEnchantment(Enchantment.PROTECTION_ENVIRONMENTAL, 3);
+        item.addUnsafeEnchantment(Enchantment.PROTECTION_ENVIRONMENTAL, 4);
+        item.addUnsafeEnchantment(Enchantment.DURABILITY, 3);
         boolean broken = ThreadLocalRandom.current().nextBoolean(); // 50%
         if (broken) {
             short max = type.getMaxDurability();
@@ -467,7 +500,7 @@ public class FishingManager {
      */
     private ItemStack buildFish(String displayName, String rarityLine,
                                 String flavorText, int minPrice, int maxPrice) {
-        double mul = Math.max(0.25, plugin.getConfig().getDouble("economy.fishing-sell-multiplier", 2.35D));
+        double mul = Math.max(0.25, plugin.getConfig().getDouble("economy.fishing-sell-multiplier", 1.05D));
         int lo = (int) Math.round(minPrice * mul);
         int hi = (int) Math.round(maxPrice * mul);
         if (hi < lo) hi = lo;
@@ -497,7 +530,7 @@ public class FishingManager {
                 {"&7River Dace",    "Small and unimpressive."}
         };
         String[] pick = fish[ThreadLocalRandom.current().nextInt(fish.length)];
-        return buildFish(pick[0], "&7Common Catch", pick[1], 45, 140);
+        return buildFish(pick[0], "&7Common Catch", pick[1], 30, 90);
     }
 
     private ItemStack getCommonFish() {
@@ -509,7 +542,7 @@ public class FishingManager {
                 {"&7River Dace",    "Small and unimpressive."}
         };
         String[] pick = fish[ThreadLocalRandom.current().nextInt(fish.length)];
-        return buildFish(pick[0], "&7Common Catch", pick[1], 45, 140);
+        return buildFish(pick[0], "&7Common Catch", pick[1], 30, 90);
     }
 
     private ItemStack getUncommonLoot() {
@@ -522,7 +555,7 @@ public class FishingManager {
                     {"&aSpotted Dace",     "Quick and elusive."}
             };
             String[] pick = fish[r.nextInt(fish.length)];
-            return buildFish(pick[0], "&a&l✦ &aUncommon Catch", pick[1], 130, 260);
+            return buildFish(pick[0], "&a&l✦ &aUncommon Catch", pick[1], 85, 170);
         } else if (roll == 1) {
             ItemStack armor = getRandomDiamondArmor();
             applyWear(armor);
@@ -542,7 +575,7 @@ public class FishingManager {
                 {"&aSpotted Dace",     "Quick and elusive."}
         };
         String[] pick = fish[ThreadLocalRandom.current().nextInt(fish.length)];
-        return buildFish(pick[0], "&a&l✦ &aUncommon Catch", pick[1], 130, 260);
+        return buildFish(pick[0], "&a&l✦ &aUncommon Catch", pick[1], 85, 170);
     }
 
     private ItemStack getRareLoot() {
@@ -555,7 +588,7 @@ public class FishingManager {
                     {"&bLantern Eel",    "Faintly bioluminescent."}
             };
             String[] pick = fish[r.nextInt(fish.length)];
-            return buildFish(pick[0], "&b&l✦ &bRare Catch", pick[1], 260, 420);
+            return buildFish(pick[0], "&b&l✦ &bRare Catch", pick[1], 170, 280);
         } else if (roll == 1) {
             return buildCombatItem(Material.WEB, 1, "&fCombat Web",
                     "&b&l✦ &bRare Find", "Tangled in the fishing line.");
@@ -587,12 +620,12 @@ public class FishingManager {
                 {"&bLantern Eel",    "Faintly bioluminescent."}
         };
         String[] pick = fish[ThreadLocalRandom.current().nextInt(fish.length)];
-        return buildFish(pick[0], "&b&l✦ &bRare Catch", pick[1], 260, 420);
+        return buildFish(pick[0], "&b&l✦ &bRare Catch", pick[1], 170, 280);
     }
 
     private ItemStack getSuperRareLoot() {
         ThreadLocalRandom r = ThreadLocalRandom.current();
-        int roll            = r.nextInt(4);
+        int roll            = r.nextInt(8);
         if (roll == 0) {
             String[][] fish = {
                     {"&dAbyssal Eel",     "It stared back."},
@@ -600,7 +633,7 @@ public class FishingManager {
                     {"&dVoid Snapper",    "Smells like the abyss."}
             };
             String[] pick = fish[r.nextInt(fish.length)];
-            return buildFish(pick[0], "&d&l✦ &dSuper Rare Catch", pick[1], 420, 800);
+            return buildFish(pick[0], "&d&l✦ &dSuper Rare Catch", pick[1], 275, 520);
         } else if (roll == 1) {
             return buildCombatItem(Material.WEB, 2, "&dRefined Combat Web",
                     "&d&l✦ &dSuper Rare Find", "Refined by deep pressure.");
@@ -610,7 +643,7 @@ public class FishingManager {
             armor.addUnsafeEnchantment(Enchantment.DURABILITY, r.nextInt(2) + 1);
             applyWear(armor);
             return applyGearLore(armor, "&d&l✦ &dDeep Salvage", "Reinforced by the deep.");
-        } else {
+        } else if (roll == 7) {
             ItemStack pot = new ItemStack(Material.POTION, 1, (short) 8233);
             PotionMeta pm = (PotionMeta) pot.getItemMeta();
             pm.setDisplayName(ChatUtil.color("&cStrength II &7(0:45)"));
@@ -622,6 +655,8 @@ public class FishingManager {
             pm.setLore(lore);
             pot.setItemMeta(pm);
             return pot;
+        } else {
+            return getSuperRareFish();
         }
     }
 
@@ -632,7 +667,7 @@ public class FishingManager {
                 {"&dVoid Snapper",    "Smells like the abyss."}
         };
         String[] pick = fish[ThreadLocalRandom.current().nextInt(fish.length)];
-        return buildFish(pick[0], "&d&l✦ &dSuper Rare Catch", pick[1], 420, 800);
+        return buildFish(pick[0], "&d&l✦ &dSuper Rare Catch", pick[1], 275, 520);
     }
 
     private ItemStack getLegendaryLoot() {
@@ -645,7 +680,7 @@ public class FishingManager {
                     {"&6&lGilded Titan",      "Scales like hammered gold."}
             };
             String[] pick = fish[r.nextInt(fish.length)];
-            return buildFish(pick[0], "&6&l✦ LEGENDARY CATCH", pick[1], 1600, 5200);
+            return buildFish(pick[0], "&6&l✦ LEGENDARY CATCH", pick[1], 750, 2200);
         } else if (roll == 1) {
             ItemStack axe  = new ItemStack(Material.DIAMOND_AXE);
             ItemMeta  meta = axe.getItemMeta();
@@ -686,7 +721,7 @@ public class FishingManager {
                 {"&6&lGilded Titan",      "Scales like hammered gold."}
         };
         String[] pick = fish[ThreadLocalRandom.current().nextInt(fish.length)];
-        return buildFish(pick[0], "&6&l✦ LEGENDARY CATCH", pick[1], 1600, 5200);
+        return buildFish(pick[0], "&6&l✦ LEGENDARY CATCH", pick[1], 750, 2200);
     }
 
     // ── Item Helpers ──────────────────────────────────────────────────────────

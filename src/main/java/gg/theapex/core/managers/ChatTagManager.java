@@ -87,6 +87,24 @@ public class ChatTagManager {
         return prefix != null ? ChatColor.translateAlternateColorCodes('&', prefix) : "";
     }
 
+    /**
+     * Player name with color inherited from the trailing color on their Vault rank prefix
+     * (same rule as {@link gg.theapex.core.listeners.ChatListener} public chat names).
+     */
+    public String getRankColoredName(Player player) {
+        if (player == null) return "";
+        String name = player.getName();
+        String nameColor = "&7";
+        String rankPart = getVaultPrefix(player);
+        if (rankPart != null && !rankPart.trim().isEmpty()) {
+            String lastColors = ChatColor.getLastColors(rankPart);
+            if (lastColors != null && !lastColors.isEmpty()) {
+                nameColor = lastColors.replace(ChatColor.COLOR_CHAR, '&');
+            }
+        }
+        return ChatColor.translateAlternateColorCodes('&', nameColor + name);
+    }
+
     // ============================================================
     // OWNED / ACTIVE
     // ============================================================
@@ -308,8 +326,6 @@ public class ChatTagManager {
             gui.setItem(45, createNavItem("&e« Previous Page", page - 1));
         }
 
-        gui.setItem(49, createCloseItem());
-
         if (page < totalPages) {
             gui.setItem(53, createNavItem("&eNext Page »", page + 1));
         }
@@ -323,14 +339,6 @@ public class ChatTagManager {
         meta.setDisplayName(ChatColor.translateAlternateColorCodes('&', name));
         // Hide page number in lore for Listener to read
         meta.setLore(Collections.singletonList(ChatColor.BLACK + "Page " + targetPage));
-        item.setItemMeta(meta);
-        return item;
-    }
-
-    private ItemStack createCloseItem() {
-        ItemStack item = new ItemStack(Material.BARRIER);
-        ItemMeta meta = item.getItemMeta();
-        meta.setDisplayName(ChatColor.translateAlternateColorCodes('&', "&c&lClose"));
         item.setItemMeta(meta);
         return item;
     }

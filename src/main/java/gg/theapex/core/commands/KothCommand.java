@@ -3,6 +3,7 @@ package gg.theapex.core.commands;
 import gg.theapex.core.ApexCore;
 import gg.theapex.core.events.GameEvent;
 import gg.theapex.core.events.KothEvent;
+import gg.theapex.core.managers.KothHill;
 import gg.theapex.core.managers.KothManager;
 import gg.theapex.core.utils.KothRegionUtil;
 import org.bukkit.ChatColor;
@@ -56,9 +57,19 @@ public class KothCommand implements CommandExecutor {
             case "start":
                 if (!checkPerm(sender)) return true;
                 KothEvent.KothType type = KothEvent.KothType.STANDARD;
-                if (args.length > 1 && args[1].equalsIgnoreCase("conquest")) type = KothEvent.KothType.CONQUEST;
-                plugin.getKothManager().startEvent(type);
-                sender.sendMessage(c("&a✓ Force-started &e" + type.name() + "&a!"));
+                KothHill hill = KothHill.SNOW;
+                if (args.length > 1) {
+                    if (args[1].equalsIgnoreCase("conquest")) {
+                        type = KothEvent.KothType.CONQUEST;
+                    } else {
+                        hill = KothHill.fromConfig(args[1]);
+                    }
+                }
+                plugin.getKothManager().startEvent(type, hill);
+                String eventLabel = type == KothEvent.KothType.CONQUEST
+                        ? "CONQUEST"
+                        : hill.name() + " KoTH";
+                sender.sendMessage(c("&a✓ Force-started &e" + eventLabel + "&a!"));
                 break;
 
             case "stop":
@@ -174,13 +185,6 @@ public class KothCommand implements CommandExecutor {
                 sendNextKoth(sender);
                 break;
 
-            case "tp":
-            case "teleport":
-                if (!(sender instanceof Player)) { sender.sendMessage(c("&cPlayers only.")); return true; }
-                if (!plugin.getKothManager().isRunning()) { sender.sendMessage(c("&cKoTH is not active!")); return true; }
-                plugin.getKothManager().teleportToKoth((Player) sender);
-                break;
-
             default:
                 sender.sendMessage(c("&cUnknown subcommand. Try &f/koth help"));
                 break;
@@ -219,10 +223,12 @@ public class KothCommand implements CommandExecutor {
                         .orElse("None");
                 sender.sendMessage(c(" &7Leader  &8\u00BB &d" + leader + " &8(" + topPts + " &7/ &d" + winPts + " &7pts&8)"));
             } else {
-                String capper = (koth.getCapper() != null) ? "&6" + koth.getCapper().getName() : "&7None";
+                String capper = "None".equalsIgnoreCase(koth.getCapperName()) ? "&7None" : "&6" + koth.getCapperName();
                 sender.sendMessage(c(" &7Capping &8\u00BB " + capper));
-                int secs = koth.getTimer();
-                sender.sendMessage(c(" &7Time    &8\u00BB &f" + ((secs >= 60) ? (secs / 60) + "m " + (secs % 60) + "s" : secs + "s")));
+                int totalHeld = koth.getCurrentCapperTotalSeconds();
+                int remain = koth.getTimer();
+                sender.sendMessage(c(" &7Total    &8\u00BB &f" + formatKothSecs(totalHeld) + " &8/ &f" + formatKothSecs(koth.getMaxTime())));
+                sender.sendMessage(c(" &7To win   &8\u00BB &f" + formatKothSecs(remain)));
             }
             if (admin) {
                 sender.sendMessage(c(" &8WG region: &f" + koth.getRegionName()));
@@ -244,14 +250,15 @@ public class KothCommand implements CommandExecutor {
         KothManager km = plugin.getKothManager();
         sender.sendMessage(c("&8&m─────────────────────────────"));
         sender.sendMessage(c("&6&lKoTH Admin Status"));
-        sender.sendMessage(c(" &7KoTH Region:     &f" + km.getKothRegion()));
+        sender.sendMessage(c(" &7Snow Region:     &f" + km.getKothRegion()));
+        sender.sendMessage(c(" &7End Region:       &f" + km.getEndRegion()));
         sender.sendMessage(c(" &7Conquest Region: &f" + km.getConquestRegion()));
         sender.sendMessage(c(" &7Spawn Points:    &f" + km.getSpawnPoints().size() + " configured"));
-        sender.sendMessage(c(" &7Capture Time:    &f" + km.getActiveKoth() + " sec"));
+        sender.sendMessage(c(" &7Capture Time:    &f" + km.getCaptureTimeSeconds() + " sec"));
         sender.sendMessage(c(" &7Event Running:   " + (km.isRunning() ? "&a✓ Yes" : "&c✗ No")));
         sender.sendMessage(c(""));
         sender.sendMessage(c("&eAdmin Commands:"));
-        sender.sendMessage(c("  &f/koth start [conquest]   &8— &7Force-start an event"));
+        sender.sendMessage(c("  &f/koth start [snow|end|conquest] &8— &7Force-start"));
         sender.sendMessage(c("  &f/koth stop               &8— &7Force-stop current event"));
         sender.sendMessage(c("  &f/koth setregion [koth|conquest] <region>"));
         sender.sendMessage(c("  &f/koth setspawn add|clear|list|remove <#>"));
@@ -274,7 +281,8 @@ public class KothCommand implements CommandExecutor {
             schedules.stream().sorted((a, b) -> a.getTime().compareTo(b.getTime())).forEach(schedule -> {
                 String time = schedule.getTime().format(DateTimeFormatter.ofPattern("HH:mm"));
                 String typeCol = schedule.getType() == KothEvent.KothType.CONQUEST
-                        ? "&d[Conquest]" : "&e[KoTH]";
+                        ? "&d[Conquest]"
+                        : schedule.getHill().scheduleTag();
                 sender.sendMessage(c(" &f" + time + " &8\u00BB " + typeCol + " &7" + getDayDisplay(schedule)));
             });
         }
@@ -324,5 +332,10 @@ public class KothCommand implements CommandExecutor {
 
     private String c(String text) {
         return ChatColor.translateAlternateColorCodes('&', text);
+    }
+
+    private static String formatKothSecs(int seconds) {
+        int s = Math.max(0, seconds);
+        return (s >= 60) ? (s / 60) + "m " + (s % 60) + "s" : s + "s";
     }
 }

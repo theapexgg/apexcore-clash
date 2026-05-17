@@ -41,7 +41,6 @@ public class EventManageGUI implements Listener {
         inv.setItem(22, createItem(Material.DIAMOND_SPADE, "&f&lSPLEEF Editor", "&7Configure Spleef Arena"));
         inv.setItem(23, createItem(Material.BOW, "&c&lOITC Editor", "&7Configure OITC Spawns"));
         inv.setItem(24, createItem(Material.WOOL, "&d&lBLOCK PARTY Editor", (short) 6, "&7Configure Colors"));
-        inv.setItem(25, createItem(Material.LEATHER_BOOTS, "&a&lPARKOUR Editor", "&7Configure Parkour Map"));
 
         p.openInventory(inv);
         p.playSound(p.getLocation(), Sound.CHEST_OPEN, 1f, 1f);
@@ -73,8 +72,6 @@ public class EventManageGUI implements Listener {
 
         if (mode.equalsIgnoreCase("FFA") || mode.equalsIgnoreCase("SPLEEF") || mode.equalsIgnoreCase("OITC") || mode.equalsIgnoreCase("BLOCKPARTY")) {
             required = new String[]{"L1", "L2", "L3", "L4", "lobby", "spectator"};
-        } else if (mode.equalsIgnoreCase("PARKOUR")) {
-            required = new String[]{"start", "end", "lobby", "spectator"};
         } else {
             required = new String[]{"team1", "team2", "lobby", "spectator"};
         }
@@ -86,7 +83,7 @@ public class EventManageGUI implements Listener {
                     "&7Status: " + (isSet ? "&a&lSET" : "&c&lNOT SET"), "", isSet ? "&4&nShift-Click to Delete" : "&8Waiting..."));
         }
 
-        if (mode.equalsIgnoreCase("SUMO") || mode.equalsIgnoreCase("SPLEEF") || mode.equalsIgnoreCase("BLOCKPARTY") || mode.equalsIgnoreCase("PARKOUR")) {
+        if (mode.equalsIgnoreCase("SUMO") || mode.equalsIgnoreCase("SPLEEF") || mode.equalsIgnoreCase("BLOCKPARTY")) {
             boolean regionSet = plugin.getConfig().contains("events." + mode.toLowerCase() + ".regions." + map);
             Material mat = regionSet ? Material.EMERALD_BLOCK : Material.REDSTONE_BLOCK;
             pointItems.add(createItem(mat, "&b&lREGION LINK", "&7Status: " + (regionSet ? "&a&lLINKED" : "&c&lUNLINKED"), "", "&7Use /event setlocation ... region"));
@@ -129,7 +126,6 @@ public class EventManageGUI implements Listener {
             else if (item.getType() == Material.DIAMOND_SPADE) openMapSelect(p, "SPLEEF");
             else if (item.getType() == Material.BOW) openMapSelect(p, "OITC");
             else if (item.getType() == Material.WOOL) openMapSelect(p, "BLOCKPARTY");
-            else if (item.getType() == Material.LEATHER_BOOTS) openMapSelect(p, "PARKOUR");
         }
         else if (plainTitle.contains("Database:")) {
             String mode = plainTitle.replace("» Database: ", "").trim();

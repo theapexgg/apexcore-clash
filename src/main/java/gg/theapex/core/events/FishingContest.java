@@ -1,6 +1,7 @@
 package gg.theapex.core.events;
 
 import gg.theapex.core.ApexCore;
+import gg.theapex.core.managers.EventManager;
 import gg.theapex.core.utils.ChatUtil;
 import gg.theapex.core.utils.TitleUtils;
 import org.bukkit.Bukkit;
@@ -24,8 +25,8 @@ public class FishingContest {
     /** Announce remaining time at these second marks. */
     private static final int[] ANNOUNCE_AT = {300, 180, 60, 30, 10};
 
-    /** Economy rewards per placement (index 0 = 1st place). */
-    private static final double[] REWARDS = {5000.0, 2500.0, 1000.0, 500.0, 250.0};
+    /** Economy rewards per placement (index 0 = 1st place) — loaded from config. */
+    private static final double[] DEFAULT_REWARDS = {750.0, 400.0, 200.0, 100.0, 50.0};
 
     /** Title timing (ticks). */
     private static final int TITLE_FADE_IN  = 5;
@@ -35,6 +36,7 @@ public class FishingContest {
     // ── State ─────────────────────────────────────────────────────────────────
     private final ApexCore plugin;
     private final int maxTime;
+    private final double[] rewards;
     private int timer;
     private BukkitTask task;
     private boolean active = false;
@@ -56,6 +58,19 @@ public class FishingContest {
         this.plugin  = plugin;
         this.maxTime = maxTime;
         this.timer   = maxTime;
+        this.rewards = loadPlacementRewards(plugin, "events.fishingcontest.placement-rewards");
+    }
+
+    private static double[] loadPlacementRewards(ApexCore plugin, String path) {
+        List<Double> configured = plugin.getConfig().getDoubleList(path);
+        if (configured == null || configured.isEmpty()) {
+            return DEFAULT_REWARDS.clone();
+        }
+        double[] loaded = new double[configured.size()];
+        for (int i = 0; i < configured.size(); i++) {
+            loaded[i] = configured.get(i);
+        }
+        return loaded;
     }
 
     // ── Lifecycle ─────────────────────────────────────────────────────────────
@@ -158,7 +173,7 @@ public class FishingContest {
 
     private void broadcastStart() {
         broadcast(SEPARATOR);
-        broadcast(ChatUtil.color("           &a&lFISHING CONTEST &a&l⚡ STARTED"));
+        broadcast(ChatUtil.color("           &a&lFISHING CONTEST STARTED"));
         broadcast(SEPARATOR);
         broadcast(PREFIX + ChatUtil.color("&fCast your rod to compete!"));
         broadcast(PREFIX + ChatUtil.color("&fTime limit: &a" + formatTime(maxTime)));
@@ -183,8 +198,8 @@ public class FishingContest {
         for (int i = 0; i < top.size(); i++) {
             PlayerScore s = top.get(i);
             String rank  = rankFormats[Math.min(i, rankFormats.length - 1)];
-            String reward = (i < REWARDS.length)
-                    ? ChatUtil.color(" &8(&a+$" + MONEY.format(REWARDS[i]) + "&8)")
+            String reward = (i < rewards.length)
+                    ? ChatUtil.color(" &8(&a+$" + MONEY.format(rewards[i]) + "&8)")
                     : "";
             broadcast(ChatUtil.color(
                     "  " + rank + " &f" + s.getName()
@@ -194,13 +209,13 @@ public class FishingContest {
     }
 
     private void rewardTop(List<PlayerScore> top) {
-        for (int i = 0; i < top.size() && i < REWARDS.length; i++) {
+        for (int i = 0; i < top.size() && i < rewards.length; i++) {
             PlayerScore s   = top.get(i);
-            double reward   = REWARDS[i];
+            double cashReward = rewards[i];
             int placement   = i + 1;
 
             plugin.getEconomyManager().deposit(
-                    Bukkit.getOfflinePlayer(s.getUuid()), reward);
+                    Bukkit.getOfflinePlayer(s.getUuid()), cashReward);
             plugin.getStatsManager().addStat(s.getUuid(), "fishing_wins", placement == 1 ? 1 : 0);
 
             Player online = Bukkit.getPlayer(s.getUuid());
@@ -208,7 +223,7 @@ public class FishingContest {
                 online.playSound(online.getLocation(), Sound.LEVEL_UP, 1f, 1.0f);
                 online.sendMessage(PREFIX + ChatUtil.color(
                         "You placed &a#" + placement + " &fand won &a$"
-                                + MONEY.format(reward) + "&f! &8(Deposited to balance)"));
+                                + MONEY.format(cashReward) + "&f! &8(Deposited to balance)"));
 
                 // Fancy title for winner only
                 if (placement == 1) {
@@ -217,6 +232,13 @@ public class FishingContest {
                             "&fYou won the Fishing Contest!",
                             TITLE_FADE_IN, TITLE_STAY * 2, TITLE_FADE_OUT);
                     playGlobalSound(Sound.LEVEL_UP, 1.0f, 1.2f);
+                    EventManager.MinigameWinReward winReward = plugin.getEventManager().giveToken(online, 1);
+                    plugin.getEventManager().announceMinigameWinner(
+                            "&a&lFISHING CONTEST &8— &6&l" + online.getName() + " &e&lWINS!",
+                            "&7Caught the most fish in the time limit.",
+                            1, winReward,
+                            "&a$" + MONEY.format(cashReward));
+                    online.sendMessage(ChatUtil.color(plugin.getEventManager().formatWinRewardLine(1, winReward)));
                 }
             }
         }

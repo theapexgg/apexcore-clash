@@ -37,12 +37,28 @@ public class HardpointCommand implements CommandExecutor, TabCompleter {
     public boolean onCommand(CommandSender sender, Command cmd, String label, String[] args) {
         HardpointManager hm = plugin.getHardpointManager();
 
+        // Public view: /hardpoint shows live top/leaderboard when active.
+        if (args.length == 0) {
+            if (!hm.isActive()) {
+                sender.sendMessage(cc(PREFIX + "&7No event is live right now."));
+                return true;
+            }
+            HardpointEvent ev = hm.getActiveEvent();
+            if (ev == null || !ev.isActive()) {
+                sender.sendMessage(cc(PREFIX + "&7No event is live right now."));
+                return true;
+            }
+            String[] lines = ev.getScoreboardLines();
+            sender.sendMessage(cc(PREFIX + "&7Live standings"));
+            for (String line : lines) sender.sendMessage(cc(" " + line));
+            return true;
+        }
+
+        // Admin actions require permission.
         if (!sender.hasPermission(PERM)) {
             sender.sendMessage(cc(PREFIX + "&cNo permission."));
             return true;
         }
-
-        if (args.length == 0) { sendHelp(sender); return true; }
 
         switch (args[0].toLowerCase()) {
 
@@ -86,6 +102,11 @@ public class HardpointCommand implements CommandExecutor, TabCompleter {
                 sender.sendMessage(cc(" &8» &7Event: &e" + hm.getEventDuration() + "s &8| &7Zone: &e" + hm.getZoneDuration()
                         + "s &8| &7Pts/s: &e" + hm.getPointsPerSecond() + " &8| &7Cap/zone: &e" + hm.getMaxPointsPerZone()));
                 sender.sendMessage(cc(" &8» &7Schedule: &f" + String.join("&7, &f", hm.getScheduledTimes())));
+                sender.sendMessage(cc(" &8» &7Rewards (&fonline members&7):"));
+                sender.sendMessage(cc("   &6#1 &7" + hm.formatTierRewardSummary("first")));
+                sender.sendMessage(cc("   &e#2 &7" + hm.formatTierRewardSummary("second")));
+                sender.sendMessage(cc("   &f#3 &7" + hm.formatTierRewardSummary("third")));
+                sender.sendMessage(cc("   &eMVP &7" + hm.formatTierRewardSummary("mvp")));
                 break;
             }
 
@@ -107,6 +128,7 @@ public class HardpointCommand implements CommandExecutor, TabCompleter {
 
     private void sendHelp(CommandSender s) {
         s.sendMessage(cc(PREFIX + "&7Admin commands"));
+        s.sendMessage(cc(" &e/hardpoint &8» &7Live leaderboard snapshot"));
         s.sendMessage(cc(" &e/hardpoint start &8» &7Start the live event"));
         s.sendMessage(cc(" &e/hardpoint stop [reason] &8» &7Force-end"));
         s.sendMessage(cc(" &e/hardpoint status &8» &7Live board snapshot"));

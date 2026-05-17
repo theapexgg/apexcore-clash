@@ -43,7 +43,6 @@ public class ClanWarAdminGUI implements InventoryHolder, Listener {
     private static final int SLOT_SETPRIZE= 49;
     private static final int SLOT_SEED    = 51;
     private static final int SLOT_END     = 52;
-    private static final int SLOT_CLOSE   = 53;
 
     private final ApexCore plugin;
     private Inventory inventory;
@@ -192,10 +191,6 @@ public class ClanWarAdminGUI implements InventoryHolder, Listener {
                 ChatColor.GRAY + "Ends the season and announces standings.",
                 ChatColor.RED + "Caution: this is final."));
 
-        // Close
-        inventory.setItem(SLOT_CLOSE, makeItem(Material.ARROW,
-                ChatColor.GRAY + "✕ Close", ChatColor.GRAY + "Close this panel."));
-
         if (player.getOpenInventory() != null
                 && player.getOpenInventory().getTopInventory().getHolder() == this) {
             player.getOpenInventory().getTopInventory().setContents(inventory.getContents());
@@ -271,10 +266,6 @@ public class ClanWarAdminGUI implements InventoryHolder, Listener {
                 // End without an explicit champion — checkBracketProgress will handle it
                 cwm.endSeason(null, p);
                 p.sendMessage(ChatColor.GOLD + "✦ " + ChatColor.GRAY + "Season ended.");
-                break;
-            }
-            case SLOT_CLOSE: {
-                p.closeInventory();
                 break;
             }
             default:

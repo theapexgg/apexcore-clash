@@ -6,6 +6,7 @@ import gg.theapex.core.utils.TitleUtils;
 import org.bukkit.Bukkit;
 import org.bukkit.ChatColor;
 import org.bukkit.Sound;
+import org.bukkit.entity.Arrow;
 import org.bukkit.entity.EnderPearl;
 import org.bukkit.entity.Player;
 import org.bukkit.entity.Projectile;
@@ -17,6 +18,7 @@ import org.bukkit.event.entity.PlayerDeathEvent;
 import org.bukkit.event.player.PlayerCommandPreprocessEvent;
 import org.bukkit.event.player.PlayerKickEvent;
 import org.bukkit.event.player.PlayerQuitEvent;
+import org.bukkit.event.player.PlayerTeleportEvent;
 import org.bukkit.scheduler.BukkitRunnable;
 import org.bukkit.scheduler.BukkitTask;
 
@@ -32,6 +34,8 @@ public class CombatManager implements Listener {
     private final Set<String> blockedCommands = new HashSet<>();
     // FIX: ConcurrentHashMap.newKeySet() is faster + safer than Collections.synchronizedSet
     private final Set<UUID> kickedPlayers = ConcurrentHashMap.newKeySet();
+    /** One-shot bypass for forced teleports (e.g. parkour finish → spawn). */
+    private final Set<UUID> bypassNextTeleport = ConcurrentHashMap.newKeySet();
 
     private final Map<UUID, Long> actionBarPauseUntil = new ConcurrentHashMap<>();
     private final Map<UUID, String> actionBarOverrideMsg = new ConcurrentHashMap<>();
@@ -39,6 +43,8 @@ public class CombatManager implements Listener {
     private BukkitTask tagTickerTask;
     private static final long TAG_DURATION_MS = 15000L;
     private static final long SELF_TAG_DURATION_MS = 15000L;
+    /** Bow boost (self-arrow): shorter tag so mobility tech has a tradeoff without full PvP lockout. */
+    private static final long BOW_BOOST_SELF_TAG_MS = 7500L;
 
     public CombatManager(ApexCore plugin) {
         this.plugin = plugin;
@@ -69,6 +75,12 @@ public class CombatManager implements Listener {
     }
 
     public void tag(Player victim, Player attacker) {
+        boolean isSelf = victim != null && victim.equals(attacker);
+        tag(victim, attacker, isSelf ? SELF_TAG_DURATION_MS : TAG_DURATION_MS);
+    }
+
+    public void tag(Player victim, Player attacker, long durationMs) {
+        if (victim == null || attacker == null || durationMs <= 0) return;
         if (victim.isDead() || attacker.isDead()) return;
 
         if (plugin.getEventManager().isPlayerInEvent(victim) || plugin.getEventManager().isPlayerInEvent(attacker)) {
@@ -78,8 +90,7 @@ public class CombatManager implements Listener {
         long now = System.currentTimeMillis();
         boolean isSelf = victim.equals(attacker);
 
-        long duration = isSelf ? SELF_TAG_DURATION_MS : TAG_DURATION_MS;
-        long newExpiry = now + duration;
+        long newExpiry = now + durationMs;
 
         if (isTagged(victim)) {
             long currentExpiry = combatTags.get(victim.getUniqueId());
@@ -93,6 +104,8 @@ public class CombatManager implements Listener {
             victim.sendMessage(ChatColor.translateAlternateColorCodes('&', "&c&lCOMBAT &8» &7You are now in combat! Do not log out"));
         }
         combatTags.put(victim.getUniqueId(), newExpiry);
+        cancelPlayerTeleports(victim);
+        if (!isSelf) cancelPlayerTeleports(attacker);
 
         if (!isSelf) {
             if (!isTagged(attacker)) {
@@ -121,6 +134,10 @@ public class CombatManager implements Listener {
         }
 
         if (attacker != null) {
+            if (attacker.equals(victim) && e.getDamager() instanceof Arrow) {
+                tag(victim, attacker, BOW_BOOST_SELF_TAG_MS);
+                return;
+            }
             tag(victim, attacker);
         }
     }
@@ -128,6 +145,19 @@ public class CombatManager implements Listener {
     @EventHandler
     public void onDeath(PlayerDeathEvent e) {
         clearTag(e.getEntity());
+    }
+
+    /**
+     * Blocks command/plugin teleports while combat-tagged. Ender pearls are allowed (pearl cooldown is separate).
+     */
+    @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
+    public void onTeleport(PlayerTeleportEvent e) {
+        Player p = e.getPlayer();
+        if (!isTagged(p)) return;
+        if (isCombatTeleportExempt(p, e)) return;
+
+        e.setCancelled(true);
+        sendCombatTeleportDenied(p);
     }
 
     @EventHandler(priority = EventPriority.LOWEST)
@@ -138,20 +168,24 @@ public class CombatManager implements Listener {
         String command = message.trim().split("\\s+")[0];
 
         if (blockedCommands.contains(command)) {
-            if (isClanFriendlyFireCombatExempt(message)) return;
+            if (isClanCombatCommandExempt(message)) return;
             e.setCancelled(true);
             e.getPlayer().sendMessage(ChatColor.RED + "You cannot use this command while in combat!");
         }
     }
 
-    /** Allow toggling friendly fire mid-fight so clanmates can finish a duel without relogging. */
-    private static boolean isClanFriendlyFireCombatExempt(String messageLower) {
+    /**
+     * Allow essential clan communication/coordination mid-fight without opening
+     * vault/bank/teleport-style exploits from the rest of /clan.
+     */
+    private static boolean isClanCombatCommandExempt(String messageLower) {
         String[] parts = messageLower.trim().split("\\s+");
         if (parts.length < 2) return false;
         String root = parts[0];
         if (!root.equals("/clan") && !root.equals("/c")) return false;
         String sub = parts[1];
-        return sub.equals("ff") || sub.equals("friendlyfire");
+        return sub.equals("ff") || sub.equals("friendlyfire")
+                || sub.equals("chat") || sub.equals("c");
     }
 
     @EventHandler(priority = EventPriority.LOWEST)
@@ -170,7 +204,10 @@ public class CombatManager implements Listener {
             return;
         }
 
-        if (isTagged(p)) {
+        boolean inProtectedMatch = plugin.getDuelManager() != null && plugin.getDuelManager().isInDuel(p);
+        inProtectedMatch = inProtectedMatch || (plugin.getTournamentManager() != null && plugin.getTournamentManager().isFighting(p));
+
+        if (isTagged(p) && !inProtectedMatch) {
             Bukkit.broadcastMessage(ChatColor.RED + p.getName() + " logged out in combat");
             p.setHealth(0.0);
         }
@@ -240,6 +277,49 @@ public class CombatManager implements Listener {
         return expiry != null && expiry > System.currentTimeMillis();
     }
 
+    public long getTagRemainingMillis(Player p) {
+        if (p == null) return 0L;
+        Long expiry = combatTags.get(p.getUniqueId());
+        if (expiry == null) return 0L;
+        return Math.max(0L, expiry - System.currentTimeMillis());
+    }
+
+    /** @return true if the player is combat-tagged and the action should be blocked */
+    public boolean blockCombatTeleport(Player p) {
+        if (p == null || !isTagged(p)) return false;
+        sendCombatTeleportDenied(p);
+        return true;
+    }
+
+    public void sendCombatTeleportDenied(Player p) {
+        if (p == null) return;
+        p.sendMessage(ChatColor.translateAlternateColorCodes('&',
+                "&c&lCOMBAT &8» &cYou cannot teleport while in combat!"));
+    }
+
+    /** Allows the next {@link PlayerTeleportEvent} once (consumed on use). */
+    public void allowNextTeleport(Player p) {
+        if (p != null) bypassNextTeleport.add(p.getUniqueId());
+    }
+
+    private void cancelPlayerTeleports(Player p) {
+        if (p == null) return;
+        if (plugin.getKothManager() != null) {
+            plugin.getKothManager().cancelPendingTeleport(p);
+        }
+    }
+
+    private boolean isCombatTeleportExempt(Player p, PlayerTeleportEvent e) {
+        if (bypassNextTeleport.remove(p.getUniqueId())) return true;
+        if (p.hasPermission("apex.staff")) return true;
+        if (plugin.getEventManager() != null && plugin.getEventManager().isPlayerInEvent(p)) return true;
+        // Death/respawn: tag is cleared on death; allow any respawn-related cause just in case
+        PlayerTeleportEvent.TeleportCause cause = e.getCause();
+        if (cause == PlayerTeleportEvent.TeleportCause.SPECTATE) return true;
+        if (cause == PlayerTeleportEvent.TeleportCause.ENDER_PEARL) return true;
+        return false;
+    }
+
     public void clearTag(Player p) {
         if (p == null) return;
         combatTags.remove(p.getUniqueId());
@@ -280,5 +360,15 @@ public class CombatManager implements Listener {
         blockedCommands.add("/gifts");
         blockedCommands.add("/pay");
         blockedCommands.add("/givemoney");
+        blockedCommands.add("/parkour");
+        blockedCommands.add("/back");
+        blockedCommands.add("/afk");
+        blockedCommands.add("/hub");
+        blockedCommands.add("/lobby");
+        blockedCommands.add("/event");
+        blockedCommands.add("/kotl");
+        blockedCommands.add("/hardpoint");
+        blockedCommands.add("/boss");
+        blockedCommands.add("/duel");
     }
 }

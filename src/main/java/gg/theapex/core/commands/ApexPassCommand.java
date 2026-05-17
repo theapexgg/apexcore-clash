@@ -33,7 +33,7 @@ public class ApexPassCommand implements CommandExecutor {
                 return true;
             }
             plugin.getApexPassManager().loadRewardsConfig();
-            p.sendMessage(ChatColor.GREEN + "Successfully reloaded season1_rewards.yml!");
+            p.sendMessage(ChatColor.GREEN + "Successfully reloaded battlepass_rewards.yml!");
             return true;
         }
 

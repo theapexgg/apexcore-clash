@@ -104,9 +104,6 @@ public class ReportGUI {
             inv.setItem(slots[i], buildTypeItem(types[i]));
         }
 
-        inv.setItem(22, buildItem(Material.BARRIER, "&c&lCancel", false,
-                "&7Close without reporting."));
-
         reporter.openInventory(inv);
     }
 
@@ -130,8 +127,6 @@ public class ReportGUI {
 
         inv.setItem(18, buildItem(Material.ARROW, "&7« Back", false,
                 "&7Return to category selection."));
-        inv.setItem(22, buildItem(Material.BARRIER, "&c&lCancel", false,
-                "&7Close without reporting."));
 
         reporter.openInventory(inv);
     }

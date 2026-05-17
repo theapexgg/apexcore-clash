@@ -2,6 +2,7 @@ package gg.theapex.core.gui;
 
 import gg.theapex.core.ApexCore;
 import gg.theapex.core.events.KothEvent;
+import gg.theapex.core.managers.KothHill;
 import gg.theapex.core.managers.KothManager;
 import gg.theapex.core.utils.ChatUtil;
 import gg.theapex.core.utils.ItemBuilder;
@@ -123,8 +124,9 @@ public class KothGUI implements Listener {
         lore.add("&7Capture, defend, and stack rewards for your clan.");
         lore.add("");
         lore.add("&6&lModes");
-        lore.add("&8\u2503 &eKoTH      &8\u2014 &7Hold a single hill the longest.");
-        lore.add("&8\u2503 &dConquest  &8\u2014 &7Race to a target score by holding zone.");
+        lore.add("&8\u2503 &eSnow KoTH &8\u2014 &712:00 &7+ &f18:00 &7CET slots.");
+        lore.add("&8\u2503 &bEnd KoTH  &8\u2014 &715:00 &7+ &f20:00 &7CET slots.");
+        lore.add("&8\u2503 &dConquest  &8\u2014 &7Sat &f21:00 &7CET.");
         lore.add("");
         lore.add("&6&lTips");
         lore.add("&8\u2503 &7Standings stay live in the action bar.");
@@ -163,14 +165,19 @@ public class KothGUI implements Listener {
 
         if (active) {
             KothEvent ev = km.getActiveKoth();
+            int totalHeld = ev.getCurrentCapperTotalSeconds();
             lore.add(" &fKoTH       &8\u00BB &e" + ev.getDisplayName());
             lore.add(" &fStatus      &8\u00BB " + statusLabel(ev.getKothStatus()));
             lore.add(" &fCapping     &8\u00BB &6" + safe(ev.getCapperName(), "None"));
-            lore.add(" &fTime left   &8\u00BB &e" + formatTime(ev.getTimer()));
+            lore.add(" &fTotal hold  &8\u00BB &e" + formatTime(totalHeld)
+                    + " &8/ &f" + formatTime(ev.getMaxTime()));
+            lore.add(" &fTo win      &8\u00BB &e" + formatTime(ev.getTimer()));
         } else {
-            lore.add(" &fKoTH       &8\u00BB &e" + km.getKothDisplayName());
+            lore.add(" &fSnow       &8\u00BB &e" + km.getDisplayNameForHill(KothHill.SNOW));
+            lore.add(" &fEnd        &8\u00BB &b" + km.getDisplayNameForHill(KothHill.END));
             lore.add(" &fStatus      &8\u00BB &c&lINACTIVE");
-            lore.add(" &fNext start  &8\u00BB &f" + nextLabel(KothEvent.KothType.STANDARD));
+            lore.add(" &fNext Snow   &8\u00BB &f" + nextLabel(KothEvent.KothType.STANDARD, KothHill.SNOW));
+            lore.add(" &fNext End    &8\u00BB &f" + nextLabel(KothEvent.KothType.STANDARD, KothHill.END));
         }
         lore.add("");
         lore.add("&6&lRewards &8(&7by time held&8)");
@@ -254,7 +261,9 @@ public class KothGUI implements Listener {
             schedules.stream()
                     .sorted((a, b) -> a.getTime().compareTo(b.getTime()))
                     .forEach(s -> {
-                        String tag = s.getType() == KothEvent.KothType.CONQUEST ? "&d[Conquest]" : "&e[KoTH]";
+                        String tag = s.getType() == KothEvent.KothType.CONQUEST
+                                ? "&d[Conquest]"
+                                : s.getHill().scheduleTag();
                         lore.add(" &f" + s.getTime().format(fmt) + " &8\u00BB " + tag + " &7" + dayLabel(s));
                     });
         }
@@ -326,7 +335,7 @@ public class KothGUI implements Listener {
                         DIVIDER,
                         "&e1. &7Watch the &fSchedule &7tile for next event.",
                         "&e2. &7KoTH: reach the &cWarzone &7on foot. Conquest: click icon to teleport.",
-                        "&e3. &7Hold the hill / zone, your clan banks rewards.",
+                        "&e3. &7KoTH wins at total hold time. Conquest wins by points.",
                         "",
                         "&7Top &63 &7clans split keys, cash and points.",
                         DIVIDER
@@ -370,7 +379,7 @@ public class KothGUI implements Listener {
                 return;
             }
             p.closeInventory();
-            plugin.getKothManager().teleportToKoth(p);
+            plugin.getKothManager().teleportToConquest(p);
             p.playSound(p.getLocation(), Sound.NOTE_PLING, 1f, 1.2f);
         }
     }
@@ -389,11 +398,14 @@ public class KothGUI implements Listener {
     }
 
     private String nextLabel(KothEvent.KothType type) {
+        return nextLabel(type, null);
+    }
+
+    private String nextLabel(KothEvent.KothType type, KothHill hill) {
         if (type == null) {
-            // Either mode — pick the closest scheduled across both
-            return plugin.getKothManager().getNextEventFormatted(KothEvent.KothType.STANDARD);
+            return plugin.getKothManager().getNextEventFormatted(KothEvent.KothType.STANDARD, KothHill.SNOW);
         }
-        return plugin.getKothManager().getNextEventFormatted(type);
+        return plugin.getKothManager().getNextEventFormatted(type, hill);
     }
 
     private String dayLabel(KothManager.KothSchedule s) {

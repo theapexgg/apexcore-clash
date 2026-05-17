@@ -1,9 +1,10 @@
 package gg.theapex.core.commands;
 
 import gg.theapex.core.ApexCore;
-import gg.theapex.core.gui.TournamentArenaGUI;
 import gg.theapex.core.gui.TournamentSpectateGUI;
 import gg.theapex.core.managers.TournamentManager;
+import gg.theapex.core.tournament.TournamentMessages;
+import gg.theapex.core.utils.ChatUtil;
 import org.bukkit.Bukkit;
 import org.bukkit.Location;
 import org.bukkit.command.Command;
@@ -11,7 +12,15 @@ import org.bukkit.command.CommandExecutor;
 import org.bukkit.command.CommandSender;
 import org.bukkit.entity.Player;
 
+import java.util.Arrays;
+import java.util.HashSet;
+import java.util.Locale;
+import java.util.Set;
+
 public class TournamentCommand implements CommandExecutor {
+
+    private static final Set<String> MODES = new HashSet<>(Arrays.asList(
+            "1v1", "2v2", "3v3", "4v4", "5v5", "10v10"));
 
     private final ApexCore plugin;
 
@@ -30,91 +39,170 @@ public class TournamentCommand implements CommandExecutor {
             return true;
         }
 
-        switch (args[0].toLowerCase()) {
+        switch (args[0].toLowerCase(Locale.ROOT)) {
 
-            // ── ADMIN ─────────────────────────────────────────────────────────
             case "host": {
-                if (!p.hasPermission("apex.admin")) { p.sendMessage("§cNo permission."); return true; }
+                if (!p.hasPermission("apex.admin")) {
+                    TournamentMessages.error(p, "No permission.");
+                    return true;
+                }
                 int size = 1;
-                if (args.length > 1) {
-                    switch (args[1].toLowerCase()) {
-                        case "1v1":   size = 1; break;
-                        case "2v2":   size = 2; break;
-                        case "3v3":   size = 3; break;
-                        case "4v4":   size = 4; break;
-                        case "5v5":   size = 5; break;
-                        case "10v10": size = 10; break;
-                        default:
-                            p.sendMessage("§cUsage: /t host [1v1|2v2|3v3|4v4|5v5|10v10] [prizeKey]");
-                            return true;
+                int argIdx = 1;
+                if (args.length > 1 && MODES.contains(args[1].toLowerCase(Locale.ROOT))) {
+                    size = parseMode(args[1]);
+                    argIdx = 2;
+                }
+                String kitName = "gapple";
+                String prizeKey = "default";
+                if (args.length > argIdx) {
+                    if (isKitArg(args[argIdx])) {
+                        kitName = plugin.getDuelKitManager().resolveTournamentKitId(args[argIdx]);
+                        if (args.length > argIdx + 1) prizeKey = args[argIdx + 1].toLowerCase(Locale.ROOT);
+                    } else {
+                        prizeKey = args[argIdx].toLowerCase(Locale.ROOT);
                     }
                 }
-                String prizeKey = args.length > 2 ? args[2].toLowerCase() : "default";
-                tm.hostTournament(size, prizeKey);
-                p.sendMessage("§a§lTOURNAMENT §8» §7Hosted as §e" + size + "v" + size + " §7with prize key §f" + prizeKey);
+                tm.hostTournament(size, prizeKey, kitName);
+                TournamentMessages.send(p, "&aHosted &e" + size + "v" + size + " &7kit &f" + kitName + " &7prize &f" + prizeKey);
                 break;
             }
 
             case "start":
             case "begin":
-                if (!p.hasPermission("apex.admin")) { p.sendMessage("§cNo permission."); return true; }
+                if (!p.hasPermission("apex.admin")) {
+                    TournamentMessages.error(p, "No permission.");
+                    return true;
+                }
                 tm.startBrackets();
                 break;
 
-            case "cancel":
             case "stop":
             case "end":
-                if (!p.hasPermission("apex.admin")) { p.sendMessage("§cNo permission."); return true; }
+                if (!p.hasPermission("apex.admin")) {
+                    TournamentMessages.error(p, "No permission.");
+                    return true;
+                }
                 tm.cancelTournament();
                 break;
 
             case "setarena": {
-                if (!p.hasPermission("apex.admin")) { p.sendMessage("§cNo permission."); return true; }
-                if (args.length < 3) { p.sendMessage("§cUsage: /t setarena <name> <pos1|pos2>"); return true; }
-                String arenaName = args[1].toLowerCase();
-                String pointType = args[2].toLowerCase();
-                if (!pointType.equals("pos1") && !pointType.equals("pos2")) { p.sendMessage("§cUse pos1 or pos2."); return true; }
+                if (!p.hasPermission("apex.admin")) {
+                    TournamentMessages.error(p, "No permission.");
+                    return true;
+                }
+                if (args.length < 3) {
+                    TournamentMessages.error(p, "Usage: /t setarena <name> <pos1|pos2>");
+                    return true;
+                }
+                String arenaName = args[1].toLowerCase(Locale.ROOT);
+                String pointType = args[2].toLowerCase(Locale.ROOT);
+                if (!pointType.equals("pos1") && !pointType.equals("pos2")) {
+                    TournamentMessages.error(p, "Use pos1 or pos2.");
+                    return true;
+                }
                 plugin.getConfig().set("tournament.arenas." + arenaName + "." + pointType, serializeLocation(p.getLocation()));
                 plugin.saveConfig();
                 tm.loadArenas();
-                p.sendMessage("§a§lTOURNAMENT §8» §7Set §e" + pointType + " §7for §6" + arenaName);
+                TournamentMessages.send(p, "&aSet &f" + pointType + " &afor &f" + arenaName);
                 break;
             }
 
             case "delarena":
             case "removearena":
-                if (!p.hasPermission("apex.admin")) { p.sendMessage("§cNo permission."); return true; }
-                if (args.length < 2) { p.sendMessage("§cUsage: /t delarena <name>"); return true; }
+                if (!p.hasPermission("apex.admin")) {
+                    TournamentMessages.error(p, "No permission.");
+                    return true;
+                }
+                if (args.length < 2) {
+                    TournamentMessages.error(p, "Usage: /t delarena <name>");
+                    return true;
+                }
                 tm.deleteArena(args[1], p);
                 break;
 
             case "arenas":
-                if (!p.hasPermission("apex.admin")) { p.sendMessage("§cNo permission."); return true; }
-                new TournamentArenaGUI(plugin).open(p);
+                if (!p.hasPermission("apex.admin")) {
+                    TournamentMessages.error(p, "No permission.");
+                    return true;
+                }
+                plugin.getTournamentArenaGUIHandler().open(p);
+                break;
+
+            case "yes":
+            case "confirmarena":
+                if (!p.hasPermission("apex.admin")) {
+                    TournamentMessages.error(p, "No permission.");
+                    return true;
+                }
+                if (!plugin.getTournamentArenaGUIHandler().confirmPendingDelete(p)) {
+                    plugin.getTournamentKitEditorGUIHandler().confirmPendingDelete(p);
+                }
+                break;
+
+            case "cancel":
+            case "cancelarena":
+                if (!p.hasPermission("apex.admin")) {
+                    TournamentMessages.error(p, "No permission.");
+                    return true;
+                }
+                if (plugin.getTournamentKitEditorGUIHandler().cancelPendingAction(p)) {
+                    break;
+                }
+                if (plugin.getTournamentArenaGUIHandler().hasPendingAction(p.getUniqueId())) {
+                    plugin.getTournamentArenaGUIHandler().cancelPendingDelete(p);
+                    break;
+                }
+                if (args[0].equalsIgnoreCase("cancel")) {
+                    tm.cancelTournament();
+                } else {
+                    TournamentMessages.send(p, "&7Nothing to cancel.");
+                }
                 break;
 
             case "prizes":
-                if (!p.hasPermission("apex.admin")) { p.sendMessage("§cNo permission."); return true; }
-                p.sendMessage("§6§lPRIZE PRESETS §8» §f" + String.join("§7, §f", tm.getPrizeKeys()));
+                if (!p.hasPermission("apex.admin")) {
+                    TournamentMessages.error(p, "No permission.");
+                    return true;
+                }
+                TournamentMessages.send(p, "&7Prize presets: &f" + String.join("&7, &f", tm.getPrizeKeys()));
+                break;
+
+            case "kits":
+                if (!p.hasPermission("apex.admin")) {
+                    TournamentMessages.error(p, "No permission.");
+                    return true;
+                }
+                plugin.getTournamentKitEditorGUIHandler().openList(p);
                 break;
 
             case "restore": {
-                if (!p.hasPermission("apex.admin")) { p.sendMessage("§cNo permission."); return true; }
-                if (args.length < 2) { p.sendMessage("§cUsage: /t restore <player>"); return true; }
+                if (!p.hasPermission("apex.admin")) {
+                    TournamentMessages.error(p, "No permission.");
+                    return true;
+                }
+                if (args.length < 2) {
+                    TournamentMessages.error(p, "Usage: /t restore <player>");
+                    return true;
+                }
                 Player target = Bukkit.getPlayer(args[1]);
-                if (target == null) { p.sendMessage("§cPlayer not found."); return true; }
+                if (target == null) {
+                    TournamentMessages.error(p, "Player not found.");
+                    return true;
+                }
                 tm.restoreFromBackup(target, p);
                 break;
             }
 
-            // ── PLAYER ────────────────────────────────────────────────────────
             case "join":
                 if (tm.is1v1Mode()) {
                     tm.requestTeam(p, null);
                 } else {
                     if (args.length > 1) {
                         Player target = Bukkit.getPlayer(args[1]);
-                        if (target == null) { p.sendMessage("§cPlayer not found."); return true; }
+                        if (target == null) {
+                            TournamentMessages.error(p, "Player not found.");
+                            return true;
+                        }
                         tm.requestTeam(p, target);
                     } else {
                         tm.requestTeam(p, null);
@@ -124,8 +212,11 @@ public class TournamentCommand implements CommandExecutor {
 
             case "leave":
             case "quit":
-                if (tm.isSpectator(p)) tm.removeSpectator(p);
-                else tm.leaveTournament(p);
+                if (tm.isSpectator(p)) {
+                    tm.removeSpectator(p);
+                } else {
+                    tm.leaveTournament(p);
+                }
                 break;
 
             case "status":
@@ -140,8 +231,7 @@ public class TournamentCommand implements CommandExecutor {
 
             case "spectate":
             case "spec": {
-                // If there are active matches, show picker GUI; otherwise fall back to plain spectate toggle
-                if (!plugin.getTournamentManager().getActiveMatches().isEmpty()) {
+                if (!tm.getActiveMatches().isEmpty()) {
                     new TournamentSpectateGUI(plugin).open(p);
                 } else if (tm.isSpectator(p)) {
                     tm.removeSpectator(p);
@@ -158,34 +248,46 @@ public class TournamentCommand implements CommandExecutor {
         return true;
     }
 
+    private boolean isKitArg(String arg) {
+        return plugin.getDuelKitManager().isValidTournamentKit(arg);
+    }
+
+    private static int parseMode(String mode) {
+        switch (mode.toLowerCase(Locale.ROOT)) {
+            case "2v2": return 2;
+            case "3v3": return 3;
+            case "4v4": return 4;
+            case "5v5": return 5;
+            case "10v10": return 10;
+            default: return 1;
+        }
+    }
+
     private void sendHelp(Player p, TournamentManager tm) {
-        p.sendMessage("§8§m                                          ");
-        p.sendMessage("  §6§lTOURNAMENT §8— §7Commands");
-        p.sendMessage(" ");
+        p.sendMessage(ChatUtil.color("&8&m━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"));
+        p.sendMessage(ChatUtil.color("  &6&lTOURNAMENT"));
         if (tm.isActive()) {
-            String mode = tm.getModeString();
-            p.sendMessage("  §7Active: §e" + mode + " §7tournament §8| §7Prize: §f" + tm.getActivePrizeKey());
-            p.sendMessage(" ");
+            p.sendMessage(ChatUtil.color("  &7Active: &e" + tm.getModeString()
+                    + " &8| &7Kit: &f" + tm.getActiveKitName()
+                    + " &8| &7Prize: &f" + tm.getActivePrizeKey()));
+            p.sendMessage(ChatUtil.color(" "));
         }
-        p.sendMessage("  §e/t join §8— §7Register (1v1) or create/join team");
-        p.sendMessage("  §e/t join <player> §8— §7Join teammate's team or send invite");
-        p.sendMessage("  §e/t leave §8— §7Leave during registration");
-        p.sendMessage("  §e/t spectate §8— §7Opens match picker GUI to choose a fight to spectate");
-        p.sendMessage("  §e/t teams §8— §7View registered teams");
-        p.sendMessage("  §e/t status §8— §7Current tournament state");
+        p.sendMessage(ChatUtil.color("  &e/t join &8— &71v1 register or create team (captain)"));
+        p.sendMessage(ChatUtil.color("  &e/t join <captain> &8— &7Join a team"));
+        p.sendMessage(ChatUtil.color("  &e/t leave &8— &7Leave during registration"));
+        p.sendMessage(ChatUtil.color("  &e/t spectate &8— &7Watch a match"));
+        p.sendMessage(ChatUtil.color("  &e/t teams &8| &e/t status"));
         if (p.hasPermission("apex.admin")) {
-            p.sendMessage(" ");
-            p.sendMessage("  §c§lADMIN:");
-            p.sendMessage("  §c/t host [1v1|2v2|3v3|4v4|5v5|10v10] [prizeKey] §8— §7Open registration");
-            p.sendMessage("  §c/t start §8— §7Lock registration & generate brackets");
-            p.sendMessage("  §c/t cancel §8— §7Force-cancel the tournament");
-            p.sendMessage("  §c/t setarena <name> <pos1|pos2> §8— §7Set arena spawn points");
-            p.sendMessage("  §c/t delarena <name> §8— §7Delete arena");
-            p.sendMessage("  §c/t arenas §8— §7Open Arena CRUD GUI (create / edit / delete)");
-            p.sendMessage("  §c/t prizes §8— §7List prize presets");
-            p.sendMessage("  §c/t restore <player> §8— §7Restore player inv from backup");
+            p.sendMessage(ChatUtil.color(" "));
+            p.sendMessage(ChatUtil.color("  &c&lSTAFF"));
+            p.sendMessage(ChatUtil.color("  &c/t host [mode] [kit] [prize]"));
+            p.sendMessage(ChatUtil.color("  &c/t start &8| &c/t cancel"));
+            p.sendMessage(ChatUtil.color("  &c/t arenas &8| &c/t delarena <name>"));
+            p.sendMessage(ChatUtil.color("  &c/t yes &8| &c/t cancel &8— &7confirm GUI deletes"));
+            p.sendMessage(ChatUtil.color("  &c/t kits &8— &7kit editor &8| &c/t prizes"));
+            p.sendMessage(ChatUtil.color("  &c/t restore <player>"));
         }
-        p.sendMessage("§8§m                                          ");
+        p.sendMessage(ChatUtil.color("&8&m━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"));
     }
 
     private String serializeLocation(Location loc) {

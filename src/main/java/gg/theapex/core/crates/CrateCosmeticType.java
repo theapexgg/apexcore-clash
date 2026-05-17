@@ -15,7 +15,7 @@ public enum CrateCosmeticType {
     IN_GAME_UI("gui") {
         @Override
         public void open(Player player, Crate crate, ItemStack key) {
-            CrateOpenGUI.open(player, crate, key);
+            CrateOpenGUI.begin(player, crate);
         }
     },
     THREE_D_VIEW("3d-view") {

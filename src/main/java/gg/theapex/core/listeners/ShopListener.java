@@ -3,6 +3,7 @@ package gg.theapex.core.listeners;
 import gg.theapex.core.ApexCore;
 import gg.theapex.core.managers.ShopManager;
 import gg.theapex.core.utils.ChatUtil;
+import gg.theapex.core.utils.StackableItemUtil;
 import org.bukkit.Bukkit;
 import org.bukkit.Material;
 import org.bukkit.Sound;
@@ -127,7 +128,7 @@ public class ShopListener implements Listener {
             p.getInventory().addItem(plugin.getShopManager().resolveMysteryBook(tier));
             p.sendMessage(ChatUtil.channel("SHOP") + ChatUtil.color("&d" + tier + " &7mystery book added."));
         } else {
-            p.getInventory().addItem(shopItem.getRealItem());
+            StackableItemUtil.giveToPlayer(p, shopItem.getRealItem());
             p.sendMessage(ChatUtil.channel("SHOP") + ChatUtil.color("&aPurchased for &f$"
                     + (int) finalPrice + "&a."));
         }

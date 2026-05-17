@@ -46,22 +46,12 @@ public class ClanTopGUI {
         int[] podiumRank = {2, 1, 3};
         for (int i = 0; i < PODIUM.length; i++) {
             int rank = podiumRank[i];
-            int idx = rank - 1;
-            if (idx < top.size()) {
-                setClanSkull(inv, PODIUM[i], top.get(idx), rank);
-            } else {
-                inv.setItem(PODIUM[i], emptyPodiumSlot(rank));
-            }
+            placeCachedSkull(inv, PODIUM[i], top, rank, true);
         }
 
         for (int i = 0; i < STANDINGS.length; i++) {
             int rank = 4 + i;
-            int idx = 3 + i;
-            if (idx < top.size()) {
-                setClanSkull(inv, STANDINGS[i], top.get(idx), rank);
-            } else {
-                inv.setItem(STANDINGS[i], emptyStandingSlot(rank));
-            }
+            placeCachedSkull(inv, STANDINGS[i], top, rank, false);
         }
 
         p.openInventory(inv);
@@ -148,26 +138,45 @@ public class ClanTopGUI {
                 .build();
     }
 
-    private static void setClanSkull(Inventory inv, int slot, ClanTopCache.CachedClan cache, int rank) {
+    private static void placeCachedSkull(Inventory inv, int slot, List<ClanTopCache.CachedClan> top, int rank, boolean podium) {
+        int idx = rank - 1;
+        if (idx >= 0 && idx < top.size()) {
+            ClanTopCache.CachedClan cache = top.get(idx);
+            if (cache.skullItem != null) {
+                inv.setItem(slot, cache.skullItem.clone());
+                return;
+            }
+            inv.setItem(slot, podium ? emptyPodiumSlot(rank) : emptyStandingSlot(rank));
+            return;
+        }
+        inv.setItem(slot, podium ? emptyPodiumSlot(rank) : emptyStandingSlot(rank));
+    }
+
+    /** Built async in {@link gg.theapex.core.managers.ClanTopCache} — avoid calling from main thread in hot paths. */
+    public static ItemStack buildClanSkullItem(ClanTopCache.CachedClan cache, int rank) {
+        return buildClanSkullItem(cache.clan, cache.leaderName, rank);
+    }
+
+    public static ItemStack buildClanSkullItem(gg.theapex.core.data.Clan clan, String leaderName, int rank) {
         RankStyle style = RankStyle.forRank(rank);
 
-        String tag = cache.clan.getTag();
+        String tag = clan.getTag();
         String tagBracket = (tag != null && !tag.isEmpty())
                 ? "&8[&6" + tag.toUpperCase(Locale.US) + "&8] "
                 : "";
 
         ItemBuilder b = new ItemBuilder(Material.SKULL_ITEM, 1, (short) 3)
-                .setSkullOwner(cache.leaderName)
-                .setName(style.namePrefix + "#" + rank + " " + tagBracket + "&f" + cache.clan.getName())
+                .setSkullOwner(leaderName)
+                .setName(style.namePrefix + "#" + rank + " " + tagBracket + "&f" + clan.getName())
                 .setLore(
                         "&8&m▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬",
-                        "&7Leader &8» &f" + cache.leaderName,
-                        "&7Roster &8» &f" + cache.clan.getMembers().size() + " &7members",
-                        "&7KDR &8» &f" + DF_KDR.format(cache.clan.getKDR()),
+                        "&7Leader &8» &f" + leaderName,
+                        "&7Roster &8» &f" + clan.getMembers().size() + " &7members",
+                        "&7KDR &8» &f" + DF_KDR.format(clan.getKDR()),
                         "",
-                        "&6Points &8» &e" + DF_POINTS.format(cache.clan.getPoints()),
-                        "&aKills &8» &f" + cache.clan.getKills(),
-                        "&cDeaths &8» &f" + cache.clan.getDeaths(),
+                        "&6Points &8» &e" + DF_POINTS.format(clan.getPoints()),
+                        "&aKills &8» &f" + clan.getKills(),
+                        "&cDeaths &8» &f" + clan.getDeaths(),
                         "",
                         style.prizeLine,
                         "&8&m▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬"
@@ -178,7 +187,7 @@ public class ClanTopGUI {
             b.addItemFlag(ItemFlag.HIDE_ENCHANTS);
         }
 
-        inv.setItem(slot, b.build());
+        return b.build();
     }
 
     private enum RankStyle {

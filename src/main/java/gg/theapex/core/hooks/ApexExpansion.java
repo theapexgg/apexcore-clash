@@ -3,6 +3,7 @@ package gg.theapex.core.hooks;
 import gg.theapex.core.ApexCore;
 import gg.theapex.core.data.Clan;
 import gg.theapex.core.data.Outpost;
+import gg.theapex.core.data.Outpost.OutpostRewardType;
 import gg.theapex.core.data.PlayerData;
 import gg.theapex.core.data.Punishment;
 import gg.theapex.core.envoy.ApexEnvoy;
@@ -190,6 +191,28 @@ public class ApexExpansion extends PlaceholderExpansion {
         }
 
         // ------------------------------------------------------------------ //
+        //  repair_*  (anvil holos — pairs with &7Next fix: &l%apex_repair_status%) //
+        // ------------------------------------------------------------------ //
+        if (params.equalsIgnoreCase("repair_free_left")) {
+            if (player == null || plugin.getRepairManager() == null) return "0";
+            return String.valueOf(plugin.getRepairManager().getRemainingFreeRepairs(player));
+        }
+        if (params.equalsIgnoreCase("repair_free_total")) {
+            if (player == null || plugin.getRepairManager() == null) return "0";
+            return String.valueOf(plugin.getRepairManager().getMaxFreeRepairs(player));
+        }
+        if (params.equalsIgnoreCase("repair_next_cost")) {
+            if (player == null || plugin.getRepairManager() == null) return "0";
+            return String.valueOf(plugin.getRepairManager().getRepairCost(player));
+        }
+        if (params.equalsIgnoreCase("repair_status")) {
+            return formatRepairStatus(player);
+        }
+        if (params.equalsIgnoreCase("repair_line")) {
+            return "&7Next fix: &l" + formatRepairStatus(player);
+        }
+
+        // ------------------------------------------------------------------ //
         //  events_upcoming_<n>  — TAB ladder: next server events by time        //
         //  events_next_name / events_next_eta — first row only                 //
         // ------------------------------------------------------------------ //
@@ -292,6 +315,23 @@ public class ApexExpansion extends PlaceholderExpansion {
 
             if (params.startsWith("outpost_points_range_")) {
                 return om.getClanPointsDripNextAmountColored(params.substring(21));
+            }
+
+            // DecentHolograms arena boards — %apex_outpost_holo_*%
+            if (params.startsWith("outpost_holo_status_")) {
+                return om.getHoloStatusLine(params.substring(20));
+            }
+            if (params.startsWith("outpost_holo_reward_")) {
+                String rest = params.substring(20);
+                OutpostManager.TypedOutpostNextRequest req = om.parseTypedOutpostNextRequest(rest);
+                if (req == null) return om.getHoloRewardLine(rest, null);
+                return om.getHoloRewardLine(req.outpostId, req.rewardType);
+            }
+            if (params.startsWith("outpost_holo_points_")) {
+                return om.getHoloClanPointsLine(params.substring(20));
+            }
+            if (params.startsWith("outpost_holo_buff_")) {
+                return om.getHoloBuffLine(params.substring(18));
             }
 
             // One-line Drip / shrine holo (random points + random interval aware)
@@ -725,6 +765,17 @@ public class ApexExpansion extends PlaceholderExpansion {
         return "&e<1m";
     }
 
+    /** Short value for holos: {@code &a&lFREE &8(&f3&8/&f6&7)} or {@code &6&l$450}. */
+    private String formatRepairStatus(Player player) {
+        if (player == null || plugin.getRepairManager() == null) return "&6&l$0";
+        int freeLeft = plugin.getRepairManager().getRemainingFreeRepairs(player);
+        int freeTotal = plugin.getRepairManager().getMaxFreeRepairs(player);
+        if (freeLeft > 0) {
+            return "&a&lFREE &8(&f" + freeLeft + "&8/&f" + freeTotal + "&7)";
+        }
+        return "&6&l$" + df.format(plugin.getRepairManager().getRepairCost(player));
+    }
+
     private String formatEtaColoredForLadder(long sec) {
         if (sec <= 0L) return "&aLIVE";
         if (sec == Long.MAX_VALUE) return "&8—";
@@ -781,7 +832,7 @@ public class ApexExpansion extends PlaceholderExpansion {
         if (em != null) {
             long ms = em.getMillisUntilNextAutoMiniGame();
             long sec = ms == Long.MAX_VALUE ? Long.MAX_VALUE : (ms == 0L ? 0L : Math.max(0L, ms / 1000L));
-            rows.add(new UpcomingEventRow(5, "TDM Event", sec));
+            rows.add(new UpcomingEventRow(5, em.getScheduledMinigameDisplayName(), sec));
         }
 
         Collections.sort(rows);

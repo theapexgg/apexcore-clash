@@ -1,17 +1,23 @@
 package gg.theapex.core.tournament;
 
 import org.bukkit.entity.Player;
+
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.Map;
+import java.util.Set;
+import java.util.UUID;
 
 public class TournamentMatch {
     private final TournamentTeam teamA;
     private final TournamentTeam teamB;
     private final boolean isBO3;
     private final Map<TournamentTeam, Integer> wins = new HashMap<>();
+    private final Set<UUID> eliminatedInMatch = new HashSet<>();
 
     private long startTime;
     private String arenaName;
+    private boolean roundResolved;
 
     public TournamentMatch(TournamentTeam teamA, TournamentTeam teamB, boolean isBO3) {
         this.teamA = teamA;
@@ -23,6 +29,8 @@ public class TournamentMatch {
 
     public void start() {
         this.startTime = System.currentTimeMillis();
+        this.roundResolved = false;
+        this.eliminatedInMatch.clear();
     }
 
     public long getStartTime() { return startTime; }
@@ -56,4 +64,38 @@ public class TournamentMatch {
         if (teamB.contains(p)) return teamB;
         return null;
     }
+
+    public Set<UUID> getEliminatedInMatch() { return eliminatedInMatch; }
+
+    public void markEliminated(UUID uuid) {
+        eliminatedInMatch.add(uuid);
+    }
+
+    public boolean isEliminated(UUID uuid) {
+        return eliminatedInMatch.contains(uuid);
+    }
+
+    public boolean isTeamEliminated(TournamentTeam team) {
+        for (UUID id : team.getMembers()) {
+            if (!eliminatedInMatch.contains(id)) return false;
+        }
+        return true;
+    }
+
+    public void resetRoundState() {
+        eliminatedInMatch.clear();
+        roundResolved = false;
+    }
+
+    public boolean tryLockRound() {
+        if (roundResolved) return false;
+        roundResolved = true;
+        return true;
+    }
+
+    public void unlockRound() {
+        roundResolved = false;
+    }
+
+    public boolean isRoundResolved() { return roundResolved; }
 }

@@ -26,7 +26,6 @@ public class UpgradeGUI implements Listener {
     private static final int SLOT_PETS = 12;
     private static final int SLOT_SWORDS = 13;
     private static final int SLOT_SETS = 14;
-    private static final int SLOT_CLOSE = 22;
 
     private final ApexCore plugin;
     private final SetUpgradeGUI setUpgradeGUI;
@@ -95,11 +94,6 @@ public class UpgradeGUI implements Listener {
                         "",
                         "&eClick to open.")
                 .build());
-
-        inv.setItem(SLOT_CLOSE, new ItemBuilder(Material.BARRIER)
-                .setName("&c&lClose")
-                .setLore("&7Return to the server.")
-                .build());
     }
 
     @EventHandler(priority = EventPriority.HIGH)
@@ -116,8 +110,6 @@ public class UpgradeGUI implements Listener {
             Bukkit.getScheduler().runTask(plugin, () -> swordUpgradeGUI.open(player));
         } else if (event.getSlot() == SLOT_SETS) {
             Bukkit.getScheduler().runTask(plugin, () -> setUpgradeGUI.open(player));
-        } else if (event.getSlot() == SLOT_CLOSE) {
-            player.closeInventory();
         }
     }
 

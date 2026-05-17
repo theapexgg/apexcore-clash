@@ -8,6 +8,8 @@ import gg.theapex.core.managers.EventManager;
 import gg.theapex.core.managers.KothManager;
 import gg.theapex.core.sets.SetBonus;
 import gg.theapex.core.quests.QuestType;
+import gg.theapex.core.utils.DeathRespawnUtil;
+import gg.theapex.core.utils.ExperienceManager;
 
 import org.bukkit.Bukkit;
 import org.bukkit.ChatColor;
@@ -122,45 +124,47 @@ public class KillListener implements Listener {
         }
         // ─────────────────────────────────────────────────────
 
-        if (plugin.getDuelManager() != null && plugin.getDuelManager().isInDuel(victim)) {
-            // DuelManager handles duel-specific death flow (OWN_ITEMS looting, kit-duel no-drops).
-            // Clearing drops here breaks OWN_ITEMS duel loot.
-            return;
-        }
+        boolean inDuel = plugin.getDuelManager() != null && plugin.getDuelManager().isInDuel(victim);
+        boolean inTournament = plugin.getTournamentManager() != null && plugin.getTournamentManager().isFighting(victim);
 
-        // Conquest death penalty
-        KothManager km = plugin.getKothManager();
-        if (km != null && km.getActiveKoth() instanceof KothEvent) {
-            KothEvent kothEvent = (KothEvent) km.getActiveKoth();
-            if (kothEvent.getType() == KothEvent.KothType.CONQUEST) {
-                kothEvent.notifyConquestDeath(victim);
+        if (!inDuel && !inTournament) {
+            // Conquest death penalty
+            KothManager km = plugin.getKothManager();
+            if (km != null && km.getActiveKoth() instanceof KothEvent) {
+                KothEvent kothEvent = (KothEvent) km.getActiveKoth();
+                if (kothEvent.getType() == KothEvent.KothType.CONQUEST) {
+                    kothEvent.notifyConquestDeath(victim);
+                }
             }
-        }
 
-        handleExperienceLoss(victim, killer, event);
-        handleVictim(victim);
+            handleExperienceLoss(victim, killer, event);
+            handleVictim(victim);
+        }
 
         if (killer != null && !killer.equals(victim)) {
-            // Always track kills, level XP, and battle pass XP regardless of farm checks.
-            // isValidKillForRewards only gates economic rewards (coins, drops, keys) —
-            // players from the same LAN or admins testing should still gain progression.
-            handleKillerStats(killer);
+            int statTrakKills = -1;
+            if (!inDuel && !inTournament) {
+                // Always track kills, level XP, and battle pass XP regardless of farm checks.
+                // isValidKillForRewards only gates economic rewards (coins, drops, keys) —
+                // players from the same LAN or admins testing should still gain progression.
+                handleKillerStats(killer);
 
-            // Only award coins, drops, and crate keys for non-farmed kills.
-            if (isValidKillForRewards(killer, victim)) {
-                handleCustomDrops(killer, victim, event);
-                double killerMoney = handleImmediateRewards(killer, victim);
-                handleAssistPayout(killer, victim, killerMoney);
-                int statTrakKills = handleStatTrakAndSetBonuses(killer, killerMoney);
-                event.setDeathMessage(buildKillMessage(killer, victim, statTrakKills));
+                if (isValidKillForRewards(killer, victim)) {
+                    handleCustomDrops(killer, victim, event);
+                    double killerMoney = handleImmediateRewards(killer, victim);
+                    handleAssistPayout(killer, victim, killerMoney);
+                    statTrakKills = handleStatTrakAndSetBonuses(killer, victim, killerMoney, true);
+                }
             } else {
-                event.setDeathMessage(buildKillMessage(killer, victim, -1));
+                statTrakKills = handleStatTrakAndSetBonuses(killer, victim, 0, false);
             }
+            event.setDeathMessage(buildKillMessage(killer, victim, statTrakKills));
         } else {
-            event.setDeathMessage(ChatColor.GRAY + victim.getName() + " died.");
+            event.setDeathMessage(ChatColor.translateAlternateColorCodes('&',
+                    "&6&l» &f" + victim.getName() + " &7died."));
         }
 
-        if (killer != null && !killer.equals(victim) && victimStreakBeforeDeath >= 5) {
+        if (!inDuel && killer != null && !killer.equals(victim) && victimStreakBeforeDeath >= 5) {
             String streakFormatted = victimStreakBeforeDeath >= 1000
                     ? ChatColor.RED + "" + ChatColor.BOLD + victimStreakBeforeDeath
                     : ChatColor.YELLOW + "" + victimStreakBeforeDeath;
@@ -169,7 +173,7 @@ public class KillListener implements Listener {
                             + "&7's " + streakFormatted + ChatColor.GRAY + " killstreak."));
         }
 
-        if (killer != null && !killer.equals(victim) && plugin.getCompetitiveQuestManager() != null) {
+        if (!inDuel && killer != null && !killer.equals(victim) && plugin.getCompetitiveQuestManager() != null) {
             if (victimStreakBeforeDeath >= 5) {
                 plugin.getCompetitiveQuestManager().addProgress(killer, QuestType.END_KILLSTREAK, 1);
             }
@@ -177,6 +181,12 @@ public class KillListener implements Listener {
         }
 
         assistMap.remove(victim.getUniqueId());
+    }
+
+    /** Ensures nearby clients receive the death-fall pose (status packet). */
+    @EventHandler(priority = EventPriority.MONITOR)
+    public void onDeathPose(PlayerDeathEvent event) {
+        DeathRespawnUtil.playDeathAnimation(event.getEntity());
     }
 
     // ─────────────────────────────────────────────
@@ -216,7 +226,7 @@ public class KillListener implements Listener {
         event.setNewExp(0);
         event.setNewTotalExp(0);
 
-        int totalXp = getTotalExperience(victim);
+        int totalXp = ExperienceManager.getTotalExperience(victim);
         if (totalXp <= 0) return;
 
         boolean combatTagged = plugin.getCombatManager() != null
@@ -233,10 +243,10 @@ public class KillListener implements Listener {
 
         int remaining = Math.max(0, totalXp - xpToTransfer);
         if (remaining > 0) {
-            int[] calc = calculateLevelAndProgress(remaining);
+            int[] calc = ExperienceManager.calculateLevelAndProgress(remaining);
             event.setNewLevel(calc[0]);
             Bukkit.getScheduler().runTaskLater(plugin, () -> {
-                if (victim.isOnline()) setTotalExperience(victim, remaining);
+                if (victim.isOnline()) ExperienceManager.setTotalExperience(victim, remaining);
             }, 5L);
         }
 
@@ -252,7 +262,7 @@ public class KillListener implements Listener {
         double pctMin = plugin.getConfig().getDouble("progression-xp.pvp-theft-percent-min", 0.02);
         double pctMax = plugin.getConfig().getDouble("progression-xp.pvp-theft-percent-max", 0.04);
         double combatPct = plugin.getConfig().getDouble("progression-xp.pvp-theft-combat-tag-percent", 0.05);
-        int cap = plugin.getConfig().getInt("progression-xp.pvp-theft-max-per-kill", 100);
+        int cap = plugin.getConfig().getInt("progression-xp.pvp-theft-max-per-kill", 150);
 
         if (pctMin > pctMax) {
             double swap = pctMin;
@@ -285,52 +295,6 @@ public class KillListener implements Listener {
         killer.sendMessage(ChatColor.GREEN + "\u2756 You got " + amount + " XP from " + victim.getName());
     }
 
-    // ── XP MATH (fixes 1.8 Spigot floating-point bug) ──
-
-    private int getTotalExperience(Player player) {
-        int exp = Math.round(getExpAtLevel(player.getLevel()) * player.getExp());
-        int currentLevel = player.getLevel();
-        while (currentLevel > 0) {
-            currentLevel--;
-            exp += getExpAtLevel(currentLevel);
-        }
-        return Math.max(0, exp);
-    }
-
-    private void setTotalExperience(Player player, int exp) {
-        player.setExp(0);
-        player.setLevel(0);
-        player.setTotalExperience(0);
-        int amount = exp;
-        while (amount > 0) {
-            int expToLevel = getExpAtLevel(player.getLevel());
-            amount -= expToLevel;
-            if (amount >= 0) {
-                player.giveExp(expToLevel);
-            } else {
-                amount += expToLevel;
-                player.giveExp(amount);
-                amount = 0;
-            }
-        }
-    }
-
-    private int getExpAtLevel(int level) {
-        if (level <= 15)  return (2 * level) + 7;
-        if (level <= 30)  return (5 * level) - 38;
-        return (9 * level) - 158;
-    }
-
-    private int[] calculateLevelAndProgress(int totalExp) {
-        int level = 0;
-        int exp = totalExp;
-        while (exp >= getExpAtLevel(level)) {
-            exp -= getExpAtLevel(level);
-            level++;
-        }
-        return new int[]{level, exp};
-    }
-
     // ─────────────────────────────────────────────
     // VICTIM HANDLING
     // ─────────────────────────────────────────────
@@ -350,8 +314,8 @@ public class KillListener implements Listener {
 
         plugin.getPlayerDataManager().addKill(killer);
 
-        int minXp = plugin.getConfig().getInt("progression-xp.kill-min", 8);
-        int maxXp = plugin.getConfig().getInt("progression-xp.kill-max", 14);
+        int minXp = plugin.getConfig().getInt("progression-xp.kill-min", 10);
+        int maxXp = plugin.getConfig().getInt("progression-xp.kill-max", 18);
         if (maxXp < minXp) {
             maxXp = minXp;
         }
@@ -361,18 +325,14 @@ public class KillListener implements Listener {
         if (killerData != null) {
             int streak = killerData.getCurrentStreak();
             int streakEvery = Math.max(1, plugin.getConfig().getInt("progression-xp.streak-bonus-every", 5));
-            int streakBonus = Math.max(0, plugin.getConfig().getInt("progression-xp.streak-bonus-amount", 30));
+            int streakBonus = Math.max(0, plugin.getConfig().getInt("progression-xp.streak-bonus-amount", 50));
             if (streak > 0 && streak % streakEvery == 0 && streakBonus > 0) {
                 passXp += streakBonus;
                 killer.sendMessage(ChatColor.translateAlternateColorCodes('&',
                         "&6&lSTREAK BONUS! &e+" + streakBonus + " Battle Pass XP"));
             }
             handleKillstreakMilestones(killer, streak);
-            // Award profile XP (drives the chat [Level] display).
-            // Previously this was never called — only apexXp (battle pass) was granted,
-            // so players were permanently stuck at Level 1 in chat.
-            killerData.addProfileXp(passXp);
-            plugin.getPlayerDataManager().applyPrestigeAttributes(killer);
+            plugin.getPlayerDataManager().grantProfileXp(killer, passXp);
         }
 
         plugin.getPlayerDataManager().addApexXp(killer, passXp);
@@ -527,49 +487,35 @@ public class KillListener implements Listener {
     // STATTRAK + SET BONUSES
     // ─────────────────────────────────────────────
 
-    private int handleStatTrakAndSetBonuses(Player killer, double baseReward) {
+    private int handleStatTrakAndSetBonuses(Player killer, Player victim, double baseReward, boolean applyEconomyBonuses) {
         ItemStack weapon = killer.getItemInHand();
         int updatedStatTrakKills = -1;
 
-        if (weapon != null && weapon.hasItemMeta() && weapon.getItemMeta().hasLore()) {
-            // Increment StatTrak inside ItemManager (must call item.setItemMeta internally)
-            plugin.getItemManager().incrementStatTrak(weapon);
+        if (weapon != null && plugin.getItemManager().hasStatTrak(weapon)) {
+            plugin.getItemManager().incrementStatTrak(weapon, victim.getName());
             Bukkit.getScheduler().runTask(plugin, killer::updateInventory);
+            updatedStatTrakKills = plugin.getItemManager().getStatTrakKillCount(weapon);
 
-            // Read the UPDATED lore from the item (after incrementStatTrak wrote it back)
-            ItemMeta updatedMeta = weapon.getItemMeta();
-            List<String> updatedLore = updatedMeta != null ? updatedMeta.getLore() : null;
+            if (updatedStatTrakKills > 0) {
+                int kills = updatedStatTrakKills;
+                if (kills == 10 || kills == 25 || kills == 50 || kills == 100
+                        || kills == 250 || kills == 500 || kills == 1000) {
+                    ItemMeta updatedMeta = weapon.getItemMeta();
+                    String weaponName = updatedMeta != null && updatedMeta.hasDisplayName()
+                            ? ChatColor.stripColor(updatedMeta.getDisplayName())
+                            : weapon.getType().name().replace("_", " ").toLowerCase();
 
-            if (updatedLore != null) {
-                for (String line : updatedLore) {
-                    String stripped = ChatColor.stripColor(line);
-                    if (!stripped.startsWith("StatTrak™ Kills:")) continue;
-                    try {
-                        int kills = Integer.parseInt(stripped.split(":")[1].trim().replace(",", ""));
-                        updatedStatTrakKills = kills;
-
-                        // Milestone broadcast
-                        if (kills == 10 || kills == 25 || kills == 50 || kills == 100 ||
-                                kills == 250 || kills == 500 || kills == 1000) {
-
-                            String weaponName = updatedMeta.hasDisplayName()
-                                    ? ChatColor.stripColor(updatedMeta.getDisplayName())
-                                    : weapon.getType().name().replace("_", " ").toLowerCase();
-
-                            Bukkit.broadcastMessage(ChatColor.GOLD + "" + ChatColor.BOLD +
-                                    ChatColor.YELLOW + killer.getName() +
-                                    ChatColor.GRAY + " reached " + ChatColor.GOLD + kills + " kills " +
-                                    ChatColor.GRAY + "with their " + ChatColor.WHITE + weaponName + ChatColor.GRAY + "!");
-                            killer.playSound(killer.getLocation(), org.bukkit.Sound.LEVEL_UP, 1f, 2f);
-                        }
-                    } catch (Exception ignored) {}
-                    break;
+                    Bukkit.broadcastMessage(ChatColor.GOLD + "" + ChatColor.BOLD +
+                            ChatColor.YELLOW + killer.getName() +
+                            ChatColor.GRAY + " reached " + ChatColor.GOLD + kills + " kills " +
+                            ChatColor.GRAY + "with their " + ChatColor.WHITE + weaponName + ChatColor.GRAY + "!");
+                    killer.playSound(killer.getLocation(), org.bukkit.Sound.LEVEL_UP, 1f, 2f);
                 }
             }
         }
 
         // BARBOSSA set bonus: double coin reward
-        if (plugin.getSetBonusManager() != null && plugin.getEconomyManager() != null) {
+        if (applyEconomyBonuses && plugin.getSetBonusManager() != null && plugin.getEconomyManager() != null) {
             SetBonus set = plugin.getSetBonusManager().getActiveSet(killer);
             if (set == SetBonus.BARBOSSA) {
                 plugin.getEconomyManager().deposit(killer, baseReward);
@@ -586,28 +532,26 @@ public class KillListener implements Listener {
     }
 
     private String buildKillMessage(Player killer, Player victim, int statTrakKills) {
-        ItemStack weapon = killer.getItemInHand();
-        String weaponName = "weapon";
-        if (weapon != null && weapon.getType() != null) {
-            if (weapon.hasItemMeta() && weapon.getItemMeta().hasDisplayName()) {
-                weaponName = ChatColor.stripColor(weapon.getItemMeta().getDisplayName());
-            } else {
-                weaponName = weapon.getType().name().toLowerCase().replace('_', ' ');
-            }
+        StringBuilder body = new StringBuilder("&f").append(killer.getName());
+        if (wasBowKill(victim, killer)) {
+            body.append(" &7shot &f").append(victim.getName());
+        } else {
+            body.append(" &7killed &f").append(victim.getName())
+                    .append(" &7with &f").append(resolveKillWeaponName(killer));
         }
-
-        StringBuilder msg = new StringBuilder()
-                .append(ChatColor.RED).append(victim.getName())
-                .append(ChatColor.GRAY).append(" was killed by ")
-                .append(ChatColor.GOLD).append(killer.getName())
-                .append(ChatColor.GRAY).append(" with ").append(ChatColor.WHITE).append(weaponName);
-
         if (statTrakKills > 0) {
-            msg.append(ChatColor.DARK_GRAY).append(" [")
-                    .append(ChatColor.GOLD).append("ST ").append(statTrakKills)
-                    .append(ChatColor.DARK_GRAY).append("]");
+            body.append(" &7[&6ST ").append(statTrakKills).append("&7]");
         }
-        return msg.toString();
+        return ChatColor.translateAlternateColorCodes('&', "&6&l» " + body);
+    }
+
+    private String resolveKillWeaponName(Player killer) {
+        ItemStack weapon = killer.getItemInHand();
+        if (weapon == null || weapon.getType() == null) return "fists";
+        if (weapon.hasItemMeta() && weapon.getItemMeta().hasDisplayName()) {
+            return ChatColor.stripColor(weapon.getItemMeta().getDisplayName());
+        }
+        return weapon.getType().name().toLowerCase().replace('_', ' ');
     }
 
     // ─────────────────────────────────────────────────────────────

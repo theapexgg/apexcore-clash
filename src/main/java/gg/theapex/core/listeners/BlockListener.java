@@ -102,24 +102,13 @@ public class BlockListener implements Listener {
         org.bukkit.Bukkit.getScheduler().runTaskLater(plugin, () -> processedThisTick.remove(uuid), 2L);
         // ─────────────────────────────────────────────────────────────────────
 
-        // ── FIX 2: Silent early-exit if already in animation ─────────────────
-        // Prevents spam message and any edge-case double-open on lag spikes.
-        if (crateManager.isOpening(player)) return;
-        // ─────────────────────────────────────────────────────────────────────
-
         if (isCooldown(uuid)) return;
         setCooldown(uuid);
 
         if (event.getAction() == Action.LEFT_CLICK_BLOCK) {
             crateManager.preview(player, crate);
         } else {
-            ItemStack key = player.getItemInHand();
-            if (!crateManager.isKey(key, crate)) {
-                player.sendMessage(ChatColor.RED + "You must hold a "
-                        + crate.getDisplayName() + ChatColor.RED + " Key to open this!");
-                return;
-            }
-            crateManager.open(player, crate, key);
+            crateManager.open(player, crate, player.getItemInHand());
         }
     }
 

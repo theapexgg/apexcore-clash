@@ -11,9 +11,13 @@ import org.bukkit.command.CommandExecutor;
 import org.bukkit.command.CommandSender;
 import org.bukkit.entity.Player;
 import org.bukkit.inventory.Inventory;
+import org.bukkit.inventory.InventoryHolder;
 import org.bukkit.inventory.ItemStack;
+import org.bukkit.inventory.meta.ItemMeta;
 
+import java.util.Arrays;
 import java.util.List;
+import java.util.UUID;
 
 public class AuctionCommand implements CommandExecutor {
 
@@ -109,16 +113,58 @@ public class AuctionCommand implements CommandExecutor {
         }
         p.setItemInHand(new ItemStack(Material.AIR));
         double feePct = plugin.getConfig().getDouble("economy.auction-listing-fee-percent", 2.0);
-        double fee = price * (feePct / 100.0);
         p.sendMessage(ChatColor.GREEN + "Item listed for $" + AuctionManager.formatCurrency(price));
-        if (fee > 0) {
-            p.sendMessage(ChatColor.GRAY + "Listing fee: $" + AuctionManager.formatCurrency(fee)
-                    + ChatColor.DARK_GRAY + " (" + feePct + "%)");
+        if (feePct > 0) {
+            p.sendMessage(ChatColor.GRAY + "Sale fee: " + feePct + "% deducted from your payout when this sells.");
         }
     }
 
+    public static final class StaffCollectionBinHolder implements InventoryHolder {
+        public final UUID targetUuid;
+        public final String targetName;
+
+        public StaffCollectionBinHolder(UUID targetUuid, String targetName) {
+            this.targetUuid = targetUuid;
+            this.targetName = targetName;
+        }
+
+        @Override
+        public Inventory getInventory() {
+            return null;
+        }
+    }
+
+    public static String staffCollectionBinTitle(String targetName) {
+        return ChatUtil.color("&8Collection Bin &7» &f" + targetName);
+    }
+
+    public static void openStaffCollectionBin(Player staff, ApexCore plugin, UUID targetUuid, String targetName) {
+        List<ItemStack> items = plugin.getAuctionManager().getCollectionBin(targetUuid);
+
+        Inventory inv = plugin.getServer().createInventory(
+                new StaffCollectionBinHolder(targetUuid, targetName), 54, staffCollectionBinTitle(targetName));
+
+        for (ItemStack item : items) {
+            if (item != null && inv.firstEmpty() != -1) {
+                inv.addItem(item.clone());
+            }
+        }
+
+        ItemStack info = new ItemStack(Material.BOOK);
+        ItemMeta meta = info.getItemMeta();
+        meta.setDisplayName(ChatUtil.color("&6&lSTAFF VIEW"));
+        meta.setLore(Arrays.asList(
+                ChatUtil.color("&7Player: &f" + targetName),
+                ChatUtil.color("&7Items in bin: &e" + items.size()),
+                ChatUtil.color("&8Read-only — player claims via &e/ah bin")
+        ));
+        info.setItemMeta(meta);
+        inv.setItem(49, info);
+
+        staff.openInventory(inv);
+    }
+
     private void openCollectionBin(Player p) {
-        // FIX: Method name updated to match AuctionManager
         List<ItemStack> items = plugin.getAuctionManager().getCollectionBin(p.getUniqueId());
 
         if (items.isEmpty()) {

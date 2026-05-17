@@ -59,14 +59,13 @@ public class JoinListener implements Listener {
             try { plugin.getStaffManager().restoreCrashBackup(p); } catch (Exception ignored) {}
         }
 
-        // First-login kit — one-time onboarding package.
-        // Gate on BOTH the persisted `hasPlayed` flag AND the Mongo document
-        // existence ("returning player" cache populated during loadProfile)
-        // so a player never receives the starter kit twice, even if one signal
-        // hasn't persisted yet.
+        // First-login — starter kit + welcome (see hasPlayed + Mongo returning cache).
         PlayerData data = plugin.getPlayerDataManager().getData(uuid);
-        boolean isReturning = plugin.getPlayerDataManager().hasPlayedBefore(uuid);
-        if (data != null && !data.hasPlayed() && !isReturning) {
+        boolean firstJoin = data != null
+                && !data.hasPlayed()
+                && !plugin.getPlayerDataManager().hasPlayedBefore(uuid);
+
+        if (firstJoin) {
             data.setHasPlayed(true);
             // Persist the flag immediately so a crash before quit can't
             // retrigger the starter kit on the next login.
@@ -85,6 +84,17 @@ public class JoinListener implements Listener {
             plugin.getEventManager().givePendingEventKeys(p);
         }
 
+        // Weekly / monthly kit availability reminder (after profile + cooldowns are loaded)
+        if (plugin.getKitManager() != null) {
+            long delay = plugin.getConfig().getLong("kits.reminder.join-delay-ticks", 40L);
+            org.bukkit.scheduler.BukkitRunnable kitReminderTask = new org.bukkit.scheduler.BukkitRunnable() {
+                @Override public void run() {
+                    if (p.isOnline()) plugin.getKitManager().checkAndNotifyAvailableKits(p, true);
+                }
+            };
+            kitReminderTask.runTaskLater(plugin, delay);
+        }
+
         // Inject NPC visibility packets for this player
         plugin.getNPCManager().inject(p);
 
@@ -99,14 +109,20 @@ public class JoinListener implements Listener {
         };
         nametagTask.runTaskLater(plugin, 5L);
 
-        p.sendMessage(ChatUtil.color("&8"));
-        p.sendMessage(ChatUtil.color("&8&l             &6&lThe APEX"));  // ~17 spaces total prefix
-        p.sendMessage(ChatUtil.color("&8"));
-        p.sendMessage(ChatUtil.color("&8&l┃    &7Welcome back, &f" + p.getName() + "&7!"));  // Adjusted prefix
-        p.sendMessage(ChatUtil.color("&8&l┃    &8» &7Discord: &fdiscord.gg/theapex"));
-        p.sendMessage(ChatUtil.color("&8&l┃    &8» &7Store: &fstore.theapex.gg"));
-        p.sendMessage(ChatUtil.color(""));
-        p.sendMessage(ChatUtil.color("&8"));
+        if (firstJoin) {
+            String welcome = plugin.getConfig().getString(
+                    "messages.first-join-welcome", "&eWelcome to APEX, &f%player%");
+            p.sendMessage(ChatUtil.color(welcome.replace("%player%", p.getName())));
+        } else {
+            p.sendMessage(ChatUtil.color("&8"));
+            p.sendMessage(ChatUtil.color("&8&l             &6&lThe APEX"));
+            p.sendMessage(ChatUtil.color("&8"));
+            p.sendMessage(ChatUtil.color("&8&l┃    &7Welcome back, &f" + p.getName() + "&7!"));
+            p.sendMessage(ChatUtil.color("&8&l┃    &8» &7Discord: &fdiscord.gg/theapex"));
+            p.sendMessage(ChatUtil.color("&8&l┃    &8» &7Store: &fstore.theapex.gg"));
+            p.sendMessage(ChatUtil.color(""));
+            p.sendMessage(ChatUtil.color("&8"));
+        }
 
 
     }
@@ -116,7 +132,12 @@ public class JoinListener implements Listener {
     // ==========================================
     @EventHandler
     public void onQuit(PlayerQuitEvent e) {
-        UUID uuid = e.getPlayer().getUniqueId();
+        Player player = e.getPlayer();
+        UUID uuid = player.getUniqueId();
+        plugin.getPlayerDataManager().saveInventoryToData(player);
+        if (plugin.getKitManager() != null) {
+            plugin.getKitManager().clearKitReminderState(uuid);
+        }
         plugin.getPlayerDataManager().unloadData(uuid);
         plugin.getMessageManager().unload(uuid);
         plugin.getBackManager().unload(uuid);

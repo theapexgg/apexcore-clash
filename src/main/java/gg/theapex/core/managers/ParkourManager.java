@@ -60,6 +60,10 @@ public class ParkourManager implements Listener, CommandExecutor {
         // Teleport to Start
         // ... existing admin checks ...
 
+        if (plugin.getCombatManager() != null && plugin.getCombatManager().blockCombatTeleport(p)) {
+            return true;
+        }
+
         // Teleport with 3s Delay
         Location start = getConfigLoc("parkour.start");
         if (start == null) {
@@ -82,6 +86,11 @@ public class ParkourManager implements Listener, CommandExecutor {
                     current.getBlockZ() != origin.getBlockZ()) {
 
                 p.sendMessage(ChatColor.RED + "Teleport cancelled! You moved.");
+                return;
+            }
+
+            if (plugin.getCombatManager() != null && plugin.getCombatManager().isTagged(p)) {
+                plugin.getCombatManager().sendCombatTeleportDenied(p);
                 return;
             }
 
@@ -132,8 +141,13 @@ public class ParkourManager implements Listener, CommandExecutor {
             p.playSound(p.getLocation(), Sound.LEVEL_UP, 1f, 1f);
         }
 
-        // Send back to spawn (regardless of cooldown, they finished it)
-        Bukkit.dispatchCommand(p, "spawn now");
+        // Instant return to spawn (no /spawn warmup)
+        if (plugin.getCombatManager() != null) {
+            plugin.getCombatManager().allowNextTeleport(p);
+        }
+        plugin.getSpawnManager().teleportToSpawn(p);
+        p.playSound(p.getLocation(), Sound.ENDERMAN_TELEPORT, 1f, 1.2f);
+        p.sendMessage(ChatColor.GRAY + "Returned to " + ChatColor.GREEN + "Spawn" + ChatColor.GRAY + ".");
     }
 
     // --- Utils ---

@@ -4,9 +4,12 @@ import gg.theapex.core.ApexCore;
 import gg.theapex.core.data.Clan;
 import gg.theapex.core.data.Outpost;
 import gg.theapex.core.data.PlayerData;
+import gg.theapex.core.duels.DuelArena;
+import gg.theapex.core.duels.DuelBase;
 import gg.theapex.core.events.GameEvent;
 import gg.theapex.core.events.KothEvent;
 import gg.theapex.core.events.OITCEvent;
+import gg.theapex.core.managers.DuelManager;
 import org.bukkit.Bukkit;
 import org.bukkit.ChatColor;
 import org.bukkit.entity.Player;
@@ -23,6 +26,8 @@ import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
 
 public class BoardTask extends BukkitRunnable {
+
+    private static final String DETAIL = "&f &7┃ ";
 
     private final ApexCore plugin;
 
@@ -43,6 +48,7 @@ public class BoardTask extends BukkitRunnable {
     private volatile List<Clan> topClansSnapshot;
     private volatile Map<String, Integer> clanRankMap = new ConcurrentHashMap<>();
     private volatile KothEvent currentEventSnapshot;
+    private int tickCounter;
 
     public BoardTask(ApexCore plugin) {
         this.plugin = plugin;
@@ -54,13 +60,22 @@ public class BoardTask extends BukkitRunnable {
 
     @Override
     public void run() {
-        // Build thread-safe snapshots precisely once per tick
-        List<Clan> allTop = plugin.getClanManager().getTopClans();
-        topClansSnapshot = allTop != null ? allTop.subList(0, Math.min(10, allTop.size())) : new ArrayList<>();
-        clanRankMap = buildRankMap(topClansSnapshot);
-        currentEventSnapshot = plugin.getKothManager().getActiveKoth();
+        tickCounter = (tickCounter + 1) % 10;
+        boolean fullRefreshTick = tickCounter == 0;
+
+        // Keep expensive snapshots at 1Hz; combat sidebars still update every run.
+        if (fullRefreshTick) {
+            List<Clan> allTop = plugin.getClanManager().getTopClans();
+            topClansSnapshot = allTop != null ? allTop.subList(0, Math.min(10, allTop.size())) : new ArrayList<>();
+            clanRankMap = buildRankMap(topClansSnapshot);
+            currentEventSnapshot = plugin.getKothManager().getActiveKoth();
+        }
 
         for (Player player : Bukkit.getOnlinePlayers()) {
+            boolean combatSidebar = plugin.getCombatManager() != null && plugin.getCombatManager().isTagged(player);
+            if (!combatSidebar && !fullRefreshTick) {
+                continue;
+            }
             try {
                 updateBoard(player);
             } catch (Exception e) {
@@ -101,6 +116,9 @@ public class BoardTask extends BukkitRunnable {
         double kdr = (deaths > 0) ? (double) kills / (double) deaths : kills;
 
         String dateStr = dateFormat.format(new Date());
+        boolean combatSidebar = plugin.getCombatManager() != null && plugin.getCombatManager().isTagged(player);
+        Outpost cappingOutpost = plugin.getOutpostManager().getPlayerCappingOutpost(player);
+        boolean compactPlayer = requiresCompactPlayerStats(player, currentEventSnapshot, cappingOutpost);
 
         List<String> lines = new ArrayList<>();
 
@@ -108,22 +126,55 @@ public class BoardTask extends BukkitRunnable {
         lines.add("&1 ");
 
         lines.add("&6&l" + player.getName());
-        lines.add("&f &e┃ &7Kills: &e" + kills);
-        lines.add("&f &e┃ &7Deaths: &e" + deaths);
-        lines.add("&f &e┃ &7KDR: &e" + kdrFormat.format(kdr));
-        lines.add("&f &e┃ &7Killstreak: &e" + streak);
-        lines.add("&f &e┃ &7Assists: &e" + assists);
-        lines.add("&f &e┃ &7Balance: &e$" + formatMoneyShort(balance));
-        lines.add("&2 ");
+        if (combatSidebar) {
+            double godAppleSeconds = plugin.getCooldownManager().getGodAppleCooldown(player);
+            double pearlSeconds = plugin.getCooldownManager().getPearlCooldown(player);
+            long combatTagMillis = plugin.getCombatManager().getTagRemainingMillis(player);
 
-        Outpost cappingOutpost = plugin.getOutpostManager().getPlayerCappingOutpost(player);
+            lines.add(DETAIL + "&7Kills: &e" + kills);
+            lines.add(DETAIL + "&7Assists: &e" + assists);
+            lines.add(DETAIL + "&7KDR: &e" + kdrFormat.format(kdr));
+            lines.add(DETAIL + "&7Killstreak: &e" + streak);
+            lines.add("&2 ");
+
+            lines.add("&c&lCombat");
+            if (godAppleSeconds > 0.0D) {
+                lines.add(DETAIL + "&7God Apple: " + formatActionbarStyleSeconds(godAppleSeconds));
+            }
+            if (pearlSeconds > 0.0D) {
+                lines.add(DETAIL + "&7Enderpearl: " + formatActionbarStyleSeconds(pearlSeconds));
+            }
+            lines.add(DETAIL + "&7Combat tag: " + formatActionbarStyleSeconds(combatTagMillis / 1000.0D));
+
+            lines.add("&3 ");
+            String voteStatus = plugin.getVoteManager().getPartyVotes() + "&7/&e50";
+            lines.add(center("&r&7VoteParty &e" + voteStatus));
+            lines.add("&4 ");
+
+            applyFlickerFree(board, obj, lines);
+            return;
+        }
+
+        if (compactPlayer) {
+            lines.add(DETAIL + "&7Kills: &e" + kills);
+            lines.add(DETAIL + "&7KDR: &e" + kdrFormat.format(kdr));
+            lines.add(DETAIL + "&7Killstreak: &e" + streak);
+        } else {
+            lines.add(DETAIL + "&7Kills: &e" + kills);
+            lines.add(DETAIL + "&7Deaths: &e" + deaths);
+            lines.add(DETAIL + "&7KDR: &e" + kdrFormat.format(kdr));
+            lines.add(DETAIL + "&7Killstreak: &e" + streak);
+            lines.add(DETAIL + "&7Assists: &e" + assists);
+            lines.add(DETAIL + "&7Balance: &e$" + formatMoneyShort(balance));
+        }
+        lines.add("&2 ");
 
         // ── Hardpoint event (highest priority) ────────────────────────────────
         boolean specialEventShown = false;
         if (plugin.getHardpointManager() != null && plugin.getHardpointManager().isActive()) {
-            String[] hpLines = plugin.getHardpointManager().getScoreboardLines();
-            if (hpLines != null) {
-                for (String hpLine : hpLines) lines.add(hpLine);
+            gg.theapex.core.hardpoint.HardpointEvent hp = plugin.getHardpointManager().getActiveEvent();
+            if (hp != null && hp.isActive()) {
+                addHardpointScoreboardLeaderboard(lines, hp);
                 specialEventShown = true;
             }
         }
@@ -135,9 +186,9 @@ public class BoardTask extends BukkitRunnable {
                 String[] bossParts = bossLine.split("\\|", 2);
                 String tierName = plugin.getBossManager().getActiveTierName();
                 lines.add(tierName != null ? tierName : "&6&lBoss");
-                lines.add("&8| &7Health: " + bossParts[0]);
+                lines.add(DETAIL + "&7Health: " + bossParts[0]);
                 if (bossParts.length > 1) {
-                    lines.add("&8| " + bossParts[1]);
+                    lines.add(DETAIL + bossParts[1]);
                 }
                 specialEventShown = true;
             }
@@ -159,12 +210,29 @@ public class BoardTask extends BukkitRunnable {
             kothSidebar = true;
 
         } else if (!specialEventShown) {
-            String[] kotlLines = plugin.getKingOfTheLadderManager().getSidebarLines(player);
-            if (kotlLines != null) {
-                for (String kotlLine : kotlLines) {
-                    lines.add(kotlLine);
-                }
+            if (plugin.getKingOfTheLadderManager().isActive()) {
+                addKotlSidebar(lines, player);
                 specialEventShown = true;
+            }
+        }
+
+        // ── Duel sidebar ──────────────────────────────────────────────────────────
+        if (!specialEventShown && !kothSidebar) {
+            DuelManager duelMgr = plugin.getDuelManager();
+            if (duelMgr != null) {
+                if (duelMgr.isInDuel(player)) {
+                    DuelArena duelArena = duelMgr.getPlayerArena(player);
+                    if (duelArena != null) {
+                        addDuelSidebar(lines, player, duelArena);
+                        specialEventShown = true;
+                    }
+                } else if (duelMgr.isSpectating(player)) {
+                    DuelArena duelArena = duelMgr.getArenaForSpectator(player);
+                    if (duelArena != null) {
+                        addDuelSpectatorSidebar(lines, player, duelArena);
+                        specialEventShown = true;
+                    }
+                }
             }
         }
 
@@ -172,8 +240,8 @@ public class BoardTask extends BukkitRunnable {
 
             lines.add("&6&l" + cappingOutpost.getDisplayName());
             String bar = getProgressBar(cappingOutpost.getPercentage(), 100);
-            lines.add("&f &e┃ &7Capturing");
-            lines.add("&f &e┃ &8[" + bar + "&8]");
+            lines.add(DETAIL + "&7Capturing");
+            lines.add(DETAIL + "&8[" + bar + "&8]");
 
         } else if (!specialEventShown && !kothSidebar) {
             Clan clan = plugin.getClanManager().getClanByPlayer(player);
@@ -181,12 +249,12 @@ public class BoardTask extends BukkitRunnable {
                 String clanColor = clan.getNametagColorCode() != null ? "&" + clan.getNametagColorCode() : "&6";
                 lines.add(clanColor + "&l" + clan.getName());
                 Integer rank = clanRankMap.get(clan.getId());
-                lines.add("&f &e┃ &7Ranking: &e#" + (rank != null ? rank : "?"));
-                lines.add("&f &e┃ &7Points: &e" + formatMoneyShort(clan.getPoints()));
+                lines.add(DETAIL + "&7Ranking: &e#" + (rank != null ? rank : "?"));
+                lines.add(DETAIL + "&7Points: &e" + formatMoneyShort(clan.getPoints()));
             } else {
                 lines.add("&6No Team");
-                lines.add("&f &e┃ &7Type &f/clan");
-                lines.add("&f &e┃ &7to create one!");
+                lines.add(DETAIL + "&7Type &f/clan");
+                lines.add(DETAIL + "&7to create one!");
             }
         }
 
@@ -305,36 +373,140 @@ public class BoardTask extends BukkitRunnable {
         return sb.toString();
     }
 
+    // ── Duel sidebars ─────────────────────────────────────────────────────────
+
+    private void addDuelSidebar(List<String> lines, Player viewer, DuelArena arena) {
+        DuelBase myBase  = arena.getFirstBase().getPlayers().contains(viewer)
+                ? arena.getFirstBase() : arena.getSecondBase();
+        DuelBase oppBase = (myBase == arena.getFirstBase()) ? arena.getSecondBase() : arena.getFirstBase();
+
+        String oppName = oppBase.getPlayers().isEmpty() ? "?" : oppBase.getPlayers().get(0).getName();
+        String kitName = plugin.getDuelKitManager().getDisplayName(myBase.getKitId());
+        String timeStr = duelMmSs(arena.getFightDurationSeconds());
+
+        lines.add("&6&lDUEL");
+        lines.add(DETAIL + "&7vs: &e" + oppName);
+        lines.add(DETAIL + "&7Kit: &e" + kitName);
+        lines.add(DETAIL + "&7Time: &e" + timeStr);
+        if (arena.getWager() > 0) {
+            lines.add(DETAIL + "&7Wager: &a$" + String.format("%.0f", arena.getWager()));
+        }
+    }
+
+    private void addDuelSpectatorSidebar(List<String> lines, Player viewer, DuelArena arena) {
+        String p1 = arena.getFirstBase().getPlayers().isEmpty()
+                ? "?" : arena.getFirstBase().getPlayers().get(0).getName();
+        String p2 = arena.getSecondBase().getPlayers().isEmpty()
+                ? "?" : arena.getSecondBase().getPlayers().get(0).getName();
+
+        lines.add("&7Spectating");
+        lines.add(DETAIL + "&e" + p1 + " &8vs &e" + p2);
+        lines.add(DETAIL + "&7Time: &e" + duelMmSs(arena.getFightDurationSeconds()));
+    }
+
+    private static String duelMmSs(int totalSeconds) {
+        int s = Math.max(0, totalSeconds);
+        return String.format("%02d:%02d", s / 60, s % 60);
+    }
+
+    /** Compact player stats when an event/duel/outpost module replaces the clan block. */
+    private boolean requiresCompactPlayerStats(Player player, KothEvent kothSnapshot, Outpost cappingOutpost) {
+        if (plugin.getHardpointManager() != null && plugin.getHardpointManager().isActive()) {
+            gg.theapex.core.hardpoint.HardpointEvent hp = plugin.getHardpointManager().getActiveEvent();
+            if (hp != null && hp.isActive()) return true;
+        }
+        if (plugin.getBossManager() != null && plugin.getBossManager().isActive()
+                && plugin.getBossManager().getScoreboardLine() != null) {
+            return true;
+        }
+        if (plugin.getEventManager() != null
+                && plugin.getEventManager().getCurrentEvent() instanceof OITCEvent
+                && plugin.getEventManager().isPlayerInEvent(player)) {
+            return true;
+        }
+        if (kothSnapshot != null && kothSnapshot.getState() == GameEvent.GameState.RUNNING) {
+            return true;
+        }
+        if (plugin.getKingOfTheLadderManager().isActive()) {
+            return true;
+        }
+        DuelManager duelMgr = plugin.getDuelManager();
+        if (duelMgr != null && (duelMgr.isInDuel(player) || duelMgr.isSpectating(player))) {
+            return true;
+        }
+        return cappingOutpost != null;
+    }
+
     /**
-     * Active KoTH / Conquest sidebar: header + top 3 by cumulative hold time (mm:ss).
+     * KoTH / Conquest — event display name + top 3 ({@link #DETAIL}).
      */
     private void addKothScoreboardLeaderboard(List<String> lines, KothEvent koth) {
-        final Map<String, Integer> held;
-        final Map<String, String> names;
-        final String title;
-        if (koth.getType() == KothEvent.KothType.STANDARD) {
-            title = "&6&lKoTH";
-            held = koth.getKothTimeHeld();
-            names = koth.getKothClanNames();
-        } else {
-            title = "&5&lCONQUEST";
+        String titleColor = koth.getType() == KothEvent.KothType.STANDARD ? "&6&l" : "&5&l";
+        String title = ChatColor.stripColor(koth.getDisplayName());
+        if (title == null || title.isEmpty()) {
+            title = koth.getType() == KothEvent.KothType.STANDARD ? "KoTH" : "Conquest";
+        }
+        lines.add(titleColor + title);
+
+        Map<String, Integer> held;
+        Map<String, String> names;
+        boolean conquest = koth.getType() == KothEvent.KothType.CONQUEST;
+        if (conquest) {
             held = koth.getConquestTimeHeld();
             names = koth.getConquestClanNames();
+        } else {
+            held = koth.getKothTimeHeld();
+            names = koth.getKothClanNames();
         }
-        lines.add(title);
 
-        List<Map.Entry<String, Integer>> sorted = new ArrayList<>(held.entrySet());
-        sorted.sort((a, b) -> Integer.compare(b.getValue(), a.getValue()));
-
+        List<Map.Entry<String, Integer>> sorted = sortedEntries(held);
         for (int i = 0; i < 3; i++) {
+            int rank = i + 1;
             if (i < sorted.size()) {
                 Map.Entry<String, Integer> e = sorted.get(i);
                 String nm = names.getOrDefault(e.getKey(), "???");
-                lines.add("&e#" + (i + 1) + " &6" + nm + " &7(" + kothMmSs(e.getValue()) + ")");
+                String value = conquest
+                        ? e.getValue() + " pts"
+                        : kothMmSs(e.getValue());
+                lines.add(DETAIL + "&e#" + rank + ": &6" + nm + " &7(" + value + ")");
             } else {
-                lines.add("&7#" + (i + 1) + " &8--- &7(" + kothMmSs(0) + ")");
+                String empty = conquest ? "0 pts" : kothMmSs(0);
+                lines.add(DETAIL + "&7#" + rank + ": &8--- &7(" + empty + ")");
             }
         }
+    }
+
+    private List<Map.Entry<String, Integer>> sortedEntries(Map<String, Integer> map) {
+        List<Map.Entry<String, Integer>> sorted = new ArrayList<>(map.entrySet());
+        sorted.sort((a, b) -> Integer.compare(b.getValue(), a.getValue()));
+        return sorted;
+    }
+
+    /**
+     * Hardpoint — title + 3 detail lines ({@link #DETAIL}).
+     */
+    private void addHardpointScoreboardLeaderboard(List<String> lines, gg.theapex.core.hardpoint.HardpointEvent hp) {
+        lines.add("&6&lHARDPOINT");
+        lines.add(DETAIL + "&7Zone: &f" + hp.getActiveZoneDisplayName());
+        lines.add(DETAIL + "&7Rotate: &e" + kothMmSs(hp.getZoneTimeRemainingSeconds()));
+        lines.add(DETAIL + "&7Ends: &e" + kothMmSs(hp.getEventTimeRemainingSeconds()));
+    }
+
+    private void addKotlSidebar(List<String> lines, Player player) {
+        gg.theapex.core.managers.KingOfTheLadderManager mgr = plugin.getKingOfTheLadderManager();
+        lines.add("&e&lKing of the Ladder");
+        lines.add(DETAIL + "&7Time: &e" + formatKotlTime(mgr.getSecondsLeft()));
+        if (mgr.isStandingOnPeak(player)) {
+            lines.add(DETAIL + "&7On peak: &a" + mgr.getPeakSeconds(player.getUniqueId()) + "s");
+        } else {
+            lines.add(DETAIL + "&7Climb the iron peak!");
+        }
+    }
+
+    private String formatKotlTime(int seconds) {
+        int m = Math.max(0, seconds) / 60;
+        int s = Math.max(0, seconds) % 60;
+        return String.format("%02d:%02d", m, s);
     }
 
     private static String kothMmSs(int totalSeconds) {
@@ -342,19 +514,30 @@ public class BoardTask extends BukkitRunnable {
         return String.format("%02d:%02d", s / 60, s % 60);
     }
 
+    private static String formatActionbarStyleSeconds(double secondsRaw) {
+        double seconds = Math.max(0.0D, secondsRaw);
+        String color = (seconds > 10.0D) ? "&c" : (seconds > 5.0D) ? "&6" : "&e";
+        return color + String.format(Locale.US, "%.1f", seconds) + "s";
+    }
+
     private void addOitcScoreboardLeaderboard(List<String> lines, Player viewer, OITCEvent oitc) {
-        lines.add("&e&lOITC &8| &7First to &c" + oitc.getTargetKills());
+        lines.add("&e&lOITC");
+        lines.add(DETAIL + "&7Target: &c" + oitc.getTargetKills());
+
         java.util.Map<java.util.UUID, Integer> snapshot = oitc.getKillSnapshot();
         java.util.List<java.util.Map.Entry<java.util.UUID, Integer>> sorted = new java.util.ArrayList<>(snapshot.entrySet());
         sorted.sort((a, b) -> Integer.compare(b.getValue(), a.getValue()));
-        for (int i = 0; i < Math.min(3, sorted.size()); i++) {
-            java.util.Map.Entry<java.util.UUID, Integer> e = sorted.get(i);
-            Player p = Bukkit.getPlayer(e.getKey());
+
+        if (!sorted.isEmpty()) {
+            java.util.Map.Entry<java.util.UUID, Integer> top = sorted.get(0);
+            Player p = Bukkit.getPlayer(top.getKey());
             String name = p != null ? p.getName() : "?";
-            String prefix = e.getKey().equals(viewer.getUniqueId()) ? "&e" : "&7";
-            lines.add("&8#" + (i + 1) + " " + prefix + name + " &8- &c" + e.getValue());
+            lines.add(DETAIL + "&7#1: &e" + name + " &8- &c" + top.getValue());
+        } else {
+            lines.add(DETAIL + "&7#1: &8---");
         }
+
         int myKills = snapshot.getOrDefault(viewer.getUniqueId(), 0);
-        lines.add("&7Your kills: &e" + myKills + "&8/" + oitc.getTargetKills());
+        lines.add(DETAIL + "&7You: &e" + myKills + "&8/" + oitc.getTargetKills());
     }
 }

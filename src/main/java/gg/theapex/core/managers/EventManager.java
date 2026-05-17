@@ -1,10 +1,12 @@
 package gg.theapex.core.managers;
 
 import gg.theapex.core.ApexCore;
+import gg.theapex.core.util.EventBonusLoot;
 import gg.theapex.core.events.*;
 import gg.theapex.core.listeners.EventListener;
 import gg.theapex.core.quests.QuestType;
 import gg.theapex.core.utils.ActionBar;
+import gg.theapex.core.utils.ApexTheme;
 import gg.theapex.core.utils.BroadcastUtil;
 import gg.theapex.core.utils.ChatUtil;
 import gg.theapex.core.utils.SpawnRegionUtil;
@@ -36,6 +38,21 @@ import java.util.concurrent.ThreadLocalRandom;
 
 public class EventManager {
 
+    private static final int DEFAULT_WIN_MOBCOINS = 75;
+    private static final double DEFAULT_MINIGAME_WIN_CLAN_POINTS = 50;
+
+    public static final class MinigameWinReward {
+        public final double clanPoints;
+        public final int mobCoins;
+
+        public MinigameWinReward(double clanPoints, int mobCoins) {
+            this.clanPoints = clanPoints;
+            this.mobCoins = mobCoins;
+        }
+
+        public static final MinigameWinReward NONE = new MinigameWinReward(0, 0);
+    }
+
     private final ApexCore plugin;
     private final File file;
     private FileConfiguration eventConfig;
@@ -60,6 +77,13 @@ public class EventManager {
 
     /** Wall-clock estimate for the next auto-scheduler tick (mini game queue). */
     private volatile long nextAutoScheduleEpochMs = 0L;
+
+    /** Pre-picked mode for the next auto-scheduled minigame (exposed to placeholders). */
+    private volatile String nextScheduledMinigameMode = null;
+
+    private static final String[] ALL_MINIGAME_MODES = {
+            "TDM", "FFA", "SUMO", "SPLEEF", "OITC", "BLOCKPARTY", "REDROVER"
+    };
 
     public EventManager(ApexCore plugin) {
         this.plugin = plugin;
@@ -121,16 +145,71 @@ public class EventManager {
         return Math.max(0L, nextAutoScheduleEpochMs - System.currentTimeMillis());
     }
 
+    /**
+     * Label for the minigame row in {@code %apex_events_upcoming_*%} placeholders.
+     * Uses the live event name when a lobby/match is active; otherwise the pre-picked next mode.
+     */
+    public String getScheduledMinigameDisplayName() {
+        if (currentEvent != null) return currentEvent.getName();
+        if (nextScheduledMinigameMode != null) return minigameModeDisplayName(nextScheduledMinigameMode);
+        return "Minigame";
+    }
+
+    private void pickNextScheduledMinigame() {
+        nextScheduledMinigameMode = pickRandomValidMode();
+    }
+
+    private String pickRandomValidMode() {
+        List<String> validModes = new ArrayList<>();
+        for (String mode : ALL_MINIGAME_MODES) {
+            if (!getMaps(mode).isEmpty()) validModes.add(mode);
+        }
+        if (validModes.isEmpty()) return null;
+        return validModes.get(ThreadLocalRandom.current().nextInt(validModes.size()));
+    }
+
+    private static String minigameModeDisplayName(String mode) {
+        if (mode == null) return "Minigame";
+        switch (mode.toUpperCase(Locale.ROOT)) {
+            case "TDM": return "Team Deathmatch";
+            case "FFA": return "Free For All";
+            case "SUMO": return "Sumo";
+            case "SPLEEF": return "Spleef";
+            case "OITC": return "One In The Chamber";
+            case "BLOCKPARTY": return "Block Party";
+            case "REDROVER": return "Red Rover";
+            default: return "Minigame";
+        }
+    }
+
+    private GameEvent createMinigameEvent(String selectedMode, String selectedMap) {
+        if (selectedMode == null || selectedMap == null) return null;
+        switch (selectedMode.toUpperCase(Locale.ROOT)) {
+            case "TDM": return new TDMEvent(plugin, this, selectedMap);
+            case "FFA": return new FFAEvent(plugin, this, selectedMap);
+            case "SUMO": return new SumoEvent(plugin, this, selectedMap);
+            case "SPLEEF": return new SpleefEvent(plugin, this, selectedMap);
+            case "OITC":
+                return new OITCEvent(plugin, this, selectedMap,
+                        plugin.getConfig().getInt("events.oitc.target_kills", 20));
+            case "BLOCKPARTY": return new BlockPartyEvent(plugin, this, selectedMap);
+            case "REDROVER": return new RedRoverEvent(plugin, this, selectedMap);
+            default: return null;
+        }
+    }
+
     private void startAutoScheduler() {
         if (autoScheduleTask != null) {
             autoScheduleTask.cancel();
             autoScheduleTask = null;
         }
         nextAutoScheduleEpochMs = 0L;
+        nextScheduledMinigameMode = null;
         if (!autoScheduleEnabled) return;
 
         final long periodTicks = autoScheduleInterval * 1200L;
         nextAutoScheduleEpochMs = System.currentTimeMillis() + periodTicks * 50L;
+        pickNextScheduledMinigame();
         autoScheduleTask = new BukkitRunnable() {
             @Override
             public void run() {
@@ -143,39 +222,26 @@ public class EventManager {
     public void hostRandomEvent() {
         if (currentEvent != null || isRunning) return;
 
-        String[] allModes = {"TDM", "FFA", "SUMO", "SPLEEF", "OITC", "BLOCKPARTY", "PARKOUR", "REDROVER"};
-        List<String> validModes = new ArrayList<>();
-
-        for (String m : allModes) {
-            if (!getMaps(m).isEmpty()) {
-                validModes.add(m);
-            }
+        String selectedMode = nextScheduledMinigameMode;
+        if (selectedMode == null || getMaps(selectedMode).isEmpty()) {
+            selectedMode = pickRandomValidMode();
         }
 
-        if (validModes.isEmpty()) {
+        if (selectedMode == null) {
             plugin.getLogger().warning("[EventManager] Auto-schedule could not host event: no maps configured.");
             return;
         }
 
-        String selectedMode = validModes.get(ThreadLocalRandom.current().nextInt(validModes.size()));
         List<String> maps = getMaps(selectedMode);
         String selectedMap = maps.get(ThreadLocalRandom.current().nextInt(maps.size()));
-
-        GameEvent event = null;
-        if (selectedMode.equals("TDM")) event = new TDMEvent(plugin, this, selectedMap);
-        else if (selectedMode.equals("FFA")) event = new FFAEvent(plugin, this, selectedMap);
-        else if (selectedMode.equals("SUMO")) event = new SumoEvent(plugin, this, selectedMap);
-        else if (selectedMode.equals("SPLEEF")) event = new SpleefEvent(plugin, this, selectedMap);
-        else if (selectedMode.equals("OITC")) event = new OITCEvent(plugin, this, selectedMap, plugin.getConfig().getInt("events.oitc.target_kills", 20));
-        else if (selectedMode.equals("BLOCKPARTY")) event = new BlockPartyEvent(plugin, this, selectedMap);
-        else if (selectedMode.equals("PARKOUR")) event = new ParkourEvent(plugin, this, selectedMap);
-        else if (selectedMode.equals("REDROVER")) event = new RedRoverEvent(plugin, this, selectedMap);
+        GameEvent event = createMinigameEvent(selectedMode, selectedMap);
 
         if (event != null) {
             String key = "events." + selectedMode.toLowerCase();
             event.setMinPlayers(plugin.getConfig().getInt(key + ".min_players", 2));
             event.setMaxPlayers(plugin.getConfig().getInt(key + ".max_players", 50));
             hostEvent(event);
+            pickNextScheduledMinigame();
         }
     }
 
@@ -206,20 +272,26 @@ public class EventManager {
         String mapName = event.getMapName() == null ? "Global" : event.getMapName();
         int minP = event.getMinPlayers();
         int maxP = event.getMaxPlayers();
-        BroadcastUtil.frame(
+        ApexTheme.announce(
                 "&6&lMINIGAME &8| &e&l" + event.getName(),
-                "&7Map &8> &f" + mapName + " &8| &7Roster &8> &f" + minP + "&8/&f" + maxP + " &7players to start",
-                "&aStand at spawn, then run &f/event join &ato enter the lobby."
+                "&8| &7Map &f" + mapName + " &8| &7Need &f" + minP + "+ &7to start &8| &7Max &f" + maxP,
+                formatHostRewardPreviewLine(event),
+                "&8| &7Stand at spawn, then join below"
         );
 
         TextComponent join = new TextComponent("");
-        String joinLegacy = ChatUtil.color("  &8[ &6&lCLICK HERE TO JOIN &8] &7| &f/event join");
+        String joinLegacy = ChatUtil.color("  &8[&6&lJOIN&8] &7Click here or type &f/event join");
         for (BaseComponent part : TextComponent.fromLegacyText(joinLegacy)) {
             join.addExtra(part);
         }
         join.setClickEvent(new ClickEvent(ClickEvent.Action.RUN_COMMAND, "/event join"));
         join.setHoverEvent(new HoverEvent(HoverEvent.Action.SHOW_TEXT,
-                new ComponentBuilder(ChatUtil.color("&7Join the mini game lobby\n&8* &7Must be at &fspawn\n&8* &7Not in &fcombat")).create()));
+                new ComponentBuilder(ChatUtil.color(
+                        "&7Join the mini game lobby\n"
+                                + "&8* &7Must be at &fspawn\n"
+                                + "&8* &7Not in &fcombat\n"
+                                + "&8* &7Winners earn &6Event Keys &7+ &6MobCoins &7+ &6Clan Points"))
+                        .create()));
 
         for (Player p : Bukkit.getOnlinePlayers()) {
             p.spigot().sendMessage(join);
@@ -231,6 +303,7 @@ public class EventManager {
         if (currentEvent == null || isRunning) return;
         cancelIdleTask();
         this.isRunning = true;
+        announceMinigameStarting();
         plugin.getLogger().info("[EventManager] Starting event " + currentEvent.getName() + " on map " + currentEvent.getMapName());
         currentEvent.onStart();
 
@@ -280,11 +353,87 @@ public class EventManager {
         spectators.clear();
         stopScheduler();
 
+        if (isMinigameCancellationReason(reason)) {
+            announceMinigameCancelled(name, reason);
+            return;
+        }
+
         BroadcastUtil.inline("&e" + name + " &7has ended. &8(" + reason + "&8)");
+    }
+
+    /** Server-wide countdown tick — e.g. {@code STARTS IN 1 MINUTE}. */
+    public void announceMinigameCountdown(int secondsLeft) {
+        ApexTheme.line("&6&lMINIGAME &8| &e&lSTARTS IN " + formatCountdownTime(secondsLeft));
+        playMinigameCountdownSound(secondsLeft);
+    }
+
+    /** Server-wide when lobby countdown stops but the mini game stays open. */
+    public void announceMinigameCountdownCancelled(String detail) {
+        ApexTheme.line("&6&lMINIGAME &8| &cCountdown cancelled &8— &7" + detail);
+    }
+
+    /** Server-wide cancellation block when the lobby expires or is fully cancelled. */
+    public void announceMinigameCancelled(String eventName, String detail) {
+        ApexTheme.announce(
+                "&6&lMINIGAME &8| &c&lCANCELLED",
+                "&8| &7" + eventName,
+                "&8| &c" + formatCancellationDetail(detail)
+        );
+    }
+
+    /** Server-wide message when the match actually begins. */
+    public void announceMinigameStarting() {
+        if (currentEvent == null) return;
+        ApexTheme.line("&6&lMINIGAME &8| &a&lNOW STARTING! &7" + currentEvent.getName());
+    }
+
+    /** Lobby-only chat for players already in the queue. */
+    public void broadcastToLobby(String msg) {
+        for (UUID uuid : players) {
+            Player p = Bukkit.getPlayer(uuid);
+            if (p != null) p.sendMessage(ChatUtil.color(msg));
+        }
+    }
+
+    /** @deprecated Use {@link #broadcastToLobby(String)} — name was misleading (not server-wide). */
+    public void broadcast(String msg) {
+        broadcastToLobby(msg);
+    }
+
+    private static String formatCountdownTime(int seconds) {
+        if (seconds >= 60 && seconds % 60 == 0) {
+            int minutes = seconds / 60;
+            return minutes + (minutes == 1 ? " MINUTE" : " MINUTES");
+        }
+        return seconds + (seconds == 1 ? " SECOND" : " SECONDS");
+    }
+
+    private static String formatCancellationDetail(String reason) {
+        if (reason == null) return "The mini game was cancelled.";
+        if ("No players joined in time.".equals(reason)) {
+            return "Not enough players joined — the mini game was cancelled.";
+        }
+        return reason;
+    }
+
+    private static boolean isMinigameCancellationReason(String reason) {
+        return "No players joined in time.".equals(reason);
+    }
+
+    private void playMinigameCountdownSound(int secondsLeft) {
+        Sound sound = secondsLeft <= 5 ? Sound.NOTE_PLING : Sound.NOTE_STICKS;
+        float pitch = secondsLeft <= 5 ? 1.2f : 0.8f + (0.4f * Math.min(1f, secondsLeft / 60f));
+        for (Player p : Bukkit.getOnlinePlayers()) {
+            p.playSound(p.getLocation(), sound, 0.6f, pitch);
+        }
     }
 
     public void joinEvent(Player p) {
         if (currentEvent == null) { p.sendMessage(ChatUtil.color("&c&l! &7No mini game running.")); return; }
+        if (plugin.getTournamentManager() != null && plugin.getTournamentManager().isInTournament(p)) {
+            p.sendMessage(ChatUtil.color("&c&l! &7You cannot join a mini game while in a tournament."));
+            return;
+        }
         if (players.contains(p.getUniqueId())) { p.sendMessage(ChatUtil.color("&c&l! &7Already joined.")); return; }
         if (isRunning) { p.sendMessage(ChatUtil.color("&c&l! &7Match in progress.")); return; }
         if (plugin.getCombatManager() != null && plugin.getCombatManager().isTagged(p)) {
@@ -525,16 +674,108 @@ public class EventManager {
      * Gives the winner an Events Crate Key via CrateManager.
      * Falls back to a Nether Star if the crate system is unavailable.
      */
-    public void giveToken(Player p, int amount) {
-        if (amount <= 0) return;
+    public MinigameWinReward giveToken(Player p, int amount) {
+        if (amount <= 0 || p == null) return MinigameWinReward.NONE;
         plugin.getStatsManager().addStat(p.getUniqueId(), "tokens", amount);
+
+        double clanPointsApplied = 0;
+        if (plugin.getClanManager() != null) {
+            double clanPts = plugin.getConfig().getDouble("clan-points.minigame-win", DEFAULT_MINIGAME_WIN_CLAN_POINTS);
+            if (clanPts > 0) {
+                clanPointsApplied = plugin.getClanManager().awardClanPoints(p, clanPts, true, false, "minigame-win");
+            }
+        }
+
+        int mobCoinsApplied = grantWinMobCoins(p, amount);
 
         if (players.contains(p.getUniqueId())) {
             pendingEventKeys.merge(p.getUniqueId(), amount, Integer::sum);
-            return;
+            return new MinigameWinReward(clanPointsApplied, mobCoinsApplied);
         }
 
         giveEventKeysNow(p, amount);
+        return new MinigameWinReward(clanPointsApplied, mobCoinsApplied);
+    }
+
+    private boolean isTeamMinigame(GameEvent event) {
+        return event instanceof TDMEvent || event instanceof RedRoverEvent;
+    }
+
+    private String formatHostRewardPreviewLine(GameEvent event) {
+        int keys = 1;
+        double clanPts = plugin.getConfig().getDouble("clan-points.minigame-win", DEFAULT_MINIGAME_WIN_CLAN_POINTS);
+        int mobCoins = plugin.getConfig().getInt("events.settings.win-mobcoins", DEFAULT_WIN_MOBCOINS) * keys;
+        String core = formatWinRewardLine(keys, clanPts, mobCoins);
+        String label = isTeamMinigame(event) ? "&7Each winner &8» " : "&7Winner reward &8» ";
+        return "&8| " + label + core.replace("&7Reward: ", "");
+    }
+
+    private int grantWinMobCoins(Player player, int keyAmount) {
+        int base = plugin.getConfig().getInt("events.settings.win-mobcoins", DEFAULT_WIN_MOBCOINS);
+        int payout = base * Math.max(1, keyAmount);
+        if (payout <= 0 || plugin.getMobCoinManager() == null) return 0;
+
+        int before = plugin.getPlayerDataManager().getMobCoins(player.getUniqueId());
+        plugin.getMobCoinManager().addMobCoins(player, payout);
+        int after = plugin.getPlayerDataManager().getMobCoins(player.getUniqueId());
+        return Math.max(0, after - before);
+    }
+
+    /** Formats {@code ×N Event Key(s) + mobcoins + clan points} for win broadcasts. */
+    public String formatWinRewardLine(int keys, MinigameWinReward reward, String... extraParts) {
+        return formatWinRewardLine(keys,
+                reward != null ? reward.clanPoints : 0,
+                reward != null ? reward.mobCoins : 0,
+                extraParts);
+    }
+
+    public String formatWinRewardLine(int keys, double clanPointsApplied, int mobCoinsApplied, String... extraParts) {
+        StringBuilder sb = new StringBuilder("&7Reward: ");
+        boolean first = true;
+        for (String part : extraParts) {
+            if (part == null || part.isEmpty()) continue;
+            if (!first) sb.append(" &8+ ");
+            sb.append(part);
+            first = false;
+        }
+        if (keys > 0) {
+            if (!first) sb.append(" &8+ ");
+            sb.append("&6×").append(keys).append(keys == 1 ? " Event Key" : " Event Keys");
+            first = false;
+        }
+        if (mobCoinsApplied > 0) {
+            if (!first) sb.append(" &8+ ");
+            sb.append("&6").append(mobCoinsApplied).append(mobCoinsApplied == 1 ? " MobCoin" : " MobCoins");
+            first = false;
+        }
+        if (clanPointsApplied > 0) {
+            if (!first) sb.append(" &8+ ");
+            sb.append("&6").append(ClanManager.formatClanPoints(clanPointsApplied)).append(" Clan Points");
+        }
+        return sb.toString();
+    }
+
+    public String formatPerPlayerWinRewardLine(int keys, MinigameWinReward rewardPerPlayer) {
+        return formatWinRewardLine(keys, rewardPerPlayer).replace("&7Reward:", "&7Each winner:");
+    }
+
+    /** Server-wide win announcement for solo minigame winners. */
+    public void announceMinigameWinner(String headline, String detailLine, int keys, MinigameWinReward reward, String... extraRewardParts) {
+        List<String> body = new ArrayList<>();
+        if (detailLine != null && !detailLine.isEmpty()) body.add(detailLine);
+        body.add(formatWinRewardLine(keys, reward, extraRewardParts));
+        BroadcastUtil.spaced(headline, body.toArray(new String[0]));
+    }
+
+    /** Server-wide win announcement for team minigames (TDM, Red Rover, etc.). */
+    public void announceTeamMinigameWin(String headline, String detailLine, int keysPerPlayer, MinigameWinReward rewardPerPlayer, String... extraBodyLines) {
+        List<String> body = new ArrayList<>();
+        if (detailLine != null && !detailLine.isEmpty()) body.add(detailLine);
+        body.add(formatPerPlayerWinRewardLine(keysPerPlayer, rewardPerPlayer));
+        for (String line : extraBodyLines) {
+            if (line != null && !line.isEmpty()) body.add(line);
+        }
+        BroadcastUtil.spaced(headline, body.toArray(new String[0]));
     }
 
     /** Queue event keys for an offline player; delivered when they next log in. */
@@ -561,6 +802,7 @@ public class EventManager {
             p.getInventory().addItem(token);
             p.sendMessage(ChatUtil.color("&6&lEVENT &8» &eReceived x" + amount + " Event Crate Key fallback."));
         }
+        EventBonusLoot.rollMinigameWinBonus(plugin, p);
     }
 
     public void loadLocations() {
@@ -569,7 +811,6 @@ public class EventManager {
     }
 
     private void save() { try { eventConfig.save(file); } catch (IOException e) { e.printStackTrace(); } }
-    public void broadcast(String msg) { for (UUID uuid : players) { Player p = Bukkit.getPlayer(uuid); if (p != null) p.sendMessage(ChatUtil.color(msg)); } }
     public void broadcastJoinMessage() { if (currentEvent != null) hostEvent(currentEvent); }
     public boolean isEventRunning() { return isRunning; }
     public GameEvent getCurrentEvent() { return currentEvent; }
@@ -577,4 +818,6 @@ public class EventManager {
     public boolean isPlayerInEvent(Player p) { return players.contains(p.getUniqueId()); }
     public boolean isSpectating(Player p) { return spectators.contains(p.getUniqueId()); }
     public boolean consumeSkipNextRespawnKit(UUID uuid) { return skipNextRespawnKit.remove(uuid); }
+
+    public void markSkipNextRespawnKit(UUID uuid) { skipNextRespawnKit.add(uuid); }
 }

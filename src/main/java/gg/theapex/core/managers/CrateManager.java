@@ -1,6 +1,7 @@
 package gg.theapex.core.managers;
 
 import gg.theapex.core.ApexCore;
+import gg.theapex.core.utils.StackableItemUtil;
 import gg.theapex.core.crates.Crate;
 import gg.theapex.core.quests.QuestType;
 import gg.theapex.core.crates.CrateCosmeticType;
@@ -10,10 +11,13 @@ import gg.theapex.core.gui.CrateOpenGUI;
 import gg.theapex.core.gui.CratePreviewGUI;
 import gg.theapex.core.pets.PetManager;
 import gg.theapex.core.pets.PetType;
+import gg.theapex.core.sets.SetBonus;
 
+import org.bukkit.Bukkit;
 import org.bukkit.ChatColor;
 import org.bukkit.Location;
 import org.bukkit.Material;
+import org.bukkit.inventory.Inventory;
 import org.bukkit.configuration.ConfigurationSection;
 import org.bukkit.configuration.file.FileConfiguration;
 import org.bukkit.configuration.file.YamlConfiguration;
@@ -185,6 +189,7 @@ public class CrateManager {
                 CrateReward reward = new CrateReward(rName, previewMat, chance, broadcast, cmds, processedItems, globalAmount);
                 if (richPreview != null) reward.setPreviewItem(richPreview);
                 trySetPetPreview(reward);
+                trySetSetPreview(reward);
                 rewards.add(reward);
             }
 
@@ -231,6 +236,31 @@ public class CrateManager {
                     reward.setPreviewItem(petManager.createPetItem(type, 3));
                     return;
                 }
+            }
+        }
+    }
+
+    /**
+     * If any command is "giveitem set_<setId>_random", creates a sample chestplate from that
+     * set so the preview GUI shows the real set-bonus lore instead of a blank icon.
+     */
+    private void trySetSetPreview(CrateReward reward) {
+        if (reward.getPreviewItem() != null) return; // already set (e.g. pet)
+        ItemManager itemManager = plugin.getItemManager();
+        if (itemManager == null) return;
+        for (String cmd : reward.getCommands()) {
+            String lower = cmd.trim().toLowerCase();
+            // matches: giveitem set_blackbeard_random %player%
+            if (lower.startsWith("giveitem set_") && lower.contains("_random")) {
+                int start = "giveitem set_".length();
+                int end = lower.indexOf("_random");
+                if (end <= start) continue;
+                String setId = lower.substring(start, end).toUpperCase();
+                try {
+                    SetBonus set = SetBonus.valueOf(setId);
+                    reward.setPreviewItem(itemManager.createSetPiece(set, Material.DIAMOND_CHESTPLATE));
+                    return;
+                } catch (IllegalArgumentException ignored) {}
             }
         }
     }
@@ -372,7 +402,7 @@ public class CrateManager {
     // ALL internal reload paths must go through here — never call
     // loadCrates() + loadLocations() separately from public methods.
 
-    private void reload() {
+    public void reload() {
         loadCosmetics();
         loadCrates();
         loadLocations(); // despawns old holograms + respawns fresh ones
@@ -601,8 +631,10 @@ public class CrateManager {
             if (args.length == 0) return null;
 
             String matName = args[0].toUpperCase();
-            if (matName.equals("ENCHANTED_GOLDEN_APPLE"))
-                return new ItemStack(Material.GOLDEN_APPLE, args.length > 1 ? Integer.parseInt(args[1]) : 1, (short) 1);
+            if (matName.equals("ENCHANTED_GOLDEN_APPLE")) {
+                int amt = args.length > 1 ? Integer.parseInt(args[1]) : 1;
+                return StackableItemUtil.createEnchantedGoldenApple(amt);
+            }
 
             Material mat = Material.matchMaterial(matName);
             short explicitData = 0;
@@ -651,7 +683,7 @@ public class CrateManager {
 
             if (!loreLines.isEmpty()) meta.setLore(loreLines);
             item.setItemMeta(meta);
-            return item;
+            return StackableItemUtil.normalize(item);
 
         } catch (Exception e) {
             plugin.getLogger().warning("[Crates] parseItem failed for '" + str + "': " + e.getMessage());
@@ -722,29 +754,72 @@ public class CrateManager {
     // ── Open / Preview ────────────────────────────────────────────────────────
 
     public void open(Player player, Crate crate, ItemStack key) {
-        if (isOpening(player)) {
-            player.sendMessage(ChatColor.RED + "Please wait until your current crate animation finishes!");
+        if (player == null || crate == null) return;
+        final boolean skipAnimation = player.isSneaking();
+
+        // Let preview close finish before starting a roll (fixes F6/ESC → open race on 1.8).
+        if (isPreviewOpen(player)) {
+            player.closeInventory();
+            Bukkit.getScheduler().runTaskLater(plugin, () -> open(player, crate, key), 1L);
             return;
         }
 
-        addOpener(player);
+        if (isOpening(player)) {
+            if (CrateOpenGUI.hasActiveSession(player)) {
+                if (skipAnimation) {
+                    CrateOpenGUI.abortStaleSession(player, true);
+                } else {
+                    player.sendMessage(ChatColor.RED + "Please wait until your current crate animation finishes!");
+                    return;
+                }
+            }
+            removeOpener(player);
+            CrateOpenGUI.abortStaleSession(player, false);
+        }
 
-        // Consume key immediately — before animation starts
-        // This prevents the player re-using the same key mid-animation
-        int keySlot = player.getInventory().getHeldItemSlot();
-        CrateOpenGUI.consumeKey(player, keySlot);
+        ItemStack held = player.getItemInHand();
+        if (!isKey(held, crate)) {
+            player.sendMessage(ChatColor.RED + "You must hold a "
+                    + crate.getDisplayName() + ChatColor.RED + " Key to open this!");
+            return;
+        }
 
+        final int keySlot = player.getInventory().getHeldItemSlot();
         CrateCosmeticType handler = crate.getCosmeticType() != null
                 ? crate.getCosmeticType()
                 : (defaultCosmetic != null ? defaultCosmetic : CrateCosmeticType.IN_GAME_UI);
 
-        // Pass null for key — it's already consumed, cosmetics must not reference it
-        handler.open(player, crate, null);
+        addOpener(player);
+
+        boolean started;
+        if (skipAnimation) {
+            CrateOpenGUI.giveInstantReward(player, crate);
+            started = true;
+        } else if (handler == CrateCosmeticType.IN_GAME_UI) {
+            started = CrateOpenGUI.begin(player, crate);
+        } else {
+            handler.open(player, crate, null);
+            started = isOpening(player);
+        }
+
+        if (!started) {
+            removeOpener(player);
+            player.sendMessage(ChatColor.RED + "Could not start crate animation. Your key was not used.");
+            return;
+        }
+
+        CrateOpenGUI.consumeKey(player, keySlot);
+    }
+
+    public boolean isPreviewOpen(Player player) {
+        if (player == null || !player.isOnline()) return false;
+        Inventory top = player.getOpenInventory().getTopInventory();
+        return CratePreviewGUI.isPreviewInventory(top);
     }
 
     public void awardCrateOpenXp(Player player) {
         if (player == null) return;
-        int progressionXp = plugin.getConfig().getInt("progression-xp.crate-open", 25);
+        int progressionXp = plugin.getConfig().getInt("progression-xp.crate-open", 32);
         plugin.getPlayerDataManager().addProgressionXp(player, progressionXp);
         if (plugin.getCompetitiveQuestManager() != null) {
             plugin.getCompetitiveQuestManager().addProgress(player, QuestType.OPEN_CRATES, 1);
@@ -760,6 +835,7 @@ public class CrateManager {
             for (CrateReward reward : crate.getRewards()) {
                 if (reward.getPreviewItem() == null) {
                     trySetPetPreview(reward);
+                    trySetSetPreview(reward);
                 }
             }
         }

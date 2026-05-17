@@ -10,6 +10,8 @@ import org.bukkit.command.CommandExecutor;
 import org.bukkit.command.CommandSender;
 import org.bukkit.entity.Player;
 
+import java.util.UUID;
+
 public class GiftCommand implements CommandExecutor {
 
     private final ApexCore plugin;
@@ -39,18 +41,23 @@ public class GiftCommand implements CommandExecutor {
             return true;
         }
 
-        OfflinePlayer target = Bukkit.getOfflinePlayer(args[0]);
-        if (!target.hasPlayedBefore() && !target.isOnline()) {
+        String query = args[0];
+        Player onlineTarget = Bukkit.getPlayer(query);
+        UUID targetId = onlineTarget != null
+                ? onlineTarget.getUniqueId()
+                : plugin.getPlayerDataManager().resolveStoredUuidByName(query);
+        if (targetId == null) {
             p.sendMessage(ChatUtil.color("&cPlayer not found."));
             return true;
         }
-        if (target.getUniqueId().equals(p.getUniqueId())) {
+        if (targetId.equals(p.getUniqueId())) {
             p.sendMessage(ChatUtil.color("&cYou cannot gift yourself."));
             return true;
         }
 
-        String displayName = target.getName() != null ? target.getName() : args[0];
-        GiftGUI.openCompose(p, plugin, target.getUniqueId(), displayName);
+        OfflinePlayer target = Bukkit.getOfflinePlayer(targetId);
+        String displayName = target.getName() != null ? target.getName() : query;
+        GiftGUI.openCompose(p, plugin, targetId, displayName);
         return true;
     }
 }

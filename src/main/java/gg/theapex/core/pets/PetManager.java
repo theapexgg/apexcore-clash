@@ -3,6 +3,7 @@ package gg.theapex.core.pets;
 import de.tr7zw.changeme.nbtapi.NBTItem;
 import gg.theapex.core.ApexCore;
 import gg.theapex.core.util.PetUseRegionUtil;
+import gg.theapex.core.utils.AbsorptionUtil;
 import gg.theapex.core.utils.ChatUtil;
 import gg.theapex.core.utils.TitleUtils;
 import org.bukkit.*;
@@ -414,15 +415,30 @@ public class PetManager implements Listener {
 
     private boolean executeRhinoPet(Player player, int level) {
         int ticks = PetType.RHINO.getDurationSeconds(level) * 20;
+        float absorptionHp = rhinoAbsorptionHp(level);
+
+        // Apply absorption via NMS only — the Absorption potion effect leaves stale HP in 1.8.9
+        // when removed, which causes normal gapples to restore Rhino-tier hearts afterward.
         player.removePotionEffect(PotionEffectType.ABSORPTION);
-        player.addPotionEffect(new PotionEffect(
-                PotionEffectType.ABSORPTION, ticks, PetType.RHINO.getAmplifier(level), false, true));
+        AbsorptionUtil.clearAbsorptionHearts(player);
+        AbsorptionUtil.setAbsorptionHearts(player, absorptionHp);
+
         new BukkitRunnable() {
             @Override public void run() {
-                if (player.isOnline()) player.removePotionEffect(PotionEffectType.ABSORPTION);
+                if (!player.isOnline()) return;
+                AbsorptionUtil.clearAbsorptionHearts(player);
             }
         }.runTaskLater(plugin, ticks + 1L);
         return true;
+    }
+
+    /** Matches PetType descriptions: 3 / 4 / 5 golden hearts at levels 1 / 2 / 3. */
+    private static float rhinoAbsorptionHp(int level) {
+        switch (level) {
+            case 1:  return 6.0F;
+            case 2:  return 8.0F;
+            default: return 10.0F;
+        }
     }
 
     // ── Last-hit tracking ─────────────────────────────────────────────────────

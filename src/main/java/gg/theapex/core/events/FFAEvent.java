@@ -6,12 +6,14 @@ import gg.theapex.core.utils.ChatUtil;
 import org.bukkit.*;
 import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
+import org.bukkit.event.EventPriority;
 import org.bukkit.event.HandlerList;
 import org.bukkit.event.Listener;
 import org.bukkit.event.block.BlockBreakEvent;
 import org.bukkit.event.block.BlockPlaceEvent;
 import org.bukkit.event.entity.PlayerDeathEvent;
 import org.bukkit.event.player.PlayerQuitEvent;
+import org.bukkit.event.player.PlayerRespawnEvent;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.scheduler.BukkitRunnable;
 import org.bukkit.scheduler.BukkitTask;
@@ -22,6 +24,7 @@ import java.util.concurrent.ThreadLocalRandom;
 public class FFAEvent extends GameEvent implements Listener {
 
     private final List<UUID> alivePlayers = new ArrayList<>();
+    private final Set<UUID> eliminatedSpectators = new HashSet<>();
     private final List<Location> spawns = new ArrayList<>();
     private BukkitTask timerTask;
     private int timeLimit = 600;
@@ -134,21 +137,23 @@ public class FFAEvent extends GameEvent implements Listener {
         checkWin();
         if (ended || !manager.isEventRunning()) return;
 
-        Bukkit.getScheduler().runTaskLater(plugin, () -> {
-            if (ended || !manager.isEventRunning()) return;
-            if (victim.isOnline()) {
-                victim.spigot().respawn();
-                victim.setGameMode(GameMode.SPECTATOR);
-                victim.teleport(spawns.get(ThreadLocalRandom.current().nextInt(spawns.size())));
-                victim.sendMessage(ChatUtil.color("&cYou have been eliminated! &7Spectating..."));
-            }
-            // NOTE: intentionally NOT removing from manager.getPlayers() here.
-            // Keeping the eliminated spectator in manager.getPlayers() ensures that
-            // endEvent() → leaveEvent() properly restores their state and teleports
-            // them to spawn when the match finishes. Previously removing them here
-            // caused them to be abandoned in SPECTATOR mode after the event ended.
-        }, 1L);
+        eliminatedSpectators.add(victim.getUniqueId());
+    }
 
+    @EventHandler(priority = EventPriority.MONITOR)
+    public void onRespawn(PlayerRespawnEvent e) {
+        Player p = e.getPlayer();
+        if (!eliminatedSpectators.contains(p.getUniqueId())) return;
+        if (ended || !manager.isEventRunning()) return;
+        if (spawns.isEmpty()) return;
+
+        Location spec = spawns.get(ThreadLocalRandom.current().nextInt(spawns.size()));
+        Bukkit.getScheduler().runTaskLater(plugin, () -> {
+            if (!p.isOnline() || ended || !manager.isEventRunning()) return;
+            p.teleport(spec);
+            p.setGameMode(GameMode.SPECTATOR);
+            p.sendMessage(ChatUtil.color("&cYou have been eliminated! &7Spectating..."));
+        }, 1L);
     }
 
     @EventHandler
@@ -192,11 +197,11 @@ public class FFAEvent extends GameEvent implements Listener {
             if (winner != null) {
                 plugin.getStatsManager().addStat(winner.getUniqueId(), "wins", 1);
                 plugin.getStatsManager().addStat(winner.getUniqueId(), "ffa_wins", 1);
-                manager.giveToken(winner, 1);
-                manager.broadcast("");
-                manager.broadcast("&6&l★ FFA WINNER ★");
-                manager.broadcast("&f" + winner.getName() + " &7eliminated everyone and won!");
-                manager.broadcast("");
+                EventManager.MinigameWinReward reward = manager.giveToken(winner, 1);
+                manager.announceMinigameWinner(
+                        "&6&l★ FFA WINNER ★",
+                        "&f" + winner.getName() + " &7eliminated everyone and won!",
+                        1, reward);
             }
         }
 

@@ -1,0 +1,72 @@
+# DecentHolograms — Arena Information board (spawn)
+# Copy to: plugins/DecentHolograms/holograms/arena-information.yml
+# Requires PlaceholderAPI + ApexCore (%apex_*%)
+#
+# Use holo_* placeholders — reward lines read naturally, e.g.:
+#   Combat Supplies drops in 34m 2s | $5,000 | Vote Keys drops in 1h 12m
+#   12 clan points drops in 9m 4s
+# Layout: Title → Status (owner/contested) → Reward line → Divider
+location: world:1996.500:98.550:2018.500
+enabled: true
+display-range: 48
+update-range: 48
+update-interval: 250
+facing: 0.0
+down-origin: false
+pages:
+- lines:
+  # ── Header ──────────────────────────────────────────────────────────────
+  - content: '&8&m        &r &6&lARENA INFORMATION &8&m        '
+    height: 0.55
+
+  # ── The Arsenal (Silverfish grinding) ───────────────────────────────────
+  - content: '&c&lArsenal Outpost &8[&7Silverfish Arena&8]'
+    height: 0.25
+  - content: '%apex_outpost_holo_status_arsenal%'
+    height: 0.22
+  - content: '%apex_outpost_holo_reward_arsenal_loot%'
+    height: 0.34
+  - content: '&8&m                              '
+    height: 0.34
+
+  # ── The Mint (SE) ───────────────────────────────────────────────────────
+  - content: '&a&lMint Outpost &8[&eSE&8]'
+    height: 0.25
+  - content: '%apex_outpost_holo_status_mint%'
+    height: 0.22
+  - content: '%apex_outpost_holo_reward_mint_money%'
+    height: 0.34
+  - content: '&8&m                              '
+    height: 0.18
+
+  # ── Prestige Forge (NE) ─────────────────────────────────────────────────
+  - content: '&e&lForge Outpost &8[&eNE&8]'
+    height: 0.25
+  - content: '%apex_outpost_holo_status_forge%'
+    height: 0.22
+  - content: '%apex_outpost_holo_reward_forge_keys%'
+    height: 0.34
+  - content: '&8&m                              '
+    height: 0.18
+
+  # ── The Drip (W) ────────────────────────────────────────────────────────
+  - content: '&d&lDRIP Outpost &8[&eW&8]'
+    height: 0.25
+  - content: '%apex_outpost_holo_status_drip%'
+    height: 0.22
+  - content: '%apex_outpost_holo_points_drip%'
+    height: 0.34
+  - content: '&8&m                              '
+    height: 0.18
+
+  # ── The Shrine (NW) ─────────────────────────────────────────────────────
+  - content: '&b&lShrine Outpost &8[&eNW&8]'
+    height: 0.25
+  - content: '%apex_outpost_holo_status_shrine%'
+    height: 0.22
+  - content: '%apex_outpost_holo_buff_shrine%'
+    height: 0.34
+  - content: '&8&m                              '
+    height: 0.18
+
+  actions: {}

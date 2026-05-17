@@ -56,6 +56,20 @@ public final class BroadcastUtil {
         Bukkit.broadcastMessage("");
     }
 
+    /**
+     * Centered multi-line broadcast with blank spacing only — no divider rails.
+     */
+    public static void spaced(String titleLine, String... bodyLines) {
+        Bukkit.broadcastMessage("");
+        Bukkit.broadcastMessage(ChatUtil.center(ChatUtil.color(titleLine)));
+        for (String line : bodyLines) {
+            if (line != null && !line.isEmpty()) {
+                Bukkit.broadcastMessage(ChatUtil.center(ChatUtil.color(line)));
+            }
+        }
+        Bukkit.broadcastMessage("");
+    }
+
     // ── Named-event convenience wrappers ─────────────────────────────────────
 
     /**

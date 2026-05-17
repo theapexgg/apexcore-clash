@@ -2,6 +2,7 @@ package gg.theapex.core.listeners;
 
 import gg.theapex.core.ApexCore;
 import gg.theapex.core.auction.AuctionItem;
+import gg.theapex.core.commands.AuctionCommand;
 import gg.theapex.core.gui.AuctionGUI;
 import gg.theapex.core.utils.ChatUtil;
 import org.bukkit.ChatColor;
@@ -33,7 +34,7 @@ public class AuctionListener implements Listener {
     public void onDrag(InventoryDragEvent e) {
         String title = ChatColor.stripColor(e.getView().getTitle());
         if (title.contains("Auctions - Page") || title.contains("Collection Bin")) {
-            e.setCancelled(true); // Stop all dragging
+            e.setCancelled(true);
         }
     }
 
@@ -46,6 +47,11 @@ public class AuctionListener implements Listener {
         String title = ChatColor.stripColor(e.getView().getTitle());
 
         // --- MATCH EITHER MAIN GUI OR BIN ---
+        if (e.getView().getTopInventory().getHolder() instanceof AuctionCommand.StaffCollectionBinHolder) {
+            e.setCancelled(true);
+            return;
+        }
+
         if (title.contains("Auctions - Page") || title.contains("Collection Bin")) {
 
             // 1. SECURITY: CANCEL EVERYTHING IMMEDIATELY

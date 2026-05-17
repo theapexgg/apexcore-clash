@@ -7,7 +7,7 @@ import com.sk89q.worldguard.protection.regions.ProtectedRegion;
 import eu.decentsoftware.holograms.api.DHAPI;
 import eu.decentsoftware.holograms.api.holograms.Hologram;
 import gg.theapex.core.ApexCore;
-import gg.theapex.core.crates.Crate;
+import gg.theapex.core.util.SupplyDropLoot;
 import gg.theapex.core.utils.ApexTheme;
 import gg.theapex.core.utils.ChatUtil;
 import gg.theapex.core.utils.TitleUtils;
@@ -17,7 +17,6 @@ import org.bukkit.block.Chest;
 import org.bukkit.command.Command;
 import org.bukkit.command.CommandExecutor;
 import org.bukkit.command.CommandSender;
-import org.bukkit.enchantments.Enchantment;
 import org.bukkit.entity.FallingBlock;
 import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
@@ -366,10 +365,10 @@ public class ApexEnvoy implements Listener, CommandExecutor {
 
     private void broadcastEnvoyStart(int count) {
         ApexTheme.announce(
-                "&6&lSupply Drop",
-                "&7" + count + " crates are falling into the &cWarzone&7.",
-                "&7Punch a crate to pop it and claim loot.",
-                "&7Event lasts &c5 minutes&7."
+                "&6&lSupply Caches",
+                "&7" + count + " caches are dropping in the &cwarzone&7.",
+                "&7Punch a cache to claim loot.",
+                "&7Active for &c5 minutes&7."
         );
 
         for (Player p : Bukkit.getOnlinePlayers())
@@ -381,7 +380,7 @@ public class ApexEnvoy implements Listener, CommandExecutor {
         scheduledTasks.add(new BukkitRunnable() {
             @Override public void run() {
                 if (envoyRunning.get())
-                    ApexTheme.line("&6&lSupply Drop &8| &7Expires in &c3 minutes&7.");
+                    ApexTheme.line("&6&lAPEX &8» &7Supply caches expire in &c3 minutes&7.");
             }
         }.runTaskLater(plugin, (ENVOY_DURATION_MS - 180_000L) / 50L));
 
@@ -389,7 +388,7 @@ public class ApexEnvoy implements Listener, CommandExecutor {
         scheduledTasks.add(new BukkitRunnable() {
             @Override public void run() {
                 if (envoyRunning.get())
-                    ApexTheme.line("&6&lSupply Drop &8| &7Expires in &c1 minute&7.");
+                    ApexTheme.line("&6&lAPEX &8» &7Supply caches expire in &c1 minute&7.");
             }
         }.runTaskLater(plugin, (ENVOY_DURATION_MS - 60_000L) / 50L));
 
@@ -397,8 +396,8 @@ public class ApexEnvoy implements Listener, CommandExecutor {
         scheduledTasks.add(new BukkitRunnable() {
             @Override public void run() {
                 if (envoyRunning.get()) {
-                    ApexTheme.line("&c&lSupply Drop &8| &7Ended &8| &f" + activeChestKeys.size()
-                            + " &7crates left on the ground.");
+                    ApexTheme.line("&6&lAPEX &8» &7Supply caches ended. &f" + activeChestKeys.size()
+                            + " &7left unclaimed.");
                     cleanupChests();
                     stopActionBarTask();
                     envoyRunning.set(false);
@@ -480,17 +479,11 @@ public class ApexEnvoy implements Listener, CommandExecutor {
         // Fill chest
         Chest chest = (Chest) block.getState();
         chest.getInventory().clear();
-        int rMin = plugin.getConfig().getInt("envoy.loot-rolls-min", 7);
-        int rMax = plugin.getConfig().getInt("envoy.loot-rolls-max", 12);
+        int rMin = plugin.getConfig().getInt("envoy.loot-rolls-min", 8);
+        int rMax = plugin.getConfig().getInt("envoy.loot-rolls-max", 13);
         if (rMax < rMin) rMax = rMin;
         int rolls = rMin + random.nextInt(rMax - rMin + 1);
-        for (int i = 0; i < rolls; i++) {
-            double r = random.nextDouble();
-            if      (r < 0.28) rollHighTierDirect(chest.getInventory());
-            else if (r < 0.54) rollMediumTierDirect(chest.getInventory());
-            else if (r < 0.78) rollLuckyTierDirect(chest.getInventory());
-            else               rollVeryLuckyTierDirect(chest.getInventory());
-        }
+        SupplyDropLoot.fillEnvoyChest(plugin, chest.getInventory(), random, rolls);
         chest.update(true);
 
         spawnHologram(loc);
@@ -512,8 +505,8 @@ public class ApexEnvoy implements Listener, CommandExecutor {
             if (holo == null) return;
 
             DHAPI.addHologramLine(holo, new ItemStack(ENVOY_HOLO_ICONS[0]));
-            DHAPI.addHologramLine(holo, cc("&6&lSupply Drop"));
-            DHAPI.addHologramLine(holo, cc("&7Punch to claim"));
+            DHAPI.addHologramLine(holo, cc("&6&lSupply Cache"));
+            DHAPI.addHologramLine(holo, cc("&7Punch to open"));
 
             activeHolograms.add(id);
             startEnvoyHoloSpinner(id);
@@ -624,15 +617,15 @@ public class ApexEnvoy implements Listener, CommandExecutor {
 
         // Personal feedback
         player.playSound(player.getLocation(), Sound.LEVEL_UP, 1f, 1.5f);
-        player.sendMessage(ChatUtil.color("&6&lSupply Drop &8| &7Crate popped - loot at your feet."));
+        player.sendMessage(ChatUtil.color("&6&lAPEX &8» &7Cache opened. Loot at your feet."));
 
         // Tally & broadcast
         chestsLooted++;
         int remaining = totalChestsSpawned - chestsLooted;
 
         // ActionBar notice to ALL players for 3 seconds, then resumes ticker
-        String noticeBar = ChatUtil.color("&6&lSupply Drop &8| &a" + player.getName()
-                + " &7claimed a crate &8| &f" + remaining + " &7left");
+        String noticeBar = ChatUtil.color("&6&lAPEX &8» &a" + player.getName()
+                + " &7claimed a cache &8| &f" + remaining + " &7left");
         broadcastActionBarNotice(noticeBar);
 
         for (Player p : Bukkit.getOnlinePlayers())
@@ -641,7 +634,7 @@ public class ApexEnvoy implements Listener, CommandExecutor {
         // All looted?
         if (remaining <= 0) {
             Bukkit.getScheduler().runTaskLater(plugin, () -> {
-                ApexTheme.announce("&a&lSupply Drop", "&7Every crate was claimed.");
+                ApexTheme.announce("&6&lSupply Caches", "&7All caches were claimed.");
                 stopActionBarTask();
                 envoyRunning.set(false);
             }, 20L);
@@ -656,7 +649,7 @@ public class ApexEnvoy implements Listener, CommandExecutor {
     public void onBlockBreak(BlockBreakEvent e) {
         if (!isActiveChest(e.getBlock().getLocation())) return;
         e.setCancelled(true);
-        e.getPlayer().sendMessage(ChatUtil.color("&6&lSupply Drop &8| &cCrates are punch-only."));
+        e.getPlayer().sendMessage(ChatUtil.color("&6&lAPEX &8» &cPunch caches to claim loot."));
     }
 
     // =========================================================================
@@ -702,85 +695,6 @@ public class ApexEnvoy implements Listener, CommandExecutor {
 
 
     // =========================================================================
-    // LOOT TABLES (envoy — buffed: keys, bank notes, books; tuned for mid PvP)
-    // =========================================================================
-
-    private void addLootKey(org.bukkit.inventory.Inventory inv, String crateId, int amount) {
-        if (plugin.getCrateManager() == null || amount < 1) return;
-        Crate crate = plugin.getCrateManager().getCrate(crateId);
-        if (crate == null) return;
-        ItemStack key = crate.getKeyItem().clone();
-        key.setAmount(amount);
-        inv.addItem(key);
-    }
-
-    private void rollHighTierDirect(org.bukkit.inventory.Inventory inv) {
-        double r = random.nextDouble();
-        if (r < 0.14) {
-            addLootKey(inv, "vote", 1);
-        } else if (r < 0.52) {
-            inv.addItem(new ItemStack(Material.DIAMOND, 3 + random.nextInt(5)));
-        } else if (r < 0.84) {
-            inv.addItem(new ItemStack(Material.EXP_BOTTLE, 6 + random.nextInt(10)));
-        } else {
-            inv.addItem(new ItemStack(Material.GOLDEN_APPLE, 16 + random.nextInt(17)));
-        }
-    }
-
-    private void rollMediumTierDirect(org.bukkit.inventory.Inventory inv) {
-        double r = random.nextDouble();
-        if (r < 0.10) {
-            addLootKey(inv, "vote", 1);
-        } else if (r < 0.52) {
-            inv.addItem(plugin.getItemManager().createBankNote(45 + random.nextInt(56)));
-        } else if (r < 0.72) {
-            inv.addItem(plugin.getItemManager().getMysteryBook("Common"));
-        } else if (r < 0.88) {
-            inv.addItem(plugin.getItemManager().getMysteryBook("Rare"));
-        } else {
-            ItemStack sword = new ItemStack(Material.DIAMOND_SWORD);
-            sword.addUnsafeEnchantment(Enchantment.DAMAGE_ALL, 2);
-            sword.addUnsafeEnchantment(Enchantment.DURABILITY, 3);
-            inv.addItem(sword);
-        }
-    }
-
-    private void rollLuckyTierDirect(org.bukkit.inventory.Inventory inv) {
-        double r = random.nextDouble();
-        if (r < 0.18) {
-            addLootKey(inv, "vote", 1);
-        } else if (r < 0.32) {
-            addLootKey(inv, "event", 1);
-        } else if (r < 0.58) {
-            inv.addItem(plugin.getItemManager().createBankNote(85 + random.nextInt(66)));
-        } else if (r < 0.78) {
-            inv.addItem(new ItemStack(Material.POTION, 1, (short) 8194));
-        } else if (r < 0.92) {
-            inv.addItem(new ItemStack(Material.ENDER_PEARL, 4 + random.nextInt(5)));
-        } else {
-            ItemStack boots = new ItemStack(Material.DIAMOND_BOOTS);
-            boots.addUnsafeEnchantment(Enchantment.PROTECTION_ENVIRONMENTAL, 2);
-            boots.addUnsafeEnchantment(Enchantment.DURABILITY, 3);
-            inv.addItem(boots);
-        }
-    }
-
-    private void rollVeryLuckyTierDirect(org.bukkit.inventory.Inventory inv) {
-        double r = random.nextDouble();
-        if (r < 0.22) {
-            addLootKey(inv, "vote", 1 + random.nextInt(2));
-        } else if (r < 0.34) {
-            addLootKey(inv, "event", 1);
-        } else if (r < 0.48) {
-            inv.addItem(plugin.getItemManager().getMysteryBook("Rare"));
-        } else if (r < 0.72) {
-            inv.addItem(plugin.getItemManager().createBankNote(150 + random.nextInt(151)));
-        } else {
-            inv.addItem(new ItemStack(Material.GOLDEN_APPLE, 1 + random.nextInt(2), (short) 1));
-        }
-    }
-
-    // =========================================================================
     // ADMIN COMMANDS
     // =========================================================================
 
@@ -804,7 +718,7 @@ public class ApexEnvoy implements Listener, CommandExecutor {
                 if (envoyRunning.get()) { sender.sendMessage(cc("&cAlready running! Use /envoy cleanup first.")); return true; }
                 lastEnvoyStartMs = 0L;
                 startEnvoyEventGuarded("admin:" + sender.getName());
-                sender.sendMessage(cc("&aForce-started supply drop!"));
+                sender.sendMessage(cc("&aSupply caches started."));
                 break;
 
             case "stop":
@@ -814,7 +728,7 @@ public class ApexEnvoy implements Listener, CommandExecutor {
 
             case "cleanup":
                 stopEnvoy();
-                sender.sendMessage(cc("&aCleaned up all active supply drops!"));
+                sender.sendMessage(cc("&aSupply caches cleared."));
                 break;
 
             case "status":

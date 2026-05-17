@@ -29,9 +29,12 @@ public class KothManager {
     private BukkitTask schedulerTask;
 
     private String kothRegion = "koth1_cap";
+    private String endRegion = "koth1_cap";
     private String conquestRegion = "conquest_cap";
     /** If null/empty after load, fall back to {@link KothEvent#buildDisplayName(String)}. */
     private String kothDisplayNameOverride = "Snow KoTH";
+    private String endDisplayNameOverride;
+    private String conquestDisplayNameOverride;
     private int captureTime = 300;
 
     private final List<Location> spawnPoints = new ArrayList<>();
@@ -145,9 +148,23 @@ public class KothManager {
         } catch (Exception ignored) { return null; }
     }
 
-    public void teleportToKoth(Player player) {
+    public void cancelPendingTeleport(Player player) {
+        if (player == null) return;
+        BukkitTask task = pendingTeleports.remove(player.getUniqueId());
+        if (task != null) task.cancel();
+    }
+
+    /** Conquest-only: warmup teleport to a configured conquest spawn point while the event is live. */
+    public void teleportToConquest(Player player) {
+        if (plugin.getCombatManager() != null && plugin.getCombatManager().blockCombatTeleport(player)) {
+            return;
+        }
+        if (!isRunning() || activeKoth == null || activeKoth.getType() != KothEvent.KothType.CONQUEST) {
+            player.sendMessage(ChatColor.RED + "Conquest is not active right now.");
+            return;
+        }
         if (spawnPoints.isEmpty()) {
-            player.sendMessage(ChatColor.RED + "No KOTH spawn points available!");
+            player.sendMessage(ChatColor.RED + "No Conquest spawn points configured. Ask staff to use /koth setspawn add.");
             return;
         }
 
@@ -156,7 +173,7 @@ public class KothManager {
             pendingTeleports.remove(player.getUniqueId());
         }
 
-        player.sendMessage(ChatColor.YELLOW + "Teleporting to KOTH in " + ChatColor.RED + "5 seconds" + ChatColor.YELLOW + "... Do not move!");
+        player.sendMessage(ChatColor.YELLOW + "Teleporting to Conquest in " + ChatColor.RED + "5 seconds" + ChatColor.YELLOW + "... Do not move!");
 
         final Location startLoc = player.getLocation();
         final UUID uuid = player.getUniqueId();
@@ -180,11 +197,18 @@ public class KothManager {
                     return;
                 }
 
+                if (plugin.getCombatManager() != null && plugin.getCombatManager().isTagged(player)) {
+                    pendingTeleports.remove(uuid);
+                    plugin.getCombatManager().sendCombatTeleportDenied(player);
+                    this.cancel();
+                    return;
+                }
+
                 if (secondsLeft <= 0) {
                     Location randomSpawn = spawnPoints.get(ThreadLocalRandom.current().nextInt(spawnPoints.size()));
                     player.teleport(randomSpawn);
                     player.playSound(player.getLocation(), Sound.ENDERMAN_TELEPORT, 1f, 1f);
-                    player.sendMessage(ChatColor.GREEN + "Teleported to KOTH!");
+                    player.sendMessage(ChatColor.GREEN + "Teleported to Conquest!");
                     pendingTeleports.remove(uuid);
                     this.cancel();
                     return;
@@ -201,10 +225,16 @@ public class KothManager {
     }
 
     public void startEvent(KothEvent.KothType type) {
+        startEvent(type, KothHill.SNOW);
+    }
+
+    public void startEvent(KothEvent.KothType type, KothHill hill) {
         if (isRunning()) stopKoth();
 
         int time = (type == KothEvent.KothType.CONQUEST) ? 35 * 60 : captureTime;
-        activeKoth = new KothEvent(plugin, time, type);
+        KothHill useHill = type == KothEvent.KothType.STANDARD
+                ? (hill != null ? hill : KothHill.SNOW) : null;
+        activeKoth = new KothEvent(plugin, time, type, useHill);
         activeKoth.forceActiveState();
         activeKoth.onStart();
 
@@ -260,11 +290,17 @@ public class KothManager {
      * Used by GUI and PAPI expansion.
      */
     public String getNextEventFormatted(KothEvent.KothType type) {
+        return getNextEventFormatted(type, null);
+    }
+
+    public String getNextEventFormatted(KothEvent.KothType type, KothHill hill) {
         if (isRunning() && activeKoth != null && activeKoth.getType() == type) {
-            return type == KothEvent.KothType.CONQUEST ? "&d&lACTIVE NOW!" : "&a&lACTIVE NOW!";
+            if (hill == null || type != KothEvent.KothType.STANDARD || activeKoth.getHill() == hill) {
+                return type == KothEvent.KothType.CONQUEST ? "&d&lACTIVE NOW!" : "&a&lACTIVE NOW!";
+            }
         }
 
-        long totalSeconds = secondsUntilNearestOccurrence(type);
+        long totalSeconds = secondsUntilNearestOccurrence(type, hill);
         if (totalSeconds == Long.MAX_VALUE) return "&cNone scheduled";
         long hours   = totalSeconds / 3600;
         long minutes = (totalSeconds % 3600) / 60;
@@ -286,11 +322,23 @@ public class KothManager {
      * or {@link Long#MAX_VALUE} if nothing is configured.
      */
     public long getSecondsUntilNext(KothEvent.KothType type) {
-        return secondsUntilNearestOccurrence(type);
+        return getSecondsUntilNext(type, null);
+    }
+
+    public long getSecondsUntilNext(KothEvent.KothType type, KothHill hill) {
+        if (isRunning() && activeKoth != null && activeKoth.getType() == type) {
+            if (hill == null || type != KothEvent.KothType.STANDARD || activeKoth.getHill() == hill) {
+                return 0L;
+            }
+        }
+        return secondsUntilNearestOccurrence(type, hill);
     }
 
     private long secondsUntilNearestOccurrence(KothEvent.KothType type) {
-        if (isRunning() && activeKoth != null && activeKoth.getType() == type) return 0L;
+        return secondsUntilNearestOccurrence(type, null);
+    }
+
+    private long secondsUntilNearestOccurrence(KothEvent.KothType type, KothHill hillFilter) {
         if (schedules.isEmpty()) return Long.MAX_VALUE;
 
         LocalDateTime now = LocalDateTime.now();
@@ -298,6 +346,9 @@ public class KothManager {
 
         for (KothSchedule schedule : schedules) {
             if (schedule.getType() != type) continue;
+            if (hillFilter != null && type == KothEvent.KothType.STANDARD && schedule.getHill() != hillFilter) {
+                continue;
+            }
             for (DayOfWeek day : schedule.getDays()) {
                 LocalDateTime next = calculateNextOccurrence(now, day, schedule.getTime());
                 if (nearest == null || next.isBefore(nearest)) nearest = next;
@@ -326,11 +377,18 @@ public class KothManager {
         }
 
         this.kothRegion     = section.getString("region", "koth1_cap");
+        this.endRegion      = section.getString("end-region", kothRegion);
         this.conquestRegion = section.getString("conquest-region", kothRegion);
         this.captureTime    = section.getInt("capture-time", 300);
         String dn = section.getString("display-name", "Snow KoTH");
         if (dn != null) dn = dn.trim();
         this.kothDisplayNameOverride = (dn == null || dn.isEmpty()) ? null : dn;
+        String endDn = section.getString("end-display-name", "End KoTH");
+        if (endDn != null) endDn = endDn.trim();
+        this.endDisplayNameOverride = (endDn == null || endDn.isEmpty()) ? null : endDn;
+        String conqDn = section.getString("conquest-display-name", null);
+        if (conqDn != null) conqDn = conqDn.trim();
+        this.conquestDisplayNameOverride = (conqDn == null || conqDn.isEmpty()) ? null : conqDn;
 
         schedules.clear();
         List<Map<?, ?>> list = section.getMapList("schedules");
@@ -356,8 +414,14 @@ public class KothManager {
             }
 
             if (dayStrs.isEmpty()) continue;
+
+            KothHill hill = KothHill.SNOW;
+            if (parsedType == KothEvent.KothType.STANDARD && map.containsKey("hill")) {
+                hill = KothHill.fromConfig(String.valueOf(map.get("hill")));
+            }
+
             try {
-                schedules.add(new KothSchedule(timeStr, dayStrs, parsedType));
+                schedules.add(new KothSchedule(timeStr, dayStrs, parsedType, hill));
             } catch (Exception ignored) {}
         }
     }
@@ -372,7 +436,7 @@ public class KothManager {
 
                 for (KothSchedule schedule : schedules) {
                     if (schedule.shouldStart(now, today)) {
-                        startEvent(schedule.getType());
+                        startEvent(schedule.getType(), schedule.getHill());
                         break;
                     }
                 }
@@ -393,17 +457,40 @@ public class KothManager {
     }
 
     public List<KothSchedule> getSchedules() { return schedules; }
+    public int getCaptureTimeSeconds() { return captureTime; }
     public String getKothRegion() { return kothRegion; }
+    public String getEndRegion() { return (endRegion != null && !endRegion.isEmpty()) ? endRegion : kothRegion; }
     public String getConquestRegion() { return (conquestRegion != null && !conquestRegion.isEmpty()) ? conquestRegion : kothRegion; }
+
+    public String getRegionForHill(KothHill hill) {
+        return hill == KothHill.END ? getEndRegion() : kothRegion;
+    }
+
     /** Clean player-facing label for the configured KoTH region. Admin-safe (no WG IDs leaked). */
     public String getKothDisplayName() {
+        return getDisplayNameForHill(KothHill.SNOW);
+    }
+
+    public String getDisplayNameForHill(KothHill hill) {
+        if (hill == KothHill.END) {
+            if (endDisplayNameOverride != null && !endDisplayNameOverride.isEmpty()) {
+                return ChatUtil.color(endDisplayNameOverride);
+            }
+            return KothEvent.buildDisplayName(getEndRegion());
+        }
         if (kothDisplayNameOverride != null && !kothDisplayNameOverride.isEmpty()) {
             return ChatUtil.color(kothDisplayNameOverride);
         }
         return KothEvent.buildDisplayName(kothRegion);
     }
+
     /** Clean player-facing label for the configured Conquest region. Admin-safe (no WG IDs leaked). */
-    public String getConquestDisplayName() { return KothEvent.buildDisplayName(getConquestRegion()); }
+    public String getConquestDisplayName() {
+        if (conquestDisplayNameOverride != null && !conquestDisplayNameOverride.isEmpty()) {
+            return ChatUtil.color(conquestDisplayNameOverride);
+        }
+        return KothEvent.buildDisplayName(getConquestRegion());
+    }
     public static KothManager getInstance() { return ApexCore.getInstance().getKothManager(); }
 
     // -----------------------------------------------------------------------
@@ -413,10 +500,13 @@ public class KothManager {
         private final LocalTime time;
         private final List<DayOfWeek> days;
         private final KothEvent.KothType type;
+        private final KothHill hill;
         private LocalTime lastStartTime = null;
 
-        public KothSchedule(String timeStr, List<String> dayStrs, KothEvent.KothType type) {
+        public KothSchedule(String timeStr, List<String> dayStrs, KothEvent.KothType type, KothHill hill) {
             this.type = type;
+            this.hill = type == KothEvent.KothType.STANDARD
+                    ? (hill != null ? hill : KothHill.SNOW) : KothHill.SNOW;
             if (timeStr.split(":").length == 2 && timeStr.split(":")[0].length() == 1) timeStr = "0" + timeStr;
             this.time = LocalTime.parse(timeStr, DateTimeFormatter.ofPattern("HH:mm"));
             this.days = dayStrs.stream().map(d -> {
@@ -446,5 +536,6 @@ public class KothManager {
         public LocalTime getTime() { return time; }
         public List<DayOfWeek> getDays() { return days; }
         public KothEvent.KothType getType() { return type; }
+        public KothHill getHill() { return hill; }
     }
 }

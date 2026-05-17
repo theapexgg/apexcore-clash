@@ -181,12 +181,11 @@ public class ParkourEvent extends GameEvent implements Listener {
 
         plugin.getStatsManager().addStat(winner.getUniqueId(), "wins", 1);
         plugin.getStatsManager().addStat(winner.getUniqueId(), "parkour_wins", 1);
-        manager.giveToken(winner, 1);
-
-        manager.broadcast("");
-        manager.broadcast("&a&l★ PARKOUR WINNER ★");
-        manager.broadcast("&f" + winner.getName() + " &7reached the finish first!");
-        manager.broadcast("");
+        EventManager.MinigameWinReward reward = manager.giveToken(winner, 1);
+        manager.announceMinigameWinner(
+                "&a&l★ PARKOUR WINNER ★",
+                "&f" + winner.getName() + " &7reached the finish first!",
+                1, reward);
 
         Bukkit.getScheduler().runTask(plugin, () -> manager.endEvent(winner.getName() + " Wins!"));
     }
@@ -202,9 +201,11 @@ public class ParkourEvent extends GameEvent implements Listener {
             if (last != null) {
                 plugin.getStatsManager().addStat(last.getUniqueId(), "wins", 1);
                 plugin.getStatsManager().addStat(last.getUniqueId(), "parkour_wins", 1);
-                manager.giveToken(last, 1);
-                manager.broadcast("&a&l★ PARKOUR WINNER ★");
-                manager.broadcast("&f" + last.getName() + " &7is the last player standing!");
+                EventManager.MinigameWinReward reward = manager.giveToken(last, 1);
+                manager.announceMinigameWinner(
+                        "&a&l★ PARKOUR WINNER ★",
+                        "&f" + last.getName() + " &7is the last player standing!",
+                        1, reward);
             }
         } else {
             manager.broadcast("&cMatch ended. Draw.");

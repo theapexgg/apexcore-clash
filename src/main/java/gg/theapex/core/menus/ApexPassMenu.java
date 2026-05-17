@@ -60,7 +60,6 @@ public class ApexPassMenu implements Listener {
         inv.setItem(4, getPlayerHeadIcon(p, currentLvl, currentXP, xpNeeded, hasPlus));
 
         // --- CONTROLS ---
-        inv.setItem(49, createItem(Material.BARRIER, 0, "&c&lCLOSE MENU"));
 if (page > 1) {
     inv.setItem(45, getSkullBase64("eyJ0ZXh0dXJlcyI6eyJTS0lOIjp7InVybCI6Imh0dHA6Ly90ZXh0dXJlcy5taW5lY3JhZnQubmV0L3RleHR1cmUvYTE4NWM5N2RiYjgzNTNkZTY1MjY5OGQyNGI2NDMyN2I3OTNhM2YzMmE5OGJlNjdiNzE5ZmJlZGFiMzVlIn19fQ==", "&e&l« PREVIOUS PAGE"));
 }
@@ -207,12 +206,6 @@ if (page < 12) {
         int page = pageCache.getOrDefault(p.getUniqueId(), 1);
 
         // --- NAVIGATION CONTROLS ---
-        if (slot == 49) {
-            p.playSound(p.getLocation(), Sound.NOTE_BASS, 1f, 1f);
-            p.closeInventory();
-            return;
-        }
-
         if (slot == 4 && !plugin.getPlayerDataManager().hasApexPlus(p.getUniqueId())) {
             p.closeInventory();
             p.sendMessage(color("&6&lAPEX+ &8» &eUpgrade today at &nstore.theapex.gg"));

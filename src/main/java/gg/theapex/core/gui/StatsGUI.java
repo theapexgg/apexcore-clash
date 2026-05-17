@@ -50,7 +50,6 @@ public class StatsGUI {
     private static final ItemStack FILLER_DARK;
     private static final ItemStack FILLER_INNER;
     private static final ItemStack FILLER_ACCENT;
-    private static final ItemStack CLOSE_BTN;
 
     static {
         // Dark border glass
@@ -59,12 +58,6 @@ public class StatsGUI {
 
         // Gold accent glass for corners
         FILLER_ACCENT = makeGlass((short) 4, " ");  // yellow
-
-        CLOSE_BTN = new ItemStack(Material.BARRIER);
-        ItemMeta cm = CLOSE_BTN.getItemMeta();
-        cm.setDisplayName(ChatColor.RED + "" + ChatColor.BOLD + "Close");
-        cm.setLore(Arrays.asList(C_MUTED + "Click to close this menu."));
-        CLOSE_BTN.setItemMeta(cm);
     }
 
     private static ItemStack makeGlass(short data, String name) {
@@ -125,9 +118,6 @@ public class StatsGUI {
         inv.setItem(31, createProgressionStats(data));
         inv.setItem(33, createSocialStats(target, data));
 
-        // ── Close button ─────────────────────────────────────────────────────
-        inv.setItem(49, CLOSE_BTN);
-
         viewer.openInventory(inv);
     }
 
@@ -156,6 +146,7 @@ public class StatsGUI {
         lore.add(DIV);
         lore.add(kvc("Rank", C_VAL, rank));
         lore.add(kvc("Clan", C_ACCENT, clan != null ? clan.getName() : C_MUTED + "None"));
+        lore.add(kvc("Playtime", C_ACCENT, plugin.getRetentionManager().formatTime(data.getPlaytimeSeconds())));
         if (expiry != null) {
             lore.add(kvc("Expires", ChatColor.YELLOW + "", expiry));
         }
@@ -214,8 +205,8 @@ public class StatsGUI {
         double hpBonus = data.getPrestigeHealthBonusHearts();
         double damageBonus = data.getPrestigeDamageBonus();
         if (hpBonus <= 0.0D && damageBonus <= 0.0D) return "";
-        return C_MUTED + "  (" + C_ACCENT + "+" + formatCompact(hpBonus) + " HP"
-                + C_MUTED + " / " + C_ACCENT + "+" + formatCompact(damageBonus) + " DMG" + C_MUTED + ")";
+        return C_MUTED + "  (" + C_ACCENT + "+" + formatCompact(hpBonus) + " ❤"
+                + C_MUTED + " / " + C_ACCENT + "+" + formatCompact(damageBonus) + "% DMG" + C_MUTED + ")";
     }
 
     private String formatCompact(double value) {

@@ -13,6 +13,7 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.UUID;
+import java.util.function.Predicate;
 
 /**
  * Player gifts stored as YAML string list of Base64 {@link ItemStack} arrays (usually length 1).
@@ -145,6 +146,76 @@ public class GiftManager {
             config.set(receiver.toString(), gifts);
             save();
         }
+    }
+
+    public GiftPurgeResult purgeMatchingItems(Predicate<ItemStack> matcher, boolean execute) {
+        GiftPurgeResult result = new GiftPurgeResult();
+        if (matcher == null) return result;
+
+        for (String key : config.getKeys(false)) {
+            List<String> gifts = new ArrayList<>(config.getStringList(key));
+            if (gifts.isEmpty()) continue;
+            result.receiversScanned++;
+
+            boolean receiverAffected = false;
+            boolean receiverChanged = false;
+
+            for (int i = 0; i < gifts.size(); i++) {
+                String encoded = gifts.get(i);
+                if (encoded == null || encoded.isEmpty()) continue;
+
+                try {
+                    ItemStack[] arr = BukkitSerialization.itemStackArrayFromBase64(encoded);
+                    if (arr == null || arr.length == 0) continue;
+
+                    boolean giftChanged = false;
+                    int removedInGift = 0;
+                    for (int slot = 0; slot < arr.length; slot++) {
+                        ItemStack item = arr[slot];
+                        if (item == null || item.getType() == Material.AIR) continue;
+                        if (!matcher.test(item)) continue;
+                        removedInGift += Math.max(1, item.getAmount());
+                        giftChanged = true;
+                        if (execute) arr[slot] = null;
+                    }
+
+                    if (!giftChanged) continue;
+
+                    receiverAffected = true;
+                    receiverChanged = true;
+                    result.giftEntriesTouched++;
+                    result.itemsRemoved += removedInGift;
+
+                    if (execute) {
+                        gifts.set(i, BukkitSerialization.toBase64(arr));
+                    }
+                } catch (Exception ignored) {
+                    result.errors++;
+                }
+            }
+
+            if (receiverAffected) result.receiversAffected++;
+            if (execute && receiverChanged) {
+                config.set(key, gifts);
+            }
+        }
+
+        if (execute) save();
+        return result;
+    }
+
+    public static final class GiftPurgeResult {
+        private int receiversScanned;
+        private int receiversAffected;
+        private int giftEntriesTouched;
+        private int itemsRemoved;
+        private int errors;
+
+        public int getReceiversScanned() { return receiversScanned; }
+        public int getReceiversAffected() { return receiversAffected; }
+        public int getGiftEntriesTouched() { return giftEntriesTouched; }
+        public int getItemsRemoved() { return itemsRemoved; }
+        public int getErrors() { return errors; }
     }
 
     public static final class GiftEntry {

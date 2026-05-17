@@ -144,8 +144,6 @@ public class CrateAdminGUI implements Listener {
         // Reload all crates
         inv.setItem(45, simpleItem(Material.REDSTONE, "&c&lReload Crates",
                 "&7Re-reads crates.yml and respawns holograms."));
-        // Close
-        inv.setItem(53, simpleItem(Material.BARRIER, "&c&lClose"));
 
         player.openInventory(inv);
         player.playSound(player.getLocation(), Sound.CHEST_OPEN, 0.6f, 1.2f);
@@ -213,7 +211,6 @@ public class CrateAdminGUI implements Listener {
         inv.setItem(45, simpleItem(Material.ARROW, "&c\u00AB Back", "&7Return to crate list"));
         inv.setItem(49, simpleItem(Material.REDSTONE, "&c&lReload this crate",
                 "&7Forces a config re-read."));
-        inv.setItem(53, simpleItem(Material.BARRIER, "&c&lClose"));
 
         player.openInventory(inv);
     }
@@ -250,7 +247,6 @@ public class CrateAdminGUI implements Listener {
                 "&7Scale chances to total &a100%",
                 "",
                 "&eClick to normalise!"));
-        inv.setItem(53, simpleItem(Material.BARRIER, "&c&lClose"));
 
         player.openInventory(inv);
     }
@@ -287,7 +283,6 @@ public class CrateAdminGUI implements Listener {
                 "&eShift-click to add your feet!"));
 
         inv.setItem(45, simpleItem(Material.ARROW, "&c\u00AB Back", "&7Return to crate settings"));
-        inv.setItem(53, simpleItem(Material.BARRIER, "&c&lClose"));
 
         player.openInventory(inv);
     }
@@ -352,7 +347,6 @@ public class CrateAdminGUI implements Listener {
             openMainMenu(player, h.getPage());
             return;
         }
-        if (slot == 53) { player.closeInventory(); return; }
 
         String id = h.getCrateId(slot);
         if (id == null) return;
@@ -374,7 +368,6 @@ public class CrateAdminGUI implements Listener {
         int slot = event.getSlot();
 
         if (slot == 45) { openMainMenu(player); return; }
-        if (slot == 53) { player.closeInventory(); return; }
         if (slot == 49) {
             plugin.getCrateManager().loadCrates();
             player.sendMessage(color("&aReloaded &f" + crateId));
@@ -424,7 +417,6 @@ public class CrateAdminGUI implements Listener {
         int slot = event.getSlot();
 
         if (slot == 45) { openCrateSettings(player, crate); return; }
-        if (slot == 53) { player.closeInventory(); return; }
         if (slot == 49) {
             normaliseChances(crateId);
             player.sendMessage(color("&aNormalised reward chances to 100%."));
@@ -466,7 +458,6 @@ public class CrateAdminGUI implements Listener {
         int slot = event.getSlot();
 
         if (slot == 45) { openCrateSettings(player, crate); return; }
-        if (slot == 53) { player.closeInventory(); return; }
         if (slot == 4) {
             if (event.getClick() == ClickType.SHIFT_LEFT || event.getClick() == ClickType.SHIFT_RIGHT) {
                 Location feet = player.getLocation().getBlock().getLocation();

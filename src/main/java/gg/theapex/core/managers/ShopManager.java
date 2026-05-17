@@ -2,6 +2,7 @@ package gg.theapex.core.managers;
 
 import gg.theapex.core.ApexCore;
 import gg.theapex.core.enums.ApexEnchant;
+import gg.theapex.core.utils.StackableItemUtil;
 import org.bukkit.Bukkit;
 import org.bukkit.ChatColor;
 import org.bukkit.Material;
@@ -49,6 +50,25 @@ public class ShopManager {
     /** Assigned on load from shop.yml; must match listener checks after reload. */
     public static String TITLE_PAGE_1 = ChatColor.DARK_GRAY + "Item Shop (1/2)";
     public static String TITLE_PAGE_2 = ChatColor.DARK_RED + "Black Market (2/2)";
+
+    /** Inner rows only — avoids overwriting the glass frame (see shop.yml comments). */
+    private static final int[] VALID_ITEM_SLOTS = {
+            10, 11, 12, 13, 14, 15, 16,
+            19, 20, 21, 22, 23, 24, 25,
+            28, 29, 30, 31, 32, 33, 34,
+            37, 38, 39, 40, 41, 42, 43
+    };
+
+    private double priceCustomCommon = 850;
+    private double priceCustomRare = 2200;
+    private double priceCustomLegendary = 5500;
+    private double priceMysteryCommon = 750;
+    private double priceMysteryRare = 2000;
+    private double priceMysteryLegendary = 5000;
+    private double priceKothStarter = 25000;
+    private double priceStatTrakModule = 7500;
+    private double priceVaultUnlocker = 100000;
+    private double priceRenameToken = 2000;
 
     // Border Slots
     private static final int[] BORDER_SLOTS = {
@@ -104,6 +124,7 @@ public class ShopManager {
             long hours = shop.getLong("black-market-rotate-hours", 3L);
             if (hours < 1L) hours = 1L;
             rotationMillis = TimeUnit.HOURS.toMillis(hours);
+            loadBlackMarketPrices(shop);
 
             pageOneItems.clear();
             List<Map<?, ?>> p1 = shop.getMapList("page1-items");
@@ -115,7 +136,12 @@ public class ShopManager {
                     ShopItem parsed = parseShopRow(row);
                     if (parsed == null) continue;
                     int slot = intFrom(row.get("slot"), -1);
-                    if (slot < 0 || slot > 53) continue;
+                    slot = remapInvalidShopSlot(slot, "page1-items");
+                    if (!isValidShopItemSlot(slot)) {
+                        plugin.getLogger().warning("[Shop] page1-items slot " + slot
+                                + " overlaps the glass border — use rows 10-16, 19-25, 28-34, 37-43.");
+                        continue;
+                    }
                     pageOneItems.put(slot, parsed);
                     if (parsed.getMaxStock() > 0) initStock(1, slot, parsed.getMaxStock());
                 }
@@ -140,7 +166,12 @@ public class ShopManager {
                         ShopItem parsed = parseShopRow(row);
                         if (parsed == null) continue;
                         int slot = intFrom(row.get("slot"), -1);
-                        if (slot < 0 || slot > 53) continue;
+                        slot = remapInvalidShopSlot(slot, "page2-items");
+                        if (!isValidShopItemSlot(slot)) {
+                            plugin.getLogger().warning("[Shop] page2-items slot " + slot
+                                    + " overlaps the glass border — use rows 10-16, 19-25, 28-34, 37-43.");
+                            continue;
+                        }
                         pageTwoItems.put(slot, parsed);
                         if (parsed.getMaxStock() > 0) initStock(2, slot, parsed.getMaxStock());
                     }
@@ -328,10 +359,13 @@ public class ShopManager {
         int amount = intFrom(m.get("amount"), 1);
         if (amount < 1) amount = 1;
         int data = intFrom(m.get("data"), 0);
-        ItemStack item = new ItemStack(mat, amount, (short) data);
-        String display = str(m, "display-name");
         List<String> loreLines = stringList(m.get("lore"));
         boolean hideAttr = Boolean.TRUE.equals(m.get("hide-attributes"));
+        if (StackableItemUtil.shouldStripShopDisplayMeta(mat, loreLines, hideAttr)) {
+            return StackableItemUtil.createVanillaStack(mat, amount, (short) data);
+        }
+        ItemStack item = new ItemStack(mat, amount, (short) data);
+        String display = str(m, "display-name");
         if (display != null || loreLines != null || hideAttr) {
             ItemMeta meta = item.getItemMeta();
             if (display != null) meta.setDisplayName(color(display));
@@ -377,6 +411,7 @@ public class ShopManager {
 
         for (Map.Entry<Integer, ShopItem> entry : items.entrySet()) {
             int slot = entry.getKey();
+            if (!isValidShopItemSlot(slot)) continue;
             int currentStock = getStock(page, slot);
             inv.setItem(slot, entry.getValue().getDisplayStack(discountPercent, currentStock));
         }
@@ -416,33 +451,81 @@ public class ShopManager {
         addItem(pageTwoItems, 14, createEnchantedBook(Enchantment.ARROW_KNOCKBACK, 2, "&cPunch II Book"), 11000);
         addItem(pageTwoItems, 15, createEnchantedBook(Enchantment.DEPTH_STRIDER, 3, "&bDepth Strider III"), 9000);
 
-        // --- ROW 2: RANDOM ROTATION (Custom Enchants) ---
+        // --- ROW 2: RANDOM ROTATION (Custom Enchants + utility items) ---
         List<ApexEnchant> pool = new ArrayList<>(Arrays.asList(ApexEnchant.values()));
         Collections.shuffle(pool);
 
-        int[] slots = {20, 21, 22, 23, 24};
+        int[] slots = {20, 21, 22};
         for (int i = 0; i < slots.length && i < pool.size(); i++) {
             ApexEnchant ench = pool.get(i);
             int level = ench.getMaxLevel();
             addItem(pageTwoItems, slots[i], createCustomEnchantBook(ench, level), calculatePrice(ench, level));
         }
 
+        List<ShopItem> rotatingItems = new ArrayList<>();
+        rotatingItems.add(new ShopItem(plugin.getItemManager().getKothFlare(), priceKothStarter));
+        rotatingItems.add(new ShopItem(plugin.getItemManager().getStatTrak(), priceStatTrakModule));
+        rotatingItems.add(new ShopItem(plugin.getItemManager().createPrivateVaultUnlocker(), priceVaultUnlocker));
+        rotatingItems.add(new ShopItem(plugin.getItemManager().getRenameToken(), priceRenameToken));
+        Collections.shuffle(rotatingItems);
+        int[] utilitySlots = {23, 24};
+        for (int i = 0; i < utilitySlots.length && i < rotatingItems.size(); i++) {
+            pageTwoItems.put(utilitySlots[i], rotatingItems.get(i));
+        }
+
         // --- ROW 4: GAMBLING ---
-        addItem(pageTwoItems, 39, createMysteryBook("Common"), 1500);
-        addItem(pageTwoItems, 40, createMysteryBook("Rare"), 4000);
-        addItem(pageTwoItems, 41, createMysteryBook("Legendary"), 10000);
+        addItem(pageTwoItems, 39, createMysteryBook("Common"), priceMysteryCommon);
+        addItem(pageTwoItems, 40, createMysteryBook("Rare"), priceMysteryRare);
+        addItem(pageTwoItems, 41, createMysteryBook("Legendary"), priceMysteryLegendary);
 
         this.nextRotationTime = System.currentTimeMillis() + rotationMillis;
+    }
+
+    private void loadBlackMarketPrices(ConfigurationSection shop) {
+        ConfigurationSection prices = shop.getConfigurationSection("black-market-prices");
+        if (prices == null) return;
+        priceCustomCommon = Math.max(0, prices.getDouble("custom-common", priceCustomCommon));
+        priceCustomRare = Math.max(0, prices.getDouble("custom-rare", priceCustomRare));
+        priceCustomLegendary = Math.max(0, prices.getDouble("custom-legendary", priceCustomLegendary));
+        priceMysteryCommon = Math.max(0, prices.getDouble("mystery-common", priceMysteryCommon));
+        priceMysteryRare = Math.max(0, prices.getDouble("mystery-rare", priceMysteryRare));
+        priceMysteryLegendary = Math.max(0, prices.getDouble("mystery-legendary", priceMysteryLegendary));
+        if (prices.contains("koth-starter")) {
+            priceKothStarter = Math.max(0, prices.getDouble("koth-starter", priceKothStarter));
+        } else {
+            priceKothStarter = Math.max(0, prices.getDouble("koth-key", priceKothStarter));
+        }
+        priceStatTrakModule = Math.max(0, prices.getDouble("stattrak-module", priceStatTrakModule));
+        priceVaultUnlocker = Math.max(0, prices.getDouble("vault-unlocker", priceVaultUnlocker));
+        priceRenameToken = Math.max(0, prices.getDouble("rename-token", priceRenameToken));
+    }
+
+    private static boolean isValidShopItemSlot(int slot) {
+        for (int valid : VALID_ITEM_SLOTS) {
+            if (valid == slot) return true;
+        }
+        return false;
+    }
+
+    /**
+     * Common shop.yml mistake: Jump Boost / feather placed on slot 17 (right border) instead of 25.
+     */
+    private int remapInvalidShopSlot(int slot, String section) {
+        if (slot == 17) {
+            plugin.getLogger().info("[Shop] " + section + " slot 17 is border glass — remapped to slot 25.");
+            return 25;
+        }
+        return slot;
     }
 
     private double calculatePrice(ApexEnchant enchant, int level) {
         switch (enchant.getTier()) {
             case 3:
-                return 10000.0 * level;
+                return priceCustomLegendary;
             case 2:
-                return 3500.0 * level;
+                return priceCustomRare;
             default:
-                return 1200.0 * level;
+                return priceCustomCommon;
         }
     }
 
@@ -485,7 +568,7 @@ public class ShopManager {
     // --- Helpers ---
 
     private ItemStack createStackableItem(Material mat, int amount, int data) {
-        return new ItemStack(mat, amount, (short) data);
+        return StackableItemUtil.createVanillaStack(mat, amount, (short) data);
     }
 
     private void addItem(Map<Integer, ShopItem> map, int slot, ItemStack item, double price) {
@@ -522,6 +605,15 @@ public class ShopManager {
         ItemMeta meta = item.getItemMeta();
         meta.setDisplayName(ChatColor.translateAlternateColorCodes('&', name));
         meta.addItemFlags(ItemFlag.HIDE_ATTRIBUTES);
+        item.setItemMeta(meta);
+        return item;
+    }
+
+    private ItemStack createVoucher(Material mat, String name) {
+        ItemStack item = new ItemStack(mat, 1);
+        ItemMeta meta = item.getItemMeta();
+        meta.setDisplayName(ChatColor.translateAlternateColorCodes('&', name));
+        meta.setLore(Collections.singletonList(ChatColor.GRAY + "Redeem this in the crate/key systems"));
         item.setItemMeta(meta);
         return item;
     }

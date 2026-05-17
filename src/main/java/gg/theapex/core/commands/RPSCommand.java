@@ -1,6 +1,7 @@
 package gg.theapex.core.commands;
 
 import gg.theapex.core.ApexCore;
+import gg.theapex.core.gui.RPSGameGUI;
 import gg.theapex.core.gui.RPSMenuGUI;
 import org.bukkit.ChatColor;
 import org.bukkit.command.Command;
@@ -29,16 +30,29 @@ public class RPSCommand implements CommandExecutor {
         Player p = (Player) sender;
 
         if (args.length == 0) {
+            RPSGameGUI running = plugin.getRPSManager().getRunningGameFor(p);
+            if (running != null) {
+                running.reopen(p);
+                return true;
+            }
             menu.open(p);
             return true;
         }
 
         if (args[0].equalsIgnoreCase("cancel")) {
+            if (plugin.getRPSManager().getRunningGameFor(p) != null) {
+                p.sendMessage(ChatColor.RED + "Finish your current RPS game first.");
+                return true;
+            }
             plugin.getRPSManager().cancelGame(p);
             return true;
         }
 
         // /rps <amount>
+        if (plugin.getRPSManager().getRunningGameFor(p) != null) {
+            p.sendMessage(ChatColor.RED + "Finish your current RPS game first.");
+            return true;
+        }
         try {
             double amount = Double.parseDouble(args[0]);
 

@@ -48,7 +48,6 @@ public class VoteGUI implements Listener {
             inv.setItem(LINK_SLOTS[i], buildVoteLink(i + 1, url));
         }
         inv.setItem(31, buildLeaderboard());
-        inv.setItem(49, buildClose());
 
         player.openInventory(inv);
         player.playSound(player.getLocation(), Sound.CHEST_OPEN, 0.6f, 1.1f);
@@ -64,11 +63,6 @@ public class VoteGUI implements Listener {
         Player player = (Player) event.getWhoClicked();
         int slot = event.getRawSlot();
         if (slot < 0 || slot >= event.getInventory().getSize()) return;
-
-        if (slot == 49) {
-            player.closeInventory();
-            return;
-        }
 
         List<String> links = plugin.getVoteManager().getVoteLinks();
         for (int i = 0; i < LINK_SLOTS.length; i++) {
@@ -92,6 +86,9 @@ public class VoteGUI implements Listener {
         meta.setDisplayName(ChatUtil.color("&6&lAPEX VOTING"));
         meta.setLore(Arrays.asList(
                 ChatUtil.color("&7Vote daily for rewards."),
+                "",
+                ChatUtil.color("&7Per vote: &a$100 &7· &650-100 MobCoins"),
+                ChatUtil.color("&7           &e1 Vote Key &7· &bApex XP"),
                 "",
                 ChatUtil.color("&7Your votes: &e" + vm.getMonthlyVotes(player)),
                 ChatUtil.color("&7Vote party: &e" + vm.getPartyVotes() + "&7/&e50")
@@ -136,14 +133,6 @@ public class VoteGUI implements Listener {
             }
         }
         meta.setLore(lore);
-        item.setItemMeta(meta);
-        return item;
-    }
-
-    private ItemStack buildClose() {
-        ItemStack item = new ItemStack(Material.BARRIER);
-        ItemMeta meta = item.getItemMeta();
-        meta.setDisplayName(ChatUtil.color("&c&lClose"));
         item.setItemMeta(meta);
         return item;
     }

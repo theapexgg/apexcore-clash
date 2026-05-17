@@ -14,6 +14,7 @@ import org.bukkit.Location;
 import org.bukkit.Sound;
 import org.bukkit.entity.Player;
 
+import java.util.regex.Pattern;
 import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
@@ -45,6 +46,35 @@ public class PlayerDataManager {
 
     public PlayerDataManager(ApexCore plugin) {
         this.plugin = plugin;
+        applyProgressionXpConfig();
+    }
+
+    /** Loads progression-xp curve keys into {@link PlayerData} after config reload. */
+    public void applyProgressionXpConfig() {
+        int legacy = plugin.getConfig().getInt("progression-xp.xp-per-level", 800);
+        int early = plugin.getConfig().getInt("progression-xp.xp-per-level-1-50",
+                Math.max(300, (int) Math.round(legacy * 0.85D)));
+        int mid = plugin.getConfig().getInt("progression-xp.xp-per-level-50-100",
+                Math.max(early, (int) Math.round(legacy * 1.20D)));
+        if (plugin.getConfig().contains("progression-xp.xp-per-level-1-100")) {
+            int unified = plugin.getConfig().getInt("progression-xp.xp-per-level-1-100");
+            early = unified;
+            mid = unified;
+            plugin.getLogger().warning("[Progression] progression-xp.xp-per-level-1-100 overrides the 1-50 / 50-100 "
+                    + "bracket split — remove it to use separate early/mid curves.");
+        }
+        int late = plugin.getConfig().getInt("progression-xp.xp-per-level-100-plus",
+                Math.max(mid, (int) Math.round(legacy * 1.60D)));
+        int growthEvery = plugin.getConfig().getInt("progression-xp.xp-per-level-100-plus-growth-every", 10);
+        int growthAmount = plugin.getConfig().getInt("progression-xp.xp-per-level-100-plus-growth", 2000);
+        int centuryBonus = plugin.getConfig().getInt("progression-xp.xp-per-level-century-bonus", 5000);
+
+        PlayerData.configureProgressionCurve(early, mid, late, growthEvery, growthAmount, centuryBonus);
+
+        int maxSteps = plugin.getConfig().getInt("progression-xp.prestige-max-steps", 3);
+        double heartsPerStep = plugin.getConfig().getDouble("progression-xp.prestige-hearts-per-step", 1.0D);
+        double dmgPctPerStep = plugin.getConfig().getDouble("progression-xp.prestige-damage-percent-per-step", 1.0D);
+        PlayerData.configurePrestigeBonuses(maxSteps, heartsPerStep, dmgPctPerStep);
     }
 
     // ─────────────────────────────────────────────────────────────────────────
@@ -191,7 +221,13 @@ public class PlayerDataManager {
 
                 // ── Inventory / vault / ender ──────────────────────────────
                 data.setEnderChestData(doc.getString("enderChestData"));
-                data.setInventoryData(doc.getString("inventoryDataPvp"));
+                String inventoryDataPvp = doc.getString("inventoryDataPvp");
+                if (inventoryDataPvp == null || inventoryDataPvp.isEmpty()) {
+                    // Backward compatibility for profiles that still store
+                    // inventory in the legacy "inventory" field.
+                    inventoryDataPvp = doc.getString("inventory");
+                }
+                data.setInventoryData(inventoryDataPvp);
                 data.setArmorData(doc.getString("armorDataPvp"));
                 if (doc.containsKey("vaultContents")) {
                     Document vc = (Document) doc.get("vaultContents");
@@ -627,6 +663,61 @@ public class PlayerDataManager {
     public PlayerData getData(Player p)  { return getData(p.getUniqueId()); }
 
     /**
+     * Resolves a profile UUID from an exact username match (case-insensitive) via Mongo.
+     * Returns null if no matching player profile exists.
+     */
+    public UUID resolveStoredUuidByName(String rawName) {
+        if (rawName == null) return null;
+        String name = rawName.trim();
+        if (name.isEmpty()) return null;
+
+        Player online = Bukkit.getPlayerExact(name);
+        if (online != null) return online.getUniqueId();
+
+        MongoCollection<Document> collection = getCollection();
+        if (collection == null) return null;
+
+        Document doc = collection.find(
+                Filters.regex("name", Pattern.compile("^" + Pattern.quote(name) + "$", Pattern.CASE_INSENSITIVE))
+        ).projection(new Document("_id", 1).append("name", 1)).first();
+
+        if (doc == null) return null;
+        String id = doc.getString("_id");
+        if (id == null || id.isEmpty()) return null;
+        try {
+            return UUID.fromString(id);
+        } catch (IllegalArgumentException ignored) {
+            return null;
+        }
+    }
+
+    /**
+     * Returns cached profile data when available; otherwise synchronously loads it once.
+     * Use from command paths that must open offline data immediately.
+     */
+    public PlayerData getOrLoadData(UUID uuid, String fallbackName) {
+        PlayerData cached = playerDataMap.get(uuid);
+        if (cached != null) return cached;
+
+        String loadName = fallbackName;
+        if (loadName == null || loadName.trim().isEmpty()) {
+            MongoCollection<Document> collection = getCollection();
+            if (collection != null) {
+                Document doc = collection.find(Filters.eq("_id", uuid.toString()))
+                        .projection(new Document("name", 1))
+                        .first();
+                if (doc != null) loadName = doc.getString("name");
+            }
+        }
+        if (loadName == null || loadName.trim().isEmpty()) {
+            loadName = uuid.toString();
+        }
+
+        loadProfile(uuid, loadName);
+        return playerDataMap.get(uuid);
+    }
+
+    /**
      * Returns true if this player has a Mongo document (has played before).
      * Returns false if this is their first join.
      */
@@ -690,9 +781,19 @@ public class PlayerDataManager {
     public Location getLastLocation(UUID uuid)             { return lastLocationMap.get(uuid); }
 
     public void saveInventoryToData(Player p) {
-        storedInventoryMap.put(p.getUniqueId(),
-                BukkitSerialization.toBase64(p.getInventory().getContents()));
-        saveData(p.getUniqueId());
+        UUID uuid = p.getUniqueId();
+        storedInventoryMap.put(uuid, BukkitSerialization.toBase64(p.getInventory().getContents()));
+
+        // Keep the profile snapshots that offline admin tools read in sync
+        // with the player's live inventory state. Custom ender chest uses
+        // PlayerData.enderChestData (EnderChestCommand) — not vanilla getEnderChest().
+        PlayerData data = playerDataMap.get(uuid);
+        if (data != null) {
+            data.setInventoryData(BukkitSerialization.toBase64(p.getInventory().getContents()));
+            data.setArmorData(BukkitSerialization.toBase64(p.getInventory().getArmorContents()));
+        }
+
+        saveData(uuid);
     }
 
     public long getKitCooldown(UUID uuid, String kitName) {
@@ -742,6 +843,46 @@ public class PlayerDataManager {
     }
 
     /**
+     * Sets Battle Pass tier (1–100). Progress within the tier resets to 0 unless {@code progressXp} is set.
+     */
+    public void setApexLevel(UUID uuid, int level) {
+        setApexLevel(uuid, level, 0);
+    }
+
+    public void setApexLevel(UUID uuid, int level, int progressXp) {
+        int tier = Math.max(1, Math.min(level, 100));
+        int prog = Math.max(0, Math.min(progressXp, 999));
+        int total = (tier - 1) * 1000 + prog;
+        apexXpMap.put(uuid, total);
+    }
+
+    /**
+     * Scales profile XP grants for players at level 100+ (battle pass XP is unaffected).
+     */
+    public int scaleProfileXpGrant(Player p, int amount) {
+        if (p == null || amount <= 0) return 0;
+
+        PlayerData data = getData(p);
+        if (data == null || data.getProfileLevel() < 100) return amount;
+
+        double scale = plugin.getConfig().getDouble("progression-xp.profile-xp-scale-at-100-plus", 0.25D);
+        scale = Math.max(0.0D, Math.min(1.0D, scale));
+        if (scale <= 0.0D) return 0;
+        return Math.max(1, (int) Math.round(amount * scale));
+    }
+
+    /** Grants scaled profile XP and refreshes prestige attributes. */
+    public void grantProfileXp(Player p, int amount) {
+        if (p == null || amount <= 0) return;
+
+        PlayerData data = getData(p);
+        if (data == null) return;
+
+        data.addProfileXp(scaleProfileXpGrant(p, amount));
+        applyPrestigeAttributes(p);
+    }
+
+    /**
      * Grants both progression tracks at once:
      * - Profile XP (chat/profile level)
      * - Battle Pass XP (apexXp / pass tiers)
@@ -749,13 +890,29 @@ public class PlayerDataManager {
     public void addProgressionXp(Player p, int amount) {
         if (p == null || amount <= 0) return;
 
-        PlayerData data = getData(p);
-        if (data != null) {
-            data.addProfileXp(amount);
-            applyPrestigeAttributes(p);
-        }
-
+        grantProfileXp(p, amount);
         addApexXp(p, amount);
+    }
+
+    /**
+     * Playtime / AFK hourly grants. Battle pass XP always applies; profile XP is skipped at 100+
+     * when {@code progression-xp.profile-xp-passive-disabled-at-100-plus} is true.
+     */
+    public void addPassiveProgressionXp(Player p, int amount) {
+        if (p == null || amount <= 0) return;
+
+        if (shouldGrantPassiveProfileXp(p)) {
+            grantProfileXp(p, amount);
+        }
+        addApexXp(p, amount);
+    }
+
+    private boolean shouldGrantPassiveProfileXp(Player p) {
+        if (!plugin.getConfig().getBoolean("progression-xp.profile-xp-passive-disabled-at-100-plus", true)) {
+            return true;
+        }
+        PlayerData data = getData(p);
+        return data == null || data.getProfileLevel() < 100;
     }
 
     public double getPrestigeDamageBonus(Player p) {

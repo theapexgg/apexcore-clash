@@ -38,12 +38,6 @@ public class TagsGUIListener implements Listener {
         ItemMeta meta = item.getItemMeta();
         List<String> lore = meta.getLore();
 
-        // 1. HANDLE CLOSE BUTTON
-        if (item.getType() == Material.BARRIER) {
-            player.closeInventory();
-            return;
-        }
-
         // 2. PARSE LORE FOR HIDDEN DATA
         String tagId = null;
         int pageTarget = -1;

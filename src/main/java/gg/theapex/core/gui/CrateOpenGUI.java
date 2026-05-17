@@ -1,6 +1,7 @@
 package gg.theapex.core.gui;
 
 import gg.theapex.core.ApexCore;
+import gg.theapex.core.utils.StackableItemUtil;
 import gg.theapex.core.crates.Crate;
 import gg.theapex.core.crates.CrateReward;
 import org.bukkit.Bukkit;
@@ -27,29 +28,69 @@ public class CrateOpenGUI implements Listener {
 
     private static final Map<UUID, RollingSession> activeSessions = new HashMap<>();
 
-    public static void open(Player p, Crate crate, ItemStack key) {
-        if (activeSessions.containsKey(p.getUniqueId())) return;
+    /**
+     * Starts the in-game crate roll GUI. Returns false if the open could not start
+     * (caller should not consume a key).
+     */
+    public static boolean begin(Player p, Crate crate) {
+        abortStaleSession(p, false);
+
+        if (crate.getRewards() == null || crate.getRewards().isEmpty()) {
+            p.sendMessage(ChatColor.RED + "This crate has no rewards configured.");
+            return false;
+        }
+
+        if (activeSessions.containsKey(p.getUniqueId())) {
+            ApexCore.getInstance().getLogger().warning("[CRATE] Blocked duplicate open for " + p.getName());
+            return false;
+        }
 
         ApexCore.getInstance().getLogger().info("[CRATE] " + p.getName() + " opened " + crate.getDisplayName());
 
-        // FIX: Capture the real held slot BEFORE animation starts
         final int keySlot = p.getInventory().getHeldItemSlot();
-
         RollingSession session = new RollingSession(p, crate, keySlot);
         activeSessions.put(p.getUniqueId(), session);
         session.start();
+        return true;
     }
 
-    // FIX: Only trigger forceFinish if session is NOT marked as finishing naturally
+    /** @deprecated Use {@link #begin(Player, Crate)} via CrateManager */
+    public static void open(Player p, Crate crate, ItemStack key) {
+        begin(p, crate);
+    }
+
+    public static boolean hasActiveSession(Player p) {
+        return p != null && activeSessions.containsKey(p.getUniqueId());
+    }
+
+    /**
+     * Clears a stuck or finished roll session without awarding (used before a fresh open).
+     */
+    public static void abortStaleSession(Player p, boolean awardIfInProgress) {
+        if (p == null) return;
+        RollingSession session = activeSessions.remove(p.getUniqueId());
+        if (session == null) return;
+        session.cancel();
+        if (awardIfInProgress && !session.finished) {
+            session.forceFinish();
+        } else {
+            session.finished = true;
+            session.closingNaturally = true;
+        }
+        ApexCore.getInstance().getCrateManager().removeOpener(p);
+    }
+
+    // Only force-finish when the OPENING inventory itself is closed (not preview / other GUIs).
     @EventHandler
     public void onClose(InventoryCloseEvent e) {
         if (!(e.getPlayer() instanceof Player)) return;
         Player p = (Player) e.getPlayer();
         RollingSession session = activeSessions.get(p.getUniqueId());
-        if (session != null && !session.finished && !session.closingNaturally) {
-            ApexCore.getInstance().getLogger().info("[CRATE] " + p.getName() + " force-closed crate session");
-            session.forceFinish();
-        }
+        if (session == null || session.finished || session.closingNaturally) return;
+        if (e.getInventory() == null || e.getInventory() != session.inv) return;
+
+        ApexCore.getInstance().getLogger().info("[CRATE] " + p.getName() + " force-closed crate session");
+        session.forceFinish();
     }
 
     @EventHandler
@@ -79,12 +120,22 @@ public class CrateOpenGUI implements Listener {
             this.p = p;
             this.crate = crate;
             this.keySlot = keySlot;
-            // FIX: Use the shared TITLE_PREFIX constant
             this.inv = Bukkit.createInventory(null, 27, TITLE_PREFIX + crate.getDisplayName());
             generateRollItems();
             updateGlass();
             inv.setItem(4, getPointer());
             inv.setItem(22, getPointer());
+            refreshRollRow();
+        }
+
+        private void refreshRollRow() {
+            if (rollItems.isEmpty()) return;
+            double totalWeight = crate.getTotalChance();
+            for (int i = 0; i < 9; i++) {
+                if (i < rollItems.size()) {
+                    inv.setItem(9 + i, CratePreviewGUI.createSmartRewardDisplay(rollItems.get(i), totalWeight));
+                }
+            }
         }
 
         public void start() {
@@ -125,11 +176,7 @@ public class CrateOpenGUI implements Listener {
             if (rollItems.isEmpty()) return;
             CrateReward first = rollItems.remove(0);
             rollItems.add(first);
-            for (int i = 0; i < 9; i++) {
-                if (i < rollItems.size()) {
-                    inv.setItem(9 + i, CratePreviewGUI.createSmartRewardDisplay(rollItems.get(i)));
-                }
-            }
+            refreshRollRow();
         }
 
         private void finish() {
@@ -144,9 +191,14 @@ public class CrateOpenGUI implements Listener {
             if (crate.getId().equalsIgnoreCase("apex")) {
                 handleApexRewards();
             } else {
-                CrateReward winner = rollItems.get(4);
-                ApexCore.getInstance().getLogger().info("[CRATE-WIN] " + p.getName() + " won " + winner.getName());
-                giveReward(p, winner, crate);
+                CrateReward winner = pickDisplayWinner();
+                if (winner != null) {
+                    ApexCore.getInstance().getLogger().info("[CRATE-WIN] " + p.getName() + " won " + winner.getName());
+                    giveReward(p, winner, crate);
+                } else {
+                    p.sendMessage(ChatColor.RED + "Crate roll failed — contact staff if this persists.");
+                    ApexCore.getInstance().getLogger().warning("[CRATE] No winner for " + p.getName() + " on " + crate.getId());
+                }
             }
 
             ApexCore.getInstance().getCrateManager().awardCrateOpenXp(p);
@@ -175,9 +227,13 @@ public class CrateOpenGUI implements Listener {
             if (crate.getId().equalsIgnoreCase("apex")) {
                 handleApexRewards();
             } else {
-                CrateReward winner = rollItems.isEmpty() ? getRandomReward() : rollItems.get(Math.min(4, rollItems.size() - 1));
-                ApexCore.getInstance().getLogger().info("[CRATE-FORCE] " + p.getName() + " force-won " + winner.getName());
-                giveReward(p, winner, crate);
+                CrateReward winner = pickDisplayWinner();
+                if (winner != null) {
+                    ApexCore.getInstance().getLogger().info("[CRATE-FORCE] " + p.getName() + " force-won " + winner.getName());
+                    giveReward(p, winner, crate);
+                } else {
+                    ApexCore.getInstance().getLogger().warning("[CRATE-FORCE] No winner for " + p.getName() + " on " + crate.getId());
+                }
             }
 
             ApexCore.getInstance().getCrateManager().awardCrateOpenXp(p);
@@ -213,8 +269,17 @@ public class CrateOpenGUI implements Listener {
             }
         }
 
+        private CrateReward pickDisplayWinner() {
+            if (rollItems.isEmpty()) return getRandomReward();
+            return rollItems.get(Math.min(4, rollItems.size() - 1));
+        }
+
         private void generateRollItems() {
-            for (int i = 0; i < 150; i++) rollItems.add(getRandomReward());
+            rollItems.clear();
+            for (int i = 0; i < 150; i++) {
+                CrateReward reward = getRandomReward();
+                if (reward != null) rollItems.add(reward);
+            }
         }
 
         private CrateReward getRandomReward() {
@@ -424,6 +489,67 @@ public class CrateOpenGUI implements Listener {
         }
     }
 
+    /**
+     * Awards a crate reward immediately without opening the rolling inventory.
+     * Used for fast-opening keys while sneaking.
+     */
+    public static void giveInstantReward(Player p, Crate crate) {
+        if (p == null || crate == null || crate.getRewards() == null || crate.getRewards().isEmpty()) return;
+
+        if (crate.getId().equalsIgnoreCase("apex")) {
+            int rewardCount = 4 + ThreadLocalRandom.current().nextInt(2);
+            List<CrateReward> apexWinners = new ArrayList<>();
+            for (int i = 0; i < rewardCount; i++) {
+                CrateReward rolled = pickWeightedReward(crate);
+                if (rolled != null) apexWinners.add(rolled);
+            }
+
+            if (apexWinners.isEmpty()) return;
+
+            StringBuilder log = new StringBuilder("[APEX-CRATE-INSTANT] " + p.getName() + " won " + rewardCount + " rewards: ");
+            for (CrateReward r : apexWinners) log.append(r.getName()).append(", ");
+            ApexCore.getInstance().getLogger().info(log.toString());
+
+            p.sendMessage("");
+            p.sendMessage(ChatColor.translateAlternateColorCodes('&', "&d&l✦ APEX CRATE OPENED ✦"));
+            p.sendMessage(ChatColor.translateAlternateColorCodes('&', "&7You received &d" + rewardCount + " rewards&7:"));
+            for (CrateReward winner : apexWinners) {
+                giveRewardSilent(p, winner);
+                p.sendMessage(ChatColor.translateAlternateColorCodes('&', "  &8▪ &f" + winner.getName()));
+            }
+            p.sendMessage("");
+
+            boolean shouldBroadcast = apexWinners.stream().anyMatch(CrateReward::isBroadcast);
+            if (shouldBroadcast) {
+                Bukkit.broadcastMessage(ChatColor.translateAlternateColorCodes('&',
+                        "&d[✦] &e" + p.getName() + " &7opened an &d&lAPEX CRATE &7and won &d" + rewardCount + " legendary rewards&7!"));
+            }
+        } else {
+            CrateReward winner = pickWeightedReward(crate);
+            if (winner != null) {
+                ApexCore.getInstance().getLogger().info("[CRATE-INSTANT] " + p.getName() + " won " + winner.getName());
+                giveReward(p, winner, crate);
+            }
+        }
+
+        ApexCore.getInstance().getCrateManager().awardCrateOpenXp(p);
+        activeSessions.remove(p.getUniqueId());
+        ApexCore.getInstance().getCrateManager().removeOpener(p);
+    }
+
+    private static CrateReward pickWeightedReward(Crate crate) {
+        if (crate == null || crate.getRewards() == null || crate.getRewards().isEmpty()) return null;
+        double totalWeight = crate.getTotalChance();
+        if (totalWeight <= 0) return crate.getRewards().get(0);
+        double r = ThreadLocalRandom.current().nextDouble() * totalWeight;
+        double current = 0.0;
+        for (CrateReward reward : crate.getRewards()) {
+            current += reward.getChance();
+            if (r < current) return reward;
+        }
+        return crate.getRewards().get(crate.getRewards().size() - 1);
+    }
+
     private static boolean isUnstackable(ItemStack item) {
         String name = item.getType().name();
         return name.endsWith("SWORD") || name.endsWith("AXE") || name.endsWith("BOOTS")
@@ -432,6 +558,10 @@ public class CrateOpenGUI implements Listener {
     }
 
     static void safeGive(Player p, ItemStack item) {
+        if (StackableItemUtil.isStackableVanillaMaterial(item.getType())) {
+            StackableItemUtil.giveToPlayer(p, item);
+            return;
+        }
         if (p.getInventory().firstEmpty() != -1) {
             p.getInventory().addItem(item);
         } else {

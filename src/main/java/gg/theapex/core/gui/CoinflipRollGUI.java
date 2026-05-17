@@ -60,11 +60,6 @@ public class CoinflipRollGUI {
     private ItemStack challengerSkull;
     private final ItemStack[] tape = new ItemStack[TAPE_LENGTH];
 
-    // Tension phase start frame
-
-    private static final int TENSION_FRAME_START = 22; // frame where 7-tick delays begin
-
-
     public static final class RollHolder implements InventoryHolder {
         @Override public Inventory getInventory() { return null; }
     }
@@ -136,17 +131,6 @@ public class CoinflipRollGUI {
         if (creator    != null && creator.isOnline())    creator.openInventory(inv);
         if (challenger != null && challenger.isOnline()) challenger.openInventory(inv);
 
-        // Startup announcement
-        sendBoth(ChatColor.translateAlternateColorCodes('&',
-                "&8&m----------------------------"));
-        sendBoth(ChatColor.translateAlternateColorCodes('&',
-                "&6&l★ COINFLIP &8» &7Rolling..."));
-        sendBoth(ChatColor.translateAlternateColorCodes('&',
-                "&7" + game.getCreatorName() + " &8vs &7" + challenger.getName()
-                        + "  &8| &6$" + String.format("%,.0f", game.getAmount() * 2)));
-        sendBoth(ChatColor.translateAlternateColorCodes('&',
-                "&8&m----------------------------"));
-
         task = new BukkitRunnable() {
             @Override
             public void run() {
@@ -186,16 +170,6 @@ public class CoinflipRollGUI {
                     renderPointers();
                     handleBackground();
                     handleSound();
-
-                    // ── TENSION PHASE messages ─────────────────────────────
-                    if (currentFrame == TENSION_FRAME_START) {
-                        sendBoth(ChatColor.translateAlternateColorCodes('&',
-                                "&e&l⚠ Slowing down..."));
-                    }
-                    if (currentFrame == STOP_FRAME - 3) {
-                        sendBoth(ChatColor.translateAlternateColorCodes('&',
-                                "&c&l⚡ Almost there!"));
-                    }
                 }
 
                 pushToPlayers();
@@ -338,7 +312,7 @@ public class CoinflipRollGUI {
         }
 
         // ── High roller broadcast ──────────────────────────────────────────
-        if (game.getAmount() >= 50_000) {
+        if (game.getAmount() >= 1_000) {
             Bukkit.broadcastMessage(ChatColor.translateAlternateColorCodes('&',
                     "&6&l★ HIGH ROLLER &8» &a" + winName
                             + " &7won &2$" + totalFmt
@@ -420,11 +394,6 @@ public class CoinflipRollGUI {
             creator.playSound(creator.getLocation(), sound, 1f, pitch);
         if (challenger != null && challenger.isOnline())
             challenger.playSound(challenger.getLocation(), sound, 1f, pitch);
-    }
-
-    private void sendBoth(String msg) {
-        if (creator    != null && creator.isOnline())    creator.sendMessage(msg);
-        if (challenger != null && challenger.isOnline()) challenger.sendMessage(msg);
     }
 
     private ItemStack makePane(short data, String name) {

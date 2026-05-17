@@ -36,6 +36,7 @@ public class SpawnManager {
     public void setSpawnLocation(Location loc) {
         this.spawnLocation = loc.clone(); // ← already updates in-memory cache
         saveSpawn();
+        syncWorldSpawn();
         // Sync EventManager's spawn.yml write too so both paths stay consistent
         plugin.getEventManager().setGlobalSpawn(loc);
     }
@@ -102,6 +103,17 @@ public class SpawnManager {
             float pitch = (float) plugin.getConfig().getDouble("spawn.pitch");
             spawnLocation = new Location(Bukkit.getWorld(world), x, y, z, yaw, pitch);
         }
+
+        syncWorldSpawn();
+    }
+
+    /** Keeps vanilla first-spawn spread anchored on the plugin spawn, not a stale world marker. */
+    private void syncWorldSpawn() {
+        if (spawnLocation == null || spawnLocation.getWorld() == null) return;
+        spawnLocation.getWorld().setSpawnLocation(
+                (int) Math.floor(spawnLocation.getX()),
+                (int) Math.floor(spawnLocation.getY()),
+                (int) Math.floor(spawnLocation.getZ()));
     }
 
     private void saveSpawn() {

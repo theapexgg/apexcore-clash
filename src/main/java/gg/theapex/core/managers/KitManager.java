@@ -4,6 +4,7 @@ import gg.theapex.core.ApexCore;
 import gg.theapex.core.data.PlayerData;
 import gg.theapex.core.utils.ChatUtil;
 import gg.theapex.core.utils.ItemBuilder;
+import gg.theapex.core.utils.StackableItemUtil;
 import gg.theapex.core.utils.TitleUtils;
 import org.bukkit.Bukkit;
 import org.bukkit.ChatColor;
@@ -16,6 +17,8 @@ import org.bukkit.inventory.*;
 import org.bukkit.inventory.meta.ItemMeta;
 import org.bukkit.potion.Potion;
 import org.bukkit.potion.PotionType;
+import org.bukkit.scheduler.BukkitRunnable;
+import org.bukkit.scheduler.BukkitTask;
 
 import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
@@ -26,6 +29,8 @@ public class KitManager {
     private final Map<String, Kit> kitMap = new ConcurrentHashMap<>();
     private final List<Kit> allKits = new ArrayList<>();
     private final Set<UUID> claiming = Collections.newSetFromMap(new ConcurrentHashMap<>());
+    private final Map<UUID, String> kitReminderSignature = new ConcurrentHashMap<>();
+    private BukkitTask kitReminderTask;
 
     // ── GUI titles ─────────────────────────────────────────────────────────────
     public static final String HUB_TITLE     = ChatUtil.color("&8» &6&lKIT MENU &8«");
@@ -52,6 +57,15 @@ public class KitManager {
         this.plugin = plugin;
         buildFirstLoginLoadout();
         registerKits();
+        startKitReminderTask();
+    }
+
+    public void shutdown() {
+        if (kitReminderTask != null) {
+            kitReminderTask.cancel();
+            kitReminderTask = null;
+        }
+        kitReminderSignature.clear();
     }
 
     // ==========================================================================
@@ -141,7 +155,7 @@ public class KitManager {
                         .helm(armor(Material.IRON_HELMET, 3, 1)).chest(armor(Material.IRON_CHESTPLATE, 3, 1))
                         .legs(armor(Material.IRON_LEGGINGS, 3, 1)).boots(armor(Material.IRON_BOOTS, 3, 1))
                         .weapon(weapon(Material.IRON_SWORD, 3, 0, 1))
-                        .bow(new ItemStack(Material.BOW))
+                        .bow(bow(3, 2, 2))
                         .extra(gapple(8), cooked(32), arrows(32), fishrod()));
 
         // ── XP progression kits ────────────────────────────────────────────────
@@ -269,6 +283,15 @@ public class KitManager {
                         .bow(bow(4, 1, 2))
                         .extra(gapple(10), cooked(32), arrows(64), fishrod()));
 
+        reg("serpentmonthly", "&aSerpent &7Monthly", "&7Monthly kit. Cooldown: &e30 days&7.",
+                Material.DIAMOND_SWORD, 2592000, "apex.donator.weekly", 0,
+                new KitLoadout()
+                        .helm(armor(Material.DIAMOND_HELMET, 2, 1)).chest(armor(Material.DIAMOND_CHESTPLATE, 2, 1))
+                        .legs(armor(Material.DIAMOND_LEGGINGS, 2, 1)).boots(armor(Material.DIAMOND_BOOTS, 2, 1))
+                        .weapon(weapon(Material.DIAMOND_SWORD, 3, 0, 0))
+                        .bow(bow(4, 2, 2))
+                        .extra(gapple(10), cooked(32), arrows(64), fishrod()));
+
         // ── Apex ──────────────────────────────────────────────────────────────
         reg("apex247", "&cAPEX &724/7", "&7Default 24/7 kit.\nIron Prot III Unb II + Diamond Sharp III.",
                 Material.DIAMOND_CHESTPLATE, 10, "apex.rank.apex", 0,
@@ -294,7 +317,16 @@ public class KitManager {
                         .helm(armor(Material.DIAMOND_HELMET, 4, 3)).chest(armor(Material.DIAMOND_CHESTPLATE, 4, 3))
                         .legs(armor(Material.DIAMOND_LEGGINGS, 4, 3)).boots(armor(Material.DIAMOND_BOOTS, 4, 3))
                         .weapon(weapon(Material.DIAMOND_SWORD, 4, 0, 0))
-                        .bow(bow(4, 2, 3, true))
+                        .bow(apexGodBow())
+                        .extra(gapple(12), cooked(32), arrows(48), fishrod()));
+
+        reg("apexmonthly", "&cAPEX &7Monthly", "&7Monthly kit. Cooldown: &e30 days&7.",
+                Material.DIAMOND_SWORD, 2592000, "apex.donator.weekly", 0,
+                new KitLoadout()
+                        .helm(armor(Material.DIAMOND_HELMET, 4, 3)).chest(armor(Material.DIAMOND_CHESTPLATE, 4, 3))
+                        .legs(armor(Material.DIAMOND_LEGGINGS, 4, 3)).boots(armor(Material.DIAMOND_BOOTS, 4, 3))
+                        .weapon(weapon(Material.DIAMOND_SWORD, 4, 0, 0))
+                        .bow(apexGodBow())
                         .extra(gapple(12), cooked(32), arrows(48), fishrod()));
 
         // ── Bard ──────────────────────────────────────────────────────────────
@@ -484,13 +516,17 @@ public class KitManager {
 
     /**
      * Rank kits inherit downward (Serpent may claim Warrior/Vanguard kits).
-     * Daily/weekly donor kits unlock for any paid rank holder.
+     * {@code apex.donator.daily} / {@code apex.donator.weekly} are shared node names on
+     * timed kits — gate by kit id + rank tier, not "any rank sees every weekly kit".
      */
     private boolean hasKitPermission(Player p, Kit kit) {
         if (kit == null || kit.getPermission() == null) return true;
         String perm = kit.getPermission();
-        if ("apex.donator.daily".equals(perm) || "apex.donator.weekly".equals(perm)) {
-            return getRankTier(p) >= 0 || p.hasPermission(perm);
+        if ("apex.donator.daily".equals(perm)) {
+            return canClaimDonatorDailyKit(p, kit.getId());
+        }
+        if ("apex.donator.weekly".equals(perm)) {
+            return canClaimDonatorWeeklyKit(p, kit.getId());
         }
         for (int i = 0; i < RANK_TIER_PERMS.length; i++) {
             if (RANK_TIER_PERMS[i].equals(perm)) {
@@ -498,6 +534,35 @@ public class KitManager {
             }
         }
         return p.hasPermission(perm);
+    }
+
+    /** Lowest paid rank tier required for a timed kit id (0=Warrior … 3=APEX). Free kits return -1. */
+    private int getMinRankTierForKitId(String kitId) {
+        if (kitId == null) return Integer.MAX_VALUE;
+        String id = kitId.toLowerCase(Locale.ROOT);
+        if (id.startsWith("warrior")) return 0;
+        if (id.startsWith("vanguard")) return 1;
+        if (id.startsWith("serpent")) return 2;
+        if (id.startsWith("apex")) return 3;
+        return -1;
+    }
+
+    private boolean canClaimDonatorDailyKit(Player p, String kitId) {
+        if ("default".equals(kitId) || kitId == null) return true;
+        int required = getMinRankTierForKitId(kitId);
+        if (required < 0) return true;
+        int tier = getRankTier(p);
+        if (tier >= required) return true;
+        return p.hasPermission("apex.donator.daily");
+    }
+
+    private boolean canClaimDonatorWeeklyKit(Player p, String kitId) {
+        if ("defaultweekly".equals(kitId) || "defaultmonthly".equals(kitId)) return true;
+        int required = getMinRankTierForKitId(kitId);
+        if (required < 0) return true;
+        int tier = getRankTier(p);
+        if (tier >= required) return true;
+        return p.hasPermission("apex.donator.weekly");
     }
 
     private int[] getSlotsForCount(int count) {
@@ -520,7 +585,6 @@ public class KitManager {
                 case 12: openSubGUI(p, "xp");    break;
                 case 14: openSubGUI(p, "rank");  break;
                 case 15: openSubGUI(p, "bard");  break;
-                case 49: p.closeInventory();     break;
             }
             return;
         }
@@ -553,7 +617,6 @@ public class KitManager {
                 }
                 return;
             }
-            if (slot == 53) { p.closeInventory(); return; }
             if (slot == 49) {
                 // Claim button — only works from player-facing preview.
                 if ("admin".equals(ph.getFromCategory())) return;
@@ -631,6 +694,7 @@ public class KitManager {
             TitleUtils.sendTitle(p, "&a&lEQUIPPED", "&f" + ChatColor.stripColor(kit.getDisplayName()), 10, 40, 10);
             sound(p, Sound.LEVEL_UP);
             p.closeInventory();
+            kitReminderSignature.remove(uuid);
             return true;
         } finally {
             claiming.remove(uuid);
@@ -835,9 +899,6 @@ public class KitManager {
                 .setName("&c&l« Back")
                 .setLore(ChatUtil.color("&7Return to kit list"))
                 .build());
-        inv.setItem(53, new ItemBuilder(Material.BARRIER)
-                .setName("&c&lClose")
-                .build());
 
         p.openInventory(inv);
         sound(p, Sound.CHEST_OPEN);
@@ -1007,7 +1068,6 @@ public class KitManager {
         if (page < totalPages) {
             inv.setItem(50, new ItemBuilder(Material.ARROW).setName("&e» Next").setLore("&7Page " + (page + 1)).build());
         }
-        inv.setItem(53, new ItemBuilder(Material.BARRIER).setName("&cClose").build());
 
         staff.openInventory(inv);
         sound(staff, Sound.CHEST_OPEN);
@@ -1037,7 +1097,6 @@ public class KitManager {
         if (!(holder instanceof AdminGUIHolder)) return;
         AdminGUIHolder h = (AdminGUIHolder) holder;
 
-        if (slot == 53) { staff.closeInventory(); return; }
         if (slot == 48 && h.getPage() > 1) { openAdminGUI(staff, h.getPage() - 1); return; }
         if (slot == 50) { openAdminGUI(staff, h.getPage() + 1); return; }
         if (slot == 49) return; // info
@@ -1256,6 +1315,125 @@ public class KitManager {
         return System.currentTimeMillis() < end;
     }
 
+    // ==========================================================================
+    // KIT AVAILABILITY REMINDERS
+    // ==========================================================================
+
+    private void startKitReminderTask() {
+        if (!plugin.getConfig().getBoolean("kits.reminder.enabled", true)) return;
+        long intervalSec = plugin.getConfig().getLong("kits.reminder.check-interval-seconds", 60L);
+        long intervalTicks = Math.max(20L, intervalSec * 20L);
+        kitReminderTask = new BukkitRunnable() {
+            @Override
+            public void run() {
+                for (Player online : Bukkit.getOnlinePlayers()) {
+                    checkAndNotifyAvailableKits(online, false);
+                }
+            }
+        }.runTaskTimer(plugin, intervalTicks, intervalTicks);
+    }
+
+    /**
+     * Notifies the player when weekly/monthly (and rank weekly) kits are off cooldown.
+     *
+     * @param onJoin when true, always sends if any kit is ready (login reminder)
+     */
+    public void checkAndNotifyAvailableKits(Player p, boolean onJoin) {
+        if (p == null || !p.isOnline()) return;
+        if (!plugin.getConfig().getBoolean("kits.reminder.enabled", true)) return;
+
+        List<String> ready = collectReadyTimedKitNames(p);
+        if (ready.isEmpty()) {
+            kitReminderSignature.remove(p.getUniqueId());
+            return;
+        }
+
+        String signature = String.join("|", ready);
+        if (!onJoin && signature.equals(kitReminderSignature.get(p.getUniqueId()))) {
+            return;
+        }
+        kitReminderSignature.put(p.getUniqueId(), signature);
+        sendKitAvailabilityReminder(p, ready);
+    }
+
+    public void clearKitReminderState(UUID uuid) {
+        if (uuid != null) kitReminderSignature.remove(uuid);
+    }
+
+    /**
+     * Timed kits the player can see in /kit (free tab + inherited rank weeklies).
+     * Excludes monthly kits that are not registered in {@link #RANK_TIER_KITS} / sub-GUIs.
+     */
+    private List<String> getVisibleTimedKitIds(Player p) {
+        List<String> ids = new ArrayList<>();
+        ids.add("defaultweekly");
+        ids.add("defaultmonthly");
+        for (String kitId : getRankKitIds(p)) {
+            String lower = kitId.toLowerCase(Locale.ROOT);
+            if (lower.endsWith("weekly")) {
+                ids.add(kitId);
+            }
+        }
+        return ids;
+    }
+
+    private List<String> collectReadyTimedKitNames(Player p) {
+        List<String> names = new ArrayList<>();
+        for (String kitId : getVisibleTimedKitIds(p)) {
+            Kit kit = getKit(kitId);
+            if (kit == null) continue;
+            if (!hasKitPermission(p, kit)) continue;
+            if (kit.getLevelReq() != 0 && !canUseLevelKit(p, kit.getId())) continue;
+            if (isKitOnCooldown(p, kit.getId())) continue;
+            names.add(ChatColor.stripColor(kit.getDisplayName()));
+        }
+        return names;
+    }
+
+    private void sendKitAvailabilityReminder(Player p, List<String> readyKits) {
+        boolean hasWeekly = false;
+        boolean hasMonthly = false;
+        for (String name : readyKits) {
+            String lower = name.toLowerCase();
+            if (lower.contains("monthly")) hasMonthly = true;
+            if (lower.contains("weekly")) hasWeekly = true;
+        }
+
+        String headline;
+        if (hasWeekly && hasMonthly) {
+            headline = "&aYou have &fweekly &aand &fmonthly &akits ready!";
+        } else if (hasMonthly) {
+            headline = "&aYour &fmonthly kit &ais ready to claim!";
+        } else if (hasWeekly) {
+            headline = "&aYour &fweekly kit &ais ready to claim!";
+        } else {
+            headline = "&aYou have &f" + readyKits.size() + " &akit(s) ready!";
+        }
+
+        p.sendMessage(ChatUtil.color("&8&m━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"));
+        p.sendMessage(ChatUtil.color(PREFIX + " " + headline));
+        for (String kitName : readyKits) {
+            String lower = kitName.toLowerCase();
+            String color = lower.contains("monthly") ? "&6" : (lower.contains("weekly") ? "&a" : "&f");
+            p.sendMessage(ChatUtil.color("  &8» " + color + kitName));
+        }
+        p.sendMessage(ChatUtil.color("  &8» &7Open &f/kit &7and claim your loadout."));
+        p.sendMessage(ChatUtil.color("&8&m━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"));
+
+        TitleUtils.sendTitle(p, "&6&lKITS READY", "&7Type &f/kit", 10, 50, 12);
+        if (readyKits.size() == 1) {
+            TitleUtils.sendActionBar(p, ChatUtil.color("&6&lKITS &8» &a" + readyKits.get(0) + " &7ready &8| &f/kit"));
+        } else {
+            TitleUtils.sendActionBar(p, ChatUtil.color("&6&lKITS &8» &a" + readyKits.size() + " &7kits ready &8| &f/kit"));
+        }
+        sound(p, Sound.NOTE_PLING);
+    }
+
+    /** APEX crate / weekly-kit god bow — Punch II, Power V, Unbreaking V, Infinity. */
+    public ItemStack createApexGodBow() {
+        return apexGodBow();
+    }
+
     private void setKitCooldown(Player p, String kitId, long seconds) {
         if (seconds <= 0) return;
         long expiry = System.currentTimeMillis() + (seconds * 1000L);
@@ -1406,6 +1584,20 @@ public class KitManager {
         return item;
     }
 
+    private ItemStack apexGodBow() {
+        ItemStack item = new ItemStack(Material.BOW);
+        ItemMeta meta = item.getItemMeta();
+        if (meta == null) return item;
+        meta.setDisplayName(ChatUtil.color("&5&lAPEX God Bow"));
+        meta.addEnchant(Enchantment.ARROW_KNOCKBACK, 2, true);
+        meta.addEnchant(Enchantment.ARROW_DAMAGE, 5, true);
+        meta.addEnchant(Enchantment.DURABILITY, 5, true);
+        meta.addEnchant(Enchantment.ARROW_INFINITE, 1, true);
+        meta.addItemFlags(ItemFlag.HIDE_ENCHANTS, ItemFlag.HIDE_ATTRIBUTES);
+        item.setItemMeta(meta);
+        return item;
+    }
+
     private ItemStack bardArmor(Material mat, int prot) {
         ItemStack item = new ItemStack(mat);
         ItemMeta meta = item.getItemMeta();
@@ -1418,7 +1610,7 @@ public class KitManager {
         return item;
     }
 
-    private ItemStack gapple(int n)  { return new ItemStack(Material.GOLDEN_APPLE, n); }
+    private ItemStack gapple(int n)  { return StackableItemUtil.createGoldenApple(n); }
     private ItemStack cooked(int n)  { return new ItemStack(Material.COOKED_BEEF, n); }
     private ItemStack arrows(int n)  { return new ItemStack(Material.ARROW, n); }
     private ItemStack fishrod()      { return new ItemStack(Material.FISHING_ROD); }

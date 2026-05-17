@@ -38,18 +38,49 @@ public class RetentionManager {
             1209600     // 14d
     };
 
+    /** Cash per milestone — ~4× previous curve; 14d path ≈ $41k (meaningful vs daily week ~$11k). */
     private final double[] PLAYTIME_MONEY = {
-            150,        // 1h
-            300,        // 3h
-            500,        // 6h
-            650,        // 12h
-            700,        // 1d
-            750,        // 2d
-            800,        // 3d
-            850,        // 5d
-            900,        // 7d
-            1500,       // 10d
-            2000        // 14d
+            500,        // 1h
+            1000,       // 3h
+            1750,       // 6h
+            2500,       // 12h
+            3000,       // 1d
+            3500,       // 2d
+            4000,       // 3d
+            4500,       // 5d
+            5000,       // 7d
+            6500,       // 10d
+            8500        // 14d
+    };
+
+    /** Optional crate keys per tier index (same length as milestones). null = money only. */
+    private static final class PlaytimeKeyGrant {
+        final String crateId;
+        final int amount;
+        PlaytimeKeyGrant(String crateId, int amount) {
+            this.crateId = crateId;
+            this.amount = amount;
+        }
+    }
+
+    private final PlaytimeKeyGrant[] PLAYTIME_KEYS = {
+            null,                           // 1h
+            new PlaytimeKeyGrant("vote", 1), // 3h
+            null,                           // 6h
+            new PlaytimeKeyGrant("vote", 1), // 12h
+            null,                           // 1d
+            new PlaytimeKeyGrant("vote", 1), // 2d
+            null,                           // 3d
+            new PlaytimeKeyGrant("spring", 1), // 5d
+            new PlaytimeKeyGrant("vote", 1), // 7d
+            new PlaytimeKeyGrant("kill", 1), // 10d
+            new PlaytimeKeyGrant("spring", 1)  // 14d (+ event below)
+    };
+
+    /** Extra keys on 14d claim (on top of {@link #PLAYTIME_KEYS}[10]). */
+    private static final PlaytimeKeyGrant[] PLAYTIME_14D_EXTRA_KEYS = {
+            new PlaytimeKeyGrant("event", 1),
+            new PlaytimeKeyGrant("apex", 1)
     };
 
     public RetentionManager(ApexCore plugin) {
@@ -66,6 +97,12 @@ public class RetentionManager {
                     PlayerData data = plugin.getPlayerDataManager().getData(p);
                     if (data != null) {
                         data.addPlaytime(60); // Add 1 minute
+                        if (data.getPlaytimeSeconds() > 0 && data.getPlaytimeSeconds() % 3600 == 0) {
+                            int hourlyXp = plugin.getConfig().getInt("progression-xp.playtime-hour", 15);
+                            plugin.getPlayerDataManager().addPassiveProgressionXp(p, hourlyXp);
+                            p.sendMessage(ChatColor.translateAlternateColorCodes('&',
+                                    "&e&l✦ &6&lPLAYTIME &8» &7Hourly bonus: &a+" + hourlyXp + " progression XP"));
+                        }
                         // Push to Mongo periodically inside the data manager, but we track live here
                         checkPlaytimeNotification(p, data.getPlaytimeSeconds());
                         checkPlaytimeBroadcastReady(p, data);
@@ -148,22 +185,21 @@ public class RetentionManager {
             return;
         }
 
-        // Give Reward
         double money = PLAYTIME_MONEY[tierIndex];
         plugin.getEconomyManager().deposit(p, money, false);
+        String keyExtras = grantPlaytimeKeys(p, tierIndex);
         data.addClaimedPlaytime(id);
 
-        // CRITICAL FIX: Force Save State to MongoDB immediately
         plugin.getPlayerDataManager().saveData(p.getUniqueId());
 
         p.sendMessage(ChatColor.translateAlternateColorCodes('&',
                 "&a&l✓ &7Claimed &f" + formatTime(PLAYTIME_MILESTONES[tierIndex]) + " &7playtime &8» &a$"
-                + (int) money));
+                + (int) money + keyExtras));
         p.playSound(p.getLocation(), Sound.NOTE_PLING, 1f, 2f);
 
         Bukkit.broadcastMessage(ChatColor.translateAlternateColorCodes('&',
                 "&e&l✦ &6&lREWARDS &8» &f" + p.getName() + " &7claimed &e" + formatTime(PLAYTIME_MILESTONES[tierIndex])
-                        + " &7playtime &8» &a$" + (int) money));
+                        + " &7playtime &8» &a$" + (int) money + keyExtras));
 
         // Re-open GUI to update visuals
         plugin.getRetentionGUI().openPlaytimeGUI(p);
@@ -279,6 +315,81 @@ public class RetentionManager {
         long minutes = TimeUnit.MILLISECONDS.toMinutes(millis) % 60;
         long secs = TimeUnit.MILLISECONDS.toSeconds(millis) % 60;
         return String.format("%02dh %02dm %02ds", hours, minutes, secs);
+    }
+
+    private String grantPlaytimeKeys(Player p, int tierIndex) {
+        if (p == null || tierIndex < 0 || tierIndex >= PLAYTIME_KEYS.length) return "";
+        StringBuilder extras = new StringBuilder();
+        PlaytimeKeyGrant grant = PLAYTIME_KEYS[tierIndex];
+        if (grant != null) {
+            extras.append(issuePlaytimeKey(p, grant));
+        }
+        if (tierIndex == PLAYTIME_KEYS.length - 1 && PLAYTIME_14D_EXTRA_KEYS != null) {
+            for (PlaytimeKeyGrant extra : PLAYTIME_14D_EXTRA_KEYS) {
+                if (extra != null) {
+                    extras.append(issuePlaytimeKey(p, extra));
+                }
+            }
+        }
+        return extras.toString();
+    }
+
+    private String issuePlaytimeKey(Player p, PlaytimeKeyGrant grant) {
+        if (grant == null || grant.crateId == null || grant.amount <= 0) return "";
+        if (plugin.getCrateManager() == null || plugin.getCrateManager().getCrate(grant.crateId) == null) {
+            plugin.getLogger().warning("[Playtime] Unknown crate id: " + grant.crateId);
+            return "";
+        }
+        plugin.getCrateManager().giveKey(p, grant.crateId, grant.amount);
+        String label = capitalizeCrate(grant.crateId);
+        return " &8» &e+" + grant.amount + "x " + label + " Key" + (grant.amount > 1 ? "s" : "");
+    }
+
+    private static String capitalizeCrate(String id) {
+        if (id == null || id.isEmpty()) return "";
+        return id.substring(0, 1).toUpperCase() + id.substring(1).toLowerCase();
+    }
+
+    /** Colored lore lines for playtime milestone items in {@link gg.theapex.core.gui.RetentionGUI}. */
+    public java.util.List<String> getPlaytimeRewardLoreLines(int tierIndex) {
+        java.util.List<String> lines = new java.util.ArrayList<>();
+        if (tierIndex < 0 || tierIndex >= PLAYTIME_MONEY.length) {
+            return lines;
+        }
+        lines.add(ChatColor.GRAY + "Rewards:");
+        lines.add(ChatColor.GREEN + "  • $" + (int) PLAYTIME_MONEY[tierIndex]);
+        if (tierIndex < PLAYTIME_KEYS.length && PLAYTIME_KEYS[tierIndex] != null) {
+            lines.add(formatKeyLoreLine(PLAYTIME_KEYS[tierIndex]));
+        }
+        if (tierIndex == PLAYTIME_MONEY.length - 1 && PLAYTIME_14D_EXTRA_KEYS != null) {
+            for (PlaytimeKeyGrant extra : PLAYTIME_14D_EXTRA_KEYS) {
+                if (extra != null) {
+                    lines.add(formatKeyLoreLine(extra));
+                }
+            }
+        }
+        return lines;
+    }
+
+    private String formatKeyLoreLine(PlaytimeKeyGrant grant) {
+        String color = keyDisplayColor(grant.crateId);
+        String label = capitalizeCrate(grant.crateId);
+        return ChatColor.translateAlternateColorCodes('&',
+                "  " + color + "• &f" + grant.amount + "x " + color + label + " &7Key"
+                        + (grant.amount > 1 ? "s" : ""));
+    }
+
+    private static String keyDisplayColor(String crateId) {
+        if (crateId == null) return "&f";
+        switch (crateId.toLowerCase(java.util.Locale.ROOT)) {
+            case "vote":   return "&d";
+            case "spring": return "&e";
+            case "kill":   return "&c";
+            case "event":  return "&6";
+            case "apex":   return "&5";
+            case "koth":   return "&a";
+            default:       return "&f";
+        }
     }
 
     public int[] getPlaytimeMilestones() { return PLAYTIME_MILESTONES; }

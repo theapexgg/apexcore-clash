@@ -269,29 +269,41 @@ public class EnchantListCommand implements CommandExecutor, Listener {
     private static String getEffectSummary(ApexEnchant e) {
         switch (e) {
             case LIFE_LEECH:
-                return "Leech " + hearts(e.getValue(1)) + "/" + hearts(e.getValue(2)) + "/" + hearts(e.getValue(3));
+                return "Leech " + valueByLevel(e, lvl -> hearts(e.getValue(lvl)));
             case PLASMA:
-                return "True dmg " + hearts(e.getValue(1)) + "/" + hearts(e.getValue(2)) + "/" + hearts(e.getValue(3));
+                return "True dmg " + valueByLevel(e, lvl -> hearts(e.getValue(lvl)));
             case EXECUTE:
+                return "Bonus " + valueByLevel(e, lvl -> "+" + halfHearts(e.getValue(lvl)));
             case COMBO:
-                return "Bonus +" + halfHearts(e.getValue(1)) + "/+" + halfHearts(e.getValue(2)) + "/+" + halfHearts(e.getValue(3));
+                return "3+ chain max " + valueByLevel(e, lvl -> "+" + halfHearts(e.getValue(lvl)));
             case POISON:
             case WITHER:
             case CRIPPLE:
-                return "Duration " + seconds(e.getValue(1)) + "/" + seconds(e.getValue(2)) + "/" + seconds(e.getValue(3));
+                return "Duration " + valueByLevel(e, lvl -> seconds(e.getValue(lvl)));
             case AUTOSPEED:
                 return "Speed I/II while equipped";
             case JUMPBOOST:
                 return "Jump Boost I/II/III";
             case BERSERKER:
-                return "Strength II proc (" + seconds(e.getValue(1)) + "/" + seconds(e.getValue(2)) + "/" + seconds(e.getValue(3)) + ")";
+                return "Strength II proc (" + valueByLevel(e, lvl -> seconds(e.getValue(lvl))) + ")";
             case WEB:
-                return "Web trap " + e.getValue(1) + "/" + e.getValue(2) + "/" + e.getValue(3) + "s";
+                return "Web trap " + valueByLevel(e, lvl -> String.format("%.0f", e.getValue(lvl))) + "s";
             case REPULSE:
                 return "KB power x1.5/x1.8/x2.1";
+            case INSULATION:
+                return "-" + valueByLevel(e, lvl -> String.format("%.2f", e.getValue(lvl))) + "% dmg per piece; full set x1.1 (max 11%)";
             default:
                 return e.getDescription();
         }
+    }
+
+    private static String valueByLevel(ApexEnchant e, java.util.function.IntFunction<String> formatter) {
+        StringBuilder out = new StringBuilder();
+        for (int lvl = 1; lvl <= e.getMaxLevel(); lvl++) {
+            if (lvl > 1) out.append("/");
+            out.append(formatter.apply(lvl));
+        }
+        return out.toString();
     }
 
     private static String seconds(double ticks) {

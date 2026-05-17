@@ -5,7 +5,6 @@ import com.sk89q.worldguard.bukkit.WGBukkit;
 import com.sk89q.worldguard.protection.regions.ProtectedRegion;
 import gg.theapex.core.ApexCore;
 import gg.theapex.core.managers.EventManager;
-import gg.theapex.core.utils.ChatUtil;
 import gg.theapex.core.utils.TitleUtils;
 import org.bukkit.*;
 import org.bukkit.block.Block;
@@ -190,9 +189,13 @@ public class SpleefEvent extends GameEvent implements Listener {
                 if (w != null) {
                     plugin.getStatsManager().addStat(w.getUniqueId(), "wins", 1);
                     plugin.getStatsManager().addStat(w.getUniqueId(), "spleef_wins", 1);
-                    manager.giveToken(w, 1);
+                    EventManager.MinigameWinReward reward = manager.giveToken(w, 1);
+                    manager.announceMinigameWinner(
+                            "&b&l" + w.getName() + " &e&lWINS SPLEEF!",
+                            "&7Last player standing on the ice.",
+                            1, reward);
                 }
-                endGame(w != null ? "&b&l" + w.getName() + " &e&lWINS!" : "Ended");
+                endGame(w != null ? w.getName() + " Wins!" : "Ended");
             }
             return true;
         }
@@ -203,10 +206,7 @@ public class SpleefEvent extends GameEvent implements Listener {
         if (ended) return;
         ended = true;
         if (heartbeatTask != null) heartbeatTask.cancel();
-        manager.broadcast("");
-        manager.broadcast(msg);
-        manager.broadcast("");
-        Bukkit.getScheduler().runTask(plugin, () -> manager.endEvent(ChatColor.stripColor(ChatUtil.color(msg))));
+        Bukkit.getScheduler().runTask(plugin, () -> manager.endEvent(msg));
     }
 
     /**

@@ -4,6 +4,7 @@ import gg.theapex.core.events.GameEvent;
 import gg.theapex.core.managers.EventManager;
 import gg.theapex.core.utils.ChatUtil;
 import org.bukkit.entity.Player;
+import org.bukkit.entity.Projectile;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
@@ -83,7 +84,14 @@ public class LobbyListener implements Listener {
     @EventHandler(priority = EventPriority.HIGHEST)
     public void onAttack(EntityDamageByEntityEvent e) {
         Player attacker = null;
-        if (e.getDamager() instanceof Player) attacker = (Player) e.getDamager();
+        if (e.getDamager() instanceof Player) {
+            attacker = (Player) e.getDamager();
+        } else if (e.getDamager() instanceof Projectile) {
+            Projectile projectile = (Projectile) e.getDamager();
+            if (projectile.getShooter() instanceof Player) {
+                attacker = (Player) projectile.getShooter();
+            }
+        }
 
         Player victim = null;
         if (e.getEntity() instanceof Player) victim = (Player) e.getEntity();

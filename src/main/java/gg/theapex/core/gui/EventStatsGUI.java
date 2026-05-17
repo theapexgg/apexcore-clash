@@ -101,12 +101,6 @@ public class EventStatsGUI implements Listener {
                 "&8Color matching records", "",
                 " &8» &7BP Wins: &f" + bpWins));
 
-        // Parkour — now uses parkour_wins
-        int parkourWins = stats.getStat(uuid, "parkour_wins");
-        inv.setItem(25, createItem(Material.LEATHER_BOOTS, "&a&lParkour Races",
-                "&8Obstacle course records", "",
-                " &8» &7Wins: &f" + parkourWins));
-
         inv.setItem(40, createItem(Material.BOOK, "&6&lDATA INFO",
                 "&7Stats are updated in real-time",
                 "&7after every event conclusion."));

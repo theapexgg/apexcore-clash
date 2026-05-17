@@ -7,6 +7,8 @@ import gg.theapex.core.clans.ClanRole;
 import gg.theapex.core.data.Clan;
 import gg.theapex.core.hooks.NametagHook;
 import gg.theapex.core.utils.BukkitSerialization;
+import gg.theapex.core.utils.ChatUtil;
+import gg.theapex.core.utils.TitleUtils;
 import org.bson.Document;
 import org.bukkit.Bukkit;
 import org.bukkit.ChatColor;
@@ -376,6 +378,43 @@ public class ClanManager {
         // Keep in-memory/top lists responsive after score events (KoTH/Conquest/etc).
         updateLeaderboard();
         return finalPoints;
+    }
+
+    /** Reads {@code clan-points.<key>} from config (e.g. {@code fishing-catch}). */
+    public double getConfiguredClanPoints(String configKey) {
+        return plugin.getConfig().getDouble("clan-points." + configKey, 0);
+    }
+
+    /**
+     * Awards clan points to the player's clan from config. Returns amount actually applied (after outpost boost).
+     */
+    public double awardClanPoints(Player player, String configKey, boolean applyMultiplier) {
+        return awardClanPoints(player, getConfiguredClanPoints(configKey), applyMultiplier, false, configKey);
+    }
+
+    public double awardClanPoints(Player player, double amount, boolean applyMultiplier, boolean notifyPlayer) {
+        return awardClanPoints(player, amount, applyMultiplier, notifyPlayer, "manual");
+    }
+
+    public double awardClanPoints(Player player, double amount, boolean applyMultiplier, boolean notifyPlayer, String source) {
+        if (player == null || amount <= 0) return 0;
+        Clan clan = getClanByPlayer(player);
+        if (clan == null) return 0;
+        double applied = addCompetitivePoints(clan, amount, applyMultiplier);
+        clan.addContributionLog(source, applied, player.getName());
+        saveClan(clan);
+        if (notifyPlayer && applied > 0) {
+            TitleUtils.sendActionBar(player, ChatUtil.color("&6+" + formatClanPoints(applied) + " Clan Points"));
+        }
+        return applied;
+    }
+
+    public static String formatClanPoints(double points) {
+        if (Math.abs(points - Math.rint(points)) < 0.001) {
+            return String.valueOf((long) Math.rint(points));
+        }
+        String s = String.format("%.1f", points);
+        return s.endsWith(".0") ? s.substring(0, s.length() - 2) : s;
     }
     public void clearInvites(UUID uuid) {
         pendingInvites.remove(uuid);

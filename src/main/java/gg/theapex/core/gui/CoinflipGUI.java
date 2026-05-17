@@ -59,7 +59,6 @@ public class CoinflipGUI implements Listener, InventoryHolder {
         ));
 
         inventory.setItem(48, createItem(Material.NETHER_STAR, "&a&lREFRESH", "&7Click to update list."));
-        inventory.setItem(49, createItem(Material.BARRIER, "&c&lCLOSE", "&7Click to exit."));
 
         List<CoinflipGame> games = new ArrayList<>(manager.getActiveGames());
         games.sort((g1, g2) -> Double.compare(g2.getAmount(), g1.getAmount()));

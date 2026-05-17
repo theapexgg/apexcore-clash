@@ -49,13 +49,6 @@ public class StarMerchantGUI implements Listener {
         sellBtn.setItemMeta(meta);
         inv.setItem(13, sellBtn);
 
-        // Cancel button — slot 22
-        ItemStack cancel = new ItemStack(Material.STAINED_GLASS_PANE, 1, (short) 14);
-        ItemMeta cancelMeta = cancel.getItemMeta();
-        cancelMeta.setDisplayName(ChatUtil.color("&c&lClose"));
-        cancel.setItemMeta(cancelMeta);
-        inv.setItem(22, cancel);
-
         p.openInventory(inv);
     }
 
@@ -73,8 +66,6 @@ public class StarMerchantGUI implements Listener {
             p.closeInventory();
             plugin.getGrindingMobManager().sellGrindingNetherStars(p);
             p.playSound(p.getLocation(), Sound.NOTE_PLING, 1f, 1.5f);
-        } else if (item.getType() == Material.STAINED_GLASS_PANE) {
-            p.closeInventory();
         }
     }
 

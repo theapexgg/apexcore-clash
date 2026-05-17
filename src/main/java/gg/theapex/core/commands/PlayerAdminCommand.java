@@ -2,13 +2,24 @@ package gg.theapex.core.commands;
 
 import gg.theapex.core.ApexCore;
 import gg.theapex.core.data.PlayerData;
+import gg.theapex.core.gui.GiftGUI;
+import gg.theapex.core.managers.GiftManager.GiftEntry;
 import gg.theapex.core.utils.ChatUtil;
+import gg.theapex.core.utils.LogUtil;
 import org.bukkit.Bukkit;
 import org.bukkit.ChatColor;
+import org.bukkit.OfflinePlayer;
 import org.bukkit.command.Command;
 import org.bukkit.command.CommandExecutor;
 import org.bukkit.command.CommandSender;
 import org.bukkit.entity.Player;
+import org.bukkit.inventory.ItemStack;
+import org.bukkit.inventory.meta.ItemMeta;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Locale;
+import java.util.UUID;
 
 /**
  * TheArchon/InvadedLands-style admin player-manipulation command.
@@ -35,17 +46,45 @@ public class PlayerAdminCommand implements CommandExecutor {
         }
 
         String targetName = args[0];
+        String action = args[1].toLowerCase(Locale.ROOT);
+
+        if (isStorageInspectAction(action)) {
+            ResolvedTarget resolved = resolveTarget(targetName);
+            if (resolved == null) {
+                sender.sendMessage(ChatUtil.color("&cPlayer &f" + targetName + " &cwas not found."));
+                return true;
+            }
+            switch (action) {
+                case "gifts":
+                case "giftinbox":
+                    return handleInspectGifts(sender, resolved);
+                case "ahbin":
+                case "collectionbin":
+                case "bin":
+                    return handleInspectAhBin(sender, resolved);
+                case "pending":
+                case "storage":
+                    return handleInspectPending(sender, resolved);
+                default:
+                    break;
+            }
+        }
+
         Player target = Bukkit.getPlayer(targetName);
         if (target == null || !target.isOnline()) {
             sender.sendMessage(ChatUtil.color("&cPlayer &f" + targetName + " &cis not online."));
             return true;
         }
 
-        String action = args[1].toLowerCase();
         switch (action) {
             case "setlevel":
             case "level":
                 return handleSetLevel(sender, target, args);
+            case "setbplevel":
+            case "bplevel":
+            case "setpasslevel":
+            case "passlevel":
+                return handleSetBpLevel(sender, target, args);
             case "setxp":
             case "xp":
                 return handleSetXp(sender, target, args);
@@ -93,6 +132,7 @@ public class PlayerAdminCommand implements CommandExecutor {
         sender.sendMessage(ChatUtil.color("&6&lAPEX ADMIN &8» &fPlayer Management"));
         sender.sendMessage(ChatUtil.color("&8&m━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"));
         sender.sendMessage(ChatUtil.color("&e/player <target> setlevel <amount> &7- Set profile level"));
+        sender.sendMessage(ChatUtil.color("&e/player <target> setbplevel <amount> &7- Set Battle Pass tier"));
         sender.sendMessage(ChatUtil.color("&e/player <target> setxp <amount> &7- Set profile XP"));
         sender.sendMessage(ChatUtil.color("&e/player <target> setbalance <amount> &7- Set economy balance"));
         sender.sendMessage(ChatUtil.color("&e/player <target> addmoney <amount> &7- Give money"));
@@ -106,7 +146,157 @@ public class PlayerAdminCommand implements CommandExecutor {
         sender.sendMessage(ChatUtil.color("&e/player <target> feed &7- Full hunger"));
         sender.sendMessage(ChatUtil.color("&e/player <target> kill &7- Instantly kill"));
         sender.sendMessage(ChatUtil.color("&e/player <target> info &7- Show player stats"));
+        sender.sendMessage(ChatUtil.color("&e/player <target> pending &7- Gifts + AH bin summary (offline OK)"));
+        sender.sendMessage(ChatUtil.color("&e/player <target> gifts &7- View gift inbox (offline OK)"));
+        sender.sendMessage(ChatUtil.color("&e/player <target> ahbin &7- View AH collection bin (offline OK)"));
         sender.sendMessage(ChatUtil.color("&8&m━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"));
+    }
+
+    private static boolean isStorageInspectAction(String action) {
+        switch (action) {
+            case "gifts":
+            case "giftinbox":
+            case "ahbin":
+            case "collectionbin":
+            case "bin":
+            case "pending":
+            case "storage":
+                return true;
+            default:
+                return false;
+        }
+    }
+
+    private static final class ResolvedTarget {
+        final UUID uuid;
+        final String name;
+
+        ResolvedTarget(UUID uuid, String name) {
+            this.uuid = uuid;
+            this.name = name;
+        }
+    }
+
+    private ResolvedTarget resolveTarget(String query) {
+        Player online = Bukkit.getPlayer(query);
+        if (online != null) {
+            return new ResolvedTarget(online.getUniqueId(), online.getName());
+        }
+        UUID stored = plugin.getPlayerDataManager().resolveStoredUuidByName(query);
+        if (stored == null) {
+            return null;
+        }
+        OfflinePlayer offline = Bukkit.getOfflinePlayer(stored);
+        String name = offline.getName() != null ? offline.getName() : query;
+        return new ResolvedTarget(stored, name);
+    }
+
+    private boolean handleInspectGifts(CommandSender sender, ResolvedTarget target) {
+        List<GiftEntry> gifts = plugin.getGiftManager().listGifts(target.uuid);
+        if (gifts.isEmpty()) {
+            sender.sendMessage(ChatUtil.color("&7&f" + target.name + " &7has no pending gifts."));
+            return true;
+        }
+
+        sender.sendMessage(ChatUtil.color("&d&lGIFTS &8» &f" + target.name + " &7has &d" + gifts.size() + " &7pending gift(s):"));
+        for (int i = 0; i < gifts.size(); i++) {
+            sender.sendMessage(ChatUtil.color("  &8#" + (i + 1) + " &7" + describeGiftBundle(gifts.get(i))));
+        }
+
+        if (sender instanceof Player) {
+            GiftGUI.openStaffInbox((Player) sender, plugin, target.uuid, target.name);
+            LogUtil.logAdminAction(sender.getName(), "GiftInboxInspect", target.name);
+        } else {
+            sender.sendMessage(ChatUtil.color("&8(Join in-game to open the read-only GUI.)"));
+        }
+        return true;
+    }
+
+    private boolean handleInspectAhBin(CommandSender sender, ResolvedTarget target) {
+        List<ItemStack> bin = plugin.getAuctionManager().getCollectionBin(target.uuid);
+        if (bin.isEmpty()) {
+            sender.sendMessage(ChatUtil.color("&7&f" + target.name + " &7has an empty AH collection bin."));
+            return true;
+        }
+
+        sender.sendMessage(ChatUtil.color("&e&lAH BIN &8» &f" + target.name + " &7has &e" + bin.size() + " &7item(s):"));
+        for (int i = 0; i < bin.size(); i++) {
+            sender.sendMessage(ChatUtil.color("  &8#" + (i + 1) + " &7" + describeItem(bin.get(i))));
+        }
+
+        if (sender instanceof Player) {
+            AuctionCommand.openStaffCollectionBin((Player) sender, plugin, target.uuid, target.name);
+            LogUtil.logAdminAction(sender.getName(), "AhBinInspect", target.name);
+        } else {
+            sender.sendMessage(ChatUtil.color("&8(Join in-game to open the read-only GUI.)"));
+        }
+        return true;
+    }
+
+    private boolean handleInspectPending(CommandSender sender, ResolvedTarget target) {
+        List<GiftEntry> gifts = plugin.getGiftManager().listGifts(target.uuid);
+        List<ItemStack> bin = plugin.getAuctionManager().getCollectionBin(target.uuid);
+
+        sender.sendMessage(ChatUtil.color("&8&m━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"));
+        sender.sendMessage(ChatUtil.color("&6&lPENDING STORAGE &8» &f" + target.name));
+        sender.sendMessage(ChatUtil.color("&8&m━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"));
+
+        if (gifts.isEmpty()) {
+            sender.sendMessage(ChatUtil.color("&dGifts: &7none"));
+        } else {
+            sender.sendMessage(ChatUtil.color("&dGifts: &f" + gifts.size() + " &7pending"));
+            for (int i = 0; i < gifts.size(); i++) {
+                sender.sendMessage(ChatUtil.color("  &8#" + (i + 1) + " &7" + describeGiftBundle(gifts.get(i))));
+            }
+        }
+
+        if (bin.isEmpty()) {
+            sender.sendMessage(ChatUtil.color("&eAH Collection Bin: &7empty"));
+        } else {
+            sender.sendMessage(ChatUtil.color("&eAH Collection Bin: &f" + bin.size() + " &7item(s)"));
+            for (int i = 0; i < bin.size(); i++) {
+                sender.sendMessage(ChatUtil.color("  &8#" + (i + 1) + " &7" + describeItem(bin.get(i))));
+            }
+        }
+
+        sender.sendMessage(ChatUtil.color("&8&m━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"));
+        sender.sendMessage(ChatUtil.color("&7GUI: &e/player " + target.name + " gifts &7| &e/player " + target.name + " ahbin"));
+        sender.sendMessage(ChatUtil.color("&8&m━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"));
+
+        if (sender instanceof Player) {
+            LogUtil.logAdminAction(sender.getName(), "PendingStorageInspect", target.name);
+        }
+        return true;
+    }
+
+    private static String describeGiftBundle(GiftEntry entry) {
+        List<String> parts = new ArrayList<>();
+        for (ItemStack stack : entry.getContents()) {
+            if (stack == null || stack.getType() == org.bukkit.Material.AIR) continue;
+            parts.add(describeItem(stack));
+        }
+        if (parts.isEmpty()) {
+            return "(empty bundle)";
+        }
+        return String.join(", ", parts);
+    }
+
+    private static String describeItem(ItemStack stack) {
+        if (stack == null || stack.getType() == org.bukkit.Material.AIR) {
+            return "air";
+        }
+        String label;
+        if (stack.hasItemMeta()) {
+            ItemMeta meta = stack.getItemMeta();
+            if (meta.hasDisplayName()) {
+                label = ChatColor.stripColor(meta.getDisplayName());
+            } else {
+                label = stack.getType().name().toLowerCase(Locale.ROOT).replace('_', ' ');
+            }
+        } else {
+            label = stack.getType().name().toLowerCase(Locale.ROOT).replace('_', ' ');
+        }
+        return stack.getAmount() + "x " + label;
     }
 
     private boolean handleSetLevel(CommandSender sender, Player target, String[] args) {
@@ -125,7 +315,7 @@ public class PlayerAdminCommand implements CommandExecutor {
                 return true;
             }
 
-            int targetXp = (level - 1) * 1000;
+            int targetXp = PlayerData.getTotalXpForLevel(level);
             data.setProfileXp(targetXp);
             plugin.getPlayerDataManager().applyPrestigeAttributes(target);
             plugin.getPlayerDataManager().saveData(target.getUniqueId());
@@ -133,6 +323,35 @@ public class PlayerAdminCommand implements CommandExecutor {
             sender.sendMessage(ChatUtil.color("&aSet &f" + target.getName() + "'s &alevel to &f" + level +
                     " &8(&f" + targetXp + " XP&8)"));
             target.sendMessage(ChatUtil.color("&8[&6ADMIN&8] &7Your profile level was set to &f" + level + "&7."));
+        } catch (NumberFormatException e) {
+            sender.sendMessage(ChatUtil.color("&cInvalid number."));
+        }
+        return true;
+    }
+
+    private boolean handleSetBpLevel(CommandSender sender, Player target, String[] args) {
+        if (args.length < 3) {
+            sender.sendMessage(ChatUtil.color("&cUsage: /player <target> setbplevel <tier>"));
+            return true;
+        }
+        try {
+            int level = Integer.parseInt(args[2]);
+            if (level < 1) level = 1;
+            if (level > 100) level = 100;
+
+            if (plugin.getPlayerDataManager().getData(target) == null) {
+                sender.sendMessage(ChatUtil.color("&cPlayerData not loaded for &f" + target.getName()));
+                return true;
+            }
+
+            plugin.getPlayerDataManager().setApexLevel(target.getUniqueId(), level);
+            plugin.getPlayerDataManager().saveData(target.getUniqueId());
+
+            int tier = plugin.getPlayerDataManager().getApexLevel(target.getUniqueId());
+            int prog = plugin.getPlayerDataManager().getApexXP(target.getUniqueId());
+            sender.sendMessage(ChatUtil.color("&aSet &f" + target.getName() + "'s &aBattle Pass to tier &f" + tier +
+                    " &8(&f" + prog + "/1000 XP&8)"));
+            target.sendMessage(ChatUtil.color("&8[&6ADMIN&8] &7Your Battle Pass tier was set to &f" + tier + "&7."));
         } catch (NumberFormatException e) {
             sender.sendMessage(ChatUtil.color("&cInvalid number."));
         }
@@ -253,7 +472,11 @@ public class PlayerAdminCommand implements CommandExecutor {
     }
 
     private boolean handleClearEnderChest(CommandSender sender, Player target) {
-        target.getEnderChest().clear();
+        PlayerData data = plugin.getPlayerDataManager().getData(target);
+        if (data != null) {
+            data.setEnderChestData(null);
+            plugin.getPlayerDataManager().saveDataDirectly(data);
+        }
         sender.sendMessage(ChatUtil.color("&aCleared &f" + target.getName() + "'s &aender chest."));
         target.sendMessage(ChatUtil.color("&8[&6ADMIN&8] &cYour ender chest was cleared."));
         return true;
@@ -379,8 +602,11 @@ public class PlayerAdminCommand implements CommandExecutor {
         sender.sendMessage(ChatUtil.color("&8&m━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"));
         sender.sendMessage(ChatUtil.color("&7Balance: &a$" + String.format("%,.2f", balance)));
         sender.sendMessage(ChatUtil.color("&7Profile: &fLevel " + profileLevel + " &8(&f" + profileXp + " XP&8)"));
-        sender.sendMessage(ChatUtil.color("&7Prestige: &e+" + String.format("%.1f", dmgBonus) + " dmg &8| &c+" +
-                String.format("%.1f", hpBonus) + " ❤"));
+        int bpLevel = plugin.getPlayerDataManager().getApexLevel(target.getUniqueId());
+        int bpXp = plugin.getPlayerDataManager().getApexXP(target.getUniqueId());
+        sender.sendMessage(ChatUtil.color("&7Battle Pass: &6Tier " + bpLevel + " &8(&f" + bpXp + "/1000 XP&8)"));
+        sender.sendMessage(ChatUtil.color("&7Prestige: &e+" + String.format("%.0f", dmgBonus) + "% dmg &8| &c+" +
+                String.format("%.0f", hpBonus) + " hearts"));
         sender.sendMessage(ChatUtil.color("&7Stats: &c" + kills + " &7kills &8| &7" + deaths + " deaths &8| &e" +
                 String.format("%.2f", kd) + " KD"));
         sender.sendMessage(ChatUtil.color("&7Streak: &6" + streak + " &8(&fbest: &6" + bestStreak + "&8)"));

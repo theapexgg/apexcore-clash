@@ -8,6 +8,7 @@ import com.sk89q.worldguard.protection.ApplicableRegionSet;
 import gg.theapex.core.ApexCore;
 import gg.theapex.core.data.Clan;
 import gg.theapex.core.managers.HardpointManager;
+import gg.theapex.core.utils.BroadcastUtil;
 import gg.theapex.core.utils.ChatUtil;
 import gg.theapex.core.utils.TitleUtils;
 import org.bukkit.*;
@@ -162,8 +163,7 @@ public class HardpointEvent implements Listener {
                 Clan clan = plugin.getClanManager().getClanById(clanId);
                 if (clan != null) {
                     String zone = buildDisplayName(activeZoneName);
-                    broadcast(cc(PREFIX + "&e" + clan.getName() + " &7secured &6" + zone
-                            + " &8• &aUncontested"));
+                    broadcast(cc(PREFIX + "&f" + clan.getName() + " &7secured &6" + zone));
                 }
             }
         } else if (clansInZone.isEmpty() && !soloPlayersInZone.isEmpty()) {
@@ -233,10 +233,9 @@ public class HardpointEvent implements Listener {
         contested = false;
 
         String displayName = buildDisplayName(activeZoneName);
-        broadcast(cc(PREFIX + "&7Objective &8» &6" + displayName
-                + " &8• &7Rotates in &e" + formatTime(zoneTimeRemaining)));
+        broadcast(cc(PREFIX + "&6" + displayName + " &7is now active &8—  &8| &7rotates in &e" + formatTime(zoneTimeRemaining)));
         for (Player p : Bukkit.getOnlinePlayers()) {
-            TitleUtils.sendTitle(p, cc("&6&l✦ HARDPOINT"), cc("&7Now active &8» &f" + displayName), 10, 45, 15);
+            TitleUtils.sendTitle(p, cc("&6&lHARDPOINT"), cc("&7Zone &8» &f" + displayName), 10, 45, 15);
             p.playSound(p.getLocation(), Sound.NOTE_PLING, 1f, 1.4f);
         }
     }
@@ -285,23 +284,26 @@ public class HardpointEvent implements Listener {
             }
         });
 
-        Bukkit.broadcastMessage(cc(PREFIX + "&7Final results"));
-        Bukkit.broadcastMessage(cc("&8» &7Top clans and solo MVP"));
+        List<String> resultLines = new ArrayList<String>();
 
         if (sortedClans.isEmpty()) {
-            Bukkit.broadcastMessage(cc("&8» &7No clan scored this round."));
+            resultLines.add("&7No clan scored this round.");
         } else {
-            Bukkit.broadcastMessage(cc("&8» &6Top Clans"));
             int rank = 1;
             for (Map.Entry<String, Integer> entry : sortedClans) {
                 if (rank > 3) break;
                 Clan clan = plugin.getClanManager().getClanById(entry.getKey());
                 String clanName = clan != null ? clan.getName() : entry.getKey();
-                String medal = rank == 1 ? "&6&l#1" : rank == 2 ? "&e&l#2" : "&f&l#3";
-                Bukkit.broadcastMessage(cc("  " + medal + " &8• &f" + clanName + " &8• &e" + entry.getValue() + " &7pts"));
+                String tier = manager.tierKeyForRank(rank);
+                String medal = manager.formatPlacementTag(rank);
+                resultLines.add(medal + " &f" + clanName + " &8— &e" + entry.getValue() + " &7pts");
+                if (tier != null) {
+                    resultLines.add("&8  └ " + manager.formatTierRewardSummary(tier));
+                }
 
-                String tier = rank == 1 ? "first" : rank == 2 ? "second" : "third";
-                if (clan != null) rewardClan(clan, tier);
+                if (clan != null && tier != null) {
+                    rewardClan(clan, tier);
+                }
                 rank++;
             }
         }
@@ -317,29 +319,44 @@ public class HardpointEvent implements Listener {
                 Player mvpPlayer = Bukkit.getPlayer(mvp.getKey());
                 String mvpName = mvpPlayer != null ? mvpPlayer.getName() : Bukkit.getOfflinePlayer(mvp.getKey()).getName();
                 if (mvpName == null) mvpName = "Unknown";
-                Bukkit.broadcastMessage(cc("&8» &eSolo MVP &8• &f" + mvpName + " &8• &e" + mvp.getValue() + " &7pts"));
+                resultLines.add("&eSolo MVP &f" + mvpName + " &8— &e" + mvp.getValue() + " &7pts");
+                resultLines.add("&8  └ " + manager.formatTierRewardSummary("mvp"));
                 if (mvpPlayer != null && mvpPlayer.isOnline()) {
                     giveReward(mvpPlayer, "mvp");
-                    TitleUtils.sendTitle(mvpPlayer, cc("&e&l✦ &6&lMVP"), cc("&7Top solo scorer this Hardpoint."), 10, 70, 15);
+                    TitleUtils.sendTitle(mvpPlayer, cc("&e&l✦ &6&lMVP"), cc("&7Top solo scorer — check chat for loot"), 10, 70, 15);
                 }
             }
         }
+
+        BroadcastUtil.frame("&6&lHARDPOINT &8— &eResults",
+                resultLines.toArray(new String[0]));
 
         for (Player p : Bukkit.getOnlinePlayers()) {
             p.playSound(p.getLocation(), Sound.LEVEL_UP, 1f, 1.5f);
         }
     }
 
-    private void rewardClan(Clan clan, String tier) {
+    private double rewardClan(Clan clan, String tier) {
+        int clanPointsCfg = manager.getRewardClanPoints(tier);
+        double clanPointsAwarded = 0;
+        if (clanPointsCfg > 0 && plugin.getClanManager() != null) {
+            clanPointsAwarded = plugin.getClanManager().addCompetitivePoints(clan, clanPointsCfg, true);
+        }
+
         for (UUID uid : clan.getMembers().keySet()) {
             Player p = Bukkit.getPlayer(uid);
             if (p != null && p.isOnline()) {
-                giveReward(p, tier);
+                giveReward(p, tier, clanPointsAwarded);
             }
         }
+        return clanPointsAwarded;
     }
 
     private void giveReward(Player player, String tier) {
+        giveReward(player, tier, 0);
+    }
+
+    private void giveReward(Player player, String tier, double clanPointsAwarded) {
         double money = manager.getRewardMoney(tier);
         if (money > 0) {
             plugin.getEconomyManager().deposit(player, money);
@@ -356,15 +373,29 @@ public class HardpointEvent implements Listener {
             plugin.getPlayerDataManager().addMobCoins(player.getUniqueId(), tokens);
         }
 
-        String tierLabel = tier.equals("first") ? "&6&l1st Place" 
-                : tier.equals("second") ? "&7&l2nd Place" 
-                : tier.equals("third") ? "&c&l3rd Place" 
-                : tier.equals("mvp") ? "&e&lMVP" 
+        String tierLabel = tier.equals("first") ? "&6&l1st Place"
+                : tier.equals("second") ? "&e&l2nd Place"
+                : tier.equals("third") ? "&f&l3rd Place"
+                : tier.equals("mvp") ? "&e&lSolo MVP"
                 : "&7Participant";
-        player.sendMessage(cc(PREFIX + "&7Reward &8» " + tierLabel
-                + (money > 0 ? cc(" &8» &a+$") + String.format("%,.0f", money) : "")
-                + (keyCount > 0 ? cc(" &8» &e+") + keyCount + " " + key + " key(s)" : "")
-                + (tokens > 0 ? cc(" &8» &6+") + tokens + " MobCoins" : "")));
+
+        player.sendMessage(cc("&8&m━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"));
+        player.sendMessage(cc(PREFIX + "&aHardpoint reward claimed &8— " + tierLabel));
+        if (money > 0) {
+            player.sendMessage(cc("  &8» &7Balance: &a+$" + String.format("%,.0f", money)));
+        }
+        if (key != null && !key.isEmpty() && keyCount > 0) {
+            String keyLabel = key.substring(0, 1).toUpperCase() + key.substring(1).toLowerCase();
+            player.sendMessage(cc("  &8» &7Crate keys: &e+" + keyCount + "x " + keyLabel));
+        }
+        if (tokens > 0) {
+            player.sendMessage(cc("  &8» &7MobCoins: &6+" + tokens));
+        }
+        if (clanPointsAwarded > 0) {
+            player.sendMessage(cc("  &8» &7Clan leaderboard: &6+"
+                    + (int) Math.round(clanPointsAwarded) + " Clan Points &7(to your clan)"));
+        }
+        player.sendMessage(cc("&8&m━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"));
     }
 
     // ── Player detection ──────────────────────────────────────────────────────
@@ -406,12 +437,22 @@ public class HardpointEvent implements Listener {
     public String[] getScoreboardLines() {
         List<String> lines = new ArrayList<String>();
 
-        lines.add("&6&l✦ &e&lHARDPOINT");
-        lines.add("&8▸ &7Zone &8» &f" + buildDisplayName(activeZoneName));
-        lines.add("&8▸ &7Rotate &8» &e" + formatTime(zoneTimeRemaining));
-        lines.add("&8▸ &7Event &8» &e" + formatTime(eventTimeRemaining));
+        // State: contested / held / open
+        String stateStr;
+        if (contested) {
+            stateStr = "&cContested";
+        } else if (controllingClanId != null && !controllingClanId.isEmpty()) {
+            Clan ctrl = plugin.getClanManager().getClanById(controllingClanId);
+            stateStr = "&aHeld &8» &f" + (ctrl != null ? ctrl.getName() : "???");
+        } else {
+            stateStr = "&7Open";
+        }
 
-        // Top 3 clans
+        lines.add("&6&lHARDPOINT &8» " + stateStr);
+        lines.add("&f &7┃ &7Zone &8» &e" + buildDisplayName(activeZoneName));
+        lines.add("&f &7┃ &7Event &8» &e" + formatTime(eventTimeRemaining) + " &8| &7Rot &e" + formatTime(zoneTimeRemaining));
+
+        // Top 3 leaderboard — always 3 rows (padded) so layout stays stable
         List<Map.Entry<String, Integer>> sorted = new ArrayList<Map.Entry<String, Integer>>(clanScores.entrySet());
         Collections.sort(sorted, new Comparator<Map.Entry<String, Integer>>() {
             @Override public int compare(Map.Entry<String, Integer> a, Map.Entry<String, Integer> b) {
@@ -419,17 +460,62 @@ public class HardpointEvent implements Listener {
             }
         });
 
-        int rank = 1;
-        for (Map.Entry<String, Integer> entry : sorted) {
-            if (rank > 3) break;
-            Clan clan = plugin.getClanManager().getClanById(entry.getKey());
-            String name = clan != null ? clan.getName() : entry.getKey();
-            String rk = rank == 1 ? "&6#1" : rank == 2 ? "&7#2" : "&c#3";
-            lines.add("&8 " + rk + " &f" + name + " &8— &e" + entry.getValue() + " pts");
-            rank++;
+        String[] medals = {"&6#1", "&e#2", "&7#3"};
+        for (int i = 0; i < 3; i++) {
+            if (i < sorted.size()) {
+                Map.Entry<String, Integer> entry = sorted.get(i);
+                Clan clan = plugin.getClanManager().getClanById(entry.getKey());
+                String name = clan != null ? clan.getName() : entry.getKey();
+                lines.add("&f " + medals[i] + " &f" + name + " &8— &e" + entry.getValue());
+            } else {
+                lines.add("&f " + medals[i] + " &8—— &7no score");
+            }
         }
 
         return lines.toArray(new String[0]);
+    }
+
+    public String getActiveZoneDisplayName() {
+        return buildDisplayName(activeZoneName);
+    }
+
+    public boolean isContested() {
+        return contested;
+    }
+
+    public String getControllingClanName() {
+        if (controllingClanId == null || controllingClanId.isEmpty()) return "";
+        Clan clan = plugin.getClanManager().getClanById(controllingClanId);
+        return clan != null ? clan.getName() : "";
+    }
+
+    public int getEventTimeRemainingSeconds() {
+        return eventTimeRemaining;
+    }
+
+    public int getZoneTimeRemainingSeconds() {
+        return zoneTimeRemaining;
+    }
+
+    public String getActiveZoneId() {
+        return activeZoneName != null ? activeZoneName : "";
+    }
+
+    public Map<String, Integer> getClanScoreSnapshot() {
+        return new HashMap<String, Integer>(clanScores);
+    }
+
+    public Map<String, String> getClanNameSnapshot() {
+        Map<String, String> out = new HashMap<String, String>();
+        for (String clanId : clanScores.keySet()) {
+            Clan clan = plugin.getClanManager().getClanById(clanId);
+            out.put(clanId, clan != null ? clan.getName() : clanId);
+        }
+        return out;
+    }
+
+    public boolean isZoneActive(String zoneId) {
+        return zoneId != null && activeZoneName != null && activeZoneName.equalsIgnoreCase(zoneId);
     }
 
     public boolean isActive() { return active && !ended; }
@@ -469,15 +555,19 @@ public class HardpointEvent implements Listener {
     private void broadcastStart() {
         int evMin = Math.max(1, manager.getEventDuration() / 60);
         int znSec = manager.getZoneDuration();
-        Bukkit.broadcastMessage(cc(PREFIX + "&7Warzone event started"));
-        Bukkit.broadcastMessage(cc("&8» &7Control the active objective to earn points."));
-        Bukkit.broadcastMessage(cc("&8» &cContested zones give no points."));
-        Bukkit.broadcastMessage(cc("&8» &7Rewards: &6#1 &8• &e#2 &8• &f#3 &8• &eSolo MVP"));
-        Bukkit.broadcastMessage(cc("&8» &7Length: &e" + evMin + "m &8| &7Zone: &e" + znSec + "s &8| &7Pts/s: &e"
-                + manager.getPointsPerSecond()));
+
+        BroadcastUtil.frame(
+                "&6&lHARDPOINT",
+                "&7Secure hardpoints to earn points",
+                "&6#1 &8» " + manager.formatTierRewardSummary("first"),
+                "&e#2 &8» " + manager.formatTierRewardSummary("second"),
+                "&f#3 &8» " + manager.formatTierRewardSummary("third"),
+                "&eSolo MVP &8» " + manager.formatTierRewardSummary("mvp"),
+                "&7Zones Duration &e" + znSec + "s &8| &e" + manager.getPointsPerSecond() + " &7Pt/s when secured"
+        );
 
         for (Player p : Bukkit.getOnlinePlayers()) {
-            TitleUtils.sendTitle(p, cc("&e&l✦ &6&lHARDPOINT"), cc("&7Capture rotating objectives."), 10, 55, 15);
+            TitleUtils.sendTitle(p, cc("&6&lHARDPOINT"), cc("&7Top 3 clans win &6Clan Points &7+ Rewards"), 10, 55, 15);
             p.playSound(p.getLocation(), Sound.WITHER_SPAWN, 0.55f, 1.15f);
         }
     }

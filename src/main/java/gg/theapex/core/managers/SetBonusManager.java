@@ -62,12 +62,6 @@ public class SetBonusManager implements Listener {
         return getEffectivePercentBonus(p) / 100.0D;
     }
 
-    public double getEffectiveArmandoDoubleChance(Player p) {
-        ActiveSetData data = getActiveSetData(p);
-        if (data == null || data.getSet() != SetBonus.ARMANDO) return 0.0D;
-        return getEffectivePercentBonus(p) / 100.0D;
-    }
-
     private ActiveSetData detectSetData(Player p) {
         ItemStack[] armor = p.getInventory().getArmorContents();
         if (armor == null || armor.length != 4) return null;

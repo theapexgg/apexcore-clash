@@ -104,7 +104,7 @@ public class EventCommand implements CommandExecutor, TabCompleter {
 
                 String mode = args[1].toUpperCase();
 
-                if (mode.equals("SUMO") || mode.equals("SPLEEF") || mode.equals("BLOCKPARTY") || mode.equals("PARKOUR") || mode.equals("REDROVER")) {
+                if (mode.equals("SUMO") || mode.equals("SPLEEF") || mode.equals("BLOCKPARTY") || mode.equals("REDROVER")) {
                     if (args.length < 5) {
                         p.sendMessage(ChatUtil.color("&8&m+-------------&6&l REGION EVENT SETUP &8&m-------------+"));
                         p.sendMessage(ChatUtil.color(" &eUsage: /event setlocation " + mode + " <Map> <Region> <Type>"));
@@ -195,7 +195,6 @@ public class EventCommand implements CommandExecutor, TabCompleter {
         else if (mode.equals("FFA") || mode.equals("OITC")) required.addAll(Arrays.asList("l1", "l2", "l3", "l4", "lobby", "spectator"));
         else if (mode.equals("SUMO")) required.addAll(Arrays.asList("team1", "team2", "lobby", "spectator"));
         else if (mode.equals("SPLEEF") || mode.equals("BLOCKPARTY")) required.addAll(Arrays.asList("l1", "l2", "l3", "l4", "lobby", "spectator"));
-        else if (mode.equals("PARKOUR")) required.addAll(Arrays.asList("start", "end", "cp1", "cp2", "cp3", "lobby", "spectator"));
         else if (mode.equals("REDROVER")) required.addAll(Arrays.asList("team1", "team2", "lobby", "spectator"));
         else {
             p.sendMessage(ChatUtil.color("&cUnknown mode: " + mode));
@@ -205,7 +204,7 @@ public class EventCommand implements CommandExecutor, TabCompleter {
         p.sendMessage(ChatUtil.color("&8&m+---------------- &6&lEVENT REVIEW &8&m----------------+"));
         p.sendMessage(ChatUtil.color("&7Mode: &f" + mode + " &8| &7Map: &f" + map));
 
-        if (mode.equals("SUMO") || mode.equals("SPLEEF") || mode.equals("BLOCKPARTY") || mode.equals("PARKOUR")) {
+        if (mode.equals("SUMO") || mode.equals("SPLEEF") || mode.equals("BLOCKPARTY")) {
             String region = plugin.getConfig().getString("events." + mode.toLowerCase() + ".regions." + map);
             p.sendMessage(ChatUtil.color("&7Region link: " + (region == null ? "&cMissing" : "&a" + region)));
             if (mode.equals("SPLEEF")) {
@@ -232,7 +231,7 @@ public class EventCommand implements CommandExecutor, TabCompleter {
         p.sendMessage(ChatUtil.color(" &6Standard (TDM/FFA/OITC):"));
         p.sendMessage(ChatUtil.color(" &e/event setlocation <Mode> <Map> <Type>"));
         p.sendMessage(ChatUtil.color(""));
-        p.sendMessage(ChatUtil.color(" &6Region Events (Sumo/Spleef/BlockParty/Parkour):"));
+        p.sendMessage(ChatUtil.color(" &6Region Events (Sumo/Spleef/BlockParty):"));
         p.sendMessage(ChatUtil.color(" &e/event setlocation <Mode> <Map> <Region> <Type>"));
         p.sendMessage(ChatUtil.color("&8&m----------------------------------"));
     }
@@ -250,7 +249,7 @@ public class EventCommand implements CommandExecutor, TabCompleter {
         }
 
         if (args.length == 2 && args[0].equalsIgnoreCase("review")) {
-            return StringUtil.copyPartialMatches(args[1], Arrays.asList("TDM", "FFA", "SUMO", "SPLEEF", "BLOCKPARTY", "OITC", "PARKOUR", "REDROVER"), new ArrayList<>());
+            return StringUtil.copyPartialMatches(args[1], Arrays.asList("TDM", "FFA", "SUMO", "SPLEEF", "BLOCKPARTY", "OITC", "REDROVER"), new ArrayList<>());
         }
 
         if (args.length == 3 && args[0].equalsIgnoreCase("review")) {
@@ -260,7 +259,7 @@ public class EventCommand implements CommandExecutor, TabCompleter {
         }
 
         if (args.length == 2 && args[0].equalsIgnoreCase("setlocation")) {
-            return StringUtil.copyPartialMatches(args[1], Arrays.asList("TDM", "FFA", "SUMO", "SPLEEF", "BLOCKPARTY", "OITC", "PARKOUR", "REDROVER"), new ArrayList<>());
+            return StringUtil.copyPartialMatches(args[1], Arrays.asList("TDM", "FFA", "SUMO", "SPLEEF", "BLOCKPARTY", "OITC", "REDROVER"), new ArrayList<>());
         }
 
         if (args.length == 3 && args[0].equalsIgnoreCase("setlocation")) {
@@ -272,7 +271,7 @@ public class EventCommand implements CommandExecutor, TabCompleter {
         if (args.length == 4 && args[0].equalsIgnoreCase("setlocation")) {
             String mode = args[1].toUpperCase();
 
-            if (mode.equals("SUMO") || mode.equals("SPLEEF") || mode.equals("BLOCKPARTY") || mode.equals("PARKOUR")) {
+            if (mode.equals("SUMO") || mode.equals("SPLEEF") || mode.equals("BLOCKPARTY")) {
                 if (Bukkit.getPluginManager().getPlugin("WorldGuard") != null) {
                     try {
                         return StringUtil.copyPartialMatches(args[3],
@@ -297,8 +296,6 @@ public class EventCommand implements CommandExecutor, TabCompleter {
                 return StringUtil.copyPartialMatches(args[4], Arrays.asList("L1", "L2", "L3", "L4", "lobby", "spectator", "floor"), new ArrayList<>());
             } else if (mode.equals("BLOCKPARTY")) {
                 return StringUtil.copyPartialMatches(args[4], Arrays.asList("L1", "L2", "L3", "L4", "lobby", "spectator"), new ArrayList<>());
-            } else if (mode.equals("PARKOUR")) {
-                return StringUtil.copyPartialMatches(args[4], Arrays.asList("start", "end", "cp1", "cp2", "cp3", "lobby", "spectator"), new ArrayList<>());
             }
         }
 

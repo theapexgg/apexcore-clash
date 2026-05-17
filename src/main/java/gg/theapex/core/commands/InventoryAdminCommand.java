@@ -1,6 +1,7 @@
 package gg.theapex.core.commands;
 
 import gg.theapex.core.ApexCore;
+import gg.theapex.core.data.PlayerData;
 import gg.theapex.core.utils.LogUtil;
 import org.bukkit.Bukkit;
 import org.bukkit.ChatColor;
@@ -9,6 +10,8 @@ import org.bukkit.command.Command;
 import org.bukkit.command.CommandExecutor;
 import org.bukkit.command.CommandSender;
 import org.bukkit.entity.Player;
+
+import java.util.UUID;
 
 public class InventoryAdminCommand implements CommandExecutor {
 
@@ -27,7 +30,7 @@ public class InventoryAdminCommand implements CommandExecutor {
         Player p = (Player) sender;
 
         if (cmd.getName().equalsIgnoreCase("invsee")) {
-            if (!p.hasPermission("apex.admin.invsee")) {
+            if (!canUseInvSee(p)) {
                 p.sendMessage(ChatColor.RED + "No permission.");
                 return true;
             }
@@ -40,6 +43,10 @@ public class InventoryAdminCommand implements CommandExecutor {
         }
 
         if (cmd.getName().equalsIgnoreCase("endersee")) {
+            if (!isStaff(p)) {
+                p.sendMessage(ChatColor.RED + "Staff only.");
+                return true;
+            }
             if (!p.hasPermission("apex.admin.endersee")) {
                 p.sendMessage(ChatColor.RED + "No permission.");
                 return true;
@@ -54,26 +61,46 @@ public class InventoryAdminCommand implements CommandExecutor {
         return false;
     }
 
+    private static boolean isStaff(Player player) {
+        return player.hasPermission("apex.staff") || player.hasPermission("apex.admin");
+    }
+
+    private static boolean canUseInvSee(Player player) {
+        return isStaff(player) || player.hasPermission("apex.admin.invsee");
+    }
+
     private void handleInvsee(Player admin, String targetName) {
         Player target = Bukkit.getPlayer(targetName);
 
-        // ONLINE
+        // ONLINE — custom chest shows storage (0-35) + armor row (36-39)
         if (target != null) {
-            admin.openInventory(target.getInventory());
-            admin.sendMessage(ChatColor.GREEN + "Opened inventory of " + target.getName());
+            plugin.getAdminInventoryListener().openOnlineInventory(admin, target);
             LogUtil.logAdminAction(admin.getName(), "InvSee (Online)", target.getName());
             return;
         }
 
-        // OFFLINE
-        OfflinePlayer offline = Bukkit.getOfflinePlayer(targetName);
-        if (!offline.hasPlayedBefore()) {
-            admin.sendMessage(ChatColor.RED + "Player never joined.");
+        if (!isStaff(admin)) {
+            admin.sendMessage(ChatColor.RED + "You can only view online inventories.");
             return;
         }
 
-        plugin.getAdminInventoryListener().openOfflineInventory(admin, offline.getUniqueId(), offline.getName());
-        LogUtil.logAdminAction(admin.getName(), "InvSee (Offline)", offline.getName());
+        // OFFLINE
+        UUID targetId = plugin.getPlayerDataManager().resolveStoredUuidByName(targetName);
+        if (targetId == null) {
+            admin.sendMessage(ChatColor.RED + "Player never joined.");
+            return;
+        }
+        OfflinePlayer offline = Bukkit.getOfflinePlayer(targetId);
+        String resolvedName = offline.getName() != null ? offline.getName() : targetName;
+
+        PlayerData loaded = plugin.getPlayerDataManager().getOrLoadData(targetId, resolvedName);
+        if (loaded == null) {
+            admin.sendMessage(ChatColor.RED + "Could not load player data.");
+            return;
+        }
+
+        plugin.getAdminInventoryListener().openOfflineInventory(admin, targetId, resolvedName);
+        LogUtil.logAdminAction(admin.getName(), "InvSee (Offline)", resolvedName);
     }
 
     private void handleEndersee(Player admin, String targetName) {
@@ -89,14 +116,22 @@ public class InventoryAdminCommand implements CommandExecutor {
         }
 
         // OFFLINE
-        OfflinePlayer offline = Bukkit.getOfflinePlayer(targetName);
-        if (!offline.hasPlayedBefore()) {
+        UUID targetId = plugin.getPlayerDataManager().resolveStoredUuidByName(targetName);
+        if (targetId == null) {
             admin.sendMessage(ChatColor.RED + "Player never joined.");
             return;
         }
+        OfflinePlayer offline = Bukkit.getOfflinePlayer(targetId);
+        String resolvedName = offline.getName() != null ? offline.getName() : targetName;
 
-        plugin.getAdminInventoryListener().openOfflineEnderChest(admin, offline.getUniqueId(), offline.getName(), 54);
-        LogUtil.logAdminAction(admin.getName(), "EnderSee (Offline)", offline.getName());
+        PlayerData loaded = plugin.getPlayerDataManager().getOrLoadData(targetId, resolvedName);
+        if (loaded == null) {
+            admin.sendMessage(ChatColor.RED + "Could not load player data.");
+            return;
+        }
+
+        plugin.getAdminInventoryListener().openOfflineEnderChest(admin, targetId, resolvedName, 54);
+        LogUtil.logAdminAction(admin.getName(), "EnderSee (Offline)", resolvedName);
     }
 
     private int getEnderChestSize(Player player) {

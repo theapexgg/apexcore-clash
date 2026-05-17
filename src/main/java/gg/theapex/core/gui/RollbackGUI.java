@@ -44,9 +44,7 @@ public class RollbackGUI implements Listener {
         fillPremiumBorder(inv);
 
         inv.setItem(11, createSettingItem(Material.LEVER, "&6&lAuto-Rollback", rm.isGlobalAutoRollback(),
-                "&7If enabled, players receive", "&7their items back automatically", "&7upon respawning."));
-
-        inv.setItem(13, createItem(Material.BARRIER, 0, "&c&lClose Menu", "&7Click to exit settings."));
+                "&7If enabled, players receive", "&7their items back automatically",                 "&7upon respawning."));
 
         inv.setItem(15, createSettingItem(Material.HOPPER, "&b&lPrevent Item Drops", rm.isGlobalPreventDrops(),
                 "&7If enabled, items will not", "&7fall on the ground when", "&7a player dies."));
@@ -353,9 +351,6 @@ public class RollbackGUI implements Listener {
                 rm.setGlobalPreventDrops(!rm.isGlobalPreventDrops());
                 staff.playSound(staff.getLocation(), Sound.ORB_PICKUP, 1f, 1.5f);
                 openSettings(staff);
-            } else if (e.getRawSlot() == 13) {
-                staff.closeInventory();
-                staff.playSound(staff.getLocation(), Sound.CLICK, 1f, 1f);
             }
             return;
         }

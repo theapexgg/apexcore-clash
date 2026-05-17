@@ -4,10 +4,12 @@ import gg.theapex.core.ApexCore;
 import gg.theapex.core.managers.EventManager;
 import gg.theapex.core.utils.ActionBar;
 import gg.theapex.core.utils.ChatUtil;
+import gg.theapex.core.utils.DeathRespawnUtil;
 import org.bukkit.*;
 import org.bukkit.entity.Arrow;
 import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
+import org.bukkit.event.EventPriority;
 import org.bukkit.event.HandlerList;
 import org.bukkit.event.Listener;
 import org.bukkit.event.block.BlockBreakEvent;
@@ -30,6 +32,7 @@ public class OITCEvent extends GameEvent implements Listener {
     private final List<Location> spawnPoints = new ArrayList<>();
     private final Location specSpawn;
     private final Map<UUID, Integer> kills = new HashMap<>();
+    private final Map<UUID, UUID> lastDamager = new HashMap<>();
 
     private boolean gracePeriod = true;
     private BukkitTask actionbarTask;
@@ -207,8 +210,12 @@ public class OITCEvent extends GameEvent implements Listener {
         // Actual kill is handled in onDamage/onDeath
     }
 
-    @EventHandler
-    public void onDamage(EntityDamageByEntityEvent e) {
+    /**
+     * HIGHEST so outpost damage buffs/reduction ({@code CombatMechanicsListener}, HIGH)
+     * cannot weaken a one-shot after we set lethal damage.
+     */
+    @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
+    public void onArrowDamage(EntityDamageByEntityEvent e) {
         if (!(e.getEntity() instanceof Player)) return;
         if (!(e.getDamager() instanceof Arrow)) return;
 
@@ -217,7 +224,7 @@ public class OITCEvent extends GameEvent implements Listener {
         if (!(arrow.getShooter() instanceof Player)) return;
         Player shooter = (Player) arrow.getShooter();
 
-        if (!alivePlayers.contains(victim.getUniqueId())) return;
+        if (!alivePlayers.contains(victim.getUniqueId()) || !alivePlayers.contains(shooter.getUniqueId())) return;
         if (gracePeriod) { e.setCancelled(true); return; }
 
         // No self-hits (bow boost / mis-fired arrows must not grant kills or OITC one-shots).
@@ -226,8 +233,9 @@ public class OITCEvent extends GameEvent implements Listener {
             return;
         }
 
-        // OITC = one-shot: set damage to victim's full health
-        e.setDamage(victim.getHealth() + 1);
+        lastDamager.put(victim.getUniqueId(), shooter.getUniqueId());
+        victim.setNoDamageTicks(0);
+        e.setDamage(1000.0);
     }
 
     @EventHandler
@@ -241,6 +249,11 @@ public class OITCEvent extends GameEvent implements Listener {
 
         // ── Kill attribution ──────────────────────────────────────────────────
         Player killer = victim.getKiller();
+        if ((killer == null || !alivePlayers.contains(killer.getUniqueId())) && lastDamager.containsKey(victim.getUniqueId())) {
+            killer = Bukkit.getPlayer(lastDamager.get(victim.getUniqueId()));
+        }
+        lastDamager.remove(victim.getUniqueId());
+
         if (killer != null && !killer.equals(victim) && alivePlayers.contains(killer.getUniqueId())) {
             int newKills = kills.merge(killer.getUniqueId(), 1, Integer::sum);
             plugin.getStatsManager().addStat(killer.getUniqueId(), "oitc_kills", 1);
@@ -258,7 +271,7 @@ public class OITCEvent extends GameEvent implements Listener {
         plugin.getStatsManager().addStat(victim.getUniqueId(), "oitc_deaths", 1);
 
         // NOTE: victim stays in alivePlayers — OITC has unlimited respawns.
-        // Respawn victim at a random spawn after a short delay.
+        // Respawn victim at a random spawn after the death-pose delay.
         final UUID victimId = victim.getUniqueId();
         Bukkit.getScheduler().runTaskLater(plugin, () -> {
             if (ended || !manager.isEventRunning()) return;
@@ -274,7 +287,7 @@ public class OITCEvent extends GameEvent implements Listener {
                 giveKit(p2);
                 clearRespawnProtection(p2);
             }, 2L);
-        }, 2L);
+        }, (long) DeathRespawnUtil.getOitcAutoRespawnDelayTicks(plugin));
     }
 
     /**
@@ -372,11 +385,11 @@ public class OITCEvent extends GameEvent implements Listener {
             if (winner != null) {
                 plugin.getStatsManager().addStat(winner.getUniqueId(), "wins", 1);
                 plugin.getStatsManager().addStat(winner.getUniqueId(), "oitc_wins", 1);
-                manager.giveToken(winner, 1);
-                manager.broadcast("");
-                manager.broadcast("&c&l★ OITC WINNER ★");
-                manager.broadcast("&f" + winner.getName() + " &7reached &c" + topKills + " kills first!");
-                manager.broadcast("");
+                EventManager.MinigameWinReward reward = manager.giveToken(winner, 1);
+                manager.announceMinigameWinner(
+                        "&c&l★ OITC WINNER ★",
+                        "&f" + winner.getName() + " &7reached &c" + topKills + " kills &7first!",
+                        1, reward);
             }
         }
 

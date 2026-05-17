@@ -1,11 +1,14 @@
 package gg.theapex.core.duels;
 
+import gg.theapex.core.ApexCore;
+import gg.theapex.core.managers.DuelKitManager;
 import org.bukkit.Location;
 import org.bukkit.entity.Player;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.potion.PotionEffect;
 
 import java.util.*;
+import java.util.Locale;
 
 public class DuelBase {
     private final List<Player> players;
@@ -13,7 +16,7 @@ public class DuelBase {
     private final Location spawnLocation;
     private final DuelPreviewInventory opponentPreview;
     private boolean lost = false;
-    private DuelKit kit = DuelKit.OWN_ITEMS;
+    private String kitId = DuelKitManager.OWN_ITEMS_ID;
 
     private final Map<UUID, ItemStack[]>              savedContents = new HashMap<>();
     private final Map<UUID, ItemStack[]>              savedArmor    = new HashMap<>();
@@ -48,13 +51,10 @@ public class DuelBase {
      * No-op for OWN_ITEMS — player keeps their own items.
      */
     public void applyKit() {
-        if (kit == DuelKit.OWN_ITEMS) return;
+        ApexCore core = ApexCore.getInstance();
+        if (core == null || core.getDuelKitManager().isOwnItems(kitId)) return;
         for (Player p : players) {
-            p.getInventory().clear();
-            p.getInventory().setArmorContents(new ItemStack[4]);
-            if (kit.getArmor()    != null) p.getInventory().setArmorContents(kit.getArmor());
-            if (kit.getContents() != null) p.getInventory().setContents(kit.getContents());
-            p.updateInventory();
+            core.getDuelKitManager().applyTo(p, kitId);
         }
     }
 
@@ -98,8 +98,19 @@ public class DuelBase {
 
     // ── Getters / Setters ─────────────────────────────────────────────────────
 
-    public DuelKit getKit()               { return kit; }
-    public void setKit(DuelKit kit)       { this.kit = kit; }
+    public String getKitId()              { return kitId; }
+    public void setKitId(String kitId)    { this.kitId = kitId == null ? DuelKitManager.OWN_ITEMS_ID : kitId; }
+
+    /** @deprecated Use {@link #getKitId()} */
+    public DuelKit getKit() {
+        DuelKit k = DuelKitManager.enumFromId(kitId);
+        return k != null ? k : DuelKit.OWN_ITEMS;
+    }
+
+    /** @deprecated Use {@link #setKitId(String)} */
+    public void setKit(DuelKit kit) {
+        this.kitId = kit == null ? DuelKitManager.OWN_ITEMS_ID : kit.name().toLowerCase(Locale.ROOT);
+    }
 
     public Player getPlayer()             { return players.isEmpty() ? null : players.get(0); }
     public List<Player> getPlayers()      { return players; }

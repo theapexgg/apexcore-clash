@@ -10,6 +10,7 @@ import org.bukkit.Sound;
 import org.bukkit.enchantments.Enchantment;
 import org.bukkit.entity.Player;
 import org.bukkit.inventory.Inventory;
+import org.bukkit.inventory.InventoryHolder;
 import org.bukkit.inventory.ItemFlag;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.meta.ItemMeta;
@@ -20,14 +21,18 @@ import java.util.List;
 
 public class CratePreviewGUI {
 
+    public static final String PREVIEW_TITLE_PREFIX = ChatColor.translateAlternateColorCodes('&', "&f&lPREVIEW &8» ");
+
     private static final short GLASS_BLACK = 15;
     private static final short GLASS_GRAY = 7;
     private static final DecimalFormat df = new DecimalFormat("0.##");
 
     public static void open(Player p, Crate crate) {
-        String title = color("&f&lPREVIEW &8» " + crate.getDisplayName());
+        String title = PREVIEW_TITLE_PREFIX + crate.getDisplayName();
         int size = 54;
-        Inventory inv = Bukkit.createInventory(null, size, title);
+        PreviewHolder holder = new PreviewHolder(crate.getId());
+        Inventory inv = Bukkit.createInventory(holder, size, title);
+        holder.bind(inv);
 
         // Fill Background
         for (int i = 0; i < size; i++) inv.setItem(i, createGlass((i % 2 == 0) ? GLASS_BLACK : GLASS_GRAY));
@@ -51,11 +56,30 @@ public class CratePreviewGUI {
         p.playSound(p.getLocation(), Sound.CHEST_OPEN, 1f, 1f);
     }
 
+    public static boolean isPreviewInventory(Inventory inventory) {
+        return inventory != null && inventory.getHolder() instanceof PreviewHolder;
+    }
+
+    public static Crate getCrateFromPreview(Inventory inventory, java.util.Map<String, Crate> crates) {
+        if (!(inventory.getHolder() instanceof PreviewHolder)) return null;
+        return crates.get(((PreviewHolder) inventory.getHolder()).crateId);
+    }
+
     public static ItemStack createSmartRewardDisplay(CrateReward reward) {
         return createSmartRewardDisplay(reward, 0);
     }
 
     public static ItemStack createSmartRewardDisplay(CrateReward reward, double totalWeight) {
+        if (reward == null) {
+            ItemStack barrier = new ItemStack(Material.BARRIER);
+            ItemMeta meta = barrier.getItemMeta();
+            if (meta != null) {
+                meta.setDisplayName(color("&c&lInvalid Reward"));
+                barrier.setItemMeta(meta);
+            }
+            return barrier;
+        }
+
         ItemStack item;
 
         if (reward.getPreviewItem() != null) {
@@ -105,7 +129,21 @@ public class CratePreviewGUI {
 
             meta.setDisplayName(color("&r&l" + (reward.getName() != null ? reward.getName() : "&fUnknown Reward")));
             List<String> lore = new ArrayList<>();
-            if (reward.getItems().isEmpty()) lore.add(color("&7Spin to win this reward!"));
+
+            // Show the real item lore (e.g. set bonus stats) when a rich preview is available
+            if (reward.getPreviewItem() != null) {
+                ItemMeta richMeta = reward.getPreviewItem().getItemMeta();
+                if (richMeta != null && richMeta.hasLore()) {
+                    lore.addAll(richMeta.getLore());
+                    lore.add("");
+                }
+            }
+
+            if (reward.getItems().isEmpty() && lore.isEmpty()) lore.add(color("&7Spin to win this reward!"));
+            String cmdStr = reward.getCommands().toString().toLowerCase();
+            if (cmdStr.contains("set_") && cmdStr.contains("_random")) {
+                lore.add(color("&r&6Random Set Piece"));
+            }
             lore.add("");
             // FIXED: Force NON-ITALIC lore lines with &r reset
             // Show effective probability when total weight != ~100 so players see true odds
@@ -198,4 +236,20 @@ public class CratePreviewGUI {
 
 
     private static String color(String s) { return ChatColor.translateAlternateColorCodes('&', s); }
+
+    public static final class PreviewHolder implements InventoryHolder {
+        private final String crateId;
+        private Inventory inventory;
+
+        PreviewHolder(String crateId) {
+            this.crateId = crateId;
+        }
+
+        public String getCrateId() { return crateId; }
+
+        @Override
+        public Inventory getInventory() { return inventory; }
+
+        void bind(Inventory inventory) { this.inventory = inventory; }
+    }
 }

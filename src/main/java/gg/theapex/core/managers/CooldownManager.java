@@ -13,6 +13,7 @@ public class CooldownManager {
     private final ApexCore plugin;
 
     private final Map<UUID, Long> pearlCooldowns = new HashMap<>();
+    private final Map<UUID, Long> godAppleCooldowns = new HashMap<>();
 
     private final Map<UUID, Map<String, Long>> genericCooldowns = new HashMap<>();
 
@@ -42,6 +43,27 @@ public class CooldownManager {
                 pearlCooldowns.remove(p.getUniqueId());
             }
         }.runTaskLater(plugin, 15 * 20L);  // ↑ 15s exact
+    }
+
+    public boolean isGodAppleOnCooldown(Player p) {
+        if (!godAppleCooldowns.containsKey(p.getUniqueId())) return false;
+        return godAppleCooldowns.get(p.getUniqueId()) > System.currentTimeMillis();
+    }
+
+    public double getGodAppleCooldown(Player p) {
+        if (!isGodAppleOnCooldown(p)) return 0;
+        return (godAppleCooldowns.get(p.getUniqueId()) - System.currentTimeMillis()) / 1000.0;
+    }
+
+    public void applyGodAppleCooldown(Player p) {
+        godAppleCooldowns.put(p.getUniqueId(), System.currentTimeMillis() + 105000L);
+
+        new BukkitRunnable() {
+            @Override
+            public void run() {
+                godAppleCooldowns.remove(p.getUniqueId());
+            }
+        }.runTaskLater(plugin, 105L * 20L);
     }
     public void applyCooldown(Player player, String identifier, int cooldownSeconds) {
         UUID uuid = player.getUniqueId();
@@ -107,6 +129,7 @@ public class CooldownManager {
 
     public void cleanupPlayer(UUID uuid) {
         pearlCooldowns.remove(uuid);
+        godAppleCooldowns.remove(uuid);
         genericCooldowns.remove(uuid);
     }
 }

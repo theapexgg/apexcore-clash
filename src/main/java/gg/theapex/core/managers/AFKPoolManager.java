@@ -37,6 +37,7 @@ public class AFKPoolManager implements Listener {
 
     /** Accumulated ms per player since they entered the region this session. */
     private final Map<UUID, Long> accumulatedMs = new ConcurrentHashMap<>();
+    private final Map<UUID, Integer> afkXpHoursAwarded = new ConcurrentHashMap<>();
     private BukkitTask tickTask;
 
     public AFKPoolManager(ApexCore plugin) {
@@ -71,7 +72,7 @@ public class AFKPoolManager implements Listener {
 
     private void startTicker() {
         tickTask = Bukkit.getScheduler().runTaskTimer(plugin, () -> {
-            long threshold = plugin.getConfig().getLong("afk-pool.reward-minutes", 60) * 60_000L;
+            long threshold = plugin.getConfig().getLong("afk-pool.reward-minutes", 150) * 60_000L;
 
             for (Player p : Bukkit.getOnlinePlayers()) {
                 UUID uuid = p.getUniqueId();
@@ -80,10 +81,20 @@ public class AFKPoolManager implements Listener {
                     if (accumulatedMs.containsKey(uuid)) {
                         accumulatedMs.remove(uuid);
                     }
+                    afkXpHoursAwarded.remove(uuid);
                     continue;
                 }
 
                 long newTotal = accumulatedMs.merge(uuid, 1000L, Long::sum);
+                int hoursInside = (int) (newTotal / 3_600_000L);
+                int alreadyAwarded = afkXpHoursAwarded.getOrDefault(uuid, 0);
+                if (hoursInside > alreadyAwarded) {
+                    int hourlyXp = plugin.getConfig().getInt("afk-pool.hourly-progression-xp", 12);
+                    plugin.getPlayerDataManager().addPassiveProgressionXp(p, hourlyXp);
+                    afkXpHoursAwarded.put(uuid, hoursInside);
+                    p.sendMessage(ChatColor.translateAlternateColorCodes('&',
+                            "&6&lAFK POOL &8» &7Hourly AFK XP: &a+" + hourlyXp));
+                }
 
                 // Progress notifications at 30m and 15m remaining
                 long remaining = threshold - newTotal;
@@ -94,6 +105,7 @@ public class AFKPoolManager implements Listener {
 
                 if (newTotal >= threshold) {
                     accumulatedMs.remove(uuid);
+                    afkXpHoursAwarded.remove(uuid);
                     tryGiveReward(p);
                 }
             }
@@ -180,5 +192,6 @@ public class AFKPoolManager implements Listener {
     @EventHandler
     public void onQuit(PlayerQuitEvent e) {
         accumulatedMs.remove(e.getPlayer().getUniqueId());
+        afkXpHoursAwarded.remove(e.getPlayer().getUniqueId());
     }
 }

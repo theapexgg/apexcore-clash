@@ -16,15 +16,15 @@ public enum ApexEnchant {
             "Grants Speed I/II while equipped (T1=Speed I, T2=Speed II)", 50),
     JUMPBOOST("JumpBoost", "jumpboost", 3, EnchantType.BOOTS, EnchantRarity.COMMON,
             "Grants Jump Boost while equipped (T1=I, T2=II, T3=III)", 60),
-    MULTI_CATCH("Multi-Catch", "multicatch", 3, EnchantType.FISHING_ROD, EnchantRarity.COMMON,
-            "Chance to reel in multiple fish per catch", 75),
+    MULTI_CATCH("Multi-Catch", "multicatch", 3, EnchantType.FISHING_ROD, EnchantRarity.LEGENDARY,
+            "Chance to reel in +1/2/3 bonus fish (T1/T2/T3)", 75),
 
     // ===================================
     // TIER 2: RARE
     // ===================================
     WITHER("Wither", "wither", 3, EnchantType.WEAPON, EnchantRarity.RARE,
             "Chance to inflict Wither II on your enemy", 55),
-    EXECUTE("Execute", "execute", 3, EnchantType.WEAPON, EnchantRarity.RARE,
+    EXECUTE("Execute", "execute", 2, EnchantType.WEAPON, EnchantRarity.RARE,
             "Deal bonus damage to enemies below 20% HP", 50),
     WEB("Web", "web", 3, EnchantType.BOW, EnchantRarity.RARE,
             "Chance to trap enemies in cobwebs on arrow hit", 45),
@@ -38,20 +38,22 @@ public enum ApexEnchant {
     // ===================================
     // TIER 3: LEGENDARY
     // ===================================
-    LIFE_LEECH("Life Leech", "life_leech", 3, EnchantType.WEAPON, EnchantRarity.LEGENDARY,
-            "Leech 0.5/0.75/1.0 hearts from your enemy on hit", 20),
-    PLASMA("Plasma", "plasma", 3, EnchantType.WEAPON, EnchantRarity.LEGENDARY,
-            "Chance to deal 0.5/1.0/1.5 true damage (half-hearts)", 15),
+    LIFE_LEECH("Life Leech", "life_leech", 2, EnchantType.WEAPON, EnchantRarity.LEGENDARY,
+            "Chance to leech 0.25/0.5 hearts on hit", 20),
+    PLASMA("Plasma", "plasma", 2, EnchantType.WEAPON, EnchantRarity.LEGENDARY,
+            "Chance to deal 0.5/0.75 true damage (hearts)", 15),
     THUNDERSTRIKE("Thunderstrike", "thunderstrike", 3, EnchantType.WEAPON, EnchantRarity.LEGENDARY,
             "Chance to strike lightning and blind enemies", 25),
     EXPLOSIVE("Explosive", "explosive", 3, EnchantType.BOW, EnchantRarity.LEGENDARY,
             "Chance to create a small explosion on arrow impact", 30),
     BERSERKER("Berserker", "berserker", 3, EnchantType.ARMOR, EnchantRarity.LEGENDARY,
             "Full set required: rare chance for Strength II when hit", 15),
+    INSULATION("Insulation", "insulation", 3, EnchantType.ARMOR, EnchantRarity.LEGENDARY,
+            "Less PvP damage taken per piece; bonus when on all 4 armor pieces", 18),
     QUICK_BITE("QuickBite", "quickbite", 3, EnchantType.FISHING_ROD, EnchantRarity.LEGENDARY,
             "Drastically reduces fishing wait time", 40),
-    COMBO("Combo", "combo", 3, EnchantType.WEAPON, EnchantRarity.LEGENDARY,
-            "Bonus damage on multi-hits (4th+).", 25);
+    COMBO("Combo", "combo", 2, EnchantType.WEAPON, EnchantRarity.LEGENDARY,
+            "Bonus damage on 3+ hit chains (capped).", 25);
 
     // ===================================
     // FIELDS
@@ -140,32 +142,48 @@ public enum ApexEnchant {
      * All values synced to match CombatEnchantListener exactly.
      */
     public double getValue(int level) {
+        if (level <= 0) return 0;
+        int safeLevel = Math.min(level, maxLevel);
         switch (this) {
             // WEAPON
-            case LIFE_LEECH:    return level == 1 ? 1.0 : level == 2 ? 1.5 : 2.0; // half-hearts leeched
-            case PLASMA:        return level == 1 ? 1.0 : level == 2 ? 2.0 : 3.0; // true dmg half-hearts
-            case THUNDERSTRIKE: return level * 20;   // blind ticks (1s/2s/3s)
-            case EXECUTE:       return 1.5 * level;  // flat bonus half-hearts (+1.5/3.0/4.5)
-            case POISON:        return level * 20;   // ticks: 20/40/60 (= 1s/2s/3s of Poison II)
-            case WITHER:        return level * 15;   // ticks: 15/30/45
-            case COMBO:         return level * 0.5;  // bonus per hit above 3-chain (+0.5/1.0/1.5)
+            case LIFE_LEECH:    return safeLevel == 1 ? 0.5 : 1.0; // half-hearts leeched
+            case PLASMA:        return safeLevel == 1 ? 1.0 : 1.5; // true dmg half-hearts
+            case THUNDERSTRIKE: return safeLevel * 20;   // blind ticks (1s/2s/3s)
+            case EXECUTE:       return 1.5 * safeLevel;  // flat bonus half-hearts (+1.5/3.0)
+            case POISON:        return safeLevel * 20;   // ticks: 20/40/60 (= 1s/2s/3s of Poison II)
+            case WITHER:        return safeLevel * 15;   // ticks: 15/30/45
+            case COMBO:         return safeLevel * 1.5;  // max bonus half-hearts per chain (+0.75/1.5)
             // BOW
-            case CRIPPLE:       return level * 20;   // slow ticks: 20/40/60
-            case WEB:           return 3 + level;    // seconds: 4/5/6
-            case EXPLOSIVE:     return 0.6 + level * 0.1; // Y launch velocity
+            case CRIPPLE:       return safeLevel * 20;   // slow ticks: 20/40/60
+            case WEB:           return 3 + safeLevel;    // seconds: 4/5/6
+            case EXPLOSIVE:     return 0.6 + safeLevel * 0.1; // Y launch velocity
             // ARMOR
 
-            case REPULSE:       return 1.2 + level * 0.3; // knockback: 1.5/1.8/2.1
+            case REPULSE:       return 1.2 + safeLevel * 0.3; // knockback: 1.5/1.8/2.1
+            // % PvP damage reduction per armor piece (see CombatEnchantListener)
+            case INSULATION:    return safeLevel == 1 ? 1.25 : safeLevel == 2 ? 1.75 : 2.5;
 
-            case BERSERKER:     return level == 1 ? 20 : level == 2 ? 50 : 100; // str II ticks
+            case BERSERKER:     return safeLevel == 1 ? 20 : safeLevel == 2 ? 50 : 100; // str II ticks
             // BOOTS
-            case AUTOSPEED:     return (level >= 2) ? 1 : 0; // speed amp: 0/1
-            case JUMPBOOST:     return level - 1;    // jump amp: 0/1/2
+            case AUTOSPEED:     return (safeLevel >= 2) ? 1 : 0; // speed amp: 0/1
+            case JUMPBOOST:     return safeLevel - 1;    // jump amp: 0/1/2
             // FISHING
-            case MULTI_CATCH:   return level;
-            case LOOTER:        return 0.5 + level * 0.25;
-            case QUICK_BITE:    return level * 0.10;
+            case MULTI_CATCH:   return safeLevel == 1 ? 1 : safeLevel == 2 ? 2 : 3; // bonus fish when proc succeeds
+            case LOOTER:        return 0.5 + safeLevel * 0.25;
+            case QUICK_BITE:    return safeLevel * 0.10;
             default:            return 0;
+        }
+    }
+
+    /** Proc chance (0–1) for fishing enchants that use a roll before applying {@link #getValue(int)}. */
+    public double getProcChance(int level) {
+        if (level <= 0) return 0;
+        switch (this) {
+            case MULTI_CATCH:
+                // T1 17%, T2 22%, T3 27% — bonus fish, not every catch
+                return 0.12 + level * 0.05;
+            default:
+                return 0;
         }
     }
 

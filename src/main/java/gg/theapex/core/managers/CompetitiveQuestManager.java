@@ -101,6 +101,7 @@ public class CompetitiveQuestManager {
         List<CompetitiveQuest> existing = playerQuests.get(uuid);
 
         if (existing != null && !existing.isEmpty() && !expired) {
+            reconcileCompletedRewards(p, existing);
             return existing;
         }
 
@@ -112,7 +113,9 @@ public class CompetitiveQuestManager {
             plugin.getPlayerDataManager().saveData(uuid);
         }
 
-        return playerQuests.getOrDefault(uuid, Collections.emptyList());
+        List<CompetitiveQuest> loaded = playerQuests.getOrDefault(uuid, Collections.emptyList());
+        reconcileCompletedRewards(p, loaded);
+        return loaded;
     }
 
     private void generateDailyQuests(UUID uuid, boolean dailyRollover, PlayerData data) {
@@ -202,9 +205,30 @@ public class CompetitiveQuestManager {
         List<QuestTemplate> templates = new ArrayList<>(Arrays.asList(QuestTemplate.getTemplates(difficulty)));
         Collections.shuffle(templates);
         int count = Math.min(DAILY_QUEST_COUNT, templates.size());
-        for (int i = 0; i < count; i++) {
-            quests.add(templates.get(i).createQuest(difficulty, 0));
+        List<QuestTemplate> picked = new ArrayList<>(count);
+        for (QuestTemplate tpl : templates) {
+            if (picked.size() >= count) break;
+            if (conflictsWithSilverGrindPick(tpl, picked)) continue;
+            picked.add(tpl);
         }
+        for (QuestTemplate tpl : picked) {
+            quests.add(tpl.createQuest(difficulty, 0));
+        }
+    }
+
+    /** Same silverfish grind — only one of kill-count vs star-collect per daily tier. */
+    private static boolean conflictsWithSilverGrindPick(QuestTemplate candidate, List<QuestTemplate> picked) {
+        QuestType t = candidate.getType();
+        if (t != QuestType.KILL_SILVERMITES && t != QuestType.COLLECT_NETHERSTARS) {
+            return false;
+        }
+        for (QuestTemplate p : picked) {
+            QuestType pt = p.getType();
+            if (pt == QuestType.KILL_SILVERMITES || pt == QuestType.COLLECT_NETHERSTARS) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private boolean shouldOfferNewWeekly(List<CompetitiveQuest> current) {
@@ -224,7 +248,14 @@ public class CompetitiveQuestManager {
         boolean updated = false;
 
         for (CompetitiveQuest quest : quests) {
-            if (quest.getType() != normalized || quest.isCompleted() || quest.isExpired()) continue;
+            if (quest.getType() != normalized || quest.isExpired()) continue;
+            if (quest.isCompleted()) {
+                if (!quest.isRewardClaimed()) {
+                    onQuestComplete(p, quest);
+                    updated = true;
+                }
+                continue;
+            }
             int oldProgress = quest.getProgress();
             quest.addProgress(amount);
             updated = true;
@@ -234,6 +265,19 @@ public class CompetitiveQuestManager {
         }
 
         if (updated) {
+            maybeThrottledSave(p.getUniqueId());
+        }
+    }
+
+    private void reconcileCompletedRewards(Player p, List<CompetitiveQuest> quests) {
+        if (quests == null || quests.isEmpty()) return;
+        boolean touched = false;
+        for (CompetitiveQuest quest : quests) {
+            if (!quest.isCompleted() || quest.isExpired() || quest.isRewardClaimed()) continue;
+            onQuestComplete(p, quest);
+            touched = true;
+        }
+        if (touched) {
             maybeThrottledSave(p.getUniqueId());
         }
     }
@@ -252,6 +296,8 @@ public class CompetitiveQuestManager {
     }
 
     private void onQuestComplete(Player p, CompetitiveQuest quest) {
+        if (quest.isRewardClaimed()) return;
+        quest.setRewardClaimed(true);
         p.playSound(p.getLocation(), Sound.LEVEL_UP, 1f, 2f);
         p.sendMessage("");
         p.sendMessage(ChatColor.translateAlternateColorCodes('&',
@@ -277,6 +323,10 @@ public class CompetitiveQuestManager {
 
         if (quest.getItemReward() != null && quest.getItemReward().getType() != Material.AIR) {
             ItemStack itemReward = quest.getItemReward().clone();
+            // Keep quest star rewards identical to Silverfish grind stars (same lore/meta/sellability).
+            if (itemReward.getType() == Material.NETHER_STAR && plugin.getGrindingMobManager() != null) {
+                itemReward = plugin.getGrindingMobManager().createGrindNetherStarReward(itemReward.getAmount());
+            }
             HashMap<Integer, ItemStack> overflow = p.getInventory().addItem(itemReward);
             for (ItemStack left : overflow.values()) {
                 p.getWorld().dropItemNaturally(p.getLocation(), left);

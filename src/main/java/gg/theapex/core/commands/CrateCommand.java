@@ -42,6 +42,12 @@ public class CrateCommand implements CommandExecutor, TabCompleter {
 
         String subCmd = args[0].toLowerCase();
 
+        if (subCmd.equals("reload")) {
+            plugin.getCrateManager().reload();
+            sender.sendMessage(ChatColor.translateAlternateColorCodes('&', "&b&lCRATES &8» &aCrates reloaded successfully."));
+            return true;
+        }
+
         if (subCmd.equals("admin")) {
             if (!(sender instanceof Player)) {
                 sender.sendMessage(ChatColor.RED + "Players only.");
@@ -159,6 +165,7 @@ public class CrateCommand implements CommandExecutor, TabCompleter {
         sender.sendMessage(ChatColor.translateAlternateColorCodes('&', "&8&m----------------------------------------"));
         sender.sendMessage(ChatColor.translateAlternateColorCodes('&', " &b&lCRATE ADMIN &7- &fManage Server Crates"));
         sender.sendMessage(ChatColor.translateAlternateColorCodes('&', "&8&m----------------------------------------"));
+        sender.sendMessage(ChatColor.translateAlternateColorCodes('&', " &b/crate reload &8- &7Reload crates.yml and respawn holograms"));
         sender.sendMessage(ChatColor.translateAlternateColorCodes('&', " &b/crate admin &8- &7Open the advanced Editor GUI"));
         sender.sendMessage(ChatColor.translateAlternateColorCodes('&', " &b/crate list &8- &7View all placed crate coordinates"));
         sender.sendMessage(ChatColor.translateAlternateColorCodes('&', " &b/crate set <type> &8- &7Set block you look at as crate"));
@@ -174,7 +181,7 @@ public class CrateCommand implements CommandExecutor, TabCompleter {
         if (!sender.hasPermission("apex.admin")) return completions;
 
         if (args.length == 1) {
-            completions.addAll(Arrays.asList("admin", "list", "set", "remove", "key"));
+            completions.addAll(Arrays.asList("reload", "admin", "list", "set", "remove", "key"));
         } else if (args.length == 2) {
             if (args[0].equalsIgnoreCase("set")) {
                 completions.addAll(plugin.getCrateManager().getCrates().stream().map(Crate::getId).collect(Collectors.toList()));

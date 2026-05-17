@@ -112,11 +112,11 @@ public class SumoEvent extends GameEvent implements Listener {
                 if (winner != null) {
                     plugin.getStatsManager().addStat(winner.getUniqueId(), "wins", 1);
                     plugin.getStatsManager().addStat(winner.getUniqueId(), "sumo_wins", 1);
-                    manager.giveToken(winner, 1);
-                    manager.broadcast("");
-                    manager.broadcast("&6&lSUMO &8» &e" + winner.getName()
-                            + " &7wins the tournament! &6&lGG");
-                    manager.broadcast("");
+                    EventManager.MinigameWinReward reward = manager.giveToken(winner, 1);
+                    manager.announceMinigameWinner(
+                            "&6&lSUMO &8» &e" + winner.getName() + " &7wins the tournament!",
+                            "&7Knocked out every opponent. &6&lGG",
+                            1, reward);
                 }
             } else {
                 manager.broadcast("&6&lSUMO &8» &cNo players remaining. Draw.");
@@ -202,10 +202,22 @@ public class SumoEvent extends GameEvent implements Listener {
     @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
     public void onDamage(EntityDamageByEntityEvent e) {
         if (!(e.getEntity() instanceof Player)) return;
-        UUID victimId = ((Player) e.getEntity()).getUniqueId();
-        if (!isFighter(victimId)) return;
-        // All HP damage is cancelled — ring-out (move/void) is the only elimination path.
-        e.setCancelled(true);
+        Player victim = (Player) e.getEntity();
+        if (!isFighter(victim.getUniqueId())) return;
+
+        Player attacker = null;
+        if (e.getDamager() instanceof Player) {
+            attacker = (Player) e.getDamager();
+        }
+
+        // Keep countdown and non-fighter griefing protected.
+        if (!fightActive || attacker == null || !isFighter(attacker.getUniqueId())) {
+            e.setCancelled(true);
+            return;
+        }
+
+        // Active fighter-vs-fighter hits should apply knockback but never HP damage.
+        e.setDamage(0.0D);
     }
 
     @EventHandler(priority = EventPriority.HIGH)
@@ -303,7 +315,7 @@ public class SumoEvent extends GameEvent implements Listener {
         }
     }
 
-    @Override public void onPlayerDeath(Player p) { /* no deaths in sumo — damage is fully cancelled */ }
+    @Override public void onPlayerDeath(Player p) { /* no deaths in sumo — ring-out only */ }
 
     // ── Helpers ───────────────────────────────────────────────────────────────
 

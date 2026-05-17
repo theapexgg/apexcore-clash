@@ -44,8 +44,11 @@ public class MessageManager {
         Set<UUID> toIgnores = ignoreList.get(to.getUniqueId());
         if (toIgnores != null && toIgnores.contains(from.getUniqueId())) return SendResult.IGNORED;
 
-        String outgoing = ChatUtil.channel("PM") + ChatUtil.color("&7To &f" + to.getName() + "&8: &7" + message);
-        String incoming = ChatUtil.channel("PM") + ChatUtil.color("&7From &f" + from.getName() + "&8: &f" + message);
+        String fromName = coloredPmName(from);
+        String toName   = coloredPmName(to);
+
+        String outgoing = ChatUtil.channel("PM") + ChatUtil.color("&7To ") + toName + ChatUtil.color("&8: &7" + message);
+        String incoming = ChatUtil.channel("PM") + ChatUtil.color("&7From ") + fromName + ChatUtil.color("&8: &f" + message);
 
         from.sendMessage(outgoing);
         to.sendMessage(incoming);
@@ -56,7 +59,8 @@ public class MessageManager {
         lastContact.put(to.getUniqueId(), from.getUniqueId());
 
         // Broadcast to social spies
-        String spyLine = ChatUtil.channel("SPY") + ChatUtil.color("&7" + from.getName() + " &8→ &7" + to.getName() + "&8: &7" + message);
+        String spyLine = ChatUtil.channel("SPY") + ChatUtil.color("&7") + fromName
+                + ChatUtil.color(" &8→ &7") + toName + ChatUtil.color("&8: &7" + message);
         for (UUID spyId : socialSpy) {
             Player spy = Bukkit.getPlayer(spyId);
             if (spy != null && !spy.getUniqueId().equals(from.getUniqueId()) && !spy.getUniqueId().equals(to.getUniqueId())) {
@@ -115,6 +119,13 @@ public class MessageManager {
     }
 
     // ── Cleanup ──────────────────────────────────────────────────────────────
+
+    private String coloredPmName(Player player) {
+        if (plugin.getChatTagManager() != null) {
+            return plugin.getChatTagManager().getRankColoredName(player);
+        }
+        return ChatUtil.color("&7" + player.getName());
+    }
 
     public void unload(UUID uuid) {
         lastContact.remove(uuid);

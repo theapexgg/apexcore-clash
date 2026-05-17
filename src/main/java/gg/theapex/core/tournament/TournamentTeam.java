@@ -24,7 +24,7 @@ public class TournamentTeam {
         if (!members.contains(uuid)) members.add(uuid);
     }
 
-    public boolean isFull() { return members.size() >= 2; }
+    public boolean isFull(int teamSize) { return members.size() >= teamSize; }
 
     public boolean contains(Player p) {
         return members.contains(p.getUniqueId());

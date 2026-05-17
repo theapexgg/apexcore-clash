@@ -28,8 +28,10 @@ public class AutoBroadcastManager {
             @Override
             public void run() {
                 String msg = messages.get(index++ % messages.size());
+                Bukkit.broadcastMessage("");
                 Bukkit.broadcastMessage(ChatColor.translateAlternateColorCodes('&', msg));
+                Bukkit.broadcastMessage("");
             }
-        }.runTaskTimer(plugin, interval, interval); // Starts after 5min
+        }.runTaskTimer(plugin, interval, interval);
     }
 }

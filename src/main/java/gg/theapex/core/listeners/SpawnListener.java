@@ -1,15 +1,13 @@
 package gg.theapex.core.listeners;
 
 import gg.theapex.core.ApexCore;
-import gg.theapex.core.commands.EnderChestCommand;
-import org.bukkit.ChatColor;
 import org.bukkit.Location;
 import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
-import org.bukkit.event.inventory.InventoryCloseEvent;
 import org.bukkit.event.player.AsyncPlayerPreLoginEvent;
+import org.bukkit.scheduler.BukkitRunnable;
 import org.bukkit.event.player.PlayerJoinEvent;
 import org.bukkit.event.player.PlayerQuitEvent;
 import org.spigotmc.event.player.PlayerSpawnLocationEvent;
@@ -36,9 +34,8 @@ public class SpawnListener implements Listener {
 
     @EventHandler(priority = EventPriority.HIGHEST)
     public void onSpawnLoc(PlayerSpawnLocationEvent e) {
-        Player p = e.getPlayer();
-        if (!plugin.getPlayerDataManager().hasPlayedBefore(p.getUniqueId())) {
-            Location spawn = plugin.getEventManager().getLocation("lobby", "main", "spawn");
+        if (!plugin.getPlayerDataManager().hasPlayedBefore(e.getPlayer().getUniqueId())) {
+            Location spawn = resolveFirstJoinSpawn();
             if (spawn != null) e.setSpawnLocation(spawn);
         }
     }
@@ -47,20 +44,24 @@ public class SpawnListener implements Listener {
     public void onJoin(PlayerJoinEvent e) {
         Player p = e.getPlayer();
         if (!plugin.getPlayerDataManager().hasPlayedBefore(p.getUniqueId())) {
-            Location spawn = plugin.getEventManager().getLocation("lobby", "main", "spawn");
-            if (spawn != null) p.teleport(spawn);
+            Location spawn = resolveFirstJoinSpawn();
+            if (spawn == null) return;
+            // Re-apply next tick so vanilla spawn spread / chunk edge cases cannot offset first joins.
+            new BukkitRunnable() {
+                @Override
+                public void run() {
+                    if (p.isOnline()) p.teleport(spawn);
+                }
+            }.runTaskLater(plugin, 1L);
         }
     }
 
-    @EventHandler(priority = EventPriority.MONITOR)
-    public void onInventoryClose(InventoryCloseEvent event) {
-        if (event.getPlayer() instanceof Player) {
-            Player player = (Player) event.getPlayer();
-
-            if (event.getInventory().getTitle().equalsIgnoreCase(ChatColor.GOLD + "Enderchest")) {
-                EnderChestCommand.OPEN_CHESTS.remove(player.getUniqueId());
-            }
-        }
+    /** Same point as /spawn — not the separate events.yml lobby marker. */
+    private Location resolveFirstJoinSpawn() {
+        if (plugin.getSpawnManager() == null) return null;
+        Location spawn = plugin.getSpawnManager().getSpawnLocation();
+        if (spawn == null || spawn.getWorld() == null) return null;
+        return spawn.clone();
     }
 
     @EventHandler

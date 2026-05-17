@@ -1059,11 +1059,11 @@ public class BossEvent implements Listener {
         switch (tier) {
             case TIER_1: {
                 if (rank == 0) {
-                    giveItems(player, new ItemStack(Material.ENDER_PEARL, 8));
+                    giveItems(player, new ItemStack(Material.ENDER_PEARL, 2));
                 } else if (rank == 1) {
-                    giveItems(player, new ItemStack(Material.ENDER_PEARL, 4));
+                    giveItems(player, new ItemStack(Material.ENDER_PEARL, 2));
                 } else if (rank == 2) {
-                    giveItems(player, new ItemStack(Material.ENDER_PEARL, 4));
+                    giveItems(player, new ItemStack(Material.ENDER_PEARL, 1));
                 } else if (rank < 0) { // participation
                     giveItems(player, new ItemStack(Material.GOLDEN_APPLE, 2));
                 }
@@ -1073,11 +1073,11 @@ public class BossEvent implements Listener {
                 if (rank == 0) {
                     giveItems(player,
                             plugin.getItemManager().getMysteryBook("Rare"),
-                            new ItemStack(Material.ENDER_PEARL, 16));
+                            new ItemStack(Material.ENDER_PEARL, 2));
                 } else if (rank == 1) {
                     giveItems(player, plugin.getItemManager().getMysteryBook("Common"));
                 } else if (rank == 2) {
-                    giveItems(player, new ItemStack(Material.ENDER_PEARL, 8));
+                    giveItems(player, new ItemStack(Material.ENDER_PEARL, 1));
                 } else if (rank < 0) { // participation
                     giveItems(player, new ItemStack(Material.GOLDEN_APPLE, 1));
                 }
@@ -1087,20 +1087,20 @@ public class BossEvent implements Listener {
                 if (rank == 0) {
                     giveItems(player,
                             plugin.getItemManager().getMysteryBook("Legendary"),
-                            new ItemStack(Material.ENDER_PEARL, 16),
+                            new ItemStack(Material.ENDER_PEARL, 2),
                             new ItemStack(Material.GOLDEN_APPLE, 4));
                 } else if (rank == 1) {
                     giveItems(player,
                             plugin.getItemManager().getMysteryBook("Rare"),
-                            new ItemStack(Material.ENDER_PEARL, 8));
+                            new ItemStack(Material.ENDER_PEARL, 2));
                 } else if (rank == 2) {
                     giveItems(player,
                             plugin.getItemManager().getMysteryBook("Rare"),
-                            new ItemStack(Material.ENDER_PEARL, 4));
+                            new ItemStack(Material.ENDER_PEARL, 1));
                 } else if (rank == 3) {
                     giveItems(player, plugin.getItemManager().getMysteryBook("Common"));
                 } else if (rank == 4) {
-                    giveItems(player, new ItemStack(Material.ENDER_PEARL, 4));
+                    giveItems(player, new ItemStack(Material.ENDER_PEARL, 1));
                 } else if (rank < 0) { // participation
                     giveItems(player, new ItemStack(Material.GOLDEN_APPLE, 2));
                 }
