@@ -23,8 +23,12 @@ import org.bukkit.inventory.ItemStack;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ConcurrentMap;
 
 public class EnderChestCommand implements CommandExecutor, Listener {
+
+    public static final ConcurrentMap<UUID, Boolean> OPEN_CHESTS = new ConcurrentHashMap<>();
 
     private final ApexCore plugin;
     private final Map<UUID, Integer> openSizes = new HashMap<>();
@@ -36,8 +40,15 @@ public class EnderChestCommand implements CommandExecutor, Listener {
     @Override
     public boolean onCommand(CommandSender sender, Command command, String label, String[] args) {
         if (!(sender instanceof Player)) return true;
+
         Player player = (Player) sender;
+        if (OPEN_CHESTS.containsKey(player.getUniqueId()) && OPEN_CHESTS.get(player.getUniqueId())) {
+            player.sendMessage(ChatColor.RED + "You already have an ender chest open.");
+            return true;
+        }
+
         openCustomEnderChest(player);
+
         return true;
     }
 
@@ -70,6 +81,8 @@ public class EnderChestCommand implements CommandExecutor, Listener {
         }
 
         openSizes.put(player.getUniqueId(), size);
+        OPEN_CHESTS.put(player.getUniqueId(), true);
+
         player.openInventory(inv);
     }
 

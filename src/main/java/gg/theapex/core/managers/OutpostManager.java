@@ -1014,11 +1014,11 @@ public class OutpostManager {
             case STRENGTH:
                 // STRENGTH applies a combat-affecting potion effect — use DAMAGE_BOOST instead for
                 // outpost damage buffs so the modifier lives entirely in CombatMechanicsListener.
-                plugin.getLogger().warning("[OutpostManager] STRENGTH buff is disabled on outposts — use damage_boost instead.");
+                //plugin.getLogger().warning("[OutpostManager] STRENGTH buff is disabled on outposts — use damage_boost instead.");
                 break;
             case RESISTANCE:
                 // RESISTANCE applies a combat-affecting potion effect — use DAMAGE_REDUCTION instead.
-                plugin.getLogger().warning("[OutpostManager] RESISTANCE buff is disabled on outposts — use damage_reduction instead.");
+                //plugin.getLogger().warning("[OutpostManager] RESISTANCE buff is disabled on outposts — use damage_reduction instead.");
                 break;
             case REGENERATION:
                 int regenLevel = buff.getInt("level", 1);

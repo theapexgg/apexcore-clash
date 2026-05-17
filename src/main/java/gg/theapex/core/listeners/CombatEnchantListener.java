@@ -4,7 +4,11 @@ import de.tr7zw.changeme.nbtapi.NBTItem;
 import gg.theapex.core.ApexCore;
 import gg.theapex.core.enums.ApexEnchant;
 import gg.theapex.core.sets.SetBonus;
+import net.minecraft.server.v1_8_R3.EntityLightning;
+import net.minecraft.server.v1_8_R3.PacketPlayOutSpawnEntityWeather;
 import org.bukkit.*;
+import org.bukkit.craftbukkit.v1_8_R3.CraftWorld;
+import org.bukkit.craftbukkit.v1_8_R3.entity.CraftPlayer;
 import org.bukkit.entity.Arrow;
 import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
@@ -175,12 +179,17 @@ public class CombatEnchantListener implements Listener {
             // Chance: 7%/9%/11% | Blind: 1s/2s/3s
             // Cooldown on VICTIM: 8000ms — lightning is dramatic, must be rare
             int thunder = getEnchantLevel(weapon, ApexEnchant.THUNDERSTRIKE);
+
             if (thunder > 0 && !onCooldown(victim, "thunder")) {
                 double chance = 0.05 + thunder * 0.02;
+
                 if (roll(chance)) {
-                    victim.getWorld().strikeLightningEffect(victim.getLocation());
+                    finalDamage = calculateDistanceBasedDamage(attacker, victim, finalDamage);
+                    fakeLightning(victim.getLocation());
+
                     int blindTicks = thunder * 20;
                     victim.addPotionEffect(new PotionEffect(PotionEffectType.BLINDNESS, blindTicks, 0, true));
+
                     setCooldown(victim, "thunder", 8000);
                 }
             }
@@ -202,9 +211,11 @@ public class CombatEnchantListener implements Listener {
                 } else {
                     combo.hits++;
                     combo.lastHit = now;
+
                     if (combo.hits >= 4) {
                         double bonusPerHit = comboLevel * 0.5;
-                        double totalBonus  = Math.min((combo.hits - 3) * bonusPerHit, comboLevel * 3.0);
+                        double totalBonus  = Math.min((combo.hits - 3) * bonusPerHit, comboLevel * 1.75);
+
                         finalDamage += totalBonus;
                         attacker.sendMessage(ChatColor.GOLD + ChatColor.BOLD.toString()
                                 + "COMBO x" + combo.hits + " " + ChatColor.YELLOW
@@ -349,6 +360,36 @@ public class CombatEnchantListener implements Listener {
 
         // Always write finalDamage back — previously was inside the set-bonus block only
         e.setDamage(finalDamage);
+    }
+
+    private void fakeLightning(Location location) {
+        EntityLightning lightning = new EntityLightning(
+                ((CraftWorld) location.getWorld()).getHandle(),
+                location.getX(),
+                location.getY(),
+                location.getZ(),
+                true
+        );
+
+        PacketPlayOutSpawnEntityWeather packet = new PacketPlayOutSpawnEntityWeather(lightning);
+
+        for (Player viewer : Bukkit.getOnlinePlayers()) {
+            if (viewer.getLocation().distance(location) > 30) continue;
+
+            ((CraftPlayer) viewer).getHandle().playerConnection.sendPacket(packet);
+        }
+
+        location.getWorld().playSound(location, Sound.AMBIENCE_THUNDER, 1f, 1f);
+    }
+
+    private double calculateDistanceBasedDamage(Player attacker, Player victim, double baseDamage) {
+        double distance = attacker.getLocation().distance(victim.getLocation());
+
+        if (distance >= 5) {
+            distance = 4;
+        }
+
+        return baseDamage * ((distance < 2 ? 1 : 0) + (distance / 2) * 2);
     }
 
     private int getWeaponDamageBonus(ItemStack weapon) {

@@ -300,7 +300,7 @@ public class EventManager {
         savePreviousState(p);
         players.add(p.getUniqueId());
 
-        p.setGameMode(GameMode.ADVENTURE);
+        p.setGameMode(GameMode.SURVIVAL);
         p.getInventory().clear();
         p.getInventory().setArmorContents(null);
         p.setHealth(20);
@@ -321,7 +321,7 @@ public class EventManager {
 
             Location lobby = getLocation(modeKey, map, "lobby");
             if (lobby == null) lobby = getLocation("lobby", "main", "spawn");
-            if (lobby != null) p.teleport(lobby);
+            if (lobby != null) p.teleport(lobby.clone().add(0, 1, 0));
         }
 
         p.sendMessage(ChatUtil.color("&6&lMINIGAME &8| &aYou joined the lobby!"));
