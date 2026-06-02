@@ -191,10 +191,11 @@ public class EnchantListCommand implements CommandExecutor, Listener {
             // Info item at bottom
             ItemStack info = new ItemStack(Material.BOOK);
             ItemMeta im = info.getItemMeta();
-            im.setDisplayName(ChatColor.YELLOW + "How to obtain?");
+            im.setDisplayName(ChatColor.YELLOW + "How to Get Books");
             im.setLore(Arrays.asList(
-                    ChatColor.GRAY + "Purchase enchant books from",
-                    ChatColor.GRAY + "the enchanter using XP."
+                    "",
+                    ChatColor.GRAY + "Buy enchant books at the Enchanter with XP.",
+                    ChatColor.GRAY + "Drag a book onto your gear to apply it."
             ));
             info.setItemMeta(im);
             inv.setItem(49, info);
@@ -219,7 +220,7 @@ public class EnchantListCommand implements CommandExecutor, Listener {
             meta.addEnchant(Enchantment.DURABILITY, 1, true);
             meta.addItemFlags(ItemFlag.HIDE_ENCHANTS);
         } else {
-            lore.add(ChatColor.GRAY + "Click to view this tier");
+            lore.add(ChatColor.GRAY + "Click to browse this tier");
         }
 
         meta.setLore(lore);
@@ -235,19 +236,27 @@ public class EnchantListCommand implements CommandExecutor, Listener {
 
         List<String> lore = new ArrayList<>();
         lore.add("");
-        lore.add(ChatColor.WHITE + "Description:");
+        lore.add(ChatColor.DARK_GRAY + "Description");
         for (String line : e.getDescriptionLines()) lore.add(ChatColor.GRAY + " " + line);
         lore.add("");
-        lore.add(ChatColor.WHITE + "Stats:");
-        lore.add(ChatColor.GRAY + " • Max Level: "  + ChatColor.WHITE + e.getMaxLevel());
-        lore.add(ChatColor.GRAY + " • Applies to: " + ChatColor.WHITE + getAppliesTo(e));
-        lore.add(ChatColor.GRAY + " • Rarity: "     + getRarityDisplay(e.getRarityTier()));
-        lore.add(ChatColor.GRAY + " • Effect: "     + ChatColor.WHITE + getEffectSummary(e));
+        lore.add(ChatColor.DARK_GRAY + "Stats");
+        lore.add(statLine("Max Level", String.valueOf(e.getMaxLevel())));
+        lore.add(statLine("Applies to", getAppliesTo(e)));
+        lore.add(statLine("Rarity", getRarityValueColor(e.getRarityTier()), getRarityDisplay(e.getRarityTier())));
+        lore.add(statLine(getScalingLabel(e), getEffectSummary(e)));
         lore.add("");
 
         meta.setLore(lore);
         item.setItemMeta(meta);
         return item;
+    }
+
+    private static String statLine(String label, String value) {
+        return ChatColor.GRAY + " " + label + " " + ChatColor.DARK_GRAY + "\u00bb " + ChatColor.WHITE + value;
+    }
+
+    private static String statLine(String label, ChatColor valueColor, String value) {
+        return ChatColor.GRAY + " " + label + " " + ChatColor.DARK_GRAY + "\u00bb " + valueColor + value;
     }
 
     private static String getAppliesTo(ApexEnchant e) {
@@ -263,35 +272,76 @@ public class EnchantListCommand implements CommandExecutor, Listener {
     }
 
     private static String getRarityDisplay(int tier) {
-        return tier == 1 ? ChatColor.GREEN + "Common" : (tier == 2 ? ChatColor.YELLOW + "Rare" : ChatColor.GOLD + "Legendary");
+        return tier == 1 ? "Common" : (tier == 2 ? "Rare" : "Legendary");
+    }
+
+    private static ChatColor getRarityValueColor(int tier) {
+        return tier == 1 ? ChatColor.GREEN : (tier == 2 ? ChatColor.YELLOW : ChatColor.GOLD);
+    }
+
+    private static String getScalingLabel(ApexEnchant e) {
+        switch (e) {
+            case POISON:
+            case WITHER:
+            case CRIPPLE:
+            case THUNDERSTRIKE:
+            case BERSERKER:
+                return "Duration";
+            case EXECUTE:
+            case COMBO:
+            case LIFE_LEECH:
+            case PLASMA:
+            case WEB:
+            case REPULSE:
+            case INSULATION:
+                return "Scaling";
+            case AUTOSPEED:
+            case JUMPBOOST:
+            case BLAZE:
+                return "Passive";
+            default:
+                return "Scaling";
+        }
     }
 
     private static String getEffectSummary(ApexEnchant e) {
         switch (e) {
             case LIFE_LEECH:
-                return "Leech " + valueByLevel(e, lvl -> hearts(e.getValue(lvl)));
+                return valueByLevel(e, lvl -> hearts(e.getValue(lvl))) + " hearts healed";
             case PLASMA:
-                return "True dmg " + valueByLevel(e, lvl -> hearts(e.getValue(lvl)));
+                return valueByLevel(e, lvl -> hearts(e.getValue(lvl))) + " hearts (ignores armor)";
             case EXECUTE:
-                return "Bonus " + valueByLevel(e, lvl -> "+" + halfHearts(e.getValue(lvl)));
+                return valueByLevel(e, lvl -> "+" + hearts(e.getValue(lvl))) + " hearts vs low HP";
             case COMBO:
-                return "3+ chain max " + valueByLevel(e, lvl -> "+" + halfHearts(e.getValue(lvl)));
+                return valueByLevel(e, lvl -> "+" + hearts(e.getValue(lvl))) + " hearts max bonus";
             case POISON:
             case WITHER:
             case CRIPPLE:
-                return "Duration " + valueByLevel(e, lvl -> seconds(e.getValue(lvl)));
+            case THUNDERSTRIKE:
+                return valueByLevel(e, lvl -> shortSeconds(e.getValue(lvl)));
             case AUTOSPEED:
-                return "Speed I/II while equipped";
+                return e.getMaxLevel() == 1 ? "Speed I" : "Speed I / Speed II";
             case JUMPBOOST:
-                return "Jump Boost I/II/III";
+                return "Jump I / II / III";
             case BERSERKER:
-                return "Strength II proc (" + valueByLevel(e, lvl -> seconds(e.getValue(lvl))) + ")";
+                return valueByLevel(e, lvl -> shortSeconds(e.getValue(lvl))) + " Strength II";
             case WEB:
-                return "Web trap " + valueByLevel(e, lvl -> String.format("%.0f", e.getValue(lvl))) + "s";
+                return valueByLevel(e, lvl -> String.format("%.0fs", e.getValue(lvl))) + " trap";
             case REPULSE:
-                return "KB power x1.5/x1.8/x2.1";
+                return valueByLevel(e, lvl -> String.format("%.1fx", e.getValue(lvl))) + " knockback";
             case INSULATION:
-                return "-" + valueByLevel(e, lvl -> String.format("%.2f", e.getValue(lvl))) + "% dmg per piece; full set x1.1 (max 11%)";
+                return valueByLevel(e, lvl -> String.format("%.2f%%", e.getValue(lvl)))
+                        + " per piece (up to 11% full set)";
+            case MULTI_CATCH:
+                return valueByLevel(e, lvl -> "+" + String.format("%.0f", e.getValue(lvl))) + " bonus fish";
+            case QUICK_BITE:
+                return valueByLevel(e, lvl -> String.format("%.0f%%", e.getValue(lvl) * 100)) + " faster bites";
+            case BLAZE:
+                return "Fire Resistance I";
+            case LOOTER:
+                return "Better odds each level";
+            case EXPLOSIVE:
+                return "Small blast on impact";
             default:
                 return e.getDescription();
         }
@@ -300,22 +350,22 @@ public class EnchantListCommand implements CommandExecutor, Listener {
     private static String valueByLevel(ApexEnchant e, java.util.function.IntFunction<String> formatter) {
         StringBuilder out = new StringBuilder();
         for (int lvl = 1; lvl <= e.getMaxLevel(); lvl++) {
-            if (lvl > 1) out.append("/");
+            if (lvl > 1) out.append(" / ");
             out.append(formatter.apply(lvl));
         }
         return out.toString();
     }
 
-    private static String seconds(double ticks) {
-        return String.format("%.1fs", ticks / 20.0);
+    private static String shortSeconds(double ticks) {
+        double secs = ticks / 20.0;
+        if (secs == Math.rint(secs)) return String.format("%.0fs", secs);
+        return String.format("%.1fs", secs);
     }
 
     private static String hearts(double halfHearts) {
-        return String.format("%.2fh", halfHearts / 2.0);
-    }
-
-    private static String halfHearts(double value) {
-        return String.format("%.1f", value);
+        double h = halfHearts / 2.0;
+        if (h == Math.rint(h)) return String.format("%.0f", h);
+        return String.format("%.2f", h);
     }
 
     private static ItemStack createGlass(int data, String name) {

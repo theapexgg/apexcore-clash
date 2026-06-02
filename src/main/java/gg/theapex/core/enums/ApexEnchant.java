@@ -9,51 +9,51 @@ public enum ApexEnchant {
     // TIER 1: COMMON
     // ===================================
     POISON("Poison", "poison", 3, EnchantType.WEAPON, EnchantRarity.COMMON,
-            "Chance to inflict Poison II on your enemy", 80),
+            "Has a chance to poison enemies on hit.", 80),
     CRIPPLE("Cripple", "cripple", 3, EnchantType.BOW, EnchantRarity.COMMON,
-            "Chance to slow enemies hit by your arrow", 70),
+            "Has a chance to slow enemies hit by your arrows.", 70),
     AUTOSPEED("AutoSpeed", "autospeed", 2, EnchantType.BOOTS, EnchantRarity.COMMON,
-            "Grants Speed I/II while equipped (T1=Speed I, T2=Speed II)", 50),
+            "Grants Speed while worn on boots.", 50),
     JUMPBOOST("JumpBoost", "jumpboost", 3, EnchantType.BOOTS, EnchantRarity.COMMON,
-            "Grants Jump Boost while equipped (T1=I, T2=II, T3=III)", 60),
+            "Grants Jump Boost while worn on boots.", 60),
     MULTI_CATCH("Multi-Catch", "multicatch", 3, EnchantType.FISHING_ROD, EnchantRarity.LEGENDARY,
-            "Chance to reel in +1/2/3 bonus fish (T1/T2/T3)", 75),
+            "Has a chance to catch extra fish.", 75),
 
     // ===================================
     // TIER 2: RARE
     // ===================================
     WITHER("Wither", "wither", 3, EnchantType.WEAPON, EnchantRarity.RARE,
-            "Chance to inflict Wither II on your enemy", 55),
+            "Has a chance to wither enemies on hit.", 55),
     EXECUTE("Execute", "execute", 2, EnchantType.WEAPON, EnchantRarity.RARE,
-            "Deal bonus damage to enemies below 20% HP", 50),
+            "Deals extra damage to enemies below 20% health.", 50),
     WEB("Web", "web", 3, EnchantType.BOW, EnchantRarity.RARE,
-            "Chance to trap enemies in cobwebs on arrow hit", 45),
+            "Has a chance to trap enemies in cobwebs on arrow hit.", 45),
     BLAZE("Blaze", "blaze", 1, EnchantType.ARMOR, EnchantRarity.RARE,
-            "Grants permanent Fire Resistance while equipped", 60),
+            "Grants Fire Resistance while equipped.", 60),
     REPULSE("Repulse", "repulse", 3, EnchantType.ARMOR, EnchantRarity.RARE,
-            "Chance to knock back attackers when hit", 40),
+            "Has a chance to knock back attackers when hit.", 40),
     LOOTER("Looter", "looter", 3, EnchantType.FISHING_ROD, EnchantRarity.RARE,
-            "Increases chance to fish rare loot", 50),
+            "Improves your odds of fishing rare loot.", 50),
 
     // ===================================
     // TIER 3: LEGENDARY
     // ===================================
     LIFE_LEECH("Life Leech", "life_leech", 2, EnchantType.WEAPON, EnchantRarity.LEGENDARY,
-            "Chance to leech 0.25/0.5 hearts on hit", 20),
+            "Steals health from enemies you hit.", 20),
     PLASMA("Plasma", "plasma", 2, EnchantType.WEAPON, EnchantRarity.LEGENDARY,
-            "Chance to deal 0.5/0.75 true damage (hearts)", 15),
+            "Deals bonus damage that ignores armor.", 15),
     THUNDERSTRIKE("Thunderstrike", "thunderstrike", 3, EnchantType.WEAPON, EnchantRarity.LEGENDARY,
-            "Chance to strike lightning and blind enemies", 25),
+            "Has a chance to strike lightning and blind foes.", 25),
     EXPLOSIVE("Explosive", "explosive", 3, EnchantType.BOW, EnchantRarity.LEGENDARY,
-            "Chance to create a small explosion on arrow impact", 30),
+            "Has a chance to explode when your arrow lands.", 30),
     BERSERKER("Berserker", "berserker", 3, EnchantType.ARMOR, EnchantRarity.LEGENDARY,
-            "Full set required: rare chance for Strength II when hit", 15),
+            "Full armor set: taking hits may grant Strength II.", 15),
     INSULATION("Insulation", "insulation", 3, EnchantType.ARMOR, EnchantRarity.LEGENDARY,
-            "Less PvP damage taken per piece; bonus when on all 4 armor pieces", 18),
+            "Reduces PvP damage taken. Wearing all 4 pieces adds a bonus.", 18),
     QUICK_BITE("QuickBite", "quickbite", 3, EnchantType.FISHING_ROD, EnchantRarity.LEGENDARY,
-            "Drastically reduces fishing wait time", 40),
+            "Shortens how long you wait for a bite.", 40),
     COMBO("Combo", "combo", 2, EnchantType.WEAPON, EnchantRarity.LEGENDARY,
-            "Bonus damage on 3+ hit chains (capped).", 25);
+            "Bonus damage when you land 3 or more hits in a row.", 25);
 
     // ===================================
     // FIELDS
