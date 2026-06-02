@@ -69,6 +69,7 @@ public class TargetEventManager implements Listener {
     private static final int TARGET_TIER_3_MAX = 1250;
     private static final int TARGET_TIER_4_MIN = 1250;
     private static final int TARGET_TIER_4_MAX = 1500;
+    private static final int DEFAULT_CLAN_POINTS = 150;
 
     public TargetEventManager(ApexCore plugin) {
         this.plugin = plugin;
@@ -357,7 +358,10 @@ public class TargetEventManager implements Listener {
             plugin.getPlayerDataManager().saveData(killer.getUniqueId());
 
             Clan clan = plugin.getClanManager().getClanByPlayer(killer);
-            if (clan != null) plugin.getClanManager().addCompetitivePoints(clan, 75, true);
+            int clanPoints = getRewardClanPoints();
+            if (clan != null && clanPoints > 0) {
+                plugin.getClanManager().addCompetitivePoints(clan, clanPoints, true);
+            }
 
             broadcast("&6&lTARGET &8» &c" + victim.getName() + " &7was eliminated by &e"
                     + killer.getName() + "&7!");
@@ -421,6 +425,10 @@ public class TargetEventManager implements Listener {
         }.runTaskLater(plugin, RETRY_DELAY_TICKS);
     }
 
+    private int getRewardClanPoints() {
+        return (int) plugin.getConfig().getDouble("clan-points.target-event-win", DEFAULT_CLAN_POINTS);
+    }
+
     // ==================== VISUALS ====================
 
     private void broadcastStartMessage(Player target, double amount) {
@@ -435,7 +443,7 @@ public class TargetEventManager implements Listener {
                 centerText("&c&l" + targetName + " &7is now the target"),
                 centerText("&7Time: &f" + duration),
                 "",
-                centerText("&c&lREWARD &8» &a&l" + reward + " &7+ &6&l75 Clan Points"),
+                centerText("&c&lREWARD &8» &a&l" + reward + " &7+ &6&l" + getRewardClanPoints() + " Clan Points"),
                 ""
         };
 

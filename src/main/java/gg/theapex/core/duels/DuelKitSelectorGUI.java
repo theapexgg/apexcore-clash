@@ -1,19 +1,14 @@
 package gg.theapex.core.duels;
 
 import gg.theapex.core.ApexCore;
-import gg.theapex.core.duels.StoredDuelKit;
 import gg.theapex.core.managers.DuelKitManager;
 import gg.theapex.core.managers.DuelManager;
 import gg.theapex.core.utils.ChatUtil;
-
-import net.md_5.bungee.api.chat.ClickEvent;
-import net.md_5.bungee.api.chat.ComponentBuilder;
-import net.md_5.bungee.api.chat.HoverEvent;
-import net.md_5.bungee.api.chat.TextComponent;
-
+import gg.theapex.core.utils.ItemBuilder;
 import org.bukkit.Bukkit;
 import org.bukkit.ChatColor;
 import org.bukkit.Material;
+import org.bukkit.Sound;
 import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.EventPriority;
@@ -26,11 +21,16 @@ import org.bukkit.inventory.InventoryHolder;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.meta.ItemMeta;
 
-import java.util.*;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
 
 public class DuelKitSelectorGUI implements Listener {
 
-    public static final String TITLE = ChatUtil.color("&8» &6&lDUEL &8— &7Choose Kit");
+    /** Used by {@link gg.theapex.core.listeners.GUIListener} for title-based protection. */
+    public static final String TITLE_PREFIX = ChatUtil.color("&8» &6DUEL &8— ");
 
     private static final int[] KIT_SLOTS = {
             10, 11, 12, 13, 14, 15, 16,
@@ -53,6 +53,15 @@ public class DuelKitSelectorGUI implements Listener {
         render(sender, target);
     }
 
+    public static String buildTitle(Player target) {
+        String name = target.getName();
+        int maxName = 32 - ChatColor.stripColor(TITLE_PREFIX).length();
+        if (name.length() > maxName) {
+            name = name.substring(0, Math.max(1, maxName));
+        }
+        return TITLE_PREFIX + ChatUtil.color("&e" + name);
+    }
+
     private void render(Player sender, Player target) {
         UUID senderId = sender.getUniqueId();
         int page = invitePages.getOrDefault(senderId, 0);
@@ -62,26 +71,38 @@ public class DuelKitSelectorGUI implements Listener {
         int totalPages = Math.max(1, (int) Math.ceil(kitIds.size() / (double) perPage));
 
         SelectorHolder holder = new SelectorHolder(page, totalPages);
-        Inventory gui = Bukkit.createInventory(holder, 54, TITLE);
+        Inventory gui = Bukkit.createInventory(holder, 54, buildTitle(target));
         holder.setInventory(gui);
 
-        ItemStack border = makePane((short) 7, " ");
-        for (int i = 0; i < 54; i++) gui.setItem(i, border);
+        fillBorders(gui);
 
         for (int i = 0; i < perPage; i++) {
             int dataIdx = startIdx + i;
             if (dataIdx < kitIds.size()) {
                 String kitId = kitIds.get(dataIdx);
-                gui.setItem(KIT_SLOTS[i], buildKitItem(kitId, target));
+                gui.setItem(KIT_SLOTS[i], buildKitItem(kitId));
                 holder.getSlotToKit().put(KIT_SLOTS[i], kitId);
             }
         }
 
-        gui.setItem(45, page > 0 ? makePane((short) 5, cc("&e◄ Previous")) : makePane((short) 7, " "));
+        gui.setItem(4, buildHeaderItem(sender, target, page, totalPages));
         gui.setItem(49, buildCancelItem());
-        gui.setItem(53, (page + 1) < totalPages ? makePane((short) 5, cc("&eNext ►")) : makePane((short) 7, " "));
+
+        if (page > 0) {
+            gui.setItem(45, new ItemBuilder(Material.ARROW)
+                    .setName("&e◄ Previous")
+                    .setLore("&7Page " + page + "/" + totalPages)
+                    .build());
+        }
+        if (page + 1 < totalPages) {
+            gui.setItem(53, new ItemBuilder(Material.ARROW)
+                    .setName("&eNext ►")
+                    .setLore("&7Page " + (page + 2) + "/" + totalPages)
+                    .build());
+        }
 
         sender.openInventory(gui);
+        sender.playSound(sender.getLocation(), Sound.CHEST_OPEN, 0.8f, 1.1f);
     }
 
     @EventHandler
@@ -116,11 +137,7 @@ public class DuelKitSelectorGUI implements Listener {
             return;
         }
 
-        ItemStack clicked = event.getCurrentItem();
-        if (clicked == null || clicked.getType() == Material.AIR
-                || clicked.getType() == Material.STAINED_GLASS_PANE) return;
-
-        if (clicked.getType() == Material.WOOL && clicked.getDurability() == 14) {
+        if (slot == 49) {
             pendingInvites.remove(sender.getUniqueId());
             invitePages.remove(sender.getUniqueId());
             plugin.getDuelManager().clearPendingWager(sender);
@@ -129,13 +146,19 @@ public class DuelKitSelectorGUI implements Listener {
             return;
         }
 
+        ItemStack clicked = event.getCurrentItem();
+        if (clicked == null || clicked.getType() == Material.AIR
+                || clicked.getType() == Material.STAINED_GLASS_PANE) return;
+
         String kitId = gui.getSlotToKit().get(slot);
-        if (kitId == null) kitId = matchKitId(clicked);
         if (kitId == null) return;
 
         UUID targetUUID = pendingInvites.remove(sender.getUniqueId());
         invitePages.remove(sender.getUniqueId());
-        if (targetUUID == null) { sender.closeInventory(); return; }
+        if (targetUUID == null) {
+            sender.closeInventory();
+            return;
+        }
 
         Player target = Bukkit.getPlayer(targetUUID);
         if (target == null || !target.isOnline()) {
@@ -147,9 +170,18 @@ public class DuelKitSelectorGUI implements Listener {
         sender.closeInventory();
 
         DuelManager dm = plugin.getDuelManager();
-        if (dm.isInDuel(sender))      { sender.sendMessage(cc("&cYou are already in a duel!")); return; }
-        if (dm.isInDuel(target))      { sender.sendMessage(cc("&c" + target.getName() + " is already in a duel!")); return; }
-        if (dm.isSentRequest(sender)) { sender.sendMessage(cc("&cYou already have a pending request! &7(/duel deny)")); return; }
+        if (dm.isInDuel(sender)) {
+            sender.sendMessage(cc("&cYou are already in a duel!"));
+            return;
+        }
+        if (dm.isInDuel(target)) {
+            sender.sendMessage(cc("&c" + target.getName() + " is already in a duel!"));
+            return;
+        }
+        if (dm.isSentRequest(sender)) {
+            sender.sendMessage(cc("&cYou already have a pending request! &7(/duel deny)"));
+            return;
+        }
 
         sendInvite(sender, target, kitId);
     }
@@ -183,7 +215,27 @@ public class DuelKitSelectorGUI implements Listener {
         }
     }
 
-    private ItemStack buildKitItem(String kitId, Player target) {
+    private ItemStack buildHeaderItem(Player sender, Player target, int page, int totalPages) {
+        List<String> lore = new ArrayList<>();
+        lore.add("");
+        double wager = plugin.getDuelManager().getPendingWager(sender);
+        if (wager > 0) {
+            lore.add(cc("&7Wager: &6$" + String.format("%.0f", wager)));
+        }
+        if (totalPages > 1) {
+            lore.add(cc("&7Page &e" + (page + 1) + "&7/&e" + totalPages));
+        }
+        lore.add(cc("&7Select a kit below to send the invite."));
+        lore.add("");
+
+        return new ItemBuilder(Material.SKULL_ITEM, 1, (short) 3)
+                .setSkullOwner(target.getName())
+                .setName("&6&lChallenge &e" + target.getName())
+                .setLore(lore)
+                .build();
+    }
+
+    private ItemStack buildKitItem(String kitId) {
         StoredDuelKit kit = plugin.getDuelKitManager().resolve(kitId);
         Material icon = kit.getIcon() != null ? kit.getIcon() : Material.CHEST;
         ItemStack item = new ItemStack(icon);
@@ -191,25 +243,23 @@ public class DuelKitSelectorGUI implements Listener {
         meta.setDisplayName(cc("&e&l" + kit.getDisplayName()));
 
         List<String> lore = new ArrayList<>();
-        lore.add(cc("&8" + kitId));
-        lore.add(cc("&8&m" + repeat("—", 22)));
-        if (kit.getDescription() != null && !kit.getDescription().isEmpty()) {
-            lore.add(cc(" &7" + kit.getDescription()));
-            lore.add(cc(""));
+        if (kit.isCustom()) {
+            lore.add(cc("&dCustom kit"));
+            lore.add("");
         }
 
-        if (DuelKitManager.OWN_ITEMS_ID.equals(kitId)) {
-            lore.add(cc(" &7Your current gear will be used."));
-            lore.add(cc(" &aInventory preview shown before start."));
+        String desc = kit.getDescription();
+        if (desc != null && !desc.isEmpty()) {
+            lore.add(cc("&7" + desc));
+        } else if (DuelKitManager.OWN_ITEMS_ID.equals(kitId)) {
+            lore.add(cc("&7Your current gear will be used."));
+            lore.add(cc("&7Inventory preview shown before start."));
         } else {
-            lore.add(cc(" &7Configured duel/tournament loadout."));
+            lore.add(cc("&7Standard duel loadout."));
         }
 
-        lore.add(cc(""));
-        lore.add(cc(" &7Challenging: &e" + target.getName()));
-        lore.add(cc(""));
-        lore.add(cc(" &a▶ Click to challenge!"));
-        lore.add(cc("&8&m" + repeat("—", 22)));
+        lore.add("");
+        lore.add(cc("&a▶ Click to send invite!"));
 
         meta.setLore(lore);
         item.setItemMeta(meta);
@@ -218,35 +268,40 @@ public class DuelKitSelectorGUI implements Listener {
 
     @SuppressWarnings("deprecation")
     private ItemStack buildCancelItem() {
-        ItemStack item = new ItemStack(Material.WOOL, 1, (short) 14);
-        ItemMeta meta = item.getItemMeta();
-        meta.setDisplayName(cc("&c&l✖ CANCEL"));
-        meta.setLore(Arrays.asList(cc("&7Click to cancel.")));
-        item.setItemMeta(meta);
-        return item;
+        return new ItemBuilder(Material.WOOL, 1, (short) 14)
+                .setName("&c&lCancel")
+                .setLore("&7Click to cancel the invite.")
+                .build();
     }
 
-    private ItemStack makePane(short data, String name) {
+    private void fillBorders(Inventory inv) {
+        ItemStack dark = glassPane((short) 15);
+        ItemStack border = glassPane((short) 7);
+        ItemStack accent = glassPane((short) 4);
+        int lastRow = 45;
+        for (int i = 0; i < 54; i++) {
+            if (i < 9 || i >= lastRow) {
+                boolean isCorner = (i == 0 || i == 8 || i == lastRow || i == lastRow + 8);
+                inv.setItem(i, isCorner ? accent : border);
+            } else if (i % 9 == 0 || i % 9 == 8) {
+                inv.setItem(i, border);
+            } else {
+                inv.setItem(i, dark);
+            }
+        }
+    }
+
+    private ItemStack glassPane(short data) {
         ItemStack pane = new ItemStack(Material.STAINED_GLASS_PANE, 1, data);
         ItemMeta meta = pane.getItemMeta();
-        meta.setDisplayName(name);
+        meta.setDisplayName(" ");
         pane.setItemMeta(meta);
         return pane;
     }
 
-    private String matchKitId(ItemStack item) {
-        if (!item.hasItemMeta() || !item.getItemMeta().hasLore()) return null;
-        List<String> lore = item.getItemMeta().getLore();
-        if (lore == null || lore.isEmpty()) return null;
-        String first = ChatColor.stripColor(lore.get(0));
-        if (first == null) return null;
-        String id = DuelKitManager.normalizeId(first);
-        if (plugin.getDuelKitManager().isValidKit(id)) return id;
-        return null;
+    private String cc(String s) {
+        return ChatUtil.color(s);
     }
-
-    private String cc(String s) { return ChatUtil.color(s); }
-    private String repeat(String s, int n) { return new String(new char[n]).replace("\0", s); }
 
     public static class SelectorHolder implements InventoryHolder {
         private Inventory inventory;
@@ -259,12 +314,25 @@ public class DuelKitSelectorGUI implements Listener {
             this.totalPages = totalPages;
         }
 
-        void setInventory(Inventory inventory) { this.inventory = inventory; }
-        int getPage() { return page; }
-        int getTotalPages() { return totalPages; }
-        Map<Integer, String> getSlotToKit() { return slotToKit; }
+        void setInventory(Inventory inventory) {
+            this.inventory = inventory;
+        }
+
+        int getPage() {
+            return page;
+        }
+
+        int getTotalPages() {
+            return totalPages;
+        }
+
+        Map<Integer, String> getSlotToKit() {
+            return slotToKit;
+        }
 
         @Override
-        public Inventory getInventory() { return inventory; }
+        public Inventory getInventory() {
+            return inventory;
+        }
     }
 }

@@ -23,8 +23,6 @@ import org.bukkit.event.block.Action;
 import org.bukkit.event.entity.EntityDamageByEntityEvent;
 import org.bukkit.event.entity.EntityDamageEvent;
 import org.bukkit.event.entity.PlayerDeathEvent;
-import org.bukkit.event.entity.ProjectileLaunchEvent;
-import org.bukkit.entity.EnderPearl;
 import org.bukkit.event.player.*;
 import org.bukkit.Material;
 import org.bukkit.inventory.ItemStack;
@@ -614,30 +612,6 @@ public class DuelManager implements Listener {
                 }
             }
         }.runTaskLater(plugin, 1L);
-    }
-
-    /**
-     * Cancel all ender-pearl landing teleports for duel participants (prevents arena escape/re-entry).
-     */
-    @EventHandler(priority = EventPriority.HIGH)
-    public void onTeleport(PlayerTeleportEvent e) {
-        if (e.getCause() != PlayerTeleportEvent.TeleportCause.ENDER_PEARL) return;
-        Player player = e.getPlayer();
-        if (getPlayerArena(player) == null) return;
-        e.setCancelled(true);
-        player.sendMessage(ChatColor.RED + "✖ Ender pearl teleports are disabled during duels.");
-    }
-
-    /** Block pearl throws for duel participants in every in-arena state. */
-    @EventHandler(priority = EventPriority.HIGH)
-    public void onProjectileLaunch(ProjectileLaunchEvent e) {
-        if (!(e.getEntity() instanceof EnderPearl)) return;
-        if (!(e.getEntity().getShooter() instanceof Player)) return;
-        Player player = (Player) e.getEntity().getShooter();
-        if (getPlayerArena(player) == null) return;
-        e.setCancelled(true);
-        player.updateInventory();
-        player.sendMessage(ChatColor.RED + "✖ Ender pearls are disabled during duels.");
     }
 
     @EventHandler

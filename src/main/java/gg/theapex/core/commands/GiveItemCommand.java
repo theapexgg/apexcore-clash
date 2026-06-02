@@ -472,12 +472,7 @@ public class GiveItemCommand implements CommandExecutor {
     private ItemStack createP5U5Sword() {
         ItemStack sword = new ItemStack(Material.DIAMOND_SWORD);
         sword.addUnsafeEnchantment(org.bukkit.enchantments.Enchantment.DAMAGE_ALL, 5);
-        sword.addUnsafeEnchantment(org.bukkit.enchantments.Enchantment.DURABILITY, 5);
-        ItemMeta meta = sword.getItemMeta();
-        if (meta != null) {
-            meta.setDisplayName(ChatColor.RED + "" + ChatColor.BOLD + "God Sword");
-            sword.setItemMeta(meta);
-        }
+        sword.addUnsafeEnchantment(org.bukkit.enchantments.Enchantment.DURABILITY, 3);
         return sword;
     }
 

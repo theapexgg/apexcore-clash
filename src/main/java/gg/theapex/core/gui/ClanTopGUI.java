@@ -165,22 +165,25 @@ public class ClanTopGUI {
                 ? "&8[&6" + tag.toUpperCase(Locale.US) + "&8] "
                 : "";
 
+        List<String> lore = new ArrayList<>();
+        lore.add("&8&m▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬");
+        lore.add("&7Leader &8» &f" + leaderName);
+        lore.add("&7Roster &8» &f" + clan.getMembers().size() + " &7members");
+        lore.add("&7KDR &8» &f" + DF_KDR.format(clan.getKDR()));
+        lore.add("");
+        lore.add("&6Points &8» &e" + DF_POINTS.format(clan.getPoints()));
+        lore.add("&aKills &8» &f" + clan.getKills());
+        lore.add("&cDeaths &8» &f" + clan.getDeaths());
+        if (style.prizeLine != null) {
+            lore.add("");
+            lore.add(style.prizeLine);
+        }
+        lore.add("&8&m▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬");
+
         ItemBuilder b = new ItemBuilder(Material.SKULL_ITEM, 1, (short) 3)
                 .setSkullOwner(leaderName)
                 .setName(style.namePrefix + "#" + rank + " " + tagBracket + "&f" + clan.getName())
-                .setLore(
-                        "&8&m▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬",
-                        "&7Leader &8» &f" + leaderName,
-                        "&7Roster &8» &f" + clan.getMembers().size() + " &7members",
-                        "&7KDR &8» &f" + DF_KDR.format(clan.getKDR()),
-                        "",
-                        "&6Points &8» &e" + DF_POINTS.format(clan.getPoints()),
-                        "&aKills &8» &f" + clan.getKills(),
-                        "&cDeaths &8» &f" + clan.getDeaths(),
-                        "",
-                        style.prizeLine,
-                        "&8&m▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬"
-                );
+                .setLore(lore);
 
         if (rank <= 3) {
             b.addEnchant(Enchantment.DURABILITY, 1);
@@ -194,7 +197,7 @@ public class ClanTopGUI {
         R1("&6&l", "&6&lClan Top 1 &8\u2E3B &f$350 USD"),
         R2("&f&l", "&f&lClan Top 2 &8\u2E3B &f$200 USD"),
         R3("&c&l", "&c&lClan Top 3 &8\u2E3B &f$50 Store Credit"),
-        OTHER("&7&l", "&bPrize &8» &f10,000 &7store credit");
+        OTHER("&7&l", null);
 
         final String namePrefix;
         final String prizeLine;

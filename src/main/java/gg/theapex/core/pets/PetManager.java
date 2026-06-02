@@ -2,6 +2,7 @@ package gg.theapex.core.pets;
 
 import de.tr7zw.changeme.nbtapi.NBTItem;
 import gg.theapex.core.ApexCore;
+import gg.theapex.core.managers.CombatManager;
 import gg.theapex.core.util.PetUseRegionUtil;
 import gg.theapex.core.utils.AbsorptionUtil;
 import gg.theapex.core.utils.ChatUtil;
@@ -514,8 +515,11 @@ public class PetManager implements Listener {
             return false;
         }
 
+        Block floorBlock = target.getLocation().clone().subtract(0, 0.01, 0).getBlock();
+        int floorY = floorBlock.getY();
+
         Location center = target.getLocation().clone();
-        center.setY(Math.floor(center.getY()));
+        center.setY(floorY);
         World world = center.getWorld();
 
         if (wouldOverlapActiveCage(center)) {
@@ -523,6 +527,23 @@ public class PetManager implements Listener {
                     "&c&lCAGE &8» &7Another cage is already active too close — wait for it to expire."));
             return false;
         }
+
+        double cx = center.getBlockX() + 0.5;
+        double cy = floorY + 1.05;
+        double cz = center.getBlockZ() + 0.5;
+
+        Location userDest = new Location(world, cx + 1.0, cy, cz, user.getLocation().getYaw(), 0);
+        Location targetDest = new Location(world, cx - 1.0, cy, cz, target.getLocation().getYaw(), 0);
+
+        CombatManager combat = plugin.getCombatManager();
+        if (combat != null) {
+            combat.allowNextTeleport(user);
+        }
+        user.teleport(userDest);
+        if (combat != null) {
+            combat.allowNextTeleport(target);
+        }
+        target.teleport(targetDest);
 
         List<BlockState> savedStates = new ArrayList<>();
         List<Block>      toPlace     = new ArrayList<>();
@@ -550,13 +571,6 @@ public class PetManager implements Listener {
                     b.getZ() - center.getBlockZ()
             ));
         }
-
-        double cx = center.getBlockX() + 0.5;
-        double cy = center.getBlockY() + 1.0;
-        double cz = center.getBlockZ() + 0.5;
-
-        user.teleport(new Location(world, cx + 1.0, cy, cz, user.getLocation().getYaw(), 0));
-        target.teleport(new Location(world, cx - 1.0, cy, cz, target.getLocation().getYaw(), 0));
 
         world.playSound(center.clone().add(0.5, 1, 0.5), Sound.ANVIL_LAND, 1f, 0.8f);
         world.playEffect(center.clone().add(0, 2, 0), Effect.SMOKE, 4);

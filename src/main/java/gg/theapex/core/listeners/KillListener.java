@@ -10,6 +10,7 @@ import gg.theapex.core.sets.SetBonus;
 import gg.theapex.core.quests.QuestType;
 import gg.theapex.core.utils.DeathRespawnUtil;
 import gg.theapex.core.utils.ExperienceManager;
+import gg.theapex.core.utils.StatTrakKillMessages;
 
 import org.bukkit.Bukkit;
 import org.bukkit.ChatColor;
@@ -141,8 +142,8 @@ public class KillListener implements Listener {
             handleVictim(victim);
         }
 
+        int statTrakKills = -1;
         if (killer != null && !killer.equals(victim)) {
-            int statTrakKills = -1;
             if (!inDuel && !inTournament) {
                 // Always track kills, level XP, and battle pass XP regardless of farm checks.
                 // isValidKillForRewards only gates economic rewards (coins, drops, keys) —
@@ -154,15 +155,16 @@ public class KillListener implements Listener {
                     double killerMoney = handleImmediateRewards(killer, victim);
                     handleAssistPayout(killer, victim, killerMoney);
                     statTrakKills = handleStatTrakAndSetBonuses(killer, victim, killerMoney, true);
+                } else {
+                    statTrakKills = handleStatTrakAndSetBonuses(killer, victim, 0, false);
                 }
             } else {
                 statTrakKills = handleStatTrakAndSetBonuses(killer, victim, 0, false);
             }
-            event.setDeathMessage(buildKillMessage(killer, victim, statTrakKills));
-        } else {
-            event.setDeathMessage(ChatColor.translateAlternateColorCodes('&',
-                    "&6&l» &f" + victim.getName() + " &7died."));
         }
+
+        broadcastKillMessage(victim, killer, statTrakKills);
+        event.setDeathMessage(null);
 
         if (!inDuel && killer != null && !killer.equals(victim) && victimStreakBeforeDeath >= 5) {
             String streakFormatted = victimStreakBeforeDeath >= 1000
@@ -531,16 +533,13 @@ public class KillListener implements Listener {
         return updatedStatTrakKills;
     }
 
-    private String buildKillMessage(Player killer, Player victim, int statTrakKills) {
+    private String buildKillMessage(Player killer, Player victim) {
         StringBuilder body = new StringBuilder("&f").append(killer.getName());
         if (wasBowKill(victim, killer)) {
             body.append(" &7shot &f").append(victim.getName());
         } else {
             body.append(" &7killed &f").append(victim.getName())
                     .append(" &7with &f").append(resolveKillWeaponName(killer));
-        }
-        if (statTrakKills > 0) {
-            body.append(" &7[&6ST ").append(statTrakKills).append("&7]");
         }
         return ChatColor.translateAlternateColorCodes('&', "&6&l» " + body);
     }
@@ -630,6 +629,19 @@ public class KillListener implements Listener {
         // Competitive quest progress on any milestone
         if (plugin.getCompetitiveQuestManager() != null) {
             plugin.getCompetitiveQuestManager().addProgress(killer, QuestType.WIN_KILLSTREAKS, 1);
+        }
+    }
+
+    private void broadcastKillMessage(Player victim, Player killer, int statTrakKills) {
+        if (killer != null && !killer.equals(victim)) {
+            if (statTrakKills > 0) {
+                StatTrakKillMessages.broadcast(victim, killer, killer.getItemInHand(), statTrakKills);
+            } else {
+                Bukkit.broadcastMessage(buildKillMessage(killer, victim));
+            }
+        } else {
+            Bukkit.broadcastMessage(ChatColor.translateAlternateColorCodes('&',
+                    "&6&l» &f" + victim.getName() + " &7died."));
         }
     }
 

@@ -141,7 +141,7 @@ public class GUIListener implements Listener {
                 title.equals(TournamentSpectateGUI.TITLE) ||
                 title.equals(TournamentArenaGUI.TITLE) ||
                 title.equals(TournamentKitEditorGUI.TITLE) ||
-                title.equals(DuelKitSelectorGUI.TITLE) ||
+                title.startsWith(DuelKitSelectorGUI.TITLE_PREFIX) ||
                 title.equals(ClanWarAdminGUI.TITLE);
     }
 
@@ -175,7 +175,8 @@ public class GUIListener implements Listener {
                 || topHolder instanceof KitManager.HubGUIHolder
                 || topHolder instanceof KitManager.SubGUIHolder
                 || topHolder instanceof KitManager.PreviewGUIHolder
-                || topHolder instanceof KitManager.AdminGUIHolder;
+                || topHolder instanceof KitManager.AdminGUIHolder
+                || topHolder instanceof DuelKitSelectorGUI.SelectorHolder;
 
         if (!holderProtected && !isProtectedGuiTitle(title)) return;
 

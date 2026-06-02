@@ -235,27 +235,26 @@ public final class SupplyDropLoot {
 
     private enum SwordTier { LUCKY, JACKPOT }
 
-    /** Sharp III/IV/V + Fire II swords; Sharp V also gets Unbreaking III. */
+    /** Sharp V only — plain, Fire II, Unb III, or Fire II + Unb III. */
     private static ItemStack rollSupplySword(Random random, SwordTier tier) {
         int roll = random.nextInt(100);
         if (tier == SwordTier.JACKPOT) {
-            if (roll < 40) return createCombatSword(5, 2, 3, "&4&lSharp V &6Fire II &7Unb III");
-            if (roll < 75) return createCombatSword(4, 2, 0, "&c&lSharp IV &6Fire II");
-            return createCombatSword(3, 2, 0, "&cSharp III &6Fire II");
+            if (roll < 25) return createCombatSword(0, 0);
+            if (roll < 50) return createCombatSword(2, 0);
+            if (roll < 75) return createCombatSword(0, 3);
+            return createCombatSword(2, 3);
         }
-        if (roll < 10) return createCombatSword(5, 2, 3, "&4&lSharp V &6Fire II &7Unb III");
-        if (roll < 45) return createCombatSword(4, 2, 0, "&c&lSharp IV &6Fire II");
-        return createCombatSword(3, 2, 0, "&cSharp III &6Fire II");
+        if (roll < 30) return createCombatSword(0, 0);
+        if (roll < 55) return createCombatSword(2, 0);
+        if (roll < 80) return createCombatSword(0, 3);
+        return createCombatSword(2, 3);
     }
 
-    private static ItemStack createCombatSword(int sharp, int fireAspect, int unbreaking, String displayName) {
+    private static ItemStack createCombatSword(int fireAspect, int unbreaking) {
         ItemStack sword = new ItemStack(Material.DIAMOND_SWORD);
-        sword.addUnsafeEnchantment(Enchantment.DAMAGE_ALL, sharp);
+        sword.addUnsafeEnchantment(Enchantment.DAMAGE_ALL, 5);
         if (fireAspect > 0) sword.addUnsafeEnchantment(Enchantment.FIRE_ASPECT, fireAspect);
         if (unbreaking > 0) sword.addUnsafeEnchantment(Enchantment.DURABILITY, unbreaking);
-        ItemMeta meta = sword.getItemMeta();
-        meta.setDisplayName(color(displayName));
-        sword.setItemMeta(meta);
         return sword;
     }
 

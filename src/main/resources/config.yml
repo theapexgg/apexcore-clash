@@ -4,3 +4,4 @@ events:
 
 clan-points:
   minigame-win: 50
+  target-event-win: 150

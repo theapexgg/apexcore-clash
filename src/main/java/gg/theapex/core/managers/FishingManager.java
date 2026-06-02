@@ -358,8 +358,8 @@ public class FishingManager {
         double roll = ThreadLocalRandom.current().nextDouble(100.0);
 
         if (roll < 5.0) return createInstantHealthSplash();
-        if (roll < 7.0) return createSharpWeapon(Material.DIAMOND_SWORD, "&5&lSharpness V Sword");
-        if (roll < 8.5) return createSharpWeapon(Material.DIAMOND_AXE, "&5&lSharpness V Axe");
+        if (roll < 7.0) return createSharpWeapon(Material.DIAMOND_SWORD);
+        if (roll < 8.5) return createSharpWeapon(Material.DIAMOND_AXE);
         if (roll < 9.5) return createProtArmor(Material.DIAMOND_CHESTPLATE, "&d&lProtection IV Chestplate");
         if (roll < 10.5) return createProtArmor(Material.DIAMOND_LEGGINGS, "&d&lProtection IV Leggings");
         if (roll < 11.0) {
@@ -438,11 +438,10 @@ public class FishingManager {
         return pot;
     }
 
-    private ItemStack createSharpWeapon(Material type, String name) {
+    private ItemStack createSharpWeapon(Material type) {
         ItemStack item = new ItemStack(type);
         item.addUnsafeEnchantment(Enchantment.DAMAGE_ALL, 5);
         ItemMeta meta = item.getItemMeta();
-        meta.setDisplayName(ChatUtil.color(name));
         meta.setLore(Arrays.asList(
                 ChatUtil.color("&8"),
                 ChatUtil.color("&5&l✦ &5Extremely Rare Special Catch"),
@@ -450,6 +449,20 @@ public class FishingManager {
         ));
         item.setItemMeta(meta);
         return item;
+    }
+
+    /** Sharp V only — one of the four standard combat variants. */
+    private ItemStack rollSalvagedSword(Random r) {
+        ItemStack sword = new ItemStack(Material.DIAMOND_SWORD);
+        sword.addUnsafeEnchantment(Enchantment.DAMAGE_ALL, 5);
+        int roll = r.nextInt(4);
+        if (roll == 1) sword.addUnsafeEnchantment(Enchantment.FIRE_ASPECT, 2);
+        else if (roll == 2) sword.addUnsafeEnchantment(Enchantment.DURABILITY, 3);
+        else if (roll == 3) {
+            sword.addUnsafeEnchantment(Enchantment.FIRE_ASPECT, 2);
+            sword.addUnsafeEnchantment(Enchantment.DURABILITY, 3);
+        }
+        return sword;
     }
 
     private ItemStack createProtArmor(Material type, String name) {
@@ -530,7 +543,7 @@ public class FishingManager {
                 {"&7River Dace",    "Small and unimpressive."}
         };
         String[] pick = fish[ThreadLocalRandom.current().nextInt(fish.length)];
-        return buildFish(pick[0], "&7Common Catch", pick[1], 30, 90);
+        return buildFish(pick[0], "&7Common Catch", pick[1], 35, 105);
     }
 
     private ItemStack getCommonFish() {
@@ -542,7 +555,7 @@ public class FishingManager {
                 {"&7River Dace",    "Small and unimpressive."}
         };
         String[] pick = fish[ThreadLocalRandom.current().nextInt(fish.length)];
-        return buildFish(pick[0], "&7Common Catch", pick[1], 30, 90);
+        return buildFish(pick[0], "&7Common Catch", pick[1], 35, 105);
     }
 
     private ItemStack getUncommonLoot() {
@@ -555,14 +568,13 @@ public class FishingManager {
                     {"&aSpotted Dace",     "Quick and elusive."}
             };
             String[] pick = fish[r.nextInt(fish.length)];
-            return buildFish(pick[0], "&a&l✦ &aUncommon Catch", pick[1], 85, 170);
+            return buildFish(pick[0], "&a&l✦ &aUncommon Catch", pick[1], 98, 195);
         } else if (roll == 1) {
             ItemStack armor = getRandomDiamondArmor();
             applyWear(armor);
             return applyGearLore(armor, "&a&l✦ &aSalvaged Gear", "Dragged up from the lakebed.");
         } else {
-            ItemStack sword = new ItemStack(Material.DIAMOND_SWORD);
-            sword.addUnsafeEnchantment(Enchantment.DAMAGE_ALL, r.nextInt(3) + 2);
+            ItemStack sword = rollSalvagedSword(r);
             applyWear(sword);
             return applyGearLore(sword, "&a&l✦ &aSalvaged Blade", "Still has an edge.");
         }
@@ -575,7 +587,7 @@ public class FishingManager {
                 {"&aSpotted Dace",     "Quick and elusive."}
         };
         String[] pick = fish[ThreadLocalRandom.current().nextInt(fish.length)];
-        return buildFish(pick[0], "&a&l✦ &aUncommon Catch", pick[1], 85, 170);
+        return buildFish(pick[0], "&a&l✦ &aUncommon Catch", pick[1], 98, 195);
     }
 
     private ItemStack getRareLoot() {
@@ -588,7 +600,7 @@ public class FishingManager {
                     {"&bLantern Eel",    "Faintly bioluminescent."}
             };
             String[] pick = fish[r.nextInt(fish.length)];
-            return buildFish(pick[0], "&b&l✦ &bRare Catch", pick[1], 170, 280);
+            return buildFish(pick[0], "&b&l✦ &bRare Catch", pick[1], 195, 320);
         } else if (roll == 1) {
             return buildCombatItem(Material.WEB, 1, "&fCombat Web",
                     "&b&l✦ &bRare Find", "Tangled in the fishing line.");
@@ -620,7 +632,7 @@ public class FishingManager {
                 {"&bLantern Eel",    "Faintly bioluminescent."}
         };
         String[] pick = fish[ThreadLocalRandom.current().nextInt(fish.length)];
-        return buildFish(pick[0], "&b&l✦ &bRare Catch", pick[1], 170, 280);
+        return buildFish(pick[0], "&b&l✦ &bRare Catch", pick[1], 195, 320);
     }
 
     private ItemStack getSuperRareLoot() {
@@ -633,7 +645,7 @@ public class FishingManager {
                     {"&dVoid Snapper",    "Smells like the abyss."}
             };
             String[] pick = fish[r.nextInt(fish.length)];
-            return buildFish(pick[0], "&d&l✦ &dSuper Rare Catch", pick[1], 275, 520);
+            return buildFish(pick[0], "&d&l✦ &dSuper Rare Catch", pick[1], 315, 600);
         } else if (roll == 1) {
             return buildCombatItem(Material.WEB, 2, "&dRefined Combat Web",
                     "&d&l✦ &dSuper Rare Find", "Refined by deep pressure.");
@@ -667,7 +679,7 @@ public class FishingManager {
                 {"&dVoid Snapper",    "Smells like the abyss."}
         };
         String[] pick = fish[ThreadLocalRandom.current().nextInt(fish.length)];
-        return buildFish(pick[0], "&d&l✦ &dSuper Rare Catch", pick[1], 275, 520);
+        return buildFish(pick[0], "&d&l✦ &dSuper Rare Catch", pick[1], 315, 600);
     }
 
     private ItemStack getLegendaryLoot() {
@@ -680,7 +692,7 @@ public class FishingManager {
                     {"&6&lGilded Titan",      "Scales like hammered gold."}
             };
             String[] pick = fish[r.nextInt(fish.length)];
-            return buildFish(pick[0], "&6&l✦ LEGENDARY CATCH", pick[1], 750, 2200);
+            return buildFish(pick[0], "&6&l✦ LEGENDARY CATCH", pick[1], 860, 2530);
         } else if (roll == 1) {
             ItemStack axe  = new ItemStack(Material.DIAMOND_AXE);
             ItemMeta  meta = axe.getItemMeta();
@@ -721,7 +733,7 @@ public class FishingManager {
                 {"&6&lGilded Titan",      "Scales like hammered gold."}
         };
         String[] pick = fish[ThreadLocalRandom.current().nextInt(fish.length)];
-        return buildFish(pick[0], "&6&l✦ LEGENDARY CATCH", pick[1], 750, 2200);
+        return buildFish(pick[0], "&6&l✦ LEGENDARY CATCH", pick[1], 860, 2530);
     }
 
     // ── Item Helpers ──────────────────────────────────────────────────────────
