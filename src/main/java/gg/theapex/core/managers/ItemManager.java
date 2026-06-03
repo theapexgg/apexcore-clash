@@ -1041,30 +1041,17 @@ public class ItemManager implements Listener {
     // =========================================================================
 
     /**
-     * Stimulants redeem after the drink animation completes (not on right-click start).
+     * Stimulants redeem instantly on right-click ({@link #tryRedeemSpecialPotion}); block vanilla drink finish.
      */
     @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
     public void onSpecialPotionConsume(PlayerItemConsumeEvent e) {
         ItemStack item = e.getItem();
         if (item == null || item.getType() != Material.POTION || !item.hasItemMeta()) return;
 
-        ItemMeta meta = item.getItemMeta();
-        String potionType = resolveSpecialPotionType(item, meta);
-        if (potionType == null) return;
-
-        Player p = e.getPlayer();
-        long now = System.currentTimeMillis();
-        long cooldownUntil = specialPotionCooldowns.getOrDefault(p.getUniqueId(), 0L);
-        if (cooldownUntil > now) {
+        String potionType = resolveSpecialPotionType(item, item.getItemMeta());
+        if (potionType != null) {
             e.setCancelled(true);
-            long left = (cooldownUntil - now + 999L) / 1000L;
-            p.sendMessage(ChatColor.RED + "Special potions are on cooldown for " + left + "s.");
-            return;
         }
-
-        applySpecialPotionEffects(p, potionType);
-        specialPotionCooldowns.put(p.getUniqueId(), now + SPECIAL_POTION_COOLDOWN_MS);
-        stripVanillaDrinkEffects(p, potionType);
     }
 
     @EventHandler
@@ -1163,16 +1150,12 @@ public class ItemManager implements Listener {
 
         // XP bottles — handled by XPBottleListener (must block vanilla throw separately)
 
-        // Special potions — only block drink start while on cooldown; effects apply on finish (see onSpecialPotionConsume)
+        // Special potions — instant consume on right-click (no drink animation)
         if (hand.getType() == Material.POTION) {
             String potionType = resolveSpecialPotionType(hand, meta);
             if (potionType != null) {
-                long cooldownUntil = specialPotionCooldowns.getOrDefault(p.getUniqueId(), 0L);
-                if (cooldownUntil > System.currentTimeMillis()) {
-                    e.setCancelled(true);
-                    long left = (cooldownUntil - System.currentTimeMillis() + 999L) / 1000L;
-                    p.sendMessage(ChatColor.RED + "Special potions are on cooldown for " + left + "s.");
-                }
+                e.setCancelled(true);
+                tryRedeemSpecialPotion(p, hand);
                 return;
             }
         }
@@ -1576,6 +1559,28 @@ public class ItemManager implements Listener {
     private boolean isValidWeapon(Material type) {
         String name = type.name();
         return name.endsWith("_SWORD") || name.endsWith("_AXE") || type == Material.BOW;
+    }
+
+    /** Applies stimulant effects and consumes one potion immediately. Returns false if on cooldown. */
+    private boolean tryRedeemSpecialPotion(Player p, ItemStack hand) {
+        if (p == null || hand == null || hand.getType() != Material.POTION || !hand.hasItemMeta()) return false;
+
+        String potionType = resolveSpecialPotionType(hand, hand.getItemMeta());
+        if (potionType == null) return false;
+
+        long now = System.currentTimeMillis();
+        long cooldownUntil = specialPotionCooldowns.getOrDefault(p.getUniqueId(), 0L);
+        if (cooldownUntil > now) {
+            long left = (cooldownUntil - now + 999L) / 1000L;
+            p.sendMessage(ChatColor.RED + "Special potions are on cooldown for " + left + "s.");
+            return false;
+        }
+
+        applySpecialPotionEffects(p, potionType);
+        specialPotionCooldowns.put(p.getUniqueId(), now + SPECIAL_POTION_COOLDOWN_MS);
+        stripVanillaDrinkEffects(p, potionType);
+        consumeItem(p, hand);
+        return true;
     }
 
     private String resolveSpecialPotionType(ItemStack item, ItemMeta meta) {
