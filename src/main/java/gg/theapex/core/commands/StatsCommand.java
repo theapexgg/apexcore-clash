@@ -4,10 +4,13 @@ import gg.theapex.core.ApexCore;
 import gg.theapex.core.gui.StatsGUI;
 import org.bukkit.Bukkit;
 import org.bukkit.ChatColor;
+import org.bukkit.OfflinePlayer;
 import org.bukkit.command.Command;
 import org.bukkit.command.CommandExecutor;
 import org.bukkit.command.CommandSender;
 import org.bukkit.entity.Player;
+
+import java.util.UUID;
 
 public class StatsCommand implements CommandExecutor {
 
@@ -36,15 +39,21 @@ public class StatsCommand implements CommandExecutor {
         }
 
         Player viewer = (Player) sender;
-        Player target;
+        OfflinePlayer target;
 
         if (args.length == 0) {
             target = viewer;
         } else {
-            target = Bukkit.getPlayer(args[0]);
-            if (target == null) {
-                viewer.sendMessage(ChatColor.RED + "Player not found or offline.");
-                return true;
+            Player online = Bukkit.getPlayerExact(args[0]);
+            if (online != null) {
+                target = online;
+            } else {
+                UUID uuid = plugin.getPlayerDataManager().resolveStoredUuidByName(args[0]);
+                if (uuid == null) {
+                    viewer.sendMessage(ChatColor.RED + "No player data found for " + args[0] + ".");
+                    return true;
+                }
+                target = Bukkit.getOfflinePlayer(uuid);
             }
         }
 
