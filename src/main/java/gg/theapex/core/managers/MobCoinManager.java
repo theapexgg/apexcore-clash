@@ -8,6 +8,7 @@ import gg.theapex.core.pets.PetManager;
 import gg.theapex.core.pets.PetType;
 import gg.theapex.core.sets.SetBonus;
 import gg.theapex.core.utils.ChatUtil;
+import gg.theapex.core.utils.StackableItemUtil;
 import org.bson.Document;
 import org.bukkit.Bukkit;
 import org.bukkit.ChatColor;
@@ -732,24 +733,17 @@ public class MobCoinManager implements Listener {
 
     /** Gives shop loot; multi-count entries use one item per slot (no stacked bundles). */
     private void giveShopReward(Player player, ShopEntry entry) {
+        ItemStack reward = entry.reward.clone();
         if (entry.giveCount <= 1) {
-            for (ItemStack leftover : player.getInventory().addItem(entry.reward.clone()).values()) {
-                player.getWorld().dropItemNaturally(player.getLocation(), leftover);
-            }
+            StackableItemUtil.giveItem(player, reward);
             return;
         }
 
-        ItemStack single = entry.reward.clone();
+        ItemStack single = reward.clone();
         single.setAmount(1);
         for (int i = 0; i < entry.giveCount; i++) {
-            int slot = player.getInventory().firstEmpty();
-            if (slot == -1) {
-                player.getWorld().dropItemNaturally(player.getLocation(), single.clone());
-            } else {
-                player.getInventory().setItem(slot, single.clone());
-            }
+            StackableItemUtil.giveItem(player, single.clone());
         }
-        player.updateInventory();
     }
 
     // ─── ShopEntry ────────────────────────────────────────────────────────────

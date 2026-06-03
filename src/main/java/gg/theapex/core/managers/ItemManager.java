@@ -516,10 +516,9 @@ public class ItemManager implements Listener {
         return item;
     }
 
-    /** Splash Instant Health II (1.8 data value). */
+    /** Splash Instant Health II (1.8 data value). Always amount 1. */
     public ItemStack createInstantHealthSplash(int amount) {
-        int amt = Math.max(1, Math.min(64, amount));
-        ItemStack potion = new ItemStack(Material.POTION, amt, (short) 16421);
+        ItemStack potion = new ItemStack(Material.POTION, 1, (short) 16421);
         ItemMeta meta = potion.getItemMeta();
         meta.setDisplayName(ChatColor.translateAlternateColorCodes('&', "&c&lInstant Health II"));
         List<String> lore = new ArrayList<>();

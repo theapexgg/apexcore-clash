@@ -114,11 +114,43 @@ public final class StackableItemUtil {
     }
 
     /**
+     * Gives an item to the player. Potions are always one per slot (never merged into stacks).
+     * Pearls, gapples, arrows, and XP bottles use {@link #giveToPlayer} merge logic.
+     */
+    public static void giveItem(Player player, ItemStack item) {
+        if (player == null || item == null || item.getType() == Material.AIR) return;
+
+        if (item.getType() == Material.POTION && item.getAmount() > 1) {
+            ItemStack one = item.clone();
+            one.setAmount(1);
+            int count = item.getAmount();
+            for (int i = 0; i < count; i++) {
+                giveItem(player, one.clone());
+            }
+            return;
+        }
+
+        if (isStackableVanillaMaterial(item.getType())) {
+            giveToPlayer(player, item);
+            return;
+        }
+
+        for (ItemStack leftover : player.getInventory().addItem(item.clone()).values()) {
+            player.getWorld().dropItemNaturally(player.getLocation(), leftover);
+        }
+        player.updateInventory();
+    }
+
+    /**
      * Gives stackable consumables into the player's inventory, merging with existing stacks
      * and cleaning stray display names from older shop purchases.
      */
     public static void giveToPlayer(Player player, ItemStack item) {
         if (player == null || item == null || item.getType() == Material.AIR) return;
+        if (item.getType() == Material.POTION) {
+            giveItem(player, item);
+            return;
+        }
 
         ItemStack stack = normalize(item.clone());
         if (stack.getAmount() <= 0) return;

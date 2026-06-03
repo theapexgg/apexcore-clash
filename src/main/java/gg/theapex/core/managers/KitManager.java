@@ -1290,6 +1290,10 @@ public class KitManager {
                 if (type.endsWith("LEGGINGS"))                            { inv.setLeggings(copy);   return; }
                 if (type.endsWith("BOOTS"))                               { inv.setBoots(copy);      return; }
             }
+            if (copy.getType() == Material.POTION) {
+                StackableItemUtil.giveItem(p, copy);
+                return;
+            }
             Map<Integer, ItemStack> leftover = inv.addItem(copy);
             leftover.values().forEach(drop -> p.getWorld().dropItemNaturally(p.getLocation(), drop));
         }
@@ -1615,11 +1619,13 @@ public class KitManager {
     private ItemStack arrows(int n)  { return new ItemStack(Material.ARROW, n); }
     private ItemStack fishrod()      { return new ItemStack(Material.FISHING_ROD); }
 
-    private ItemStack speed(int level, int amount) {
+    private ItemStack speed(int level, int count) {
         Potion p = new Potion(PotionType.SPEED);
         p.setLevel(level);
         p.setHasExtendedDuration(false);
-        return p.toItemStack(amount);
+        ItemStack stack = p.toItemStack(1);
+        stack.setAmount(Math.max(1, count));
+        return stack;
     }
 
     // ==========================================================================

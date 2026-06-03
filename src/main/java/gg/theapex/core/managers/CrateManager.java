@@ -661,6 +661,10 @@ public class CrateManager {
                 startIndex = 3;
             }
 
+            if (mat == Material.POTION) {
+                amount = 1;
+            }
+
             ItemStack item  = new ItemStack(mat, amount, data);
             ItemMeta meta   = item.getItemMeta();
             List<String> loreLines = new ArrayList<>();

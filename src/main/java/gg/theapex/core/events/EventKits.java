@@ -1,5 +1,6 @@
 package gg.theapex.core.events;
 
+import gg.theapex.core.utils.StackableItemUtil;
 import org.bukkit.Material;
 import org.bukkit.entity.Player;
 import org.bukkit.inventory.ItemStack;
@@ -31,9 +32,11 @@ public final class EventKits {
                 new ItemStack(Material.FISHING_ROD),
                 new ItemStack(Material.GOLDEN_APPLE, 8),
                 new ItemStack(Material.COOKED_BEEF, 64),
-                speed.toItemStack(2),
                 new ItemStack(Material.ARROW, 32)
         );
+        ItemStack speedPot = speed.toItemStack(1);
+        speedPot.setAmount(2);
+        StackableItemUtil.giveItem(p, speedPot);
         p.updateInventory();
     }
 }
