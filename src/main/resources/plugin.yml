@@ -413,6 +413,25 @@ commands:
     description: View staff punishment history
     usage: /staffhistory <player>
     permission: apex.admin
+  warn:
+    description: Warn a player
+    usage: /warn <player> [reason]
+    permission: apex.staff
+  acban:
+    description: Anticheat ladder ban (console/Karhu)
+    usage: /acban <player> [category]
+  punishlist:
+    description: List active punishments
+    usage: /punishlist [BAN|MUTE|BLACKLIST|KICK|WARN]
+    permission: apex.staff
+  blacklist:
+    description: Blacklist a player (login deny)
+    usage: /blacklist <player> [reason]
+    permission: apex.staff
+  unblacklist:
+    description: Remove a blacklist
+    usage: /unblacklist <player> [-f]
+    permission: apex.staff
 
   apexlog:
     description: View the recent command history of a player
@@ -491,3 +510,30 @@ permissions:
   apex.rewards:
     description: Open rewards menu (daily GUI)
     default: true
+  apex.punish.use:
+    description: Ban, mute, blacklist players
+    default: op
+  apex.punish.kick:
+    description: Kick players
+    default: op
+  apex.punish.warn:
+    description: Warn players
+    default: op
+  apex.punish.revoke:
+    description: Unban, unmute, unblacklist
+    default: op
+  apex.punish.history:
+    description: View punishment history and active list
+    default: op
+  apex.punish.ac:
+    description: In-game use of /acban
+    default: op
+  apex.staff:
+    description: Staff moderation bundle
+    default: op
+    children:
+      apex.punish.use: true
+      apex.punish.kick: true
+      apex.punish.warn: true
+      apex.punish.revoke: true
+      apex.punish.history: true

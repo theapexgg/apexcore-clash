@@ -68,6 +68,7 @@ public class ApexCore extends JavaPlugin {
     private gg.theapex.core.hooks.ApexExpansion apexExpansion;
     private FilterManager filterManager;
     private PunishmentManager punishmentManager;
+    private gg.theapex.core.api.PunishmentService punishmentService;
     private CommandLogManager commandLogManager;
     private GiftManager giftManager;
     private NPCManager npcManager;
@@ -217,7 +218,10 @@ public class ApexCore extends JavaPlugin {
         if (mongoManager != null) mongoManager.shutdown();
 
         if (jailManager != null) jailManager.saveData();
-        if (punishmentManager != null) punishmentManager.saveData();
+        if (punishmentManager != null) {
+            punishmentManager.backupDataOnDisable();
+            punishmentManager.saveData();
+        }
         if (npcManager != null) {
             for(Player p : Bukkit.getOnlinePlayers()) npcManager.uninject(p);
         }
@@ -330,6 +334,7 @@ public class ApexCore extends JavaPlugin {
         this.chatTagManager = new ChatTagManager(this);
         this.filterManager = new FilterManager(this);
         this.punishmentManager = new PunishmentManager(this);
+        this.punishmentService = new gg.theapex.core.api.PunishmentService(this);
         this.jailManager = new JailManager(this);
         this.rollbackManager = new RollbackManager(this);
         this.staffChatManager = new StaffChatManager(this);
@@ -536,6 +541,7 @@ public class ApexCore extends JavaPlugin {
                 this.combatEnchantListener = new CombatEnchantListener(this),
                 new BardListener(this),
                 new JailListener(this),
+                new gg.theapex.core.listeners.PunishmentLoginListener(this),
                 new OutpostBuffListener(this),
                 new PunishmentListener(this),
                 asListener(parkourManager),
@@ -677,10 +683,15 @@ public class ApexCore extends JavaPlugin {
         reg("ban", pc);
         reg("mute", pc);
         reg("kick", pc);
+        reg("warn", pc);
         reg("unban", pc);
         reg("unmute", pc);
         reg("history", pc);
         reg("staffhistory", pc);
+        reg("punishlist", pc);
+        reg("blacklist", pc);
+        reg("unblacklist", pc);
+        reg("acban", new gg.theapex.core.commands.AcBanCommand(this));
 
         StaffModeCommand staffCmd = new StaffModeCommand(this);
         getCommand("staffmode").setExecutor(staffCmd);
@@ -921,6 +932,7 @@ public class ApexCore extends JavaPlugin {
     public FishingContest getFishingContest() { return fishingManager != null ? fishingManager.getFishingContest() : null; }
     public StaffChatManager getStaffChatManager() { return staffChatManager; }
     public PunishmentManager getPunishmentManager() { return punishmentManager; }
+    public gg.theapex.core.api.PunishmentService getPunishmentService() { return punishmentService; }
     public CommandLogManager getCommandLogManager() { return commandLogManager; }
     public gg.theapex.core.gui.StarMerchantGUI getStarMerchantGUI() { return starMerchantGUI; }
     public GiftManager getGiftManager() { return giftManager; }

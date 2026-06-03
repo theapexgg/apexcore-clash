@@ -4,7 +4,7 @@ import java.util.UUID;
 
 public class Punishment {
 
-    public enum Type { BAN, MUTE, KICK, WARN }
+    public enum Type { BAN, MUTE, KICK, WARN, BLACKLIST }
 
     private final UUID   id;
     private final Type   type;

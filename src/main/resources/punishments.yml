@@ -1,7 +1,7 @@
 # Define Punishment Ladders here.
-# The system counts how many times the player has been punished for this category.
 # Tier 1 -> Tier 2 -> Tier 3 -> ... -> Last Tier (repeated)
 
+# Ban ladders (jail/prison) — used by /ban, /acban, anticheat
 ladders:
   Cheating:
     - "3d"
@@ -20,6 +20,14 @@ ladders:
     - "perm"
   Chargeback:
     - "perm"
+  Advertising:
+    - "perm"
+  Staff Disrespect:
+    - "12h"
+    - "3d"
+
+# Mute ladders — chat only
+mute-ladders:
   Toxicity:
     - "1h"
     - "12h"
@@ -29,18 +37,37 @@ ladders:
     - "30m"
     - "3h"
     - "12h"
-  Advertising:
-    - "perm"
-  Staff Disrespect:
-    - "12h"
-    - "3d"
 
-# Credits required to halve ban time
-jail-scaling:
-  tiers:
-    - {days: 3, credits: 750}
-    - {days: 7, credits: 1500}
-    - {days: 14, credits: 3000}
-    - {days: 30, credits: 6000}
-  default-credits: 8000
-  permanent-credits: 25000
+# Quick non-ladder templates
+bans:
+  Manual: "7d"
+mutes:
+  Manual: "1h"
+
+# Karhu / anticheat category aliases
+category-aliases:
+  cheating: Cheating
+  "unfair advantage": Cheating
+
+# Broadcast on issue (not on revoke)
+announce:
+  enabled: true
+  ban:
+    - " "
+    - "&6%player% &ehas been sent to the gulag &efor cheating."
+    - " "
+  mute: []
+  blacklist: []
+
+blacklist:
+  kick-message: "&c&lBLACKLISTED\n\n&7You are not allowed on this server.\n&7Reason: &f%reason%"
+
+# Karhu config (on the anticheat plugin, not here):
+# Punishment:
+#   AutoBan:
+#     Enabled: true
+#   Command:
+#     Enabled: true
+#     Global: true
+#     Execute:
+#     - acban %PLAYER% Cheating

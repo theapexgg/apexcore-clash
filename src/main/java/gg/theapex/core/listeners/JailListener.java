@@ -152,6 +152,12 @@ public class JailListener implements Listener {
     public void onJoin(PlayerJoinEvent e) {
         Player player = e.getPlayer();
 
+        // Reconcile: active BAN record but missing jail state
+        if (!manager.isJailed(player)
+                && plugin.getPunishmentManager().getActivePunishment(player.getUniqueId(), gg.theapex.core.data.Punishment.Type.BAN) != null) {
+            manager.jailPlayer(player.getUniqueId());
+        }
+
         if (manager.isJailed(player)) {
             manager.checkAndUnjail(player);
         }

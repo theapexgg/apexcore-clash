@@ -771,6 +771,9 @@ mongodb:
   uri: mongodb://172.18.0.1:27017
   database: apexcore
   backup-interval: 12h
+punishments:
+  storage: mongo
+  anticheat-issuer: AntiCheat
 boss:
   tiers:
     tier1:
