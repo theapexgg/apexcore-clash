@@ -10,6 +10,7 @@ import gg.theapex.core.utils.TitleUtils;
 import org.bukkit.*;
 import org.bukkit.block.Block;
 import org.bukkit.block.BlockState;
+import org.bukkit.entity.EnderPearl;
 import org.bukkit.entity.Entity;
 import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
@@ -17,7 +18,9 @@ import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
 import org.bukkit.event.block.Action;
 import org.bukkit.event.entity.EntityDamageByEntityEvent;
+import org.bukkit.event.entity.ProjectileLaunchEvent;
 import org.bukkit.event.player.PlayerInteractEvent;
+import org.bukkit.event.player.PlayerTeleportEvent;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.meta.ItemMeta;
 import org.bukkit.inventory.meta.SkullMeta;
@@ -615,6 +618,62 @@ public class PetManager implements Listener {
         if (isFloor || isCeiling) return Material.OBSIDIAN;
         if (isOuter)              return Material.IRON_FENCE;
         return null;
+    }
+
+    // ── Cage pearl containment ────────────────────────────────────────────────
+
+    @EventHandler(priority = EventPriority.HIGHEST)
+    public void onCagedPearlInteract(PlayerInteractEvent event) {
+        Action action = event.getAction();
+        if (action != Action.RIGHT_CLICK_AIR && action != Action.RIGHT_CLICK_BLOCK) return;
+
+        ItemStack item = event.getItem();
+        if (item == null || item.getType() != Material.ENDER_PEARL) return;
+
+        Player player = event.getPlayer();
+        if (getCageInvolvingPlayer(player.getUniqueId()) == null) return;
+
+        event.setCancelled(true);
+        plugin.getServer().getScheduler().runTask(plugin, player::updateInventory);
+    }
+
+    @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
+    public void onCagedPearlLaunch(ProjectileLaunchEvent event) {
+        if (!(event.getEntity() instanceof EnderPearl)) return;
+        if (!(event.getEntity().getShooter() instanceof Player)) return;
+
+        Player shooter = (Player) event.getEntity().getShooter();
+        if (getCageInvolvingPlayer(shooter.getUniqueId()) == null) return;
+
+        event.setCancelled(true);
+    }
+
+    @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
+    public void onCagedPearlTeleport(PlayerTeleportEvent event) {
+        if (event.getCause() != PlayerTeleportEvent.TeleportCause.ENDER_PEARL) return;
+
+        Player player = event.getPlayer();
+        ActiveCage cage = getCageInvolvingPlayer(player.getUniqueId());
+        if (cage == null) return;
+        if (isInsideCageBounds(event.getTo(), cage)) return;
+
+        event.setCancelled(true);
+    }
+
+    private static boolean isInsideCageBounds(Location loc, ActiveCage cage) {
+        if (loc == null || loc.getWorld() == null || cage.center.getWorld() == null) return false;
+        if (!loc.getWorld().equals(cage.center.getWorld())) return false;
+
+        int cx = cage.center.getBlockX();
+        int cy = cage.center.getBlockY();
+        int cz = cage.center.getBlockZ();
+        int x = loc.getBlockX();
+        int y = loc.getBlockY();
+        int z = loc.getBlockZ();
+
+        return x >= cx - CAGE_BOX_HALF_EXTENT && x <= cx + CAGE_BOX_HALF_EXTENT
+                && z >= cz - CAGE_BOX_HALF_EXTENT && z <= cz + CAGE_BOX_HALF_EXTENT
+                && y >= cy && y <= cy + CAGE_BOX_HEIGHT;
     }
 
     private void destroyCage(Player user, Player target, ActiveCage cage) {
