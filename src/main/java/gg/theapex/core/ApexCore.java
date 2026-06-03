@@ -66,7 +66,6 @@ public class ApexCore extends JavaPlugin {
     private StatsManager statsManager;
     private LeaderboardManager leaderboardManager;
     private gg.theapex.core.hooks.ApexExpansion apexExpansion;
-    private FilterManager filterManager;
     private PunishmentManager punishmentManager;
     private gg.theapex.core.api.PunishmentService punishmentService;
     private CommandLogManager commandLogManager;
@@ -109,6 +108,7 @@ public class ApexCore extends JavaPlugin {
     private LotteryManager lotteryManager;
     private BountyManager bountyManager;
     private ItemManager itemManager;
+    private MoneyPouchManager moneyPouchManager;
     private CrateManager crateManager;
     private EnchantManager enchantManager;
     private CombatEnchantListener combatEnchantListener;
@@ -171,7 +171,6 @@ public class ApexCore extends JavaPlugin {
     private ReportManager reportManager;
     private ReportGUI reportGUI;
     private RankChatColorGUI rankChatColorGUI;
-    private gg.theapex.core.gui.FilterGUI filterGUI;
     private VoteGUI voteGUI;
     private EnderChestCommand enderChestCommand;
     private KingOfTheLadderManager kingOfTheLadderManager;
@@ -207,7 +206,6 @@ public class ApexCore extends JavaPlugin {
     @Override
     public void onDisable() {
         if (eventManager != null) eventManager.endEvent("Plugin Disabled");
-        if (filterManager != null) filterManager.flushAllSaves();
         if (clanManager != null && !mongoWritesSuspended) clanManager.saveAll();
         if (playerDataManager != null && !mongoWritesSuspended) playerDataManager.saveAll();
         if (competitiveQuestManager != null) competitiveQuestManager.shutdown();
@@ -261,6 +259,7 @@ public class ApexCore extends JavaPlugin {
         this.spawnManager = new SpawnManager(this);
         this.itemManager = new ItemManager(this);
         getServer().getPluginManager().registerEvents(itemManager, this);
+        this.moneyPouchManager = new MoneyPouchManager(this);
         this.kitManager = new KitManager(this);
         this.vaultManager = new VaultManager(this);
         this.warpManager = new WarpManager(this);
@@ -332,7 +331,6 @@ public class ApexCore extends JavaPlugin {
 
         this.chatFilterManager = new ChatFilterManager(this);
         this.chatTagManager = new ChatTagManager(this);
-        this.filterManager = new FilterManager(this);
         this.punishmentManager = new PunishmentManager(this);
         this.punishmentService = new gg.theapex.core.api.PunishmentService(this);
         this.jailManager = new JailManager(this);
@@ -379,8 +377,6 @@ public class ApexCore extends JavaPlugin {
         this.kothRewardsGUI = new KothRewardsGUI(this);
         this.reportGUI      = new ReportGUI(this);
         this.rankChatColorGUI = new RankChatColorGUI(this);
-        this.filterGUI = new gg.theapex.core.gui.FilterGUI(this);
-        getServer().getPluginManager().registerEvents(this.filterGUI, this);
         this.voteGUI = new VoteGUI(this);
         getServer().getPluginManager().registerEvents(this.voteGUI, this);
 
@@ -461,9 +457,6 @@ public class ApexCore extends JavaPlugin {
     }
 
     private void handleReloadFix() {
-        if (filterManager != null) {
-            filterManager.reloadCatalog();
-        }
         List<Player> onlinePlayers = new ArrayList<>(Bukkit.getOnlinePlayers());
 
         for (Player p : onlinePlayers) {
@@ -513,6 +506,7 @@ public class ApexCore extends JavaPlugin {
                 new TradeListener(this),
                 new TagsGUIListener(this),
                 new TagVoucherListener(this),
+                new MoneyPouchListener(this),
                 new VaultListener(this),
                 new SupplyChestListener(this),
                 new CoinflipGUI(this),
@@ -528,7 +522,6 @@ public class ApexCore extends JavaPlugin {
                 new BountyListener(this),
                 new CombatWebListener(this),
                 new SupplySignalListener(this),
-                new PlayerItemFilterListener(this),
                 new VoteListener(this),
                 new TournamentListener(this),
                 new GameListener(eventManager),
@@ -606,7 +599,6 @@ public class ApexCore extends JavaPlugin {
         reg("tournament", new TournamentCommand(this));
         reg("clanwar", new gg.theapex.core.commands.ClanWarCommand(this));
         reg("tag", new TagsCommand(this));
-        reg("itemfilter", new FilterCommand(this));
         reg("nightvision", new NightVisionCommand(this));
         reg("kit", new KitCommand(this));
         reg("duel", new DuelCommand(this));
@@ -692,6 +684,10 @@ public class ApexCore extends JavaPlugin {
         reg("blacklist", pc);
         reg("unblacklist", pc);
         reg("acban", new gg.theapex.core.commands.AcBanCommand(this));
+
+        gg.theapex.core.commands.JailCreditsCommand jailCreditsCmd = new gg.theapex.core.commands.JailCreditsCommand(this);
+        reg("jailcredits", jailCreditsCmd);
+        reg("jc", jailCreditsCmd);
 
         StaffModeCommand staffCmd = new StaffModeCommand(this);
         getCommand("staffmode").setExecutor(staffCmd);
@@ -874,6 +870,7 @@ public class ApexCore extends JavaPlugin {
     public LotteryManager getLotteryManager() { return lotteryManager; }
     public RetentionManager getRetentionManager() { return retentionManager; }
     public ItemManager getItemManager() { return itemManager; }
+    public MoneyPouchManager getMoneyPouchManager() { return moneyPouchManager; }
     public AdminItemGUI getAdminItemGUI() { return adminItemGUI; }
     public CrateManager getCrateManager() { return crateManager; }
     public EnchantManager getEnchantManager() { return enchantManager; }
@@ -895,7 +892,6 @@ public class ApexCore extends JavaPlugin {
     public DuelManager getDuelManager() { return duelManager; }
     public DuelKitManager getDuelKitManager() { return duelKitManager; }
     public NicknameManager getNicknameManager() { return nicknameManager; }
-    public FilterManager getFilterManager() { return filterManager; }
     public ApexEnvoy getEnvoyManager() { return envoyManager; }
     public TournamentManager getTournamentManager() { return tournamentManager; }
 
@@ -963,7 +959,6 @@ public class ApexCore extends JavaPlugin {
     public ReportManager getReportManager() { return reportManager; }
     public ReportGUI getReportGUI() { return reportGUI; }
     public RankChatColorGUI getRankChatColorGUI() { return rankChatColorGUI; }
-    public gg.theapex.core.gui.FilterGUI getFilterGUI() { return filterGUI; }
     public VoteGUI getVoteGUI() { return voteGUI; }
     public KingOfTheLadderManager getKingOfTheLadderManager() { return kingOfTheLadderManager; }
     public MessageManager getMessageManager() { return messageManager; }

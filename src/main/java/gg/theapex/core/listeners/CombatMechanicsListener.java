@@ -5,6 +5,7 @@ import gg.theapex.core.events.OITCEvent;
 import gg.theapex.core.managers.GrindingMobManager;
 import gg.theapex.core.quests.QuestType;
 import gg.theapex.core.sets.SetBonus;
+import org.bukkit.Bukkit;
 import org.bukkit.Material;
 import org.bukkit.Sound;
 import org.bukkit.entity.*;
@@ -94,7 +95,12 @@ public class CombatMechanicsListener implements Listener {
         }
 
         e.setCancelled(true);
-        applyArmorDurability(victim, e.getItem(), loss);
+        final Material armorType = e.getItem().getType();
+        final int lossFinal = loss;
+        // Defer slot mutation: RefinedSpigot's damageArmor loop still holds this.armor[i]
+        // when PlayerItemDamageEvent fires; clearing the slot synchronously nulls it and
+        // crashes PlayerInventory.a with NPE on the same packet.
+        Bukkit.getScheduler().runTask(plugin, () -> applyArmorDurabilityNextTick(victim, armorType, lossFinal));
     }
 
     // ─────────────────────────────────────────────────────────────────────────
@@ -122,14 +128,12 @@ public class CombatMechanicsListener implements Listener {
         int max = weapon.getType().getMaxDurability();
         int next = current + WEAPON_LOSS_PER_HIT;
         if (next >= max) {
-            // Break the item
-            attacker.getInventory().setItemInHand(new ItemStack(Material.AIR));
-            attacker.playSound(attacker.getLocation(),
-                    org.bukkit.Sound.ITEM_BREAK, 1f, 1f);
+            // Defer break off the attack stack — same mid-packet inventory mutation issue as armor.
+            Bukkit.getScheduler().runTask(plugin, () -> breakWeaponNextTick(attacker));
         } else {
+            // In-place durability change propagates without a forced resync.
             weapon.setDurability((short) next);
         }
-        attacker.updateInventory();
     }
 
     // ─────────────────────────────────────────────────────────────────────────
@@ -222,27 +226,42 @@ public class CombatMechanicsListener implements Listener {
         return ARMOR_LOSS_AXE_PER_HIT;
     }
 
-    private void applyArmorDurability(Player victim, ItemStack piece, int loss) {
-        int current = piece.getDurability();
-        int max = piece.getType().getMaxDurability();
-        int next = current + loss;
-        if (next >= max) {
-            clearArmorSlot(victim, piece);
-            victim.playSound(victim.getLocation(), Sound.ITEM_BREAK, 1f, 1f);
-        } else {
-            piece.setDurability((short) next);
-        }
-        victim.updateInventory();
-    }
+    private void applyArmorDurabilityNextTick(Player victim, Material type, int loss) {
+        if (!victim.isOnline()) return;
 
-    private void clearArmorSlot(Player victim, ItemStack piece) {
         ItemStack[] armor = victim.getInventory().getArmorContents();
         for (int i = 0; i < armor.length; i++) {
-            if (armor[i] == piece || (armor[i] != null && armor[i].equals(piece))) {
+            ItemStack piece = armor[i];
+            if (piece == null || piece.getType() != type) continue;
+
+            int next = piece.getDurability() + loss;
+            if (next >= type.getMaxDurability()) {
                 armor[i] = new ItemStack(Material.AIR);
                 victim.getInventory().setArmorContents(armor);
-                return;
+                victim.playSound(victim.getLocation(), Sound.ITEM_BREAK, 1f, 1f);
+            } else {
+                // CRITICAL (1.8.9): do NOT updateInventory() on a normal durability tick.
+                // A forced resync mid-eat cancels the victim's gapple animation on every hit.
+                piece.setDurability((short) next);
             }
+            return;
         }
+    }
+
+    private void breakWeaponNextTick(Player attacker) {
+        if (!attacker.isOnline()) return;
+
+        ItemStack weapon = attacker.getItemInHand();
+        if (weapon == null || !isWeapon(weapon.getType())) return;
+
+        int next = weapon.getDurability() + WEAPON_LOSS_PER_HIT;
+        if (next < weapon.getType().getMaxDurability()) {
+            weapon.setDurability((short) next);
+            return;
+        }
+
+        attacker.getInventory().setItemInHand(new ItemStack(Material.AIR));
+        attacker.playSound(attacker.getLocation(), Sound.ITEM_BREAK, 1f, 1f);
+        attacker.updateInventory();
     }
 }

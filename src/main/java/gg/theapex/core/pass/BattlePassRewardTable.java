@@ -35,7 +35,7 @@ public final class BattlePassRewardTable {
         }
         if (level % 5 == 0) {
             if ((level / 5) % 2 == 0) {
-                cmds.add("giveitem xpbottle_5k %player%");
+                cmds.add("giveitem exp_bottles_8 %player%");
             } else {
                 cmds.add("giveitem combatweb %player%");
             }

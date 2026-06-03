@@ -492,7 +492,7 @@ public class TargetEventManager implements Listener {
         try {
             TabPlayer tabPlayer = TabAPI.getInstance().getPlayer(target.getUniqueId());
             if (tabPlayer != null) {
-                String prefix = ChatUtil.color("&6&lTARGET &8| &7");
+                String prefix = ChatUtil.color("&6&lTARGET &8| &6");
                 if (TabAPI.getInstance().getNameTagManager() != null)
                     TabAPI.getInstance().getNameTagManager().setPrefix(tabPlayer, prefix);
                 if (TabAPI.getInstance().getTabListFormatManager() != null)

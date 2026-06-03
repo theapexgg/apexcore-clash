@@ -443,29 +443,49 @@ public class DuelManager implements Listener {
         pendingWagers.remove(player);
         rematchRequests.remove(player);
         duelRequests.values().removeIf(t -> t.equals(player));
+        handleDuelDisconnect(player);
+    }
 
-        boolean wasInDuel = getPlayerArena(player) != null || isSpectating(player);
-        if (wasInDuel) {
-            markPendingSpawnReturn(player.getUniqueId());
-        }
+    @EventHandler
+    public void onKick(PlayerKickEvent e) {
+        handleDuelDisconnect(e.getPlayer());
+    }
 
+    /**
+     * Ends the duel when a participant or spectator leaves (quit, kick, timeout).
+     * Remaining online players are sent to spawn with inventory restored.
+     */
+    private void handleDuelDisconnect(Player player) {
         for (DuelArena arena : new ArrayList<>(activeArenas)) {
             if (arena.isSpectator(player)) {
                 arena.leave(player, false);
-                break;
+                return;
             }
         }
+
         DuelArena arena = getPlayerArena(player);
-        if (arena != null) {
-            DuelBase opponentBase = arena.getFirstBase().getPlayers().contains(player)
-                    ? arena.getSecondBase()
-                    : arena.getFirstBase();
-            arena.leave(player, true);
-            for (Player opponent : opponentBase.getPlayers()) {
-                if (opponent != null && opponent.isOnline()) {
-                    opponent.sendMessage(ChatColor.GREEN + "✔ Opponent disconnected. Duel ended in your favor.");
-                }
+        if (arena == null) return;
+
+        markPendingSpawnReturn(player.getUniqueId());
+
+        List<Player> remaining = new ArrayList<>();
+        for (Player p : arena.allPlayers()) {
+            if (p != null && !p.equals(player)) {
+                remaining.add(p);
             }
+        }
+
+        if (arena.isParticipant(player)) {
+            DuelBase base = arena.getParticipant(player);
+            if (base != null) base.setLost(true);
+        }
+
+        arena.stop();
+
+        for (Player opponent : remaining) {
+            if (opponent == null || !opponent.isOnline()) continue;
+            opponent.sendMessage(ChatColor.GREEN + "✔ Opponent disconnected. Duel ended in your favor.");
+            releaseDisconnectedDuelist(opponent);
         }
     }
 
@@ -482,9 +502,9 @@ public class DuelManager implements Listener {
     @EventHandler
     public void onDrop(PlayerDropItemEvent e) {
         Player player = e.getPlayer();
-        if (isSpectating(player)) { e.setCancelled(true); return; }
-        DuelArena arena = getPlayerArena(player);
-        if (arena != null && arena.getState() != DuelState.FIGHTING) e.setCancelled(true);
+        if (isSpectating(player) || isInDuel(player)) {
+            e.setCancelled(true);
+        }
     }
 
     @EventHandler
@@ -565,14 +585,45 @@ public class DuelManager implements Listener {
     public void onTakeDamage(EntityDamageEvent e) {
         if (!(e.getEntity() instanceof Player)) return;
         Player player = (Player) e.getEntity();
+
+        if (isSpectating(player)) {
+            e.setCancelled(true);
+            return;
+        }
+
         DuelArena arena = getPlayerArena(player);
         if (arena == null) return;
-        if (isSpectating(player) || arena.getState() != DuelState.FIGHTING) e.setCancelled(true);
+
+        DuelBase base = arena.getParticipant(player);
+        if (base != null && !base.getAlivePlayers().contains(player)) {
+            e.setCancelled(true);
+            return;
+        }
+
+        if (arena.getState() != DuelState.FIGHTING) e.setCancelled(true);
     }
 
-    @EventHandler
+    @EventHandler(priority = EventPriority.HIGH)
     public void onDeath(PlayerDeathEvent e) {
         Player player = e.getEntity();
+
+        if (isSpectating(player) && !isInDuel(player)) {
+            e.getDrops().clear();
+            e.setDroppedExp(0);
+            final DuelArena specArena = getArenaForSpectator(player);
+            new BukkitRunnable() {
+                @Override public void run() {
+                    if (!player.isOnline()) return;
+                    if (specArena != null) {
+                        specArena.leave(player, false);
+                    } else if (player.isDead()) {
+                        player.spigot().respawn();
+                    }
+                }
+            }.runTaskLater(plugin, 1L);
+            return;
+        }
+
         DuelArena arena = getPlayerArena(player);
         if (arena == null) return;
 

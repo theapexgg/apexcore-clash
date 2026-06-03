@@ -372,7 +372,7 @@ public class ChatGameManager implements Listener {
             case BOOK_RARE:     item = im.getMysteryBook("Rare");             break;
             case SUPPLY_SIGNAL: item = im.getSupplySignal();                  break;
             case XP_BOTTLE:
-                StackableItemUtil.giveToPlayer(p, StackableItemUtil.createVanillaStack(Material.EXP_BOTTLE, 64));
+                StackableItemUtil.giveToPlayer(p, StackableItemUtil.createVanillaStack(Material.EXP_BOTTLE, 12));
                 break;
             case STATTRAK:      item = im.getStatTrak();                      break;
         }

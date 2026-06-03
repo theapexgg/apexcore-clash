@@ -665,7 +665,7 @@ public class MobCoinManager implements Listener {
         rotatingPool.add(new MobShopEntry("Ender Pearl x2",
                 3800, "Mobility pearls", new ItemStack(Material.ENDER_PEARL, 2)));
         rotatingPool.add(new MobShopEntry("XP Bottle x48",
-                2400, "Massive XP boost", new ItemStack(Material.EXP_BOTTLE, 48)));
+                2400, "Massive XP boost", new ItemStack(Material.EXP_BOTTLE, 16)));
         rotatingPool.add(new MobShopEntry("Supply Signal x2",
                 11200, "Dual supply drop", stack(items.getSupplySignal(), 2)));
         rotatingPool.add(new MobShopEntry("Rename Token",

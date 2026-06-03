@@ -88,7 +88,7 @@ public enum PetType {
             case LION:    return "&7Grants &cStrength II &7for &f" + getDurationSeconds(level) + "s";
             case RHINO:   return "&7Grants &6Absorption &7(" + (level == 1 ? "3" : level == 2 ? "4" : "5") + " golden hearts)";
             case CHEETAH: return "&7Grants &aSpeed III &7for &f" + getDurationSeconds(level) + "s";
-            case CAGE:    return "&7Traps last-hit enemy in a &fcage";
+            case CAGE:    return "&7Traps last-hit enemy in a &f5x5 cage &7within &f3 blocks";
             default:      return "";
         }
     }

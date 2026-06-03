@@ -113,6 +113,13 @@ public class ApexExpansion extends PlaceholderExpansion {
             return String.valueOf(plugin.getJailManager().isJailed(player));
         }
 
+        // Purchasable Jail Credits balance (store currency to buy off a sentence)
+        if (params.equalsIgnoreCase("jail_credits_balance")
+                || params.equalsIgnoreCase("jailcredits")) {
+            if (player == null) return "0";
+            return String.valueOf(plugin.getPlayerDataManager().getJailCredits(player.getUniqueId()));
+        }
+
 
         // ------------------------------------------------------------------ //
         //  clan_*                                                              //

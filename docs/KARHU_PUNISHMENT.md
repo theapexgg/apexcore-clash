@@ -1,6 +1,6 @@
-# Karhu / Anticheat Punishment Setup
+# Karhu → ApexCore Anticheat Setup
 
-Replace LiteBans auto-ban with ApexCore ladder bans.
+Karhu runs **`acban`** on the main thread via console. ApexCore handles tier escalation, jail, Mongo persistence, and chat announce.
 
 ## Karhu config
 
@@ -17,21 +17,34 @@ Punishment:
     Enabled: false
 ```
 
-Announce lines are handled by ApexCore (`punishments.yml` → `announce.ban`).
+**Important:** Disable Karhu's announce — ApexCore broadcasts from `punishments.yml` → `announce.cheating`.
 
-## Behavior
+## What players see
 
-- Each detection runs `/acban <player> Cheating`.
-- ApexCore auto-escalates: **3d → 7d → 30d → perm** (jail/prison, not blacklist).
-- Issuer shown in logs: `AntiCheat` (config: `config.yml` → `punishments.anticheat-issuer`).
+```
+Armani has been sent to the labour camp for 7 days.
+(Unfair Advantage | Tier 2)
+```
 
-## Server ops
+Tier ladder (Cheating): **3d → 7d → 30d → perm** (jail/prison, not blacklist).
 
-1. Remove LiteBans from `plugins/`.
-2. Update Karhu as above.
-3. Grep proxy/scripts for `litebans` and replace with ApexCore commands.
+## Server checklist
 
-## Blacklist vs ban
+1. Remove LiteBans from `plugins/`
+2. Set Karhu `Execute` to `acban %PLAYER% Cheating`
+3. Ensure `config.yml` has `punishments.storage: mongo` (or `json` fallback)
+4. Copy `announce.cheating` from bundled `punishments.yml` if your live file is old
+5. Restart ApexCore after config changes
 
-- **Ban** (`/ban`, `/acban`): jail — player can join and mine.
-- **Blacklist** (`/blacklist`): login deny — player cannot connect.
+## Commands (reference)
+
+| Command | Who | Purpose |
+|---------|-----|---------|
+| `acban <player> [category]` | Console / Karhu | Auto-tier jail ban |
+| `blacklist <player>` | Staff | Login deny (not anticheat) |
+| `unban <player> -f` | Staff | False positive — does not escalate next tier |
+
+## Ban vs blacklist
+
+- **Ban / acban** — sent to labour camp, can rejoin and mine
+- **Blacklist** — cannot join at all

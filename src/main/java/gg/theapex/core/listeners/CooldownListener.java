@@ -1,9 +1,9 @@
 package gg.theapex.core.listeners;
 
 import gg.theapex.core.ApexCore;
-import gg.theapex.core.utils.AbsorptionUtil;
 import gg.theapex.core.utils.StackableItemUtil;
 import org.bukkit.Material;
+import org.bukkit.block.Block;
 import org.bukkit.entity.EnderPearl;
 import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
@@ -14,9 +14,6 @@ import org.bukkit.event.entity.ProjectileLaunchEvent;
 import org.bukkit.event.player.PlayerItemConsumeEvent;
 import org.bukkit.event.player.PlayerInteractEvent;
 import org.bukkit.inventory.ItemStack;
-import org.bukkit.potion.PotionEffect;
-import org.bukkit.potion.PotionEffectType;
-import org.bukkit.scheduler.BukkitRunnable;
 
 import java.text.DecimalFormat;
 import java.util.Map;
@@ -79,7 +76,21 @@ public class CooldownListener implements Listener {
         Action action = e.getAction();
         if (action != Action.RIGHT_CLICK_AIR && action != Action.RIGHT_CLICK_BLOCK) return;
 
-        ItemStack item = e.getItem();
+        ItemStack item = resolveHeldItem(e);
+        if (!StackableItemUtil.isEnchantedGoldenApple(item)) return;
+
+        Player player = e.getPlayer();
+        if (!plugin.getCooldownManager().isGodAppleOnCooldown(player)) return;
+        if (!wouldStartEating(e)) return;
+
+        e.setCancelled(true);
+        plugin.getServer().getScheduler().runTask(plugin, player::updateInventory);
+        sendGodAppleCooldownMessage(player);
+    }
+
+    @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
+    public void onGodAppleConsumeBlock(PlayerItemConsumeEvent e) {
+        ItemStack item = resolveConsumedItem(e);
         if (!StackableItemUtil.isEnchantedGoldenApple(item)) return;
 
         Player player = e.getPlayer();
@@ -92,56 +103,65 @@ public class CooldownListener implements Listener {
 
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
     public void onGodAppleConsume(PlayerItemConsumeEvent e) {
-        ItemStack item = e.getItem();
+        ItemStack item = resolveConsumedItem(e);
         if (!StackableItemUtil.isEnchantedGoldenApple(item)) return;
 
         // Interact handler blocks starts while on CD; apply CD only when vanilla consume succeeds.
         plugin.getCooldownManager().applyGodAppleCooldown(e.getPlayer());
     }
 
-    /**
-     * Regular gapples use vanilla Absorption I. Stale NMS absorption HP (e.g. from Rhino pet cleanup
-     * edge cases) can inflate hearts above the normal 2-heart cap — clamp after vanilla applies.
-     */
-    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
-    public void onRegularGappleConsume(PlayerItemConsumeEvent e) {
-        if (!StackableItemUtil.isRegularGoldenApple(e.getItem())) return;
+    private ItemStack resolveHeldItem(PlayerInteractEvent e) {
+        ItemStack item = e.getItem();
+        if (item != null) return item;
+        return e.getPlayer().getItemInHand();
+    }
 
-        Player player = e.getPlayer();
-        new BukkitRunnable() {
-            private int runs = 0;
+    private ItemStack resolveConsumedItem(PlayerItemConsumeEvent e) {
+        ItemStack item = e.getItem();
+        if (item != null) return item;
+        return e.getPlayer().getItemInHand();
+    }
 
-            @Override
-            public void run() {
-                runs++;
-                if (!player.isOnline()) {
-                    cancel();
-                    return;
-                }
+    /** True when vanilla would start the eat animation (not open a block UI). */
+    private boolean wouldStartEating(PlayerInteractEvent e) {
+        Action action = e.getAction();
+        if (action == Action.RIGHT_CLICK_AIR) return true;
+        if (action != Action.RIGHT_CLICK_BLOCK) return false;
 
-                PotionEffect absorption = getActiveEffect(player, PotionEffectType.ABSORPTION);
-                if (absorption == null) {
-                    // Vanilla regular gapple absorption has ended.
-                    cancel();
-                    return;
-                }
+        Block block = e.getClickedBlock();
+        if (block == null) return true;
+        return !isInteractableBlock(block.getType());
+    }
 
-                if (absorption.getAmplifier() > 0) {
-                    // Respect stronger sources (e.g. enchanted gapple).
-                    cancel();
-                    return;
-                }
-
-                if (AbsorptionUtil.getAbsorptionHearts(player) > AbsorptionUtil.REGULAR_GAPPLE_ABSORPTION_HP) {
-                    AbsorptionUtil.setAbsorptionHearts(player, AbsorptionUtil.REGULAR_GAPPLE_ABSORPTION_HP);
-                }
-
-                // Keep clamping briefly in case another listener/task mutates absorption later in the tick stream.
-                if (runs >= 40) {
-                    cancel();
-                }
-            }
-        }.runTaskTimer(plugin, 1L, 1L);
+    /** Blocks that consume right-click instead of starting to eat food. */
+    private static boolean isInteractableBlock(Material material) {
+        switch (material) {
+            case CHEST:
+            case TRAPPED_CHEST:
+            case ENDER_CHEST:
+            case WOODEN_DOOR:
+            case IRON_DOOR_BLOCK:
+            case FENCE_GATE:
+            case TRAP_DOOR:
+            case WOOD_BUTTON:
+            case STONE_BUTTON:
+            case LEVER:
+            case ANVIL:
+            case WORKBENCH:
+            case ENCHANTMENT_TABLE:
+            case FURNACE:
+            case BURNING_FURNACE:
+            case BREWING_STAND:
+            case HOPPER:
+            case DROPPER:
+            case DISPENSER:
+            case BEACON:
+            case NOTE_BLOCK:
+            case BED_BLOCK:
+                return true;
+            default:
+                return false;
+        }
     }
 
     private void sendGodAppleCooldownMessage(Player player) {
@@ -153,13 +173,6 @@ public class CooldownListener implements Listener {
 
         double timeLeft = plugin.getCooldownManager().getGodAppleCooldown(player);
         player.sendMessage("§c§lCOOLDOWN §8» §7You cannot eat another god apple for §c" + df.format(timeLeft) + "s§7.");
-    }
-
-    private PotionEffect getActiveEffect(Player player, PotionEffectType type) {
-        for (PotionEffect effect : player.getActivePotionEffects()) {
-            if (effect.getType().equals(type)) return effect;
-        }
-        return null;
     }
 
     // Normal golden apple: no cooldown enforced — vanilla behaviour remains intentional for KitPvP.

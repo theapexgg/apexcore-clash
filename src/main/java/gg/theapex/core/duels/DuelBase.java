@@ -3,6 +3,7 @@ package gg.theapex.core.duels;
 import gg.theapex.core.ApexCore;
 import gg.theapex.core.managers.DuelKitManager;
 import gg.theapex.core.managers.ItemManager;
+import gg.theapex.core.managers.MoneyPouchManager;
 import org.bukkit.Location;
 import org.bukkit.entity.Player;
 import org.bukkit.inventory.ItemStack;
@@ -44,6 +45,11 @@ public class DuelBase {
             if (items != null) {
                 contents = items.stripBankNotes(contents);
                 armor = items.stripBankNotes(armor);
+            }
+            MoneyPouchManager pouches = moneyPouchManager();
+            if (pouches != null && pouches.shouldStripFromDuels()) {
+                contents = pouches.strip(contents);
+                armor = pouches.strip(armor);
             }
             savedContents.put(p.getUniqueId(), contents);
             savedArmor.put(p.getUniqueId(), armor);
@@ -98,6 +104,11 @@ public class DuelBase {
     private static ItemManager itemManager() {
         ApexCore core = ApexCore.getInstance();
         return core != null ? core.getItemManager() : null;
+    }
+
+    private static MoneyPouchManager moneyPouchManager() {
+        ApexCore core = ApexCore.getInstance();
+        return core != null ? core.getMoneyPouchManager() : null;
     }
 
     private ItemStack[] deepClone(ItemStack[] original) {

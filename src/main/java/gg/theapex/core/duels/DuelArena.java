@@ -30,7 +30,7 @@ import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
 
 public class DuelArena {
-    private static final String PREFIX = "&6&l⚔ DUEL &8» &r";
+    private static final String PREFIX = "&6&lDUELS &8» &r";
 
     private final List<Player> spectators = new ArrayList<>();
     private final DuelBase firstBase;
@@ -106,6 +106,9 @@ public class DuelArena {
         if (core != null) {
             if (core.getItemManager() != null) {
                 core.getItemManager().stripBankNotesFromInventory(player);
+            }
+            if (core.getMoneyPouchManager() != null) {
+                core.getMoneyPouchManager().stripFromInventory(player);
             }
             if (core.getCooldownManager() != null) {
                 core.getCooldownManager().clearGodAppleCooldown(player);

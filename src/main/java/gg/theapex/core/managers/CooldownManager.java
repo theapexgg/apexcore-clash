@@ -58,8 +58,13 @@ public class CooldownManager {
 
     public boolean isGodAppleOnCooldown(Player p) {
         if (isGodAppleCooldownBypassed(p)) return false;
-        if (!godAppleCooldowns.containsKey(p.getUniqueId())) return false;
-        return godAppleCooldowns.get(p.getUniqueId()) > System.currentTimeMillis();
+        Long expiry = godAppleCooldowns.get(p.getUniqueId());
+        if (expiry == null) return false;
+        if (expiry <= System.currentTimeMillis()) {
+            godAppleCooldowns.remove(p.getUniqueId());
+            return false;
+        }
+        return true;
     }
 
     public double getGodAppleCooldown(Player p) {
@@ -69,14 +74,8 @@ public class CooldownManager {
 
     public void applyGodAppleCooldown(Player p) {
         if (isGodAppleCooldownBypassed(p)) return;
-        godAppleCooldowns.put(p.getUniqueId(), System.currentTimeMillis() + 105000L);
-
-        new BukkitRunnable() {
-            @Override
-            public void run() {
-                godAppleCooldowns.remove(p.getUniqueId());
-            }
-        }.runTaskLater(plugin, 105L * 20L);
+        int seconds = Math.max(0, plugin.getConfig().getInt("combat.god-apple-cooldown-seconds", 105));
+        godAppleCooldowns.put(p.getUniqueId(), System.currentTimeMillis() + (seconds * 1000L));
     }
     public void applyCooldown(Player player, String identifier, int cooldownSeconds) {
         UUID uuid = player.getUniqueId();

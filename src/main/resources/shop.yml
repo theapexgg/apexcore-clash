@@ -274,11 +274,11 @@ shop:
 
       material: EXP_BOTTLE
 
-      amount: 64
+      amount: 32
 
       data: 0
 
-      display-name: "&a64x Experience Bottle"
+      display-name: "&a32x Experience Bottle"
 
 
 

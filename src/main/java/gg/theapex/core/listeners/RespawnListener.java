@@ -31,6 +31,9 @@ public class RespawnListener implements Listener {
         if (plugin.getDuelManager() != null && plugin.getDuelManager().isInDuel(player)) {
             return;
         }
+        if (plugin.getDuelManager() != null && plugin.getDuelManager().isSpectating(player)) {
+            return;
+        }
         if (plugin.getTournamentManager() != null && plugin.getTournamentManager().isFighting(player)) {
             return;
         }

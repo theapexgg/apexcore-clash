@@ -6,7 +6,6 @@ import gg.theapex.core.managers.CrateManager;
 
 import org.bukkit.Bukkit;
 import org.bukkit.Location;
-import org.bukkit.Material;
 import org.bukkit.entity.Player;
 
 import java.util.*;
@@ -200,10 +199,6 @@ public class PlayerData {
     private Set<String> ownedTags = new HashSet<>();
     private String      activeTag;
 
-    // ── Junk filter ──────────────────────────────────────────────────────────
-    private boolean     filterEnabled = true;
-    private Set<String> junkFilter    = new HashSet<>();
-
     // ── Playtime & daily streak ──────────────────────────────────────────────
     private int         playtimeSeconds        = 0;
     private Set<String> claimedPlaytimeRewards = new HashSet<>();
@@ -285,7 +280,6 @@ public class PlayerData {
         if (vaultHashes            == null) vaultHashes            = new HashMap<>();
         if (vaultLastAccess        == null) vaultLastAccess        = new HashMap<>();
         if (ownedTags              == null) ownedTags              = new HashSet<>();
-        if (junkFilter             == null) junkFilter             = new HashSet<>();
         if (claimedPlaytimeRewards == null) claimedPlaytimeRewards = new HashSet<>();
         if (jailFlags              == null) jailFlags              = new HashSet<>();
         if (claimedFreeRewards     == null) claimedFreeRewards     = new HashSet<>();
@@ -494,31 +488,6 @@ public class PlayerData {
     public void        addOwnedTag(String t)  { ownedTags.add(t); }
     public String      getActiveTag()         { return activeTag; }
     public void        setActiveTag(String t) { activeTag = t; }
-
-    // ─────────────────────────────────────────────────────────────────────────
-    // Junk filter
-    // ─────────────────────────────────────────────────────────────────────────
-
-    public boolean     isFilterEnabled()            { return filterEnabled; }
-    public void        setFilterEnabled(boolean v)  { filterEnabled = v; }
-    public Set<String> getJunkFilter()              { return junkFilter; }
-    public void        addJunkItem(String mat)      { junkFilter.add(mat); }
-    public void        removeJunkItem(String mat)   { junkFilter.remove(mat); }
-    public boolean     isJunkItem(Material mat)     { return junkFilter.contains(mat.name()); }
-    public boolean     isJunkKey(String key)        { return junkFilter.contains(key); }
-
-    /** Normalize junk filter keys after Mongo load. */
-    public void normalizeJunkFilter() {
-        if (junkFilter == null || junkFilter.isEmpty()) return;
-        Set<String> normalized = new HashSet<>();
-        for (String raw : junkFilter) {
-            String key = gg.theapex.core.utils.ItemFilterUtil.normalizeKey(raw);
-            if (key != null && gg.theapex.core.utils.ItemFilterUtil.materialFromKey(key) != null) {
-                normalized.add(key);
-            }
-        }
-        junkFilter = normalized;
-    }
 
     // ─────────────────────────────────────────────────────────────────────────
     // Playtime & daily streak

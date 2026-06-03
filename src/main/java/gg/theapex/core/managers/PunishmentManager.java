@@ -33,6 +33,7 @@ public class PunishmentManager {
     private final Map<String, String> categoryAliases = new HashMap<>();
 
     private final List<String> announceBanLines = new ArrayList<>();
+    private final List<String> announceCheatingLines = new ArrayList<>();
     private final List<String> announceMuteLines = new ArrayList<>();
     private final List<String> announceBlacklistLines = new ArrayList<>();
     private boolean announceEnabled = true;
@@ -44,6 +45,9 @@ public class PunishmentManager {
     private JsonPunishmentStorage jsonStorage;
     private MongoPunishmentStorage mongoStorage;
     private boolean useMongo;
+
+    /** Fast active lookup: UUID -> type -> punishment (main-thread + pre-login safe reads). */
+    private final Map<UUID, Map<Punishment.Type, Punishment>> activeIndex = new ConcurrentHashMap<>();
 
     public PunishmentManager(ApexCore plugin) {
         this.plugin = plugin;
@@ -98,6 +102,7 @@ public class PunishmentManager {
         muteLadders.clear();
         categoryAliases.clear();
         announceBanLines.clear();
+        announceCheatingLines.clear();
         announceMuteLines.clear();
         announceBlacklistLines.clear();
 
@@ -129,6 +134,7 @@ public class PunishmentManager {
 
         announceEnabled = config.getBoolean("announce.enabled", true);
         announceBanLines.addAll(config.getStringList("announce.ban"));
+        announceCheatingLines.addAll(config.getStringList("announce.cheating"));
         announceMuteLines.addAll(config.getStringList("announce.mute"));
         announceBlacklistLines.addAll(config.getStringList("announce.blacklist"));
         blacklistKickMessage = config.getString("blacklist.kick-message", blacklistKickMessage);
@@ -142,6 +148,41 @@ public class PunishmentManager {
 
     private void loadData() {
         historyCache = new ConcurrentHashMap<>(primaryStorage.loadAll());
+        rebuildActiveIndex();
+    }
+
+    private void rebuildActiveIndex() {
+        activeIndex.clear();
+        long now = System.currentTimeMillis();
+        for (List<Punishment> list : historyCache.values()) {
+            for (Punishment p : list) {
+                if (!p.isActive()) continue;
+                if (p.getExpiry() != -1L && now > p.getExpiry()) {
+                    p.setActive(false);
+                    continue;
+                }
+                putActiveIndex(p);
+            }
+        }
+    }
+
+    private void putActiveIndex(Punishment p) {
+        activeIndex
+                .computeIfAbsent(p.getTargetID(), k -> new ConcurrentHashMap<>())
+                .put(p.getType(), p);
+    }
+
+    private void removeActiveIndex(UUID uuid, Punishment.Type type) {
+        Map<Punishment.Type, Punishment> map = activeIndex.get(uuid);
+        if (map != null) {
+            map.remove(type);
+            if (map.isEmpty()) activeIndex.remove(uuid);
+        }
+    }
+
+    private void persistPunishment(Punishment p) {
+        if (!useMongo) return;
+        plugin.getServer().getScheduler().runTaskAsynchronously(plugin, () -> mongoStorage.upsert(p));
     }
 
     public void saveData() {
@@ -149,12 +190,6 @@ public class PunishmentManager {
             primaryStorage.saveAll(historyCache);
         } else {
             jsonStorage.saveAll(historyCache);
-        }
-    }
-
-    private void persistPunishment(Punishment p) {
-        if (useMongo) {
-            mongoStorage.upsert(p);
         }
     }
 
@@ -225,11 +260,14 @@ public class PunishmentManager {
     }
 
     private int getPastOffenses(UUID uuid, String category, Punishment.Type type) {
-        return (int) getHistory(uuid).stream()
-                .filter(p -> p.getType() == type
-                        && p.isCountsTowardLadder()
-                        && (p.getReason().startsWith(category) || p.getReason().equals(category)))
-                .count();
+        List<Punishment> history = getHistory(uuid);
+        int count = 0;
+        for (Punishment p : history) {
+            if (p.getType() != type || !p.isCountsTowardLadder()) continue;
+            String reason = p.getReason();
+            if (reason.startsWith(category) || reason.equals(category)) count++;
+        }
+        return count;
     }
 
     // ─────────────────────────────────────────────
@@ -244,8 +282,27 @@ public class PunishmentManager {
     public void issueLadderPunishment(String targetName, UUID targetUUID,
                                       String issuerName, Punishment.Type type, String category) {
         String resolved = resolveCategory(category);
-        long duration = getNextDuration(targetUUID, resolved, type);
-        int tier = getNextTier(targetUUID, resolved, type);
+        Map<String, List<Long>> ladderMap = getLadderMap(type);
+        List<Long> ladder = ladderMap.get(resolved);
+
+        long duration;
+        int tier;
+        if (ladder != null) {
+            int offenses = getPastOffenses(targetUUID, resolved, type);
+            int tierIndex = Math.min(offenses, ladder.size() - 1);
+            tier = tierIndex + 1;
+            duration = ladder.get(tierIndex);
+        } else if (type == Punishment.Type.BAN) {
+            tier = 1;
+            duration = banTemplates.getOrDefault(resolved, -1L);
+        } else if (type == Punishment.Type.MUTE) {
+            tier = 1;
+            duration = muteTemplates.getOrDefault(resolved, -1L);
+        } else {
+            tier = 1;
+            duration = 0L;
+        }
+
         String reason = resolved + " (Tier " + tier + ")";
         issuePunishment(targetName, targetUUID, issuerName, type, reason, duration, tier);
     }
@@ -271,6 +328,7 @@ public class PunishmentManager {
             active.setActive(false);
             active.setRemovedBy(issuerName);
             active.setRemoveReason("Overwritten by new " + type.name());
+            removeActiveIndex(targetUUID, type);
             persistPunishment(active);
         }
 
@@ -281,6 +339,7 @@ public class PunishmentManager {
                 issuerName, reason, System.currentTimeMillis(), expiry, true
         );
         getHistory(targetUUID).add(punishment);
+        putActiveIndex(punishment);
         persistPunishment(punishment);
         if (!useMongo) saveData();
 
@@ -296,7 +355,7 @@ public class PunishmentManager {
                 target.sendMessage(ChatUtil.color("&7Mine credits to reduce your sentence."));
                 target.sendMessage(ChatUtil.color("&8&m--------------------------------------------------"));
             }
-            broadcastAnnounce(announceBanLines, targetName, issuerName, reason, duration, tier);
+            broadcastBanAnnounce(targetName, issuerName, reason, duration, tier);
 
         } else if (type == Punishment.Type.MUTE) {
             if (target != null) {
@@ -344,13 +403,38 @@ public class PunishmentManager {
         issuePunishment(targetName, targetUUID, issuer, type, reason, -1L);
     }
 
+    private void broadcastBanAnnounce(String player, String issuer, String reason,
+                                      long duration, int tier) {
+        List<String> lines = isCheatingAnnouncement(issuer, reason) && !announceCheatingLines.isEmpty()
+                ? announceCheatingLines : announceBanLines;
+        broadcastAnnounce(lines, player, issuer, reason, duration, tier);
+    }
+
+    private boolean isCheatingAnnouncement(String issuer, String reason) {
+        if (issuer != null && issuer.equalsIgnoreCase(anticheatIssuer)) return true;
+        return reason != null && reason.toLowerCase().startsWith("cheating");
+    }
+
     private void broadcastAnnounce(List<String> lines, String player, String issuer,
                                    String reason, long duration, int tier) {
         if (!announceEnabled || lines == null || lines.isEmpty()) return;
+        boolean hasContent = false;
         for (String line : lines) {
-            Bukkit.broadcastMessage(ChatUtil.color(
-                    formatMessage(line, player, issuer, reason, duration, tier)));
+            String formatted = formatMessage(line, player, issuer, reason, duration, tier);
+            if (formatted.trim().isEmpty()) continue;
+            if (!hasContent) {
+                Bukkit.broadcastMessage("");
+                hasContent = true;
+            }
+            Bukkit.broadcastMessage(ChatUtil.color(formatted));
         }
+        if (hasContent) Bukkit.broadcastMessage("");
+    }
+
+    private String extractCategory(String reason) {
+        if (reason == null) return "";
+        int idx = reason.indexOf(" (Tier");
+        return idx > 0 ? reason.substring(0, idx) : reason;
     }
 
     private String formatMessage(String template, String player, String issuer,
@@ -360,15 +444,21 @@ public class PunishmentManager {
                 .replace("%player%", player)
                 .replace("%issuer%", issuer)
                 .replace("%reason%", reason)
+                .replace("%category%", extractCategory(reason))
                 .replace("%duration%", formatDuration(duration))
+                .replace("%duration_natural%", formatDurationNatural(duration))
+                .replace("%duration_phrase%", formatDurationPhrase(duration))
                 .replace("%tier%", tier > 0 ? String.valueOf(tier) : "");
     }
 
-    public String getBlacklistDenyMessage(UUID uuid) {
-        Punishment bl = getActivePunishment(uuid, Punishment.Type.BLACKLIST);
+    public String getBlacklistDenyMessage(Punishment bl) {
         if (bl == null) return ChatUtil.color("&cYou are blacklisted from this server.");
         return ChatUtil.color(formatMessage(blacklistKickMessage, bl.getTargetName(),
                 bl.getIssuer(), bl.getReason(), -1L, 0));
+    }
+
+    public String getBlacklistDenyMessage(UUID uuid) {
+        return getBlacklistDenyMessage(getActivePunishment(uuid, Punishment.Type.BLACKLIST));
     }
 
     public String getAnticheatIssuer() {
@@ -390,6 +480,7 @@ public class PunishmentManager {
                 p.setRemovedBy(issuer.getName());
                 p.setRemoveReason("Manual Revoke");
                 p.setCountsTowardLadder(countsTowardLadder);
+                removeActiveIndex(targetUUID, type);
                 persistPunishment(p);
                 found = true;
             }
@@ -413,23 +504,47 @@ public class PunishmentManager {
         revokePunishment(issuer, targetName, targetUUID, type, true);
     }
 
+    /**
+     * Reduces an active timed BAN's remaining time by {@code reduceMs} and persists it.
+     * Permanent bans are not affected (returns -1). Does NOT revoke/unjail — when the
+     * returned remaining time is 0 the caller should revoke the ban to release the player.
+     *
+     * @return new remaining milliseconds, -1 if the active ban is permanent,
+     *         or 0 if there is no active timed ban (or it is now fully served).
+     */
+    public long reduceActiveBanExpiry(UUID uuid, long reduceMs) {
+        Punishment ban = getActivePunishment(uuid, Punishment.Type.BAN);
+        if (ban == null) return 0L;
+        if (ban.getExpiry() == -1L) return -1L;
+
+        long now = System.currentTimeMillis();
+        long newExpiry = ban.getExpiry() - Math.max(0L, reduceMs);
+        if (newExpiry < now) newExpiry = now;
+        ban.setExpiry(newExpiry);
+        persistPunishment(ban);
+        if (!useMongo) saveData();
+        return Math.max(0L, newExpiry - now);
+    }
+
     // ─────────────────────────────────────────────
     // QUERY
     // ─────────────────────────────────────────────
 
     public Punishment getActivePunishment(UUID uuid, Punishment.Type type) {
-        List<Punishment> list = getHistory(uuid);
-        for (Punishment p : list) {
-            if (p.getType() != type || !p.isActive()) continue;
-            if (p.getExpiry() != -1L && System.currentTimeMillis() > p.getExpiry()) {
-                p.setActive(false);
-                persistPunishment(p);
-                if (!useMongo) saveData();
-                continue;
-            }
-            return p;
+        Map<Punishment.Type, Punishment> map = activeIndex.get(uuid);
+        if (map == null) return null;
+
+        Punishment p = map.get(type);
+        if (p == null || !p.isActive()) return null;
+
+        if (p.getExpiry() != -1L && System.currentTimeMillis() > p.getExpiry()) {
+            p.setActive(false);
+            removeActiveIndex(uuid, type);
+            persistPunishment(p);
+            if (!useMongo) saveData();
+            return null;
         }
-        return null;
+        return p;
     }
 
     public boolean isBlacklisted(UUID uuid) {
@@ -473,11 +588,18 @@ public class PunishmentManager {
 
     public List<Punishment> getAllActive(Punishment.Type filter) {
         List<Punishment> active = new ArrayList<>();
-        for (List<Punishment> list : historyCache.values()) {
-            for (Punishment p : list) {
+        long now = System.currentTimeMillis();
+        for (Map<Punishment.Type, Punishment> map : activeIndex.values()) {
+            for (Punishment p : map.values()) {
+                if (filter != null && p.getType() != filter) continue;
                 if (!p.isActive()) continue;
-                if (p.getExpiry() != -1L && System.currentTimeMillis() > p.getExpiry()) continue;
-                if (filter == null || p.getType() == filter) active.add(p);
+                if (p.getExpiry() != -1L && now > p.getExpiry()) {
+                    p.setActive(false);
+                    removeActiveIndex(p.getTargetID(), p.getType());
+                    persistPunishment(p);
+                    continue;
+                }
+                active.add(p);
             }
         }
         active.sort((a, b) -> Long.compare(b.getCreated(), a.getCreated()));
@@ -485,8 +607,22 @@ public class PunishmentManager {
     }
 
     public void resetLadder(UUID uuid, Punishment.Type type) {
-        getHistory(uuid).removeIf(p -> p.getType() == type);
-        saveData();
+        List<Punishment> removed = new ArrayList<>();
+        getHistory(uuid).removeIf(p -> {
+            if (p.getType() == type) { removed.add(p); return true; }
+            return false;
+        });
+        Map<Punishment.Type, Punishment> map = activeIndex.get(uuid);
+        if (map != null) map.remove(type);
+
+        if (removed.isEmpty()) return;
+        if (useMongo) {
+            final List<Punishment> toDelete = removed;
+            plugin.getServer().getScheduler().runTaskAsynchronously(plugin,
+                    () -> mongoStorage.delete(toDelete));
+        } else {
+            saveData();
+        }
     }
 
     public Map<String, Long> getBanTemplates()  { return banTemplates; }
@@ -531,5 +667,26 @@ public class PunishmentManager {
         if (m > 0) sb.append(m).append("m ");
         if (d == 0 && h == 0) sb.append(s).append("s");
         return sb.toString().trim();
+    }
+
+    /** Human-readable duration for public chat, e.g. "12 days", "3 hours". */
+    public String formatDurationNatural(long millis) {
+        if (millis == -1L) return "permanently";
+        if (millis <= 0)   return "0 seconds";
+        long s = millis / 1000;
+        long d = s / 86400; s %= 86400;
+        long h = s / 3600;  s %= 3600;
+        long m = s / 60;    s %= 60;
+
+        if (d > 0) return d == 1 ? "1 day" : d + " days";
+        if (h > 0) return h == 1 ? "1 hour" : h + " hours";
+        if (m > 0) return m == 1 ? "1 minute" : m + " minutes";
+        return s == 1 ? "1 second" : s + " seconds";
+    }
+
+    /** e.g. " for 12 days" or " permanently" — reads cleanly in chat sentences. */
+    public String formatDurationPhrase(long millis) {
+        if (millis == -1L) return " permanently";
+        return " for " + formatDurationNatural(millis);
     }
 }

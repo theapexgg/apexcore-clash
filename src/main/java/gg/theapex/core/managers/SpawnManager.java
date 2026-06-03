@@ -1,6 +1,7 @@
 package gg.theapex.core.managers;
 
 import gg.theapex.core.ApexCore;
+import gg.theapex.core.duels.DuelArena;
 import org.bukkit.Bukkit;
 import org.bukkit.ChatColor;
 import org.bukkit.GameMode;
@@ -51,6 +52,15 @@ public class SpawnManager {
             }
             if (em.isPlayerInEvent(player)) {
                 em.leaveEvent(player); // handles teleport + restore internally
+                return;
+            }
+        }
+
+        DuelManager duelManager = plugin.getDuelManager();
+        if (duelManager != null && duelManager.isSpectating(player)) {
+            DuelArena arena = duelManager.getArenaForSpectator(player);
+            if (arena != null) {
+                arena.leave(player, false);
                 return;
             }
         }

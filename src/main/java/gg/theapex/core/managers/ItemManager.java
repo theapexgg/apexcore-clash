@@ -364,12 +364,8 @@ public class ItemManager implements Listener {
     }
 
     public ItemStack getClassUnlocker(String className) {
-        String displayClass;
-        if ("bard+".equalsIgnoreCase(className)) {
-            displayClass = "Bard Plus";
-        } else {
-            displayClass = className.substring(0, 1).toUpperCase() + className.substring(1).toLowerCase();
-        }
+        String classId = className.toLowerCase(Locale.ROOT);
+        String displayClass = resolveClassUnlockDisplayName(classId);
         ItemStack item = new ItemStack(Material.MAGMA_CREAM);
         ItemMeta meta = item.getItemMeta();
         meta.setDisplayName(ChatColor.GOLD + "" + ChatColor.BOLD + displayClass + " Class Unlock");
@@ -378,7 +374,10 @@ public class ItemManager implements Listener {
         lore.add(ChatColor.GRAY + "access to the " + ChatColor.YELLOW + displayClass + ChatColor.GRAY + " class.");
         meta.setLore(lore);
         item.setItemMeta(meta);
-        return item;
+        NBTItem nbt = new NBTItem(item);
+        nbt.setString("apex_item_type", "class_unlocker");
+        nbt.setString("apex_class_id", classId);
+        return nbt.getItem();
     }
 
     public ItemStack getStatTrak() {
@@ -479,6 +478,13 @@ public class ItemManager implements Listener {
 
         try {
             if (new NBTItem(item).hasKey("apex_pet")) {
+                return true;
+            }
+        } catch (Exception ignored) {
+        }
+
+        try {
+            if ("money_pouch".equalsIgnoreCase(new NBTItem(item).getString("apex_item_type"))) {
                 return true;
             }
         } catch (Exception ignored) {
@@ -1096,19 +1102,38 @@ public class ItemManager implements Listener {
 
     /** Sharp 5 axe — +5% PvP damage. */
     public ItemStack createCorsairsCleave() {
-        return createDamageAxe("&4&lCorsair's Cleave", "&c", 5, "Blackbeard's Set");
+        return createLegendaryDamageAxe("&4&lCorsair's Cleave", "&c", 5, "Blackbeard's Set");
     }
 
     /** Sharp 5 axe — +7% PvP damage. */
     public ItemStack createWarlordsFury() {
-        ItemStack axe = createDamageAxe("&5&lWarlord's Fury", "&d", 7, "Immortal Set");
+        ItemStack axe = createLegendaryDamageAxe("&5&lWarlord's Fury", "&d", 7, "Immortal Set");
         NBTItem nbt = new NBTItem(axe);
         nbt.setString("apex_set_synergy", SetBonus.IMMORTAL.name());
         return nbt.getItem();
     }
 
-    private ItemStack createDamageAxe(String displayName, String accentColor,
-                                      int percentBonus, String synergySetName) {
+    public ItemStack createDamageAxe(int percentBonus) {
+        ItemStack axe = new ItemStack(Material.DIAMOND_AXE);
+        axe.addUnsafeEnchantment(org.bukkit.enchantments.Enchantment.DAMAGE_ALL, 5);
+        axe.addUnsafeEnchantment(org.bukkit.enchantments.Enchantment.DURABILITY, 3);
+        ItemMeta meta = axe.getItemMeta();
+        meta.setDisplayName(ChatColor.GOLD + "" + ChatColor.BOLD + "Berserker Axe "
+                + ChatColor.GRAY + "(+" + percentBonus + "%)");
+        List<String> lore = new ArrayList<>();
+        lore.add(ChatColor.DARK_GRAY + "" + ChatColor.STRIKETHROUGH + "--------------------");
+        lore.add(ChatColor.GRAY + "Special Ability:");
+        lore.add(ChatColor.GOLD + "+" + percentBonus + "% PvP Damage");
+        lore.add(ChatColor.DARK_GRAY + "" + ChatColor.STRIKETHROUGH + "--------------------");
+        meta.setLore(lore);
+        axe.setItemMeta(meta);
+        NBTItem nbt = new NBTItem(axe);
+        nbt.setInteger("apex_pvp_damage_bonus", percentBonus);
+        return nbt.getItem();
+    }
+
+    private ItemStack createLegendaryDamageAxe(String displayName, String accentColor,
+                                               int percentBonus, String synergySetName) {
         ItemStack axe = new ItemStack(Material.DIAMOND_AXE);
         axe.addUnsafeEnchantment(org.bukkit.enchantments.Enchantment.DAMAGE_ALL, 5);
         axe.addUnsafeEnchantment(org.bukkit.enchantments.Enchantment.DURABILITY, 3);
@@ -1181,21 +1206,11 @@ public class ItemManager implements Listener {
             ApexEnchant.EXECUTE
     };
 
-    /** APEX crate-only giveitem ids (see crates.yml) — not used for normal /giveitem. */
+    /** APEX crate +10% sword/axe — max-tier custom weapon enchants (see crates.yml). */
     public boolean isPremiumCrateWeaponId(String itemId) {
-        if (itemId == null) return false;
-        switch (itemId.toLowerCase()) {
-            case "apex_god_sword":
-            case "apex_armandossword":
-            case "apex_blackbeardsword":
-            case "apex_immortalsword":
-            case "apex_damagesword_10":
-            case "apex_corsairscleave":
-            case "apex_warlordsfury":
-                return true;
-            default:
-                return false;
-        }
+        return itemId != null && (
+                "apex_damagesword_10".equalsIgnoreCase(itemId)
+                        || "apex_damageaxe_10".equalsIgnoreCase(itemId));
     }
 
     /**
@@ -1359,8 +1374,8 @@ public class ItemManager implements Listener {
         // Class Unlocker
         if (hand.getType() == Material.MAGMA_CREAM && name.endsWith("Class Unlock")) {
             e.setCancelled(true);
-            String className = name.split(" ")[0];
-            handleClassUnlock(p, hand, className);
+            String classId = resolveClassUnlockId(hand, name);
+            handleClassUnlock(p, hand, classId);
             return;
         }
 
@@ -1633,20 +1648,68 @@ public class ItemManager implements Listener {
         p.playSound(p.getLocation(), Sound.LEVEL_UP, 1f, 1.8f);
     }
 
-    private void handleClassUnlock(Player p, ItemStack hand, String className) {
-        if (!className.matches("^[a-zA-Z0-9_]+$")) {
+    private String resolveClassUnlockId(ItemStack hand, String displayName) {
+        NBTItem nbt = new NBTItem(hand);
+        if ("class_unlocker".equalsIgnoreCase(nbt.getString("apex_item_type"))) {
+            String id = nbt.getString("apex_class_id");
+            if (id != null && !id.isEmpty()) {
+                return id.toLowerCase(Locale.ROOT);
+            }
+        }
+        String stripped = ChatColor.stripColor(displayName);
+        if (stripped.endsWith("Class Unlock")) {
+            String label = stripped.substring(0, stripped.length() - "Class Unlock".length()).trim();
+            if ("Bard Plus".equalsIgnoreCase(label)) {
+                return "bard+";
+            }
+            if ("Bard".equalsIgnoreCase(label)) {
+                return "bard";
+            }
+        }
+        return null;
+    }
+
+    private String resolveClassUnlockPermission(String classId) {
+        if ("bard+".equalsIgnoreCase(classId)) {
+            return "apex.kit.special";
+        }
+        if ("bard".equalsIgnoreCase(classId)) {
+            return "apex.class.bard";
+        }
+        if (classId == null || !classId.matches("^[a-zA-Z0-9_]+$")) {
+            return null;
+        }
+        return "apex.class." + classId.toLowerCase(Locale.ROOT);
+    }
+
+    private String resolveClassUnlockDisplayName(String classId) {
+        if ("bard+".equalsIgnoreCase(classId)) {
+            return "Bard Plus";
+        }
+        if ("bard".equalsIgnoreCase(classId)) {
+            return "Bard";
+        }
+        if (classId == null || classId.isEmpty()) {
+            return "Unknown";
+        }
+        return classId.substring(0, 1).toUpperCase(Locale.ROOT) + classId.substring(1).toLowerCase(Locale.ROOT);
+    }
+
+    private void handleClassUnlock(Player p, ItemStack hand, String classId) {
+        String permissionNode = resolveClassUnlockPermission(classId);
+        if (permissionNode == null) {
             p.sendMessage(ChatColor.RED + "Invalid class unlocker.");
             return;
         }
-        String permissionNode = "apex.class." + className.toLowerCase();
+        String displayName = resolveClassUnlockDisplayName(classId);
         if (p.hasPermission(permissionNode)) {
-            p.sendMessage(ChatColor.RED + "You already have the " + className + " class unlocked!");
+            p.sendMessage(ChatColor.RED + "You already have the " + displayName + " class unlocked!");
             p.playSound(p.getLocation(), Sound.VILLAGER_NO, 1f, 1f);
             return;
         }
         consumeItem(p, hand);
         Bukkit.dispatchCommand(Bukkit.getConsoleSender(), "lp user " + p.getName() + " permission set " + permissionNode + " true");
-        p.sendMessage(ChatColor.translateAlternateColorCodes('&', "&6&lUNLOCKED! &eYou now have access to the &6" + className + " &eclass."));
+        p.sendMessage(ChatColor.translateAlternateColorCodes('&', "&6&lUNLOCKED! &eYou now have access to the &6" + displayName + " &eclass."));
         p.playSound(p.getLocation(), Sound.WITHER_SHOOT, 0.5f, 1.5f);
     }
 

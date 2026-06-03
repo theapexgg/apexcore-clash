@@ -50,19 +50,22 @@ category-aliases:
   "unfair advantage": Cheating
 
 # Broadcast on issue (not on revoke)
+# Placeholders: %player%, %duration_phrase%, %duration_natural%, %category%, %tier%, %reason%, %issuer%
 announce:
   enabled: true
+  cheating:
+    - "&6%player% &7has been sent to the &e&llabour camp&c%duration_phrase%&7."
+    - "&8(&7Unfair Advantage &8| &7Tier %tier%&8)"
   ban:
-    - " "
-    - "&6%player% &ehas been sent to the gulag &efor cheating."
-    - " "
+    - "&6%player% &7has been sent to the &e&llabour camp&c%duration_phrase%&7."
+    - "&7Offence: &f%category%"
   mute: []
   blacklist: []
 
 blacklist:
   kick-message: "&c&lBLACKLISTED\n\n&7You are not allowed on this server.\n&7Reason: &f%reason%"
 
-# Karhu config (on the anticheat plugin, not here):
+# Karhu config (on the anticheat plugin — disable Karhu announce, ApexCore broadcasts):
 # Punishment:
 #   AutoBan:
 #     Enabled: true
@@ -71,3 +74,5 @@ blacklist:
 #     Global: true
 #     Execute:
 #     - acban %PLAYER% Cheating
+#   Announce:
+#     Enabled: false

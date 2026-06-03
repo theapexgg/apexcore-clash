@@ -770,6 +770,9 @@ public class KitManager {
                 return getRankTier(p) >= i;
             }
         }
+        if ("bard".equals(kit.getId()) && p.hasPermission("apex.kit.special")) {
+            return true;
+        }
         return p.hasPermission(perm);
     }
 
@@ -1660,7 +1663,7 @@ public class KitManager {
         sound(p, Sound.NOTE_PLING);
     }
 
-    /** APEX crate / weekly-kit god bow — Punch II, Power V, Unbreaking V, Infinity. */
+    /** APEX crate / weekly-kit god bow — Power V, Punch II, Flame, Infinity, Unbreaking V. */
     public ItemStack createApexGodBow() {
         return apexGodBow();
     }
@@ -1779,10 +1782,17 @@ public class KitManager {
         ItemMeta meta = item.getItemMeta();
         if (meta == null) return item;
         meta.setDisplayName(ChatUtil.color("&5&lAPEX God Bow"));
-        meta.addEnchant(Enchantment.ARROW_KNOCKBACK, 2, true);
         meta.addEnchant(Enchantment.ARROW_DAMAGE, 5, true);
-        meta.addEnchant(Enchantment.DURABILITY, 5, true);
+        meta.addEnchant(Enchantment.ARROW_KNOCKBACK, 2, true);
+        meta.addEnchant(Enchantment.ARROW_FIRE, 1, true);
         meta.addEnchant(Enchantment.ARROW_INFINITE, 1, true);
+        meta.addEnchant(Enchantment.DURABILITY, 5, true);
+        List<String> lore = new ArrayList<>();
+        lore.add(ChatColor.DARK_GRAY + "" + ChatColor.STRIKETHROUGH + "------------------------");
+        lore.add(ChatColor.LIGHT_PURPLE + "" + ChatColor.BOLD + "APEX Crate Exclusive");
+        lore.add(ChatColor.GRAY + "Power V · Punch II · Flame · Infinity · Unbreaking V");
+        lore.add(ChatColor.DARK_GRAY + "" + ChatColor.STRIKETHROUGH + "------------------------");
+        meta.setLore(lore);
         meta.addItemFlags(ItemFlag.HIDE_ENCHANTS, ItemFlag.HIDE_ATTRIBUTES);
         item.setItemMeta(meta);
         return item;

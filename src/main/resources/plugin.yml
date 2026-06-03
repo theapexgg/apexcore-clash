@@ -151,11 +151,6 @@ commands:
     usage: /<command> [list|set|remove]
     aliases: [tags]
 
-  itemfilter:
-    description: Toggle and edit item filter
-    usage: /itemfilter
-    aliases: [filter]
-
   nightvision:
     description: Toggle permanent night vision
     usage: /<command>
@@ -432,6 +427,10 @@ commands:
     description: Remove a blacklist
     usage: /unblacklist <player> [-f]
     permission: apex.staff
+  jailcredits:
+    description: View balance or redeem your sentence with Jail Credits
+    usage: /jailcredits [redeem <amount|all>|give|take|set|balance <player> <amount>]
+    aliases: [jc]
 
   apexlog:
     description: View the recent command history of a player
@@ -527,6 +526,9 @@ permissions:
     default: op
   apex.punish.ac:
     description: In-game use of /acban
+    default: op
+  apex.jailcredits.admin:
+    description: Grant, take, or set Jail Credits (store / staff)
     default: op
   apex.staff:
     description: Staff moderation bundle

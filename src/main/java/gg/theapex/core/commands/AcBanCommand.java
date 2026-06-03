@@ -11,13 +11,15 @@ import org.bukkit.command.CommandExecutor;
 import org.bukkit.command.CommandSender;
 import org.bukkit.entity.Player;
 
+/**
+ * Console-safe anticheat entry point. Karhu should run: {@code acban %PLAYER% Cheating}
+ * Must stay synchronous — jail/kick/broadcast require the main thread.
+ */
 public class AcBanCommand implements CommandExecutor {
 
-    private final ApexCore plugin;
     private final PunishmentManager manager;
 
     public AcBanCommand(ApexCore plugin) {
-        this.plugin  = plugin;
         this.manager = plugin.getPunishmentManager();
     }
 
@@ -35,17 +37,16 @@ public class AcBanCommand implements CommandExecutor {
         String targetName = args[0];
         String category = args.length >= 2 ? args[1] : "Cheating";
 
-        plugin.getServer().getScheduler().runTaskAsynchronously(plugin, () -> {
-            OfflinePlayer target = Bukkit.getOfflinePlayer(targetName);
-            String resolvedName = target.getName() != null ? target.getName() : targetName;
-            plugin.getServer().getScheduler().runTask(plugin, () ->
-                    manager.issueLadderPunishment(
-                            resolvedName, target.getUniqueId(),
-                            manager.getAnticheatIssuer(),
-                            Punishment.Type.BAN,
-                            category
-                    ));
-        });
+        OfflinePlayer target = Bukkit.getOfflinePlayer(targetName);
+        String resolvedName = target.getName() != null ? target.getName() : targetName;
+
+        manager.issueLadderPunishment(
+                resolvedName,
+                target.getUniqueId(),
+                manager.getAnticheatIssuer(),
+                Punishment.Type.BAN,
+                category
+        );
         return true;
     }
 }

@@ -1037,7 +1037,7 @@ public class OutpostManager {
 
         if (lootTable.isEmpty()) {
             items.add(new ItemStack(Material.DIAMOND, 1 + r.nextInt(4)));
-            items.add(new ItemStack(Material.EXP_BOTTLE, 4 + r.nextInt(5)));
+            items.add(new ItemStack(Material.EXP_BOTTLE, 2 + r.nextInt(3)));
             return items;
         }
 

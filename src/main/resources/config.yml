@@ -202,10 +202,9 @@ progression-xp:
   kill-max: 16
   streak-bonus-every: 10
   streak-bonus-amount: 15
-  pvp-theft-percent-min: 0.02
-  pvp-theft-percent-max: 0.04
-  pvp-theft-combat-tag-percent: 0.05
-  pvp-theft-max-per-kill: 40
+  kill-exp-bottle-chance: 0.20
+  kill-exp-bottle-min: 2
+  kill-exp-bottle-max: 4
   koth-capture: 60
   outpost-capture: 40
   chat-game-win: 15
@@ -219,8 +218,8 @@ economy:
   min-reward: 9.45
   max-reward: 18.05
   kill-message: '&8[&6&l$&8] &a$%amount% &7for killing &c%victim%'
-  nether-star-sell-price: 30.0
-  fishing-sell-multiplier: 1.07
+  nether-star-sell-price: 19
+  fishing-sell-multiplier: 1.21
   auction-listing-fee-percent: 2.0
   gambling-house-percent: 3.0
   koth-win-payout: 6500.0
@@ -261,6 +260,40 @@ exp-bottles:
   right-click-redeem: true
   xp-min-per-bottle: 3
   xp-max-per-bottle: 11
+money-pouches:
+  enabled: true
+  block-in-combat: true
+  strip-from-duels: true
+  animation:
+    tick-delay: 4
+    title-stay-ticks: 22
+  sound: LEVEL_UP
+  sound-volume: 1.0
+  sound-pitch: 0.8
+  chat-message: '&aYou received &l$%amount%&a!'
+  tiers:
+    small:
+      display-name: '&a&lSmall Money Pouch'
+      material: GOLD_NUGGET
+      min: 250
+      max: 1000
+      broadcast: true
+      broadcast-message: '&a&lMONEY POUCH &8» &f%player% &7received &a$%amount% &7from a &aSmall Money Pouch&7!'
+    medium:
+      display-name: '&e&lMedium Money Pouch'
+      material: GOLD_INGOT
+      min: 1000
+      max: 5000
+      broadcast: true
+      broadcast-message: '&e&lMONEY POUCH &8» &f%player% &7received &a$%amount% &7from a &eMedium Money Pouch&7!'
+    large:
+      display-name: '&6&lLarge Money Pouch'
+      material: EMERALD
+      min: 5000
+      max: 50000
+      broadcast: true
+      broadcast-framed: true
+      broadcast-message: '&f%player% &7received &a&l$%amount% &7from a &6&lLarge Money Pouch&7!'
 silvermite:
   nether-star-drop-chance-percent: 60.0
   mobcoins:
@@ -275,7 +308,7 @@ fishing:
   vanilla-xp:
     enabled: true
     min: 1
-    max: 10
+    max: 3
   special-loot:
     chance-percent: 4.0
   quickbite:
@@ -755,6 +788,18 @@ jail:
   - reply
   - tell
   - help
+  - labor
+  - jailinfo
+  - jailcredits
+  - jc
+  - credits
+  # Jail Credits: a purchasable currency (sold in the store) used to buy off a sentence.
+  credits:
+    enabled: true
+    # How much remaining ban time each credit removes (timed bans).
+    reduce-per-credit: 1d
+    # Credits required to fully clear a PERMANENT ban (all-or-nothing). 0 = not redeemable.
+    permanent-cost: 30
 jail-scaling:
   tiers:
   - days: 3
@@ -1042,7 +1087,6 @@ portals:
   debug: true
 combat:
   god-apple-cooldown-seconds: 105
-  cage-instant-god-apple: true
 data:
   monthly-votes:
     month: 2026-06

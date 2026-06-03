@@ -341,6 +341,8 @@ public class CrateManager {
                 sword.addUnsafeEnchantment(Enchantment.DURABILITY, 3);
                 return sword;
             }
+            case "p5u5_axe":
+                return createP5U5AxePreview();
             case "p5u5_helmet":
                 return items.createP5U5Armor(Material.DIAMOND_HELMET);
             case "p5u5_chestplate":
@@ -364,19 +366,19 @@ public class CrateManager {
             case "armandossword":
                 return items.createArmandosSword();
             case "apex_god_sword":
-                return items.applyPremiumWeaponCustomEnchants(items.createApexGodSword());
+                return items.createApexGodSword();
             case "apex_armandossword":
-                return items.applyPremiumWeaponCustomEnchants(items.createArmandosSword());
+                return items.createArmandosSword();
             case "apex_blackbeardsword":
-                return items.applyPremiumWeaponCustomEnchants(items.createBlackbeardSword());
+                return items.createBlackbeardSword();
             case "apex_immortalsword":
-                return items.applyPremiumWeaponCustomEnchants(items.createImmortalSword());
+                return items.createImmortalSword();
             case "apex_damagesword_10":
                 return items.applyPremiumWeaponCustomEnchants(items.createDamageSword(10));
             case "apex_corsairscleave":
-                return items.applyPremiumWeaponCustomEnchants(items.createCorsairsCleave());
+                return items.createCorsairsCleave();
             case "apex_warlordsfury":
-                return items.applyPremiumWeaponCustomEnchants(items.createWarlordsFury());
+                return items.createWarlordsFury();
             case "jump_boost_splash":
                 return items.createJumpBoostSplash(1);
             case "pot_instant_health_splash":
@@ -392,6 +394,21 @@ public class CrateManager {
                 return items.createPrivateVaultUnlocker();
             case "mobcoin_booster":
                 return items.createMobcoinBooster();
+            case "money_pouch_small":
+                return plugin.getMoneyPouchManager() != null
+                        ? plugin.getMoneyPouchManager().createPouch("small") : null;
+            case "money_pouch_medium":
+                return plugin.getMoneyPouchManager() != null
+                        ? plugin.getMoneyPouchManager().createPouch("medium") : null;
+            case "money_pouch_large":
+                return plugin.getMoneyPouchManager() != null
+                        ? plugin.getMoneyPouchManager().createPouch("large") : null;
+            case "damageaxe":
+                return items.createDamageAxe(5);
+            case "damageaxe_10":
+                return items.createDamageAxe(10);
+            case "apex_damageaxe_10":
+                return items.applyPremiumWeaponCustomEnchants(items.createDamageAxe(10));
             case "redeemwarrior":
                 return items.createRankNametag("Warrior");
             case "redeemvanguard":
@@ -407,6 +424,13 @@ public class CrateManager {
             return resolveSetGiveItemPreview(id, adminGui, items);
         }
         return null;
+    }
+
+    private ItemStack createP5U5AxePreview() {
+        ItemStack axe = new ItemStack(Material.DIAMOND_AXE);
+        axe.addUnsafeEnchantment(Enchantment.DAMAGE_ALL, 5);
+        axe.addUnsafeEnchantment(Enchantment.DURABILITY, 3);
+        return axe;
     }
 
     private ItemStack finishGiveItemPreviewStack(String itemId, ItemStack stack) {

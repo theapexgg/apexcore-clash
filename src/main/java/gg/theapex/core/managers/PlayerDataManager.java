@@ -271,12 +271,6 @@ public class PlayerDataManager {
                     }
                 }
 
-                // ── Junk filter ────────────────────────────────────────────
-                data.setFilterEnabled(doc.getBoolean("filterEnabled", true));
-                if (doc.containsKey("junkFilter")) {
-                    for (String m : (List<String>) doc.get("junkFilter")) data.addJunkItem(m);
-                }
-
                 // ── Jail ───────────────────────────────────────────────────
                 data.setJailed(doc.getBoolean("jailed", false));
                 data.setJailCredits(doc.getInteger("jailCredits", 0));
@@ -350,10 +344,6 @@ public class PlayerDataManager {
 
             playerDataMap.put(uuid, data);
             data.initCollections();
-            data.normalizeJunkFilter();
-            if (plugin.getFilterManager() != null) {
-                plugin.getFilterManager().refreshSnapshot(data);
-            }
 
             if (doc != null && plugin.getCompetitiveQuestManager() != null && doc.containsKey("competitiveQuests")) {
                 Object cq = doc.get("competitiveQuests");
@@ -472,10 +462,6 @@ public class PlayerDataManager {
         final double totalBountyEarnedSnap = data.getTotalBountyEarned();
         final int bountiesClaimedCountSnap = data.getBountiesClaimedCount();
 
-        // Filter
-        final boolean filterEnabledSnap = data.isFilterEnabled();
-        final List<String> junkFilterSnap = new ArrayList<>(data.getJunkFilter());
-
         // Jail
         final boolean jailedSnap             = data.isJailed();
         final int     jailCreditsSnap        = data.getJailCredits();
@@ -567,8 +553,6 @@ public class PlayerDataManager {
                         .append("bounty",          bountySnap)
                         .append("totalBountyEarned", totalBountyEarnedSnap)
                         .append("bountiesClaimedCount", bountiesClaimedCountSnap)
-                        .append("filterEnabled",   filterEnabledSnap)
-                        .append("junkFilter",      junkFilterSnap)
                         .append("jailed",          jailedSnap)
                         .append("jailCredits",     jailCreditsSnap)
                         .append("jailTaskFinished", jailTaskFinishedSnap)
@@ -638,10 +622,6 @@ public class PlayerDataManager {
 
     public void unloadData(UUID uuid) {
         PlayerData data = playerDataMap.get(uuid);
-        if (plugin.getFilterManager() != null) {
-            plugin.getFilterManager().flushSaveUuid(uuid);
-            plugin.getFilterManager().invalidateSnapshot(uuid);
-        }
         // FIX: save synchronously on quit so data isn't lost if server restarts fast
         if (data != null && !plugin.isMongoWritesSuspended()) saveDataDirectly(data, true);
 
@@ -793,6 +773,64 @@ public class PlayerDataManager {
         if (current < amount) return false;
         mobCoinsMap.put(uuid, current - amount);
         return true;
+    }
+
+    // ─────────────────────────────────────────────────────────────────────────
+    // JAIL CREDITS  (purchasable currency used to redeem / buy off a sentence)
+    // ─────────────────────────────────────────────────────────────────────────
+
+    public int getJailCredits(UUID uuid) {
+        PlayerData d = getData(uuid);
+        return d != null ? d.getJailCredits() : 0;
+    }
+
+    public void setJailCredits(UUID uuid, int amount) {
+        int safe = Math.max(0, amount);
+        PlayerData d = getData(uuid);
+        if (d != null) {
+            d.setJailCredits(safe);
+        } else {
+            applyJailCreditsOffline(uuid, Updates.set("jailCredits", safe));
+        }
+    }
+
+    /**
+     * Adds jail credits to a player. Works for online players (in-memory) and
+     * offline players (atomic Mongo $inc), so the store can grant credits at any time.
+     */
+    public void addJailCredits(UUID uuid, int amount) {
+        if (amount == 0) return;
+        PlayerData d = getData(uuid);
+        if (d != null) {
+            d.setJailCredits(Math.max(0, d.getJailCredits() + amount));
+        } else {
+            applyJailCreditsOffline(uuid, Updates.inc("jailCredits", amount));
+        }
+    }
+
+    /** Spends jail credits. Only succeeds for loaded (online) players with enough balance. */
+    public boolean removeJailCredits(UUID uuid, int amount) {
+        if (amount <= 0) return true;
+        PlayerData d = getData(uuid);
+        if (d == null) return false;
+        if (d.getJailCredits() < amount) return false;
+        d.setJailCredits(d.getJailCredits() - amount);
+        return true;
+    }
+
+    private void applyJailCreditsOffline(UUID uuid, org.bson.conversions.Bson update) {
+        plugin.getServer().getScheduler().runTaskAsynchronously(plugin, () -> {
+            MongoCollection<Document> collection = getCollection();
+            if (collection == null) return;
+            try {
+                collection.updateOne(
+                        Filters.eq("_id", uuid.toString()),
+                        update,
+                        new UpdateOptions().upsert(false));
+            } catch (Exception e) {
+                plugin.getLogger().warning("[JailCredits] Offline update failed for " + uuid + ": " + e.getMessage());
+            }
+        });
     }
 
     public String   getChatColor(UUID uuid)                  { return chatColorMap.getOrDefault(uuid, "&f"); }

@@ -52,13 +52,13 @@ public enum QuestTemplate {
 
     EASY_CRATES("Key Opener", "Open %d crates", QuestType.OPEN_CRATES, 2, 600, 30, null),
 
-    EASY_VOTES("Server Supporter", "Vote %d times", QuestType.VOTE_SERVER, 1, 500, 30, createReward(Material.EXP_BOTTLE, 8)),
+    EASY_VOTES("Server Supporter", "Vote %d times", QuestType.VOTE_SERVER, 1, 500, 30, createReward(Material.EXP_BOTTLE, 4)),
 
 
 
     // === NORMAL QUESTS (~8–15 min; $1.8k–$3.5k cash, Pass XP 80–110) ===
 
-    NORMAL_KILLS("Skilled Combatant", "Eliminate %d players", QuestType.KILL_PLAYERS, 15, 900, 45, createReward(Material.EXP_BOTTLE, 16)),
+    NORMAL_KILLS("Skilled Combatant", "Eliminate %d players", QuestType.KILL_PLAYERS, 15, 900, 45, createReward(Material.EXP_BOTTLE, 8)),
 
     NORMAL_KILLSTREAK("Streak Master", "Achieve %d killstreaks", QuestType.WIN_KILLSTREAKS, 5, 1250, 50, null),
 
@@ -74,11 +74,11 @@ public enum QuestTemplate {
 
     NORMAL_DAMAGE("Damage Dealer", "Deal %d hearts of damage", QuestType.DEAL_DAMAGE, 200, 1250, 50, null),
 
-    NORMAL_ENCHANTS("Gear Tuner", "Apply %d custom enchants", QuestType.APPLY_ENCHANTS, 5, 1500, 50, createReward(Material.EXP_BOTTLE, 24)),
+    NORMAL_ENCHANTS("Gear Tuner", "Apply %d custom enchants", QuestType.APPLY_ENCHANTS, 5, 1500, 50, createReward(Material.EXP_BOTTLE, 12)),
 
     NORMAL_CRATES("Crate Grinder", "Open %d crates", QuestType.OPEN_CRATES, 6, 1600, 52, null),
 
-    NORMAL_VOTES("Community Regular", "Vote %d times", QuestType.VOTE_SERVER, 3, 1250, 45, createReward(Material.EXP_BOTTLE, 8)),
+    NORMAL_VOTES("Community Regular", "Vote %d times", QuestType.VOTE_SERVER, 3, 1250, 45, createReward(Material.EXP_BOTTLE, 4)),
 
 
 
@@ -96,15 +96,15 @@ public enum QuestTemplate {
 
     HARD_TOP_3("Champion", "Place top 3 in %d events", QuestType.PLACE_TOP_3, 3, 11000 / 3.5, 78, null),
 
-    HARD_DAMAGE("Devastator", "Deal %d hearts of damage", QuestType.DEAL_DAMAGE, 1000, 8500 / 3.5, 75, createReward(Material.EXP_BOTTLE, 32)),
+    HARD_DAMAGE("Devastator", "Deal %d hearts of damage", QuestType.DEAL_DAMAGE, 1000, 8500 / 3.5, 75, createReward(Material.EXP_BOTTLE, 16)),
 
     HARD_STARS("Netherstar Hoarder", "Collect %d nether stars", QuestType.COLLECT_NETHERSTARS, 150, 8000 / 3.5, 70, null),
 
-    HARD_SILVER("Silver Annihilator", "Kill %d silvermites", QuestType.KILL_SILVERMITES, 150, 8000 / 3.5, 70, createReward(Material.EXP_BOTTLE, 12)),
+    HARD_SILVER("Silver Annihilator", "Kill %d silvermites", QuestType.KILL_SILVERMITES, 150, 8000 / 3.5, 70, createReward(Material.EXP_BOTTLE, 6)),
 
-    HARD_ENCHANTS("Master Enchanter", "Apply %d custom enchants", QuestType.APPLY_ENCHANTS, 15, 8500 / 3.5, 80, createReward(Material.EXP_BOTTLE, 64)),
+    HARD_ENCHANTS("Master Enchanter", "Apply %d custom enchants", QuestType.APPLY_ENCHANTS, 15, 8500 / 3.5, 80, createReward(Material.EXP_BOTTLE, 24)),
 
-    HARD_CRATES("Reward Hunter", "Open %d crates", QuestType.OPEN_CRATES, 15, 7500 / 3.5, 72, createReward(Material.EXP_BOTTLE, 16)),
+    HARD_CRATES("Reward Hunter", "Open %d crates", QuestType.OPEN_CRATES, 15, 7500 / 3.5, 72, createReward(Material.EXP_BOTTLE, 8)),
 
 
 
@@ -126,7 +126,7 @@ public enum QuestTemplate {
 
     WEEKLY_VOTES("Apex Ambassador", "Vote %d times this week", QuestType.VOTE_SERVER, 20, 2400, 200, createReward(Material.EMERALD, 16)),
 
-    WEEKLY_CRATES("Vault Breaker", "Open %d crates this week", QuestType.OPEN_CRATES, 50, 2700, 250, createReward(Material.EXP_BOTTLE, 32));
+    WEEKLY_CRATES("Vault Breaker", "Open %d crates this week", QuestType.OPEN_CRATES, 50, 2700, 250, createReward(Material.EXP_BOTTLE, 16));
 
 
 

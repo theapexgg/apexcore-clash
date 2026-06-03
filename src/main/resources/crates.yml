@@ -86,11 +86,11 @@ crates:
       preview-material: PAPER
       commands:
       - giveitem vault_unlocker %player%
-    - name: '&e&l32x XP Bottles'
+    - name: '&e&l16x XP Bottles'
       chance: 3.94
       preview-material: EXP_BOTTLE
       items:
-      - EXP_BOTTLE 32
+      - EXP_BOTTLE 16
     - name: '&4&lVote Key All!'
       chance: 1.97
       broadcast: true
@@ -203,11 +203,11 @@ crates:
       preview-material: ENDER_PEARL
       items:
       - ENDER_PEARL 4
-    - name: '&716x XP Bottles'
+    - name: '&78x XP Bottles'
       chance: 4.5
       preview-material: EXP_BOTTLE
       items:
-      - EXP_BOTTLE 16
+      - EXP_BOTTLE 8
     - name: '&7Slowness Splash (3:00)'
       chance: 6.0
       preview-material: POTION 1 16458
@@ -253,11 +253,11 @@ crates:
       preview-material: DIAMOND
       items:
       - DIAMOND 4
-    - name: '&e&l32x XP Bottles'
+    - name: '&e&l16x XP Bottles'
       chance: 3.0
       preview-material: EXP_BOTTLE
       items:
-      - EXP_BOTTLE 32
+      - EXP_BOTTLE 16
     - name: '&b&l16x Ender Pearls'
       chance: 2.5
       preview-material: ENDER_PEARL
@@ -335,11 +335,11 @@ crates:
       preview-material: ENDER_PEARL
       items:
       - ENDER_PEARL 16
-    - name: '&e&l48x XP Bottles'
+    - name: '&e&l24x XP Bottles'
       chance: 3.64
       preview-material: EXP_BOTTLE
       items:
-      - EXP_BOTTLE 48
+      - EXP_BOTTLE 24
     - name: '&a&lJump Boost II Splash'
       chance: 4.56
       commands:
@@ -579,7 +579,7 @@ crates:
       broadcast: true
       commands:
       - pet give %player% cheetah 1
-    - name: '&6&lCage Pet (3x3 Trap)'
+    - name: '&6&lCage Pet (5x5 Trap)'
       chance: 1.79
       broadcast: true
       commands:
@@ -870,44 +870,25 @@ crates:
     - '&5APEX &8» &7APEX Crate Key'
     rewards:
     - name: '&5&lAPEX God Sword'
-      chance: 14.68
+      chance: 13.78
       broadcast: true
       commands:
       - giveitem apex_god_sword %player%
-    - name: '&5&lBlackbeard Set Piece'
-      chance: 6.53
+    - name: '&5&lAPEX God Bow'
+      chance: 4.0
+      broadcast: true
+      commands:
+      - giveitem apex_god_bow %player%
+    - name: '&5&lRandom Set Piece (All Sets)'
+      chance: 43.55
       broadcast: true
       commands:
       - giveitem set_blackbeard_random %player%
-    - name: '&5&lBarbossa Set Piece'
-      chance: 6.53
-      broadcast: true
-      commands:
       - giveitem set_barbossa_random %player%
-    - name: '&5&lArmando Set Piece'
-      chance: 6.53
-      broadcast: true
-      commands:
       - giveitem set_armando_random %player%
-    - name: '&5&lAether Set Piece'
-      chance: 6.53
-      broadcast: true
-      commands:
       - giveitem set_aether_random %player%
-    - name: '&5&lImmortal Set Piece'
-      chance: 6.53
-      broadcast: true
-      commands:
       - giveitem set_immortal_random %player%
-    - name: '&5&lDavy Jones Set Piece'
-      chance: 6.53
-      broadcast: true
-      commands:
       - giveitem set_davy_jones_random %player%
-    - name: '&5&lOblivion Set Piece'
-      chance: 6.53
-      broadcast: true
-      commands:
       - giveitem set_oblivion_random %player%
     - name: '&4&lEnhanced PvP Sword (+10%)'
       chance: 0.88
@@ -918,27 +899,27 @@ crates:
       chance: 5.25
       broadcast: true
       commands:
-      - giveitem apex_armandossword %player%
+      - giveitem armandossword %player%
     - name: '&4&lBlackbeard''s Sword'
       chance: 4.58
       broadcast: true
       commands:
-      - giveitem apex_blackbeardsword %player%
+      - giveitem blackbeardsword %player%
     - name: '&5&lImmortal''s Sword'
       chance: 4.58
       broadcast: true
       commands:
-      - giveitem apex_immortalsword %player%
+      - giveitem immortalsword %player%
     - name: '&4&lCorsair''s Cleave'
       chance: 5.25
       broadcast: true
       commands:
-      - giveitem apex_corsairscleave %player%
+      - giveitem corsairscleave %player%
     - name: '&5&lWarlord''s Fury'
       chance: 5.25
       broadcast: true
       commands:
-      - giveitem apex_warlordsfury %player%
+      - giveitem warlordsfury %player%
     - name: '&b&l+1 Private Vault Unlocker'
       chance: 4.72
       broadcast: true
@@ -982,11 +963,6 @@ crates:
       broadcast: true
       commands:
       - pet give %player% cage 3
-    - name: '&5&lA&d&lP&5&lE&d&lX &5&lB&d&lo&5&lw'
-      chance: 0.9
-      broadcast: false
-      items:
-      - BOW 1 name:&5&lA&d&lP&5&lE&d&lX_&5&lB&d&lo&5&lw lore:&6Explosive_III|&eWeb_III|&aCripple_III ARROW_KNOCKBACK:3 ARROW_FIRE:2 DURABILITY:5 ARROW_INFINITE:1
 locations:
 - world,2018,94,2026,koth
 - world,2005,94,2025,kill

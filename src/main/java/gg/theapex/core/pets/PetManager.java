@@ -11,7 +11,6 @@ import org.bukkit.*;
 import org.bukkit.block.Block;
 import org.bukkit.block.BlockState;
 import org.bukkit.entity.EnderPearl;
-import org.bukkit.entity.Entity;
 import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.EventPriority;
@@ -20,7 +19,6 @@ import org.bukkit.event.block.Action;
 import org.bukkit.event.entity.EntityDamageByEntityEvent;
 import org.bukkit.event.entity.ProjectileLaunchEvent;
 import org.bukkit.event.player.PlayerInteractEvent;
-import org.bukkit.event.player.PlayerTeleportEvent;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.meta.ItemMeta;
 import org.bukkit.inventory.meta.SkullMeta;
@@ -140,7 +138,7 @@ public class PetManager implements Listener {
     private final Map<UUID, Long> lastHitTimes   = new ConcurrentHashMap<>();
 
     private static final long   LAST_HIT_EXPIRY_MS       = 30_000L;
-    private static final double CAGE_RANGE_BLOCKS         = 20.0;
+    private static final double CAGE_RANGE_BLOCKS         = 3.0;
     /** Cage footprint is 5×5×5; centers within this block gap share space. */
     private static final int    CAGE_BOX_HALF_EXTENT      = 2;
     private static final int    CAGE_BOX_HEIGHT           = 4;
@@ -389,14 +387,9 @@ public class PetManager implements Listener {
                 }
 
                 // ── Priority 2: fallback to Bard passive if applicable ──────────────
-                if (plugin.getBardManager().isActiveBard(player)) {
-                    int bardAmp = plugin.getBardManager().getBardPassiveAmplifier(effectType);
-                    if (bardAmp >= 0) {
-                        player.addPotionEffect(
-                                new PotionEffect(effectType, Integer.MAX_VALUE, bardAmp, true, false),
-                                true);
-                    }
-                }
+                // Use the BardManager's anticheat-safe finite passive (never Integer.MAX_VALUE,
+                // which makes movement anticheats false-flag legit Speed).
+                plugin.getBardManager().refreshPassives(player);
 
                 // ── Priority 3: EnchantTask passives (AutoSpeed/JumpBoost) ─────────
                 // These are re-applied automatically every second by EnchantTask,
@@ -460,30 +453,21 @@ public class PetManager implements Listener {
 
     private Player getCageTarget(Player user) {
         UUID targetUUID = lastHitTargets.get(user.getUniqueId());
-        if (targetUUID != null) {
-            Long hitTime = lastHitTimes.get(user.getUniqueId());
-            if (hitTime != null && System.currentTimeMillis() - hitTime <= LAST_HIT_EXPIRY_MS) {
-                Player lastHit = Bukkit.getPlayer(targetUUID);
-                if (lastHit != null && lastHit.isOnline()
-                        && lastHit.getWorld().equals(user.getWorld())
-                        && lastHit.getLocation().distance(user.getLocation()) <= CAGE_RANGE_BLOCKS) {
-                    return lastHit;
-                }
-            }
+        if (targetUUID == null) return null;
+
+        Long hitTime = lastHitTimes.get(user.getUniqueId());
+        if (hitTime == null || System.currentTimeMillis() - hitTime > LAST_HIT_EXPIRY_MS) {
+            return null;
         }
 
-        Player nearest = null;
-        double nearestDist = CAGE_RANGE_BLOCKS;
-        for (Entity e : user.getNearbyEntities(CAGE_RANGE_BLOCKS, CAGE_RANGE_BLOCKS, CAGE_RANGE_BLOCKS)) {
-            if (!(e instanceof Player) || e.equals(user)) continue;
-            Player candidate = (Player) e;
-            double dist = candidate.getLocation().distance(user.getLocation());
-            if (dist < nearestDist && getCageInvolvingPlayer(candidate.getUniqueId()) == null) {
-                nearestDist = dist;
-                nearest = candidate;
-            }
+        Player lastHit = Bukkit.getPlayer(targetUUID);
+        if (lastHit == null || !lastHit.isOnline()
+                || !lastHit.getWorld().equals(user.getWorld())
+                || lastHit.getLocation().distance(user.getLocation()) > CAGE_RANGE_BLOCKS) {
+            return null;
         }
-        return nearest;
+
+        return lastHit;
     }
 
     // ── Cage pet ──────────────────────────────────────────────────────────────
@@ -501,7 +485,7 @@ public class PetManager implements Listener {
 
         Player target = getCageTarget(user);
         if (target == null) {
-            user.sendMessage(ChatUtil.color("&cNo valid target found within &f"
+            user.sendMessage(ChatUtil.color("&cNo valid last-hit target within &f"
                     + (int) CAGE_RANGE_BLOCKS + " blocks&c. Hit an enemy first!"));
             return false;
         }
@@ -621,6 +605,7 @@ public class PetManager implements Listener {
     }
 
     // ── Cage pearl containment ────────────────────────────────────────────────
+    // Block new pearls while caged; pearls already in flight (pre-pearls) still land normally.
 
     @EventHandler(priority = EventPriority.HIGHEST)
     public void onCagedPearlInteract(PlayerInteractEvent event) {
@@ -646,34 +631,6 @@ public class PetManager implements Listener {
         if (getCageInvolvingPlayer(shooter.getUniqueId()) == null) return;
 
         event.setCancelled(true);
-    }
-
-    @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
-    public void onCagedPearlTeleport(PlayerTeleportEvent event) {
-        if (event.getCause() != PlayerTeleportEvent.TeleportCause.ENDER_PEARL) return;
-
-        Player player = event.getPlayer();
-        ActiveCage cage = getCageInvolvingPlayer(player.getUniqueId());
-        if (cage == null) return;
-        if (isInsideCageBounds(event.getTo(), cage)) return;
-
-        event.setCancelled(true);
-    }
-
-    private static boolean isInsideCageBounds(Location loc, ActiveCage cage) {
-        if (loc == null || loc.getWorld() == null || cage.center.getWorld() == null) return false;
-        if (!loc.getWorld().equals(cage.center.getWorld())) return false;
-
-        int cx = cage.center.getBlockX();
-        int cy = cage.center.getBlockY();
-        int cz = cage.center.getBlockZ();
-        int x = loc.getBlockX();
-        int y = loc.getBlockY();
-        int z = loc.getBlockZ();
-
-        return x >= cx - CAGE_BOX_HALF_EXTENT && x <= cx + CAGE_BOX_HALF_EXTENT
-                && z >= cz - CAGE_BOX_HALF_EXTENT && z <= cz + CAGE_BOX_HALF_EXTENT
-                && y >= cy && y <= cy + CAGE_BOX_HEIGHT;
     }
 
     private void destroyCage(Player user, Player target, ActiveCage cage) {

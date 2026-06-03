@@ -78,6 +78,18 @@ public class MongoPunishmentStorage implements PunishmentStorage {
     }
 
     @Override
+    public void delete(Collection<Punishment> punishments) {
+        if (collection == null || punishments == null || punishments.isEmpty()) return;
+        try {
+            List<String> ids = new ArrayList<>();
+            for (Punishment p : punishments) ids.add(p.getId().toString());
+            collection.deleteMany(Filters.in("_id", ids));
+        } catch (Exception e) {
+            plugin.getLogger().severe("[PunishmentStorage] Mongo delete failed: " + e.getMessage());
+        }
+    }
+
+    @Override
     public boolean isAvailable() {
         return collection != null;
     }

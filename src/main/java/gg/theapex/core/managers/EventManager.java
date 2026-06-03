@@ -345,12 +345,15 @@ public class EventManager {
         if (isCountdownJoinReminder(secondsLeft)) {
             String timeLabel = formatCountdownTimeReadable(secondsLeft);
             broadcastMinigameJoinCall(
-                    "&e&lStarting in &f" + timeLabel + " &e&l— &6&lJOIN NOW!",
+                    "&e&lSTARTS IN &f&l" + timeLabel.toUpperCase(Locale.ROOT) + " &8(&6click to join&8)",
                     false
             );
             nudgeNonLobbyJoinActionBar("&6&lMINIGAME &8» &eStarting in &f" + timeLabel + " &8— &6/event join");
         } else {
-            ApexTheme.line("&6&lMINIGAME &8| &e&lSTARTS IN " + formatCountdownTime(secondsLeft));
+            broadcastClickableJoinLine(
+                    "&6&lMINIGAME &8» &e&lSTARTS IN " + formatCountdownTime(secondsLeft) + " &8(&6click&8)",
+                    "&6&lClick to join\n&7Runs &f/event join&7.\n&8* &7Must be at &fspawn\n&8* &7Not in &fcombat"
+            );
         }
         playMinigameCountdownSound(secondsLeft);
     }
@@ -372,9 +375,9 @@ public class EventManager {
     /** Server-wide message when the match actually begins. */
     public void announceMinigameStarting() {
         if (currentEvent == null) return;
-        BroadcastUtil.frame(
-                "&a&l✦ " + currentEvent.getName() + " &8— &a&lNOW STARTING ✦",
-                "&7Good luck! Type &f/event leave &7to exit."
+        ApexTheme.announce(
+                "&a&lMINIGAME &8» &f" + currentEvent.getName() + " &a&lSTARTED",
+                "&8| &7Good luck. Type &f/event leave &7to exit."
         );
     }
 
@@ -411,9 +414,9 @@ public class EventManager {
     }
 
     /**
-     * High-visibility join broadcast: framed header, reward info, clickable join line, alert sound.
+     * High-visibility join broadcast: clickable headline, reward info, clickable join line, alert sound.
      *
-     * @param includeLobbyInJoinClick when false, players already in the lobby only see the frame (no duplicate click line)
+     * @param includeLobbyInJoinClick when false, players already in the lobby skip the extra join button
      */
     public void broadcastMinigameJoinCall(String footerLine, boolean includeLobbyInJoinClick) {
         if (currentEvent == null) return;
@@ -428,14 +431,19 @@ public class EventManager {
             rewardLine = rewardLine.substring(4);
         }
 
-        BroadcastUtil.frame(
-                "&6&l✦ MINIGAME &8— &e&l" + event.getName() + " &6&l✦",
-                "&7Map &8» &f" + mapName + "  &8│  &7Players &f" + current + "&7/&f" + maxP,
-                rewardLine,
-                footerLine
+        Bukkit.broadcastMessage("");
+        broadcastClickableJoinLine(
+                "&6&lMINIGAME &8» &e&l" + event.getName() + " &8- &6&lJOIN EVENT",
+                "&6&lClick to join " + event.getName() + "\n&7Runs &f/event join&7."
+        );
+        Bukkit.broadcastMessage(ChatUtil.color("  &8| &7Map &f" + mapName
+                + " &8| &7Players &f" + current + "&7/&f" + maxP));
+        Bukkit.broadcastMessage(ChatUtil.color("  &8| " + rewardLine));
+        broadcastClickableJoinLine(
+                footerLine,
+                "&6&lClick to join\n&7Runs &f/event join&7.\n&8* &7Must be at &fspawn\n&8* &7Not in &fcombat"
         );
 
-        Bukkit.broadcastMessage("");
         TextComponent join = createMinigameJoinClickComponent();
         for (Player p : Bukkit.getOnlinePlayers()) {
             if (!includeLobbyInJoinClick && players.contains(p.getUniqueId())) continue;
@@ -450,20 +458,37 @@ public class EventManager {
         }
     }
 
+    private void broadcastClickableJoinLine(String rawLine, String hoverRaw) {
+        TextComponent line = new TextComponent("");
+        ClickEvent click = new ClickEvent(ClickEvent.Action.RUN_COMMAND, "/event join");
+        HoverEvent hover = new HoverEvent(HoverEvent.Action.SHOW_TEXT,
+                new ComponentBuilder(ChatUtil.color(hoverRaw)).create());
+        for (BaseComponent part : TextComponent.fromLegacyText(ChatUtil.color("  " + rawLine))) {
+            part.setClickEvent(click);
+            part.setHoverEvent(hover);
+            line.addExtra(part);
+        }
+        for (Player p : Bukkit.getOnlinePlayers()) {
+            p.spigot().sendMessage(line);
+        }
+    }
+
     private TextComponent createMinigameJoinClickComponent() {
         TextComponent join = new TextComponent("");
-        String joinLegacy = ChatUtil.color("  &8[&6&l» JOIN MINIGAME «&8] &7Click here or type &6/event join");
-        for (BaseComponent part : TextComponent.fromLegacyText(joinLegacy)) {
-            join.addExtra(part);
-        }
-        join.setClickEvent(new ClickEvent(ClickEvent.Action.RUN_COMMAND, "/event join"));
-        join.setHoverEvent(new HoverEvent(HoverEvent.Action.SHOW_TEXT,
+        String joinLegacy = ChatUtil.color("  &8[&6&lJOIN NOW&8] &7Click any gold countdown text or type &6/event join");
+        ClickEvent click = new ClickEvent(ClickEvent.Action.RUN_COMMAND, "/event join");
+        HoverEvent hover = new HoverEvent(HoverEvent.Action.SHOW_TEXT,
                 new ComponentBuilder(ChatUtil.color(
                         "&6&lJoin the mini game lobby\n"
                                 + "&8* &7Must be at &fspawn\n"
                                 + "&8* &7Not in &fcombat\n"
                                 + "&8* &7Winners earn &6Event Keys &7+ &6MobCoins &7+ &6Clan Points"))
-                        .create()));
+                        .create());
+        for (BaseComponent part : TextComponent.fromLegacyText(joinLegacy)) {
+            part.setClickEvent(click);
+            part.setHoverEvent(hover);
+            join.addExtra(part);
+        }
         return join;
     }
 

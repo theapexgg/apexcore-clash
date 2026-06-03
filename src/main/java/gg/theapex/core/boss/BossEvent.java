@@ -750,7 +750,7 @@ public class BossEvent implements Listener {
                 BlockState state = safeLoc.getBlock().getState();
                 if (!(state instanceof Chest)) return;
                 Inventory inv = ((Chest) state).getBlockInventory();
-                inv.addItem(new ItemStack(Material.EXP_BOTTLE, 16));
+                inv.addItem(new ItemStack(Material.EXP_BOTTLE, 8));
                 inv.addItem(plugin.getItemManager().getMysteryBook("Rare"));
             }
         }, 2L);
@@ -1065,7 +1065,7 @@ public class BossEvent implements Listener {
                 } else if (rank == 2) {
                     giveItems(player, new ItemStack(Material.ENDER_PEARL, 1));
                 } else if (rank < 0) { // participation
-                    giveItems(player, new ItemStack(Material.EXP_BOTTLE, 8));
+                    giveItems(player, new ItemStack(Material.EXP_BOTTLE, 4));
                 }
                 break;
             }
@@ -1079,7 +1079,7 @@ public class BossEvent implements Listener {
                 } else if (rank == 2) {
                     giveItems(player, new ItemStack(Material.ENDER_PEARL, 1));
                 } else if (rank < 0) { // participation
-                    giveItems(player, new ItemStack(Material.EXP_BOTTLE, 4));
+                    giveItems(player, new ItemStack(Material.EXP_BOTTLE, 2));
                 }
                 break;
             }
@@ -1101,7 +1101,7 @@ public class BossEvent implements Listener {
                 } else if (rank == 4) {
                     giveItems(player, new ItemStack(Material.ENDER_PEARL, 1));
                 } else if (rank < 0) { // participation
-                    giveItems(player, new ItemStack(Material.EXP_BOTTLE, 8));
+                    giveItems(player, new ItemStack(Material.EXP_BOTTLE, 4));
                 }
                 break;
             }

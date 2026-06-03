@@ -53,6 +53,19 @@ public class CombatEnchantListener implements Listener {
     // even if shooter swaps hotbar item before arrow lands.
     private final Map<UUID, ItemStack> projectileBowSnapshot = new ConcurrentHashMap<>();
 
+    // Passive enchant effects we apply (Speed/Jump/Fire Resistance). We deliberately use a
+    // SHORT, finite duration that EnchantTask tops back up every 4 ticks instead of an
+    // Integer.MAX_VALUE "infinite" potion. Movement anticheats (e.g. Karhu Speed(A)) misread
+    // near-infinite potion durations and false-flag legit Speed — a finite, regularly refreshed
+    // effect looks like a normal potion to the anticheat. Tracked per player so we only ever
+    // strip an effect WE granted, never a real potion the player drank.
+    private static final int MANAGED_EFFECT_TICKS = 100; // 5s, refreshed every 0.2s by EnchantTask
+    /** Slack so refresh timing does not spam potion packets every EnchantTask tick. */
+    private static final int MANAGED_EFFECT_REFRESH_SLACK_TICKS = 40;
+    /** Pre–Season 2 passives used near-infinite duration; still saved on player files after relog. */
+    private static final int LEGACY_INFINITE_THRESHOLD_TICKS = 100_000;
+    private final Map<UUID, Set<PotionEffectType>> managedEffects = new ConcurrentHashMap<>();
+
     private static class ComboTracker {
         UUID target;
         int hits;
@@ -526,6 +539,7 @@ public class CombatEnchantListener implements Listener {
             applyPermanentEffect(p, PotionEffectType.SPEED, amp);
         } else {
             removePermanentEffect(p, PotionEffectType.SPEED);
+            stripLegacyInfiniteEnchantPassive(p, PotionEffectType.SPEED);
         }
 
         // ── JUMPBOOST ──────────────────────────────────────────────────────
@@ -536,6 +550,7 @@ public class CombatEnchantListener implements Listener {
             applyPermanentEffect(p, PotionEffectType.JUMP, amp);
         } else {
             removePermanentEffect(p, PotionEffectType.JUMP);
+            stripLegacyInfiniteEnchantPassive(p, PotionEffectType.JUMP);
         }
 
         // ── BLAZE ──────────────────────────────────────────────────────────
@@ -544,6 +559,7 @@ public class CombatEnchantListener implements Listener {
             applyPermanentEffect(p, PotionEffectType.FIRE_RESISTANCE, 0);
         } else {
             removePermanentEffect(p, PotionEffectType.FIRE_RESISTANCE);
+            stripLegacyInfiniteEnchantPassive(p, PotionEffectType.FIRE_RESISTANCE);
         }
 
         // Regrowth enchant removed in Season 2.
@@ -562,22 +578,73 @@ public class CombatEnchantListener implements Listener {
         for (PotionEffect pe : p.getActivePotionEffects()) {
             if (pe.getType().equals(type)) { current = pe; break; }
         }
-        if (current != null) {
-            if (current.getAmplifier() > amplifier) return;
-            if (current.getAmplifier() == amplifier && current.getDuration() < Integer.MAX_VALUE - 1000) return;
-            if (current.getAmplifier() == amplifier && current.getDuration() > 100_000) return;
+        // Never downgrade or clobber a stronger effect (e.g. a real potion the player drank).
+        if (current != null && current.getAmplifier() > amplifier) {
+            return;
         }
-        p.addPotionEffect(new PotionEffect(type, Integer.MAX_VALUE, amplifier, false, false), true);
+        if (current != null && current.getAmplifier() == amplifier) {
+            int duration = current.getDuration();
+            // Real potion — leave it alone and do not mark as enchant-managed.
+            if (duration > MANAGED_EFFECT_TICKS + MANAGED_EFFECT_REFRESH_SLACK_TICKS
+                    && duration <= LEGACY_INFINITE_THRESHOLD_TICKS) {
+                return;
+            }
+            // Our short, regularly refreshed effect — keep flag, skip packet spam.
+            if (duration > MANAGED_EFFECT_TICKS / 2
+                    && duration <= MANAGED_EFFECT_TICKS + MANAGED_EFFECT_REFRESH_SLACK_TICKS) {
+                markManaged(p, type);
+                return;
+            }
+            // Legacy near-infinite enchant passive — fall through and replace with finite.
+        }
+        p.addPotionEffect(new PotionEffect(type, MANAGED_EFFECT_TICKS, amplifier, false, false), true);
+        markManaged(p, type);
     }
 
     private void removePermanentEffect(Player p, PotionEffectType type) {
+        if (!isManaged(p, type)) return;
+        unmarkManaged(p, type);
+        p.removePotionEffect(type);
+    }
+
+    /** Removes old Integer.MAX_VALUE passives that survive relog after managedEffects is cleared. */
+    private void stripLegacyInfiniteEnchantPassive(Player p, PotionEffectType type) {
         for (PotionEffect pe : p.getActivePotionEffects()) {
             if (!pe.getType().equals(type)) continue;
-            if (pe.getDuration() > 100_000) {
+            if (pe.getDuration() > LEGACY_INFINITE_THRESHOLD_TICKS) {
                 p.removePotionEffect(type);
             }
             return;
         }
+    }
+
+    private void clearEnchantPassivesOnDisconnect(Player p) {
+        UUID uuid = p.getUniqueId();
+        Set<PotionEffectType> tracked = managedEffects.remove(uuid);
+        if (tracked != null) {
+            for (PotionEffectType type : tracked) {
+                p.removePotionEffect(type);
+            }
+        }
+        stripLegacyInfiniteEnchantPassive(p, PotionEffectType.SPEED);
+        stripLegacyInfiniteEnchantPassive(p, PotionEffectType.JUMP);
+        stripLegacyInfiniteEnchantPassive(p, PotionEffectType.FIRE_RESISTANCE);
+    }
+
+    private boolean isManaged(Player p, PotionEffectType type) {
+        Set<PotionEffectType> set = managedEffects.get(p.getUniqueId());
+        return set != null && set.contains(type);
+    }
+
+    private void markManaged(Player p, PotionEffectType type) {
+        managedEffects.computeIfAbsent(p.getUniqueId(), k -> new HashSet<>()).add(type);
+    }
+
+    private void unmarkManaged(Player p, PotionEffectType type) {
+        Set<PotionEffectType> set = managedEffects.get(p.getUniqueId());
+        if (set == null) return;
+        set.remove(type);
+        if (set.isEmpty()) managedEffects.remove(p.getUniqueId());
     }
 
     private void healSafe(Player p, double halfHearts) {
@@ -675,7 +742,9 @@ public class CombatEnchantListener implements Listener {
 
     @EventHandler
     public void onPlayerQuit(PlayerQuitEvent e) {
-        UUID uuid = e.getPlayer().getUniqueId();
+        Player player = e.getPlayer();
+        UUID uuid = player.getUniqueId();
+        clearEnchantPassivesOnDisconnect(player);
         combos.remove(uuid);
         combos.entrySet().removeIf(entry -> uuid.equals(entry.getValue().target));
         berserkerStreaks.remove(uuid);

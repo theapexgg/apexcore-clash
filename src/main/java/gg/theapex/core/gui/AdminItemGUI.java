@@ -56,6 +56,13 @@ public class AdminItemGUI implements Listener {
         registerItem(AdminCategory.COMBAT, plugin.getItemManager().createBlackbeardSword(), "blackbeardsword");
         registerItem(AdminCategory.COMBAT, plugin.getItemManager().createImmortalSword(), "immortalsword");
         registerItem(AdminCategory.COMBAT, plugin.getItemManager().createDamageSword(5), "damagesword");
+        registerItem(AdminCategory.COMBAT, plugin.getItemManager().createCorsairsCleave(), "corsairscleave");
+        registerItem(AdminCategory.COMBAT, plugin.getItemManager().createWarlordsFury(), "warlordsfury");
+        registerItem(AdminCategory.COMBAT, plugin.getItemManager().createDamageAxe(5), "damageaxe");
+        registerItem(AdminCategory.COMBAT, plugin.getItemManager().createDamageAxe(10), "damageaxe_10");
+        registerItem(AdminCategory.COMBAT, plugin.getItemManager().applyPremiumWeaponCustomEnchants(
+                plugin.getItemManager().createDamageAxe(10)), "apex_damageaxe_10");
+        registerItem(AdminCategory.COMBAT, createP5U5Axe(), "p5u5_axe");
         registerItem(AdminCategory.COMBAT, plugin.getItemManager().getCombatWeb(8), "combatweb");
         registerItem(AdminCategory.COMBAT, plugin.getItemManager().getRareCombatWeb(4), "rarecombatweb");
 
@@ -76,6 +83,11 @@ public class AdminItemGUI implements Listener {
         registerItem(AdminCategory.UTILITIES, plugin.getItemManager().getRenameToken(), "rename");
         registerItem(AdminCategory.UTILITIES, plugin.getItemManager().createPrivateVaultUnlocker(), "vault_unlocker");
         registerItem(AdminCategory.UTILITIES, plugin.getItemManager().createMobcoinBooster(), "mobcoin_booster");
+        if (plugin.getMoneyPouchManager() != null) {
+            registerItem(AdminCategory.UTILITIES, plugin.getMoneyPouchManager().createPouch("small"), "money_pouch_small");
+            registerItem(AdminCategory.UTILITIES, plugin.getMoneyPouchManager().createPouch("medium"), "money_pouch_medium");
+            registerItem(AdminCategory.UTILITIES, plugin.getMoneyPouchManager().createPouch("large"), "money_pouch_large");
+        }
         registerItem(AdminCategory.UTILITIES, plugin.getItemManager().createXPBottle(5000), "xpbottle_5k");
         registerItem(AdminCategory.UTILITIES, plugin.getItemManager().getClassUnlocker("bard"), "kittokenbard");
         registerItem(AdminCategory.UTILITIES, plugin.getItemManager().getClassUnlocker("bard+"), "kittokenbardplus");
@@ -118,6 +130,13 @@ public class AdminItemGUI implements Listener {
         for (Material material : getValidSetPieces(set)) {
             registerItem(AdminCategory.SETS, createSetPiece(set, material), "set_" + setId + "_" + material.name().toLowerCase());
         }
+    }
+
+    private ItemStack createP5U5Axe() {
+        ItemStack axe = new ItemStack(Material.DIAMOND_AXE);
+        axe.addUnsafeEnchantment(org.bukkit.enchantments.Enchantment.DAMAGE_ALL, 5);
+        axe.addUnsafeEnchantment(org.bukkit.enchantments.Enchantment.DURABILITY, 3);
+        return axe;
     }
 
     private void registerItem(AdminCategory category, ItemStack item, String giveCommandId) {

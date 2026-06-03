@@ -31,11 +31,11 @@ public class QuestManager {
         if (clan == null) return;
         List<Quest> missions = new ArrayList<>();
         missions.add(new Quest("Clan Warrior I", QuestType.CLAN_KILLS, 10,
-                new ItemStack(Material.EXP_BOTTLE, 8)));
+                new ItemStack(Material.EXP_BOTTLE, 4)));
         missions.add(new Quest("Clan Warrior II", QuestType.CLAN_KILLS, 25,
                 new ItemStack(Material.DIAMOND, 3)));
         missions.add(new Quest("Clan Warrior III", QuestType.CLAN_KILLS, 50,
-                new ItemStack(Material.EXP_BOTTLE, 16)));
+                new ItemStack(Material.EXP_BOTTLE, 8)));
         clan.setActiveMissions(missions);
     }
 

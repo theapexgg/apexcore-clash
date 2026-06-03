@@ -21,9 +21,11 @@ public class PunishmentLoginListener implements Listener {
 
         Punishment bl = plugin.getPunishmentManager()
                 .getActivePunishment(e.getUniqueId(), Punishment.Type.BLACKLIST);
-        if (bl != null) {
-            e.disallow(AsyncPlayerPreLoginEvent.Result.KICK_BANNED,
-                    plugin.getPunishmentManager().getBlacklistDenyMessage(e.getUniqueId()));
-        }
+        if (bl == null) return;
+
+        e.disallow(
+                AsyncPlayerPreLoginEvent.Result.KICK_BANNED,
+                plugin.getPunishmentManager().getBlacklistDenyMessage(bl)
+        );
     }
 }

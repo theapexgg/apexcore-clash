@@ -43,8 +43,8 @@ public final class SupplyDropLoot {
     public static void fillSignalChest(ApexCore plugin, Inventory inv, Random random) {
         inv.clear();
         inv.setItem(0, plainStack(Material.ENDER_PEARL, 1 + random.nextInt(2)));
-        inv.setItem(1, plainStack(Material.EXP_BOTTLE, 8 + random.nextInt(9)));
-        inv.setItem(2, plainStack(Material.EXP_BOTTLE, 12));
+        inv.setItem(1, plainStack(Material.EXP_BOTTLE, 4 + random.nextInt(5)));
+        inv.setItem(2, plainStack(Material.EXP_BOTTLE, 6));
 
         int rolls = 6 + random.nextInt(3);
         for (int i = 0; i < rolls; i++) {
@@ -101,17 +101,17 @@ public final class SupplyDropLoot {
             case 3:
                 return cacheTag(plainStack(Material.LEATHER, 4 + random.nextInt(5)), "&7Worn Leather");
             case 4:
-                return cacheTag(plainStack(Material.COBBLESTONE, 32 + random.nextInt(33)), "&7Warzone Rubble");
+                return cacheTag(plainStack(Material.SPIDER_EYE, 4 + random.nextInt(5)), "&7Creeper Scrap");
             case 5:
                 return plainStack(Material.ARROW, 16 + random.nextInt(17));
             case 6:
                 return cacheTag(plainStack(Material.COAL, 8 + random.nextInt(9)), "&7Charcoal Bundle");
             case 7:
-                return plainStack(Material.EXP_BOTTLE, signal ? 6 + random.nextInt(5) : 4 + random.nextInt(4));
+                return plainStack(Material.EXP_BOTTLE, signal ? 3 + random.nextInt(3) : 2 + random.nextInt(3));
             case 8:
                 return cacheTag(createScavengerBoots(), null);
             default:
-                return plainStack(Material.EXP_BOTTLE, 4 + random.nextInt(signal ? 5 : 4));
+                return plainStack(Material.EXP_BOTTLE, 2 + random.nextInt(signal ? 3 : 2));
         }
     }
 
@@ -124,7 +124,7 @@ public final class SupplyDropLoot {
             return plainStack(Material.ENDER_PEARL, 2 + random.nextInt(2));
         }
         if (pick < 58) {
-            return plainStack(Material.EXP_BOTTLE, 12 + random.nextInt(signal ? 17 : 13));
+            return plainStack(Material.EXP_BOTTLE, 6 + random.nextInt(signal ? 9 : 7));
         }
         if (pick < 70) {
             return cacheTag(createPotion(8201, "&cStrength I"), null);
@@ -136,7 +136,7 @@ public final class SupplyDropLoot {
             return cacheTag(createPotion(16426, "&7Slowness Splash"), null);
         }
         if (pick < 95) {
-            return plainStack(Material.EXP_BOTTLE, signal ? 20 + random.nextInt(13) : 16 + random.nextInt(9));
+            return plainStack(Material.EXP_BOTTLE, signal ? 10 + random.nextInt(7) : 8 + random.nextInt(5));
         }
         return cacheTag(plugin.getItemManager().getCombatWeb(1), null);
     }
@@ -199,7 +199,7 @@ public final class SupplyDropLoot {
             case 5:
                 return cacheTag(createPunchBow(2), null);
             case 6:
-                return plainStack(Material.EXP_BOTTLE, 16 + random.nextInt(8));
+                return plainStack(Material.EXP_BOTTLE, 8 + random.nextInt(4));
             case 7:
                 if (random.nextInt(100) < (signal ? 22 : 14)) {
                     return cacheTag(crateKey(plugin, "vote", 1), null);
@@ -225,7 +225,7 @@ public final class SupplyDropLoot {
             case 2:
                 return cacheTag(createDiamondPiece(random, signal ? 4 : 3), null);
             case 3:
-                return plainStack(Material.EXP_BOTTLE, signal ? 32 + random.nextInt(17) : 24 + random.nextInt(13));
+                return plainStack(Material.EXP_BOTTLE, signal ? 16 + random.nextInt(9) : 12 + random.nextInt(7));
             case 4:
                 if (random.nextInt(100) < (signal ? 40 : 28)) {
                     return cacheTag(crateKey(plugin, "event", 1), null);

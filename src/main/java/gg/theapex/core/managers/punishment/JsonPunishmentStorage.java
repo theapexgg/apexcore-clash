@@ -53,6 +53,11 @@ public class JsonPunishmentStorage implements PunishmentStorage {
     }
 
     @Override
+    public void delete(java.util.Collection<Punishment> punishments) {
+        // JSON mode rewrites the whole file via saveAll, so removals are implicit
+    }
+
+    @Override
     public boolean isAvailable() {
         return true;
     }

@@ -209,10 +209,21 @@ public class DuelCommand implements CommandExecutor {
                     Player target = Bukkit.getPlayer(args[1]);
                     if (target == null || !target.isOnline()) { player.sendMessage(cc("&cPlayer not found.")); return true; }
                     if (target.equals(player)) { player.sendMessage(cc("&cYou can't spectate yourself!")); return true; }
+                    if (dm.isSpectating(player)) {
+                        for (DuelArena current : dm.getActiveArenas()) {
+                            if (current.isSpectator(player)) {
+                                current.leave(player, false);
+                                break;
+                            }
+                        }
+                    }
                     DuelArena arena = dm.getPlayerArena(target);
                     if (arena == null) { player.sendMessage(cc("&c" + target.getName() + " is not in a duel!")); return true; }
-                    arena.spectate(player);
-                    player.sendMessage(cc("  &aSpectating &e" + target.getName() + "&a...  &8[&c/duel spectate&8 to leave]"));
+                    if (arena.spectate(player)) {
+                        player.sendMessage(cc("  &aSpectating &e" + target.getName() + "&a...  &8[&c/duel spectate&8 to leave]"));
+                    } else {
+                        player.sendMessage(cc("&cCould not enter spectator mode."));
+                    }
                 } else {
                     if (dm.isSpectating(player)) {
                         for (DuelArena arena : dm.getActiveArenas()) {

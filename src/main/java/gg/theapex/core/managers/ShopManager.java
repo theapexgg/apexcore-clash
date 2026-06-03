@@ -551,7 +551,7 @@ public class ShopManager {
 
         // Row 3
         addItem(pageOneItems, 29, createCleanItem(Material.BLAZE_POWDER, 1, 0, "&c&lStrength II &7(Bard)"), 420);
-        addItem(pageOneItems, 30, createCleanItem(Material.EXP_BOTTLE, 64, 0, "&a64x Experience Bottle"), 700);
+        addItem(pageOneItems, 30, createCleanItem(Material.EXP_BOTTLE, 32, 0, "&a32x Experience Bottle"), 700);
         addItem(pageOneItems, 31, createPotion(PotionType.STRENGTH, 1, true, "&cStrength I (8:00)"), 2500);
         addItem(pageOneItems, 32, createCleanItem(Material.FEATHER, 1, 0, "&e&lJump Boost V &7(Bard)"), 240);
         addItem(pageOneItems, 33, createStackableItem(Material.GOLDEN_APPLE, 1, 1), 3000);
