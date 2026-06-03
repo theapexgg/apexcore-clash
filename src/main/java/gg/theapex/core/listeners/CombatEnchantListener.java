@@ -42,6 +42,8 @@ public class CombatEnchantListener implements Listener {
 
     // Combo tracker per attacker
     private final Map<UUID, ComboTracker> combos = new ConcurrentHashMap<>();
+    // Berserker streak per attacker (consecutive hits on same victim)
+    private final Map<UUID, BerserkerTracker> berserkerStreaks = new ConcurrentHashMap<>();
 
     private int comboWindowMs = 2500;
     private int comboStartHits = 3;
@@ -59,6 +61,18 @@ public class CombatEnchantListener implements Listener {
             this.target  = target;
             this.hits    = 1;
             this.lastHit = time;
+        }
+    }
+
+    private static class BerserkerTracker {
+        UUID target;
+        int hits;
+        /** Last outgoing hit or counter-hit from {@link #target} — victim hits back do not break the streak. */
+        long lastEngaged;
+        BerserkerTracker(UUID target, long time) {
+            this.target      = target;
+            this.hits        = 1;
+            this.lastEngaged = time;
         }
     }
 
@@ -100,6 +114,10 @@ public class CombatEnchantListener implements Listener {
         }
 
         if (attacker == null || attacker.equals(victim)) return;
+
+        // Berserker: counter-hits from your streak target keep the engagement window alive (no hit-count change).
+        preserveBerserkerStreakOnCounterHit(victim, attacker);
+
         if (onCooldown(victim, "plasmaprocessing")) return;
         if (plugin.getEventManager() != null
                 && plugin.getEventManager().isEventRunning()
@@ -318,6 +336,44 @@ public class CombatEnchantListener implements Listener {
             }
         }
 
+        // ── BERSERKER (full armor set on attacker) ──────────────────────────
+        // After 5/4/4 consecutive hits on same victim (combo.window-ms), roll 4%/5%/6%
+        // Attacker gains Strength II: 1s/2.5s/5s | Cooldown: 15000ms
+        if (!onCooldown(attacker, "berserker") && hasFullSet(attacker, ApexEnchant.BERSERKER)) {
+            int berserk = getArmorEnchantMax(attacker, ApexEnchant.BERSERKER);
+            if (berserk > 0) {
+                UUID attackerUuid = attacker.getUniqueId();
+                UUID victimUuid = victim.getUniqueId();
+                long now = System.currentTimeMillis();
+                final boolean[] procOut = {false};
+
+                berserkerStreaks.compute(attackerUuid, (id, existing) -> {
+                    BerserkerTracker tracker;
+                    if (existing == null || !existing.target.equals(victimUuid)
+                            || now - existing.lastEngaged > comboWindowMs) {
+                        tracker = new BerserkerTracker(victimUuid, now);
+                    } else {
+                        existing.hits++;
+                        existing.lastEngaged = now;
+                        tracker = existing;
+                    }
+                    if (tracker.hits >= getBerserkerHitThreshold(berserk)
+                            && roll(getBerserkerProcChance(berserk))) {
+                        procOut[0] = true;
+                        return null;
+                    }
+                    return tracker;
+                });
+
+                if (procOut[0]) {
+                    int ticks = berserk == 1 ? 20 : berserk == 2 ? 50 : 100;
+                    attacker.addPotionEffect(new PotionEffect(PotionEffectType.INCREASE_DAMAGE, ticks, 1, true));
+                    attacker.getWorld().playSound(attacker.getLocation(), Sound.ZOMBIE_PIG_ANGRY, 0.8f, 0.5f);
+                    setCooldown(attacker, "berserker", 15000);
+                }
+            }
+        }
+
         // ═══════════════════════════════════════════════════════════════════
         // ARMOR / DEFENSIVE ENCHANTS — checked on VICTIM
         // ═══════════════════════════════════════════════════════════════════
@@ -340,20 +396,6 @@ public class CombatEnchantListener implements Listener {
                     double m = Math.min(plugin.getSetBonusManager().getEffectiveMultiplier(victim), 0.45);
                     finalDamage *= (1.0 - m);
                 }
-            }
-        }
-
-        // ── BERSERKER (full set required) ───────────────────────────────────
-        // Strength II on receiving a hit. Chance: 7%/9%/11%
-        // Duration: 1s/2.5s/5s | Cooldown: 15000ms
-        if (!onCooldown(victim, "berserker") && hasFullSet(victim, ApexEnchant.BERSERKER)) {
-            int berserk = getArmorEnchantMax(victim, ApexEnchant.BERSERKER);
-            double chance = 0.05 + berserk * 0.02;
-            if (roll(chance)) {
-                int ticks = berserk == 1 ? 20 : berserk == 2 ? 50 : 100;
-                victim.addPotionEffect(new PotionEffect(PotionEffectType.INCREASE_DAMAGE, ticks, 1, true));
-                victim.getWorld().playSound(victim.getLocation(), Sound.ZOMBIE_PIG_ANGRY, 0.8f, 0.5f);
-                setCooldown(victim, "berserker", 15000);
             }
         }
 
@@ -636,7 +678,32 @@ public class CombatEnchantListener implements Listener {
         UUID uuid = e.getPlayer().getUniqueId();
         combos.remove(uuid);
         combos.entrySet().removeIf(entry -> uuid.equals(entry.getValue().target));
+        berserkerStreaks.remove(uuid);
+        berserkerStreaks.entrySet().removeIf(entry -> uuid.equals(entry.getValue().target));
         cooldowns.keySet().removeIf(key -> key.startsWith(uuid.toString()));
+    }
+
+    /** Victim hitting back does not reset hit count — only refreshes the engagement window. */
+    private void preserveBerserkerStreakOnCounterHit(Player defender, Player damager) {
+        long now = System.currentTimeMillis();
+        UUID damagerUuid = damager.getUniqueId();
+        berserkerStreaks.compute(defender.getUniqueId(), (id, existing) -> {
+            if (existing != null && existing.target.equals(damagerUuid)) {
+                existing.lastEngaged = now;
+                return existing;
+            }
+            return existing;
+        });
+    }
+
+    private static int getBerserkerHitThreshold(int level) {
+        return level <= 1 ? 5 : 4;
+    }
+
+    private static double getBerserkerProcChance(int level) {
+        if (level <= 1) return 0.04;
+        if (level == 2) return 0.05;
+        return 0.06;
     }
 
     public void reloadComboSettings() {
@@ -651,6 +718,7 @@ public class CombatEnchantListener implements Listener {
     public void shutdown() {
         cooldowns.clear();
         combos.clear();
+        berserkerStreaks.clear();
         projectileBowSnapshot.clear();
     }
 }

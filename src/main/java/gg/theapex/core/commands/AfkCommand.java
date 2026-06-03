@@ -52,7 +52,7 @@ public class AfkCommand implements CommandExecutor {
     private void sendRewardsInfo(Player player) {
         int rewardMinutes = Math.max(1, plugin.getConfig().getInt("afk-pool.reward-minutes", 120));
         int maxDaily = Math.max(1, plugin.getConfig().getInt("afk-pool.max-daily-claims", 2));
-        int hourlyXp = Math.max(0, plugin.getConfig().getInt("afk-pool.hourly-progression-xp", 12));
+        int hourlyXp = Math.max(0, plugin.getConfig().getInt("afk-pool.hourly-progression-xp", 0));
 
         int usedToday = 0;
         PlayerData data = plugin.getPlayerDataManager() != null ? plugin.getPlayerDataManager().getData(player) : null;

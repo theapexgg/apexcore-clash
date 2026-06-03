@@ -45,7 +45,19 @@ public class CooldownManager {
         }.runTaskLater(plugin, 15 * 20L);  // ↑ 15s exact
     }
 
+    public boolean isGodAppleCooldownBypassed(Player p) {
+        if (p == null) return false;
+        if (p.hasPermission("apex.staff") || p.hasPermission("apex.admin")) return true;
+        if (plugin.getDuelManager() != null && plugin.getDuelManager().isInDuel(p)) return true;
+        return plugin.getTournamentManager() != null && plugin.getTournamentManager().isFighting(p);
+    }
+
+    public void clearGodAppleCooldown(Player p) {
+        if (p != null) godAppleCooldowns.remove(p.getUniqueId());
+    }
+
     public boolean isGodAppleOnCooldown(Player p) {
+        if (isGodAppleCooldownBypassed(p)) return false;
         if (!godAppleCooldowns.containsKey(p.getUniqueId())) return false;
         return godAppleCooldowns.get(p.getUniqueId()) > System.currentTimeMillis();
     }
@@ -56,6 +68,7 @@ public class CooldownManager {
     }
 
     public void applyGodAppleCooldown(Player p) {
+        if (isGodAppleCooldownBypassed(p)) return;
         godAppleCooldowns.put(p.getUniqueId(), System.currentTimeMillis() + 105000L);
 
         new BukkitRunnable() {

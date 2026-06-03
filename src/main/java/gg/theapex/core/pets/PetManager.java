@@ -753,7 +753,13 @@ public class PetManager implements Listener {
 
     // ── Cooldowns ─────────────────────────────────────────────────────────────
 
+    private static boolean isPetCooldownBypassed(Player player) {
+        return player != null
+                && (player.hasPermission("apex.staff") || player.hasPermission("apex.admin"));
+    }
+
     public boolean isOnCooldown(Player player, PetType type) {
+        if (isPetCooldownBypassed(player)) return false;
         Map<PetType, Long> pMap = cooldowns.get(player.getUniqueId());
         if (pMap == null) return false;
         Long expiry = pMap.get(type);
@@ -761,6 +767,7 @@ public class PetManager implements Listener {
     }
 
     public long getCooldownLeft(Player player, PetType type) {
+        if (isPetCooldownBypassed(player)) return 0;
         Map<PetType, Long> pMap = cooldowns.get(player.getUniqueId());
         if (pMap == null) return 0;
         Long expiry = pMap.get(type);
@@ -768,6 +775,7 @@ public class PetManager implements Listener {
     }
 
     public void setCooldown(Player player, PetType type, int seconds) {
+        if (isPetCooldownBypassed(player)) return;
         cooldowns.computeIfAbsent(player.getUniqueId(), k -> new ConcurrentHashMap<>())
                 .put(type, System.currentTimeMillis() + (seconds * 1000L));
     }

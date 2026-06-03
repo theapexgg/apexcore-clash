@@ -14,8 +14,8 @@ pages:
     height: 0.3
   - content: '&7Capture Progress'
     height: 0.3
-  - content: '%apex_koth_progress_bar%'
+  - content: '%apex_snow_koth_progress_bar%'
     height: 0.3
-  - content: '&7Next event &8&l| &e%apex_koth_next%'
+  - content: '&7Next event &8&l| &e%apex_snow_koth_next%'
     height: 0.28
   actions: {}

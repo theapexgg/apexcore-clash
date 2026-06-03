@@ -231,7 +231,7 @@ public class FishingManager {
     public void handleCatch(Player player) {
         awardVanillaCatchXp(player, 1);
 
-        int progressionXp = plugin.getConfig().getInt("progression-xp.fishing-catch", 4);
+        int progressionXp = plugin.getConfig().getInt("progression-xp.fishing-catch", 2);
         plugin.getPlayerDataManager().addProgressionXp(player, progressionXp);
         if (plugin.getStatsManager() != null) {
             plugin.getStatsManager().addStat(player.getUniqueId(), "fish_caught", 1);
@@ -343,7 +343,6 @@ public class FishingManager {
      * Public entrypoint for fishing catches.
      *
      * Special table (fixed per-catch rates):
-     * - Instant Health II splash      5.0%
      * - Sharpness V sword             2.0%
      * - Sharpness V axe               1.5%
      * - Prot IV + Unb III chestplate  1.0% (50% broken)
@@ -357,20 +356,19 @@ public class FishingManager {
     public ItemStack rollFishingCatch(Player player, int looterLevel) {
         double roll = ThreadLocalRandom.current().nextDouble(100.0);
 
-        if (roll < 5.0) return createInstantHealthSplash();
-        if (roll < 7.0) return createSharpWeapon(Material.DIAMOND_SWORD);
-        if (roll < 8.5) return createSharpWeapon(Material.DIAMOND_AXE);
-        if (roll < 9.5) return createProtArmor(Material.DIAMOND_CHESTPLATE, "&d&lProtection IV Chestplate");
-        if (roll < 10.5) return createProtArmor(Material.DIAMOND_LEGGINGS, "&d&lProtection IV Leggings");
-        if (roll < 11.0) {
+        if (roll < 2.0) return createSharpWeapon(Material.DIAMOND_SWORD);
+        if (roll < 3.5) return createSharpWeapon(Material.DIAMOND_AXE);
+        if (roll < 4.5) return createProtArmor(Material.DIAMOND_CHESTPLATE, "&d&lProtection IV Chestplate");
+        if (roll < 5.5) return createProtArmor(Material.DIAMOND_LEGGINGS, "&d&lProtection IV Leggings");
+        if (roll < 6.0) {
             giveKeyReward(player, "vote", "&bVote Key");
             return null;
         }
-        if (roll < 11.3) {
+        if (roll < 6.3) {
             giveKeyReward(player, "kill", "&eKill Key");
             return null;
         }
-        if (roll < 11.5) {
+        if (roll < 6.5) {
             giveItemManagerSpecial(player);
             return null;
         }
@@ -422,20 +420,6 @@ public class FishingManager {
         if (roll < rare)       return getRareLoot();
         if (roll < uncommon)   return getUncommonLoot();
         return getCommonLoot();
-    }
-
-    private ItemStack createInstantHealthSplash() {
-        ItemStack pot = new ItemStack(Material.POTION, 1, (short) 16421); // splash instant health II
-        PotionMeta pm = (PotionMeta) pot.getItemMeta();
-        pm.setDisplayName(ChatUtil.color("&d&lInstant Health II"));
-        pm.addCustomEffect(new PotionEffect(PotionEffectType.HEAL, 1, 1), true);
-        pm.setLore(Arrays.asList(
-                ChatUtil.color("&8"),
-                ChatUtil.color("&5&l✦ &5Very Rare Special Catch"),
-                ChatUtil.color("&7Caught from the special fishing table.")
-        ));
-        pot.setItemMeta(pm);
-        return pot;
     }
 
     private ItemStack createSharpWeapon(Material type) {

@@ -145,7 +145,7 @@ public class GiveItemCommand implements CommandExecutor {
 
     private boolean giveItemById(CommandSender sender, Player target, String itemId) {
         ItemStack item = resolveItem(itemId);
-        
+
         if (item != null) {
             target.getInventory().addItem(item);
             String itemName = item.hasItemMeta() && item.getItemMeta().hasDisplayName()
@@ -258,6 +258,27 @@ public class GiveItemCommand implements CommandExecutor {
                 return plugin.getItemManager().createImmortalSword();
             case "armandossword":
                 return plugin.getItemManager().createArmandosSword();
+            case "apex_god_sword":
+                return plugin.getItemManager().applyPremiumWeaponCustomEnchants(
+                        plugin.getItemManager().createApexGodSword());
+            case "apex_armandossword":
+                return plugin.getItemManager().applyPremiumWeaponCustomEnchants(
+                        plugin.getItemManager().createArmandosSword());
+            case "apex_blackbeardsword":
+                return plugin.getItemManager().applyPremiumWeaponCustomEnchants(
+                        plugin.getItemManager().createBlackbeardSword());
+            case "apex_immortalsword":
+                return plugin.getItemManager().applyPremiumWeaponCustomEnchants(
+                        plugin.getItemManager().createImmortalSword());
+            case "apex_damagesword_10":
+                return plugin.getItemManager().applyPremiumWeaponCustomEnchants(
+                        plugin.getItemManager().createDamageSword(10));
+            case "apex_corsairscleave":
+                return plugin.getItemManager().applyPremiumWeaponCustomEnchants(
+                        plugin.getItemManager().createCorsairsCleave());
+            case "apex_warlordsfury":
+                return plugin.getItemManager().applyPremiumWeaponCustomEnchants(
+                        plugin.getItemManager().createWarlordsFury());
             case "corsairscleave":
                 return plugin.getItemManager().createCorsairsCleave();
             case "warlordsfury":
@@ -276,6 +297,11 @@ public class GiveItemCommand implements CommandExecutor {
                 return createSplashPotion(PotionType.POISON, true);
             case "slowness_splash_1_30":
                 return createSplashPotion(PotionType.SLOWNESS, true);
+            case "jump_boost_splash":
+                return plugin.getItemManager().createJumpBoostSplash(1);
+            case "pot_instant_health_splash":
+            case "instant_health_splash":
+                return plugin.getItemManager().createInstantHealthSplash(1);
 
             // ── God Armor & Weapons ───────────────────────────────────────
             case "p5_iron_piece":
@@ -328,12 +354,12 @@ public class GiveItemCommand implements CommandExecutor {
                 return plugin.getItemManager().createSpecialSetBox("Easter", 5, 5);
 
             // ── Economy Items ─────────────────────────────────────────────
-            case "banknote_10k":
-                return plugin.getItemManager().createBankNote(10000);
             case "xpbottle_5k":
                 return plugin.getItemManager().createXPBottle(5000);
             case "vault_unlocker":
                 return plugin.getItemManager().createPrivateVaultUnlocker();
+            case "mobcoin_booster":
+                return plugin.getItemManager().createMobcoinBooster();
 
             // ─────────────────────────────────────────────────────────────
             default:

@@ -8,6 +8,11 @@ import gg.theapex.core.managers.InventoryManager;
 import gg.theapex.core.managers.SpawnManager;
 import gg.theapex.core.utils.ChatUtil;
 import gg.theapex.core.utils.Pair;
+import net.md_5.bungee.api.chat.BaseComponent;
+import net.md_5.bungee.api.chat.ClickEvent;
+import net.md_5.bungee.api.chat.ComponentBuilder;
+import net.md_5.bungee.api.chat.HoverEvent;
+import net.md_5.bungee.api.chat.TextComponent;
 
 import org.bukkit.Bukkit;
 import org.bukkit.GameMode;
@@ -97,6 +102,15 @@ public class DuelArena {
         player.setFireTicks(0);
         player.getActivePotionEffects().forEach(e -> player.removePotionEffect(e.getType()));
         clearCraftingGrid(player);
+        ApexCore core = ApexCore.getInstance();
+        if (core != null) {
+            if (core.getItemManager() != null) {
+                core.getItemManager().stripBankNotesFromInventory(player);
+            }
+            if (core.getCooldownManager() != null) {
+                core.getCooldownManager().clearGodAppleCooldown(player);
+            }
+        }
     }
 
     // ── Waiting phase (OWN_ITEMS only) ────────────────────────────────────────
@@ -165,6 +179,14 @@ public class DuelArena {
             String p1 = firstBase.getPlayers().get(0).getName();
             String p2 = secondBase.getPlayers().get(0).getName();
             Bukkit.broadcastMessage(ChatUtil.color(PREFIX + "&6" + p1 + " &7vs &6" + p2 + " &8— &7Duel started!"));
+            TextComponent spectateLine = createSpectateClickComponent(p1);
+            Set<UUID> participants = new HashSet<>();
+            firstBase.getPlayers().forEach(pl -> participants.add(pl.getUniqueId()));
+            secondBase.getPlayers().forEach(pl -> participants.add(pl.getUniqueId()));
+            for (Player online : Bukkit.getOnlinePlayers()) {
+                if (participants.contains(online.getUniqueId())) continue;
+                online.spigot().sendMessage(spectateLine);
+            }
         }
 
         setState(DuelState.STARTING);
@@ -257,8 +279,9 @@ public class DuelArena {
                     + " &7defeated &f" + loserName + " &7in a duel" + wagerStr));
 
             for (Player winner : winnerBase.getPlayers()) {
-                core.getPlayerDataManager().grantProfileXp(winner, 25);
-                core.getPlayerDataManager().addApexXp(winner, 25);
+                int duelXp = core.getConfig().getInt("progression-xp.duel-win", 10);
+                core.getPlayerDataManager().grantProfileXp(winner, duelXp);
+                core.getPlayerDataManager().addApexXp(winner, duelXp);
             }
         }
 
@@ -483,6 +506,22 @@ public class DuelArena {
         center.getWorld().getNearbyEntities(center, 50, 50, 50).forEach(entity -> {
             if (entity instanceof Item) entity.remove();
         });
+    }
+
+    private static TextComponent createSpectateClickComponent(String targetPlayer) {
+        TextComponent line = new TextComponent("");
+        String legacy = ChatUtil.color("  &e&nClick here to spectate");
+        for (BaseComponent part : TextComponent.fromLegacyText(legacy)) {
+            line.addExtra(part);
+        }
+        line.setClickEvent(new ClickEvent(ClickEvent.Action.RUN_COMMAND, "/duel spectate " + targetPlayer));
+        line.setHoverEvent(new HoverEvent(HoverEvent.Action.SHOW_TEXT,
+                new ComponentBuilder(ChatUtil.color(
+                        "&6&lSpectate this duel\n"
+                                + "&8* &7Watching &f" + targetPlayer + "\n"
+                                + "&8* &7Type &f/duel spectate &7to leave"))
+                        .create()));
+        return line;
     }
 
     // ── Spectator ─────────────────────────────────────────────────────────────

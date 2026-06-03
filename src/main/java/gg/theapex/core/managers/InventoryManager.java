@@ -1,5 +1,6 @@
 package gg.theapex.core.managers;
 
+import gg.theapex.core.ApexCore;
 import org.bukkit.entity.Player;
 import org.bukkit.inventory.ItemStack;
 
@@ -8,16 +9,22 @@ import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 
 public class InventoryManager {
+
+    private final ApexCore plugin;
     private final Map<UUID, ItemStack[]> armorContents     = new ConcurrentHashMap<>();
     private final Map<UUID, ItemStack[]> inventoryContents = new ConcurrentHashMap<>();
+
+    public InventoryManager(ApexCore plugin) {
+        this.plugin = plugin;
+    }
 
     /**
      * Saves AND clears the player's inventory.
      * Use ONLY for external spectators entering a duel.
      */
     public void saveInventory(Player p) {
-        armorContents.put(p.getUniqueId(), deepClone(p.getInventory().getArmorContents()));
-        inventoryContents.put(p.getUniqueId(), deepClone(p.getInventory().getContents()));
+        armorContents.put(p.getUniqueId(), cloneForBackup(p.getInventory().getArmorContents()));
+        inventoryContents.put(p.getUniqueId(), cloneForBackup(p.getInventory().getContents()));
         p.getInventory().clear();
         p.getInventory().setArmorContents(null);
     }
@@ -28,8 +35,8 @@ public class InventoryManager {
      * this is just an InventoryManager-level backup for restoreInventory() calls.
      */
     public void saveInventoryOnly(Player p) {
-        armorContents.put(p.getUniqueId(), deepClone(p.getInventory().getArmorContents()));
-        inventoryContents.put(p.getUniqueId(), deepClone(p.getInventory().getContents()));
+        armorContents.put(p.getUniqueId(), cloneForBackup(p.getInventory().getArmorContents()));
+        inventoryContents.put(p.getUniqueId(), cloneForBackup(p.getInventory().getContents()));
     }
 
     public void restoreInventory(Player p) {
@@ -46,6 +53,12 @@ public class InventoryManager {
 
     public boolean hasSavedInventory(Player p) {
         return inventoryContents.containsKey(p.getUniqueId());
+    }
+
+    private ItemStack[] cloneForBackup(ItemStack[] original) {
+        ItemStack[] copy = deepClone(original);
+        ItemManager items = plugin.getItemManager();
+        return items != null ? items.stripBankNotes(copy) : copy;
     }
 
     private ItemStack[] deepClone(ItemStack[] original) {

@@ -69,6 +69,7 @@ public class ShopManager {
     private double priceStatTrakModule = 7500;
     private double priceVaultUnlocker = 100000;
     private double priceRenameToken = 2000;
+    private double priceMobcoinBooster = 42500;
 
     // Border Slots
     private static final int[] BORDER_SLOTS = {
@@ -467,6 +468,7 @@ public class ShopManager {
         rotatingItems.add(new ShopItem(plugin.getItemManager().getStatTrak(), priceStatTrakModule));
         rotatingItems.add(new ShopItem(plugin.getItemManager().createPrivateVaultUnlocker(), priceVaultUnlocker));
         rotatingItems.add(new ShopItem(plugin.getItemManager().getRenameToken(), priceRenameToken));
+        rotatingItems.add(new ShopItem(plugin.getItemManager().createMobcoinBooster(), priceMobcoinBooster));
         Collections.shuffle(rotatingItems);
         int[] utilitySlots = {23, 24};
         for (int i = 0; i < utilitySlots.length && i < rotatingItems.size(); i++) {
@@ -498,6 +500,7 @@ public class ShopManager {
         priceStatTrakModule = Math.max(0, prices.getDouble("stattrak-module", priceStatTrakModule));
         priceVaultUnlocker = Math.max(0, prices.getDouble("vault-unlocker", priceVaultUnlocker));
         priceRenameToken = Math.max(0, prices.getDouble("rename-token", priceRenameToken));
+        priceMobcoinBooster = Math.max(0, prices.getDouble("mobcoin-booster", priceMobcoinBooster));
     }
 
     private static boolean isValidShopItemSlot(int slot) {
@@ -532,37 +535,37 @@ public class ShopManager {
     private void loadPageOne() {
         pageOneItems.clear();
 
-        // Row 1
-        addItem(pageOneItems, 11, createStackableItem(Material.GOLDEN_APPLE, 1, 0), 50);
-        addItem(pageOneItems, 12, createSplashPotion(PotionType.INSTANT_HEAL, 2, "&cInstant Health II"), 150);
-        addItem(pageOneItems, 13, createStackableItem(Material.ENDER_PEARL, 16, 0), 1200);
-        addItem(pageOneItems, 14, createStackableItem(Material.ENDER_PEARL, 1, 0), 90);
+        // Row 1 — aligned with shop.yml economy (~$10–18/kill)
+        addItem(pageOneItems, 11, createStackableItem(Material.GOLDEN_APPLE, 1, 0), 30);
+        addItem(pageOneItems, 12, createSplashPotion(PotionType.INSTANT_HEAL, 2, "&cInstant Health II"), 65);
+        addItem(pageOneItems, 13, createStackableItem(Material.ENDER_PEARL, 16, 0), 700);
+        addItem(pageOneItems, 14, createStackableItem(Material.ENDER_PEARL, 4, 0), 200);
         addItem(pageOneItems, 15, createItem(Material.FISHING_ROD, 1, 0, "&6Fishing Rod"), 80);
 
         // Row 2
-        addItem(pageOneItems, 20, createCleanItem(Material.SUGAR, 1, 0, "&b&lSpeed III &7(Bard)"), 200);
-        addItem(pageOneItems, 21, createSplashPotion(PotionType.SLOWNESS, 1, "&7Slowness Potion"), 500);
-        addItem(pageOneItems, 22, createPotion(PotionType.FIRE_RESISTANCE, 1, true, "&6Fire Resistance (8:00)"), 120);
-        addItem(pageOneItems, 23, createPotion(PotionType.SPEED, 2, false, "&bSpeed II Potion"), 50);
+        addItem(pageOneItems, 20, createCleanItem(Material.SUGAR, 1, 0, "&b&lSpeed III &7(Bard)"), 320);
+        addItem(pageOneItems, 21, createSplashPotion(PotionType.SLOWNESS, 1, "&7Slowness Potion"), 550);
+        addItem(pageOneItems, 22, createPotion(PotionType.FIRE_RESISTANCE, 1, true, "&6Fire Resistance (8:00)"), 180);
+        addItem(pageOneItems, 23, createPotion(PotionType.SPEED, 2, false, "&bSpeed II Potion"), 8);
         addItem(pageOneItems, 24, createStackableItem(Material.ARROW, 32, 0), 40);
 
         // Row 3
-        addItem(pageOneItems, 29, createCleanItem(Material.BLAZE_POWDER, 1, 0, "&c&lStrength II &7(Bard)"), 280);
-        addItem(pageOneItems, 30, createCleanItem(Material.EXP_BOTTLE, 64, 0, "&a64x Experience Bottle"), 800);
-        addItem(pageOneItems, 31, createPotion(PotionType.STRENGTH, 1, true, "&cStrength I (8:00)"), 1800);
-        addItem(pageOneItems, 32, createCleanItem(Material.FEATHER, 1, 0, "&e&lJump Boost V &7(Bard)"), 150);
-        addItem(pageOneItems, 33, createStackableItem(Material.GOLDEN_APPLE, 1, 1), 1250);
+        addItem(pageOneItems, 29, createCleanItem(Material.BLAZE_POWDER, 1, 0, "&c&lStrength II &7(Bard)"), 420);
+        addItem(pageOneItems, 30, createCleanItem(Material.EXP_BOTTLE, 64, 0, "&a64x Experience Bottle"), 700);
+        addItem(pageOneItems, 31, createPotion(PotionType.STRENGTH, 1, true, "&cStrength I (8:00)"), 2500);
+        addItem(pageOneItems, 32, createCleanItem(Material.FEATHER, 1, 0, "&e&lJump Boost V &7(Bard)"), 240);
+        addItem(pageOneItems, 33, createStackableItem(Material.GOLDEN_APPLE, 1, 1), 3000);
 
         // Row 4
-        addItem(pageOneItems, 28, createItem(Material.IRON_HELMET, 1, 0, "&fIron Helmet"), 120);
-        addItem(pageOneItems, 34, createItem(Material.IRON_CHESTPLATE, 1, 0, "&fIron Chestplate"), 180);
-        addItem(pageOneItems, 37, createItem(Material.IRON_LEGGINGS, 1, 0, "&fIron Leggings"), 150);
-        addItem(pageOneItems, 43, createItem(Material.IRON_BOOTS, 1, 0, "&fIron Boots"), 100);
-        addItem(pageOneItems, 38, createItem(Material.DIAMOND_HELMET, 1, 0, "&bDiamond Helmet"), 700);
-        addItem(pageOneItems, 39, createItem(Material.DIAMOND_CHESTPLATE, 1, 0, "&bDiamond Chestplate"), 950);
-        addItem(pageOneItems, 40, createItem(Material.DIAMOND_LEGGINGS, 1, 0, "&bDiamond Leggings"), 900);
-        addItem(pageOneItems, 41, createItem(Material.DIAMOND_BOOTS, 1, 0, "&bDiamond Boots"), 750);
-        addItem(pageOneItems, 42, createItem(Material.DIAMOND_SWORD, 1, 0, "&bDiamond Sword"), 450);
+        addItem(pageOneItems, 28, createItem(Material.IRON_HELMET, 1, 0, "&fIron Helmet"), 110);
+        addItem(pageOneItems, 34, createItem(Material.IRON_CHESTPLATE, 1, 0, "&fIron Chestplate"), 165);
+        addItem(pageOneItems, 37, createItem(Material.IRON_LEGGINGS, 1, 0, "&fIron Leggings"), 140);
+        addItem(pageOneItems, 43, createItem(Material.IRON_BOOTS, 1, 0, "&fIron Boots"), 95);
+        addItem(pageOneItems, 38, createItem(Material.DIAMOND_HELMET, 1, 0, "&bDiamond Helmet"), 550);
+        addItem(pageOneItems, 39, createItem(Material.DIAMOND_CHESTPLATE, 1, 0, "&bDiamond Chestplate"), 850);
+        addItem(pageOneItems, 40, createItem(Material.DIAMOND_LEGGINGS, 1, 0, "&bDiamond Leggings"), 750);
+        addItem(pageOneItems, 41, createItem(Material.DIAMOND_BOOTS, 1, 0, "&bDiamond Boots"), 600);
+        addItem(pageOneItems, 42, createItem(Material.DIAMOND_SWORD, 1, 0, "&bDiamond Sword"), 480);
     }
 
     // --- Helpers ---

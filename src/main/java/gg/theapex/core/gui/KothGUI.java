@@ -4,6 +4,7 @@ import gg.theapex.core.ApexCore;
 import gg.theapex.core.events.KothEvent;
 import gg.theapex.core.managers.KothHill;
 import gg.theapex.core.managers.KothManager;
+import gg.theapex.core.managers.KothRewards;
 import gg.theapex.core.utils.ChatUtil;
 import gg.theapex.core.utils.ItemBuilder;
 import org.bukkit.Bukkit;
@@ -166,12 +167,15 @@ public class KothGUI implements Listener {
         if (active) {
             KothEvent ev = km.getActiveKoth();
             int totalHeld = ev.getCurrentCapperTotalSeconds();
+            int streak = ev.getCapStreakSeconds();
             lore.add(" &fKoTH       &8\u00BB &e" + ev.getDisplayName());
             lore.add(" &fStatus      &8\u00BB " + statusLabel(ev.getKothStatus()));
             lore.add(" &fCapping     &8\u00BB &6" + safe(ev.getCapperName(), "None"));
-            lore.add(" &fTotal hold  &8\u00BB &e" + formatTime(totalHeld)
+            lore.add(" &fStreak      &8\u00BB &e" + formatTime(streak)
                     + " &8/ &f" + formatTime(ev.getMaxTime()));
-            lore.add(" &fTo win      &8\u00BB &e" + formatTime(ev.getTimer()));
+            lore.add(" &fTo capture  &8\u00BB &e" + formatTime(ev.getTimer()));
+            lore.add(" &fTotal hold  &8\u00BB &e" + formatTime(totalHeld)
+                    + " &8(&7#2/#3 rewards&8)");
         } else {
             lore.add(" &fSnow       &8\u00BB &e" + km.getDisplayNameForHill(KothHill.SNOW));
             lore.add(" &fEnd        &8\u00BB &b" + km.getDisplayNameForHill(KothHill.END));
@@ -180,10 +184,9 @@ public class KothGUI implements Listener {
             lore.add(" &fNext End    &8\u00BB &f" + nextLabel(KothEvent.KothType.STANDARD, KothHill.END));
         }
         lore.add("");
-        lore.add("&6&lRewards &8(&7by time held&8)");
-        lore.add(" &8\u2503 &e#1 &7$6,500 + 3-5 Keys + 500 Pts");
-        lore.add(" &8\u2503 &e#2 &7$2,500 + 2 Keys");
-        lore.add(" &8\u2503 &e#3 &7$1,000 + 1-2 Keys");
+        lore.add("&6&lRewards &8(&7#1 capture · #2/#3 total hold&8)");
+        lore.add(" &8Snow #1 &7" + km.getSnowRewards().getFirst().formatShort());
+        lore.add(" &8End #1  &7" + km.getEndRewards().getFirst().formatShort());
         lore.add("");
         lore.add(active
                 ? "&eClick &7for directions (&8no teleport&7)."
@@ -227,9 +230,7 @@ public class KothGUI implements Listener {
         }
         lore.add("");
         lore.add("&5&lRewards");
-        lore.add(" &8\u2503 &d#1 &7$20,000 + 8 Keys + 2,500 Pts");
-        lore.add(" &8\u2503 &d#2 &7$10,000 + 4 Keys + 1,000 Pts");
-        lore.add(" &8\u2503 &d#3 &7$5,000 + 2 Keys + 500 Pts");
+        appendRewardLore(lore, km.getConquestRewards(), "&d");
         lore.add("");
         lore.add(active
                 ? "&eClick &7to teleport nearby (&75s warmup, stand still&7)."
@@ -416,6 +417,12 @@ public class KothGUI implements Listener {
         return s.getDays().stream()
                 .map(d -> d.toString().substring(0, 3))
                 .reduce((a, b) -> a + ", " + b).orElse("");
+    }
+
+    private void appendRewardLore(List<String> lore, KothRewards.Set rewards, String rankColor) {
+        lore.add(" &8\u2503 " + rankColor + "#1 &7" + rewards.getFirst().formatShort());
+        lore.add(" &8\u2503 " + rankColor + "#2 &7" + rewards.getSecond().formatShort());
+        lore.add(" &8\u2503 " + rankColor + "#3 &7" + rewards.getThird().formatShort());
     }
 
     private String formatTime(int seconds) {

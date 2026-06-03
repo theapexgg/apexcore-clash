@@ -113,7 +113,7 @@ public class QueueManager {
     private int requiredPlayers() {
         GameEvent event = plugin.getEventManager().getCurrentEvent();
         if (event == null) return 2;
-        return Math.max(2, event.getMinPlayers());
+        return Math.max(3, event.getMinPlayers());
     }
 
     private int maxPlayers() {

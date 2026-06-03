@@ -6,6 +6,7 @@ import gg.theapex.core.crates.Crate;
 import gg.theapex.core.quests.QuestType;
 import gg.theapex.core.crates.CrateCosmeticType;
 import gg.theapex.core.crates.CrateReward;
+import gg.theapex.core.gui.AdminItemGUI;
 import gg.theapex.core.gui.CrateAdminGUI;
 import gg.theapex.core.gui.CrateOpenGUI;
 import gg.theapex.core.gui.CratePreviewGUI;
@@ -190,6 +191,7 @@ public class CrateManager {
                 if (richPreview != null) reward.setPreviewItem(richPreview);
                 trySetPetPreview(reward);
                 trySetSetPreview(reward);
+                trySetGiveItemPreview(reward);
                 rewards.add(reward);
             }
 
@@ -241,28 +243,219 @@ public class CrateManager {
     }
 
     /**
-     * If any command is "giveitem set_<setId>_random", creates a sample chestplate from that
-     * set so the preview GUI shows the real set-bonus lore instead of a blank icon.
+     * If any command is "giveitem set_<setId>_random", creates a real set piece (varied slot
+     * per set) so the preview GUI shows correct lore and distinct icons.
      */
     private void trySetSetPreview(CrateReward reward) {
-        if (reward.getPreviewItem() != null) return; // already set (e.g. pet)
+        if (reward.getPreviewItem() != null) return;
         ItemManager itemManager = plugin.getItemManager();
+        AdminItemGUI adminGui = plugin.getAdminItemGUI();
         if (itemManager == null) return;
         for (String cmd : reward.getCommands()) {
             String lower = cmd.trim().toLowerCase();
-            // matches: giveitem set_blackbeard_random %player%
-            if (lower.startsWith("giveitem set_") && lower.contains("_random")) {
-                int start = "giveitem set_".length();
-                int end = lower.indexOf("_random");
-                if (end <= start) continue;
-                String setId = lower.substring(start, end).toUpperCase();
-                try {
-                    SetBonus set = SetBonus.valueOf(setId);
-                    reward.setPreviewItem(itemManager.createSetPiece(set, Material.DIAMOND_CHESTPLATE));
-                    return;
-                } catch (IllegalArgumentException ignored) {}
+            if (!lower.startsWith("giveitem set_") || !lower.contains("_random")) continue;
+            int start = "giveitem set_".length();
+            int end = lower.indexOf("_random");
+            if (end <= start) continue;
+            String setId = lower.substring(start, end).toUpperCase();
+            try {
+                SetBonus set = SetBonus.valueOf(setId);
+                Material slot = previewArmorSlotForSet(set);
+                ItemStack piece = adminGui != null
+                        ? adminGui.createSetPiecePublic(set, slot)
+                        : itemManager.createSetPiece(set, slot);
+                if (piece != null) {
+                    reward.setPreviewItem(piece);
+                }
+                return;
+            } catch (IllegalArgumentException ignored) {}
+        }
+    }
+
+    /** Distinct armor slot per set so preview rows are not all chestplates. */
+    private static Material previewArmorSlotForSet(SetBonus set) {
+        switch (set) {
+            case BLACKBEARD: return Material.DIAMOND_HELMET;
+            case BARBOSSA: return Material.DIAMOND_CHESTPLATE;
+            case DAVY_JONES: return Material.DIAMOND_LEGGINGS;
+            case ARMANDO: return Material.DIAMOND_BOOTS;
+            case AETHER: return Material.DIAMOND_HELMET;
+            case OBLIVION: return Material.DIAMOND_LEGGINGS;
+            case IMMORTAL: return Material.DIAMOND_CHESTPLATE;
+            default: return Material.DIAMOND_CHESTPLATE;
+        }
+    }
+
+    /**
+     * Resolves giveitem commands to the real item stack for preview / 3D crate cosmetics.
+     */
+    private void trySetGiveItemPreview(CrateReward reward) {
+        if (reward.getPreviewItem() != null) return;
+        String itemId = pickGiveItemPreviewId(reward.getCommands());
+        if (itemId == null) return;
+        ItemStack preview = finishGiveItemPreviewStack(itemId, resolveGiveItemStack(itemId));
+        if (preview != null) {
+            reward.setPreviewItem(preview);
+        }
+    }
+
+    /** Prefer weapons for multi-command jackpots; skip set_random (handled above). */
+    private static String pickGiveItemPreviewId(List<String> commands) {
+        if (commands == null || commands.isEmpty()) return null;
+        String setPieceFallback = null;
+        for (String cmd : commands) {
+            String lower = cmd.trim().toLowerCase();
+            if (!lower.startsWith("giveitem ")) continue;
+            String[] parts = lower.split("\\s+");
+            if (parts.length < 2) continue;
+            String id = parts[1];
+            if (id.contains("_random")) continue;
+            if (id.contains("sword") || id.contains("axe") || id.contains("bow") || id.contains("rod")) {
+                return id;
+            }
+            if (id.startsWith("set_")) {
+                setPieceFallback = id;
+            } else if (setPieceFallback == null) {
+                setPieceFallback = id;
             }
         }
+        return setPieceFallback;
+    }
+
+    private ItemStack resolveGiveItemStack(String itemId) {
+        if (itemId == null || itemId.isEmpty()) return null;
+        String id = itemId.toLowerCase();
+        AdminItemGUI adminGui = plugin.getAdminItemGUI();
+        if (adminGui != null) {
+            ItemStack fromGui = adminGui.createItemFromId(id);
+            if (fromGui != null) return fromGui.clone();
+        }
+        ItemManager items = plugin.getItemManager();
+        if (items == null) return null;
+        switch (id) {
+            case "apex_god_bow":
+                return plugin.getKitManager().createApexGodBow();
+            case "p5u5_sword": {
+                ItemStack sword = new ItemStack(Material.DIAMOND_SWORD);
+                sword.addUnsafeEnchantment(Enchantment.DAMAGE_ALL, 5);
+                sword.addUnsafeEnchantment(Enchantment.DURABILITY, 3);
+                return sword;
+            }
+            case "p5u5_helmet":
+                return items.createP5U5Armor(Material.DIAMOND_HELMET);
+            case "p5u5_chestplate":
+                return items.createP5U5Armor(Material.DIAMOND_CHESTPLATE);
+            case "p5u5_leggings":
+                return items.createP5U5Armor(Material.DIAMOND_LEGGINGS);
+            case "p5u5_boots":
+                return items.createP5U5Armor(Material.DIAMOND_BOOTS);
+            case "corsairscleave":
+                return items.createCorsairsCleave();
+            case "warlordsfury":
+                return items.createWarlordsFury();
+            case "damagesword":
+                return items.createDamageSword(5);
+            case "damagesword_10":
+                return items.createDamageSword(10);
+            case "blackbeardsword":
+                return items.createBlackbeardSword();
+            case "immortalsword":
+                return items.createImmortalSword();
+            case "armandossword":
+                return items.createArmandosSword();
+            case "apex_god_sword":
+                return items.applyPremiumWeaponCustomEnchants(items.createApexGodSword());
+            case "apex_armandossword":
+                return items.applyPremiumWeaponCustomEnchants(items.createArmandosSword());
+            case "apex_blackbeardsword":
+                return items.applyPremiumWeaponCustomEnchants(items.createBlackbeardSword());
+            case "apex_immortalsword":
+                return items.applyPremiumWeaponCustomEnchants(items.createImmortalSword());
+            case "apex_damagesword_10":
+                return items.applyPremiumWeaponCustomEnchants(items.createDamageSword(10));
+            case "apex_corsairscleave":
+                return items.applyPremiumWeaponCustomEnchants(items.createCorsairsCleave());
+            case "apex_warlordsfury":
+                return items.applyPremiumWeaponCustomEnchants(items.createWarlordsFury());
+            case "jump_boost_splash":
+                return items.createJumpBoostSplash(1);
+            case "pot_instant_health_splash":
+            case "instant_health_splash":
+                return items.createInstantHealthSplash(1);
+            case "book_common":
+                return items.getMysteryBook("Common");
+            case "book_rare":
+                return items.getMysteryBook("Rare");
+            case "book_legendary":
+                return items.getMysteryBook("Legendary");
+            case "vault_unlocker":
+                return items.createPrivateVaultUnlocker();
+            case "mobcoin_booster":
+                return items.createMobcoinBooster();
+            case "redeemwarrior":
+                return items.createRankNametag("Warrior");
+            case "redeemvanguard":
+                return items.createRankNametag("Vanguard");
+            case "redeemserpent":
+                return items.createRankNametag("Serpent");
+            case "redeemapex":
+                return items.createRankNametag("APEX");
+            default:
+                break;
+        }
+        if (id.startsWith("set_")) {
+            return resolveSetGiveItemPreview(id, adminGui, items);
+        }
+        return null;
+    }
+
+    private ItemStack finishGiveItemPreviewStack(String itemId, ItemStack stack) {
+        if (stack == null) return null;
+        ItemManager items = plugin.getItemManager();
+        if (items != null && items.isPremiumCrateWeaponId(itemId)) {
+            stack = items.applyPremiumWeaponCustomEnchants(stack);
+        }
+        stripAdminGuiLore(stack);
+        return stack;
+    }
+
+    private ItemStack resolveSetGiveItemPreview(String id, AdminItemGUI adminGui, ItemManager items) {
+        String remainder = id.substring(4);
+        SetBonus matchedSet = null;
+        String materialPart = null;
+        for (SetBonus set : SetBonus.values()) {
+            String enumKey = set.name().toLowerCase();
+            if (remainder.startsWith(enumKey + "_")) {
+                matchedSet = set;
+                materialPart = remainder.substring(enumKey.length() + 1).toUpperCase();
+                break;
+            }
+        }
+        if (matchedSet == null || materialPart == null) return null;
+        Material mat = Material.matchMaterial(materialPart);
+        if (mat == null) {
+            mat = Material.matchMaterial("DIAMOND_" + materialPart);
+        }
+        if (mat == null) return null;
+        if (adminGui != null) {
+            return adminGui.createSetPiecePublic(matchedSet, mat);
+        }
+        return items.createSetPiece(matchedSet, mat);
+    }
+
+    private static void stripAdminGuiLore(ItemStack item) {
+        if (item == null || !item.hasItemMeta()) return;
+        ItemMeta meta = item.getItemMeta();
+        if (meta == null || !meta.hasLore()) return;
+        List<String> cleaned = new ArrayList<>();
+        for (String line : meta.getLore()) {
+            String plain = ChatColor.stripColor(line);
+            if (plain != null && plain.toLowerCase().contains("left-click to receive item")) continue;
+            if (plain != null && plain.toLowerCase().startsWith("id: ")) continue;
+            cleaned.add(line);
+        }
+        meta.setLore(cleaned);
+        item.setItemMeta(meta);
     }
 
     private static PetType petTypeFromPlaceholder(String token) {
@@ -823,7 +1016,7 @@ public class CrateManager {
 
     public void awardCrateOpenXp(Player player) {
         if (player == null) return;
-        int progressionXp = plugin.getConfig().getInt("progression-xp.crate-open", 32);
+        int progressionXp = plugin.getConfig().getInt("progression-xp.crate-open", 10);
         plugin.getPlayerDataManager().addProgressionXp(player, progressionXp);
         if (plugin.getCompetitiveQuestManager() != null) {
             plugin.getCompetitiveQuestManager().addProgress(player, QuestType.OPEN_CRATES, 1);

@@ -2,6 +2,7 @@ package gg.theapex.core.duels;
 
 import gg.theapex.core.ApexCore;
 import gg.theapex.core.managers.DuelKitManager;
+import gg.theapex.core.managers.ItemManager;
 import org.bukkit.Location;
 import org.bukkit.entity.Player;
 import org.bukkit.inventory.ItemStack;
@@ -36,10 +37,17 @@ public class DuelBase {
      * Called once in prepareDuelists(), BEFORE im.saveInventoryOnly().
      */
     public void saveState() {
+        ItemManager items = itemManager();
         for (Player p : players) {
-            savedContents.put(p.getUniqueId(), deepClone(p.getInventory().getContents()));
-            savedArmor.put(p.getUniqueId(),    deepClone(p.getInventory().getArmorContents()));
-            savedEffects.put(p.getUniqueId(),  new ArrayList<>(p.getActivePotionEffects()));
+            ItemStack[] contents = deepClone(p.getInventory().getContents());
+            ItemStack[] armor = deepClone(p.getInventory().getArmorContents());
+            if (items != null) {
+                contents = items.stripBankNotes(contents);
+                armor = items.stripBankNotes(armor);
+            }
+            savedContents.put(p.getUniqueId(), contents);
+            savedArmor.put(p.getUniqueId(), armor);
+            savedEffects.put(p.getUniqueId(), new ArrayList<>(p.getActivePotionEffects()));
         }
     }
 
@@ -86,6 +94,11 @@ public class DuelBase {
     }
 
     // ── Internal ──────────────────────────────────────────────────────────────
+
+    private static ItemManager itemManager() {
+        ApexCore core = ApexCore.getInstance();
+        return core != null ? core.getItemManager() : null;
+    }
 
     private ItemStack[] deepClone(ItemStack[] original) {
         if (original == null) return new ItemStack[0];

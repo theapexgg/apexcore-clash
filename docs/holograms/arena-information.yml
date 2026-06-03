@@ -5,7 +5,7 @@
 # Use holo_* placeholders — reward lines read naturally, e.g.:
 #   Combat Supplies drops in 34m 2s | $5,000 | Vote Keys drops in 1h 12m
 #   12 clan points drops in 9m 4s
-# Layout: Title → Status (owner/contested) → Reward line → Divider
+# Layout: Title → Status → Lock (when active) → Perks → Reward/buff line → Divider
 location: world:1996.500:98.550:2018.500
 enabled: true
 display-range: 48
@@ -24,6 +24,10 @@ pages:
     height: 0.25
   - content: '%apex_outpost_holo_status_arsenal%'
     height: 0.22
+  - content: '%apex_outpost_holo_lock_arsenal%'
+    height: 0.18
+  - content: '%apex_outpost_holo_perks_arsenal%'
+    height: 0.20
   - content: '%apex_outpost_holo_reward_arsenal_loot%'
     height: 0.34
   - content: '&8&m                              '
@@ -34,6 +38,10 @@ pages:
     height: 0.25
   - content: '%apex_outpost_holo_status_mint%'
     height: 0.22
+  - content: '%apex_outpost_holo_lock_mint%'
+    height: 0.18
+  - content: '%apex_outpost_holo_perks_mint%'
+    height: 0.20
   - content: '%apex_outpost_holo_reward_mint_money%'
     height: 0.34
   - content: '&8&m                              '
@@ -44,6 +52,10 @@ pages:
     height: 0.25
   - content: '%apex_outpost_holo_status_forge%'
     height: 0.22
+  - content: '%apex_outpost_holo_lock_forge%'
+    height: 0.18
+  - content: '%apex_outpost_holo_perks_forge%'
+    height: 0.20
   - content: '%apex_outpost_holo_reward_forge_keys%'
     height: 0.34
   - content: '&8&m                              '
@@ -54,6 +66,10 @@ pages:
     height: 0.25
   - content: '%apex_outpost_holo_status_drip%'
     height: 0.22
+  - content: '%apex_outpost_holo_lock_drip%'
+    height: 0.18
+  - content: '%apex_outpost_holo_perks_drip%'
+    height: 0.20
   - content: '%apex_outpost_holo_points_drip%'
     height: 0.34
   - content: '&8&m                              '
@@ -64,6 +80,10 @@ pages:
     height: 0.25
   - content: '%apex_outpost_holo_status_shrine%'
     height: 0.22
+  - content: '%apex_outpost_holo_lock_shrine%'
+    height: 0.18
+  - content: '%apex_outpost_holo_perks_shrine%'
+    height: 0.20
   - content: '%apex_outpost_holo_buff_shrine%'
     height: 0.34
   - content: '&8&m                              '

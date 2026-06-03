@@ -25,7 +25,7 @@ commands:
 
   mobshop:
     description: Opens the MobCoin shop
-    usage: /<command>
+    usage: /<command> [admin]
 
   staffmode:
     description: Toggle staff mode
@@ -154,6 +154,7 @@ commands:
   itemfilter:
     description: Toggle and edit item filter
     usage: /itemfilter
+    aliases: [filter]
 
   nightvision:
     description: Toggle permanent night vision

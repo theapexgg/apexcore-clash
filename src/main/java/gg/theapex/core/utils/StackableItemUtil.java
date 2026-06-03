@@ -60,7 +60,7 @@ public final class StackableItemUtil {
         }
     }
 
-    /** Regular gapples are unrestricted; enchanted (notch) apples must come from /shop or /mobshop. */
+    /** Regular gapples are unrestricted; enchanted (notch) apples must come from /shop. */
     public static boolean isApprovedGoldenApple(ItemStack item) {
         if (item == null || item.getType() != Material.GOLDEN_APPLE) return true;
         if (isRegularGoldenApple(item)) return true;

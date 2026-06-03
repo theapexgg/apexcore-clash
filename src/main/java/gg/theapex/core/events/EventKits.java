@@ -15,7 +15,7 @@ public final class EventKits {
 
     private EventKits() {}
 
-    /** Full diamond PvP kit: sword, bow, rod, gapples, food, speed II potion, arrows. */
+    /** Full diamond PvP kit: sword, bow, rod, food, speed II potion, arrows. */
     public static void applyStandardPvpKit(Player p) {
         p.getInventory().clear();
         p.getInventory().setArmorContents(new ItemStack[]{
@@ -30,7 +30,7 @@ public final class EventKits {
                 new ItemStack(Material.DIAMOND_SWORD),
                 new ItemStack(Material.BOW),
                 new ItemStack(Material.FISHING_ROD),
-                new ItemStack(Material.GOLDEN_APPLE, 8),
+                new ItemStack(Material.EXP_BOTTLE, 16),
                 new ItemStack(Material.COOKED_BEEF, 64),
                 new ItemStack(Material.ARROW, 32)
         );

@@ -54,7 +54,7 @@ public class ItemManager implements Listener {
     static {
         VOUCHER_KIT_MAP.put("serpent_monthly", "serpentmonthly");
         VOUCHER_KIT_MAP.put("apex_monthly", "apexmonthly");
-        VOUCHER_KIT_MAP.put("special_kit", "defaultmonthly");
+        VOUCHER_KIT_MAP.put("special_kit", "specialkit");
     }
 
     // --- SET BONUS CACHE ---
@@ -405,6 +405,70 @@ public class ItemManager implements Listener {
         return item;
     }
 
+    public int getMobcoinBoosterItemSeconds() {
+        return Math.max(1, plugin.getConfig().getInt("mobcoins.booster-item-seconds", 600));
+    }
+
+    public ItemStack createMobcoinBooster() {
+        int seconds = getMobcoinBoosterItemSeconds();
+        ItemStack item = new ItemStack(Material.GOLD_NUGGET);
+        ItemMeta meta = item.getItemMeta();
+        meta.setDisplayName(ChatColor.translateAlternateColorCodes('&', "&6&lMobcoin Booster"));
+        List<String> lore = new ArrayList<>();
+        lore.add(ChatColor.translateAlternateColorCodes('&', "&8&m─────────────────"));
+        lore.add(ChatColor.translateAlternateColorCodes('&', "  &7Doubles MobCoin earnings"));
+        lore.add(ChatColor.translateAlternateColorCodes('&', "  &7while active &8(&ex2.0&8)"));
+        lore.add(ChatColor.translateAlternateColorCodes('&', "  &7Duration: &e" + formatBoosterDuration(seconds)));
+        lore.add(ChatColor.translateAlternateColorCodes('&', "&8&m─────────────────"));
+        lore.add(ChatColor.translateAlternateColorCodes('&', "  &eRight-click to activate"));
+        meta.setLore(lore);
+        meta.addEnchant(org.bukkit.enchantments.Enchantment.DURABILITY, 1, true);
+        meta.addItemFlags(org.bukkit.inventory.ItemFlag.HIDE_ENCHANTS);
+        item.setItemMeta(meta);
+        NBTItem nbt = new NBTItem(item);
+        nbt.setString("apex_item_type", "mobcoin_booster");
+        nbt.setInteger("apex_mobcoin_booster_seconds", seconds);
+        return nbt.getItem();
+    }
+
+    public boolean isMobcoinBooster(ItemStack item) {
+        if (item == null || item.getType() != Material.GOLD_NUGGET || !item.hasItemMeta()) {
+            return false;
+        }
+        try {
+            NBTItem nbt = new NBTItem(item);
+            if ("mobcoin_booster".equalsIgnoreCase(nbt.getString("apex_item_type"))) {
+                return true;
+            }
+        } catch (Exception ignored) {
+        }
+        ItemMeta meta = item.getItemMeta();
+        return meta.hasDisplayName()
+                && ChatColor.stripColor(meta.getDisplayName()).equalsIgnoreCase("Mobcoin Booster");
+    }
+
+    public int getMobcoinBoosterSeconds(ItemStack item) {
+        if (item == null) return getMobcoinBoosterItemSeconds();
+        try {
+            NBTItem nbt = new NBTItem(item);
+            if (nbt.hasKey("apex_mobcoin_booster_seconds")) {
+                return Math.max(1, nbt.getInteger("apex_mobcoin_booster_seconds"));
+            }
+        } catch (Exception ignored) {
+        }
+        return getMobcoinBoosterItemSeconds();
+    }
+
+    private static String formatBoosterDuration(int seconds) {
+        if (seconds >= 3600) {
+            long hours = seconds / 3600L;
+            long minutes = (seconds % 3600L) / 60L;
+            return minutes > 0 ? hours + "h " + minutes + "m" : hours + "h";
+        }
+        if (seconds >= 60) return (seconds / 60) + "m";
+        return seconds + "s";
+    }
+
     /**
      * Items that cannot be renamed via anvils or {@link #handleRename} (Rename Token).
      */
@@ -436,10 +500,6 @@ public class ItemManager implements Listener {
             return true;
         }
         if (item.getType() == Material.TRIPWIRE_HOOK && stripped.contains("key")) {
-            return true;
-        }
-
-        if (item.getType() == Material.PAPER && stripped.startsWith("bank note")) {
             return true;
         }
 
@@ -516,7 +576,17 @@ public class ItemManager implements Listener {
         return item;
     }
 
-    /** Splash Instant Health II (1.8 data value). Always amount 1. */
+    /** KoTH Starter consumable — not Supply Signal flares. */
+    public boolean isKothFlare(ItemStack item) {
+        if (item == null || item.getType() != Material.REDSTONE_TORCH_ON || !item.hasItemMeta()) {
+            return false;
+        }
+        ItemMeta meta = item.getItemMeta();
+        return meta.hasLore()
+                && meta.getLore().contains(ChatColor.GRAY + "Consumable Event Starter.");
+    }
+
+    /** Splash Instant Health II (1.8 data value). Always amount 1 — use give-count for multiples. */
     public ItemStack createInstantHealthSplash(int amount) {
         ItemStack potion = new ItemStack(Material.POTION, 1, (short) 16421);
         ItemMeta meta = potion.getItemMeta();
@@ -526,6 +596,23 @@ public class ItemManager implements Listener {
         meta.setLore(lore);
         potion.setItemMeta(meta);
         return potion;
+    }
+
+    /** Splash Jump Boost II (1.8). Always amount 1. */
+    @SuppressWarnings("deprecation")
+    public ItemStack createJumpBoostSplash(int amount) {
+        org.bukkit.potion.Potion potion = new org.bukkit.potion.Potion(
+                org.bukkit.potion.PotionType.JUMP, 2, true, false);
+        ItemStack stack = potion.toItemStack(1);
+        ItemMeta meta = stack.getItemMeta();
+        if (meta != null) {
+            meta.setDisplayName(ChatColor.translateAlternateColorCodes('&', "&a&lJump Boost II Splash"));
+            List<String> lore = new ArrayList<>();
+            lore.add(ChatColor.GRAY + "Splash potion — mobility in fights.");
+            meta.setLore(lore);
+            stack.setItemMeta(meta);
+        }
+        return stack;
     }
 
     /** Punch II bow for MobShop mid-tier combat. */
@@ -572,17 +659,46 @@ public class ItemManager implements Listener {
         return sword;
     }
 
-    public ItemStack createBankNote(int amount) {
-        ItemStack note = new ItemStack(Material.PAPER);
-        ItemMeta meta = note.getItemMeta();
-        meta.setDisplayName(ChatColor.GOLD + "" + ChatColor.BOLD + "Bank Note ($" + amount + ")");
-        List<String> lore = new ArrayList<>();
-        lore.add(ChatColor.GRAY + "Right-click to cash in.");
-        lore.add(ChatColor.YELLOW + "Redeems for $" + amount + " instantly.");
-        lore.add(ChatColor.DARK_GRAY + "SecureTxID: " + UUID.randomUUID().toString().substring(0, 8));
-        meta.setLore(lore);
-        note.setItemMeta(meta);
-        return note;
+    /** Legacy bank notes from old loot — used to block redeem dupes and strip from duel snapshots. */
+    public boolean isBankNote(ItemStack item) {
+        if (item == null || item.getType() != Material.PAPER || !item.hasItemMeta()) {
+            return false;
+        }
+        ItemMeta meta = item.getItemMeta();
+        if (!meta.hasDisplayName() || !meta.hasLore() || meta.getLore().isEmpty()) {
+            return false;
+        }
+        String name = ChatColor.stripColor(meta.getDisplayName());
+        if (name == null || !name.startsWith("Bank Note ($")) {
+            return false;
+        }
+        return "Right-click to cash in.".equals(ChatColor.stripColor(meta.getLore().get(0)));
+    }
+
+    public ItemStack[] stripBankNotes(ItemStack[] stacks) {
+        if (stacks == null) return new ItemStack[0];
+        ItemStack[] copy = new ItemStack[stacks.length];
+        for (int i = 0; i < stacks.length; i++) {
+            ItemStack slot = stacks[i];
+            copy[i] = (slot != null && isBankNote(slot)) ? null : (slot != null ? slot.clone() : null);
+        }
+        return copy;
+    }
+
+    public void stripBankNotesFromInventory(Player player) {
+        if (player == null) return;
+        ItemStack[] contents = player.getInventory().getContents();
+        boolean changed = false;
+        for (int i = 0; i < contents.length; i++) {
+            if (contents[i] != null && isBankNote(contents[i])) {
+                contents[i] = null;
+                changed = true;
+            }
+        }
+        if (changed) {
+            player.getInventory().setContents(contents);
+            player.updateInventory();
+        }
     }
 
     public ItemStack createXPBottle(int xpAmount) {
@@ -684,6 +800,9 @@ public class ItemManager implements Listener {
         lore.add(ChatColor.translateAlternateColorCodes('&', "&8▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬"));
         lore.add(ChatColor.translateAlternateColorCodes('&', "&e| &7Contains a &6full loadout&7."));
         lore.add(ChatColor.translateAlternateColorCodes('&', "&e| &7Armor, sword & extras fly to you."));
+        if ("special_kit".equals(normalizedId)) {
+            lore.add(ChatColor.translateAlternateColorCodes('&', "&e| &7Diamond P4 mixed — &6below Spring&7."));
+        }
         lore.add(ChatColor.translateAlternateColorCodes('&', "&8▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬"));
         lore.add(ChatColor.translateAlternateColorCodes('&', "&7Right-click to open."));
         lore.add(ChatColor.DARK_GRAY + "LoadoutVoucher:" + normalizedId);
@@ -1036,6 +1155,90 @@ public class ItemManager implements Listener {
         return sword;
     }
 
+    /** Max-tier Sharp V / FA II / Unb III blade for the APEX premium crate. */
+    public ItemStack createApexGodSword() {
+        ItemStack sword = new ItemStack(Material.DIAMOND_SWORD);
+        sword.addUnsafeEnchantment(org.bukkit.enchantments.Enchantment.DAMAGE_ALL, 5);
+        sword.addUnsafeEnchantment(org.bukkit.enchantments.Enchantment.DURABILITY, 3);
+        sword.addUnsafeEnchantment(org.bukkit.enchantments.Enchantment.FIRE_ASPECT, 2);
+        ItemMeta meta = sword.getItemMeta();
+        meta.setDisplayName(ChatColor.translateAlternateColorCodes('&', "&5&lAPEX God Sword"));
+        List<String> lore = new ArrayList<>();
+        lore.add(ChatColor.DARK_GRAY + "" + ChatColor.STRIKETHROUGH + "------------------------");
+        lore.add(ChatColor.LIGHT_PURPLE + "" + ChatColor.BOLD + "APEX Crate Exclusive");
+        lore.add(ChatColor.GRAY + "Sharpness V · Fire Aspect II · Unbreaking III");
+        lore.add(ChatColor.DARK_GRAY + "" + ChatColor.STRIKETHROUGH + "------------------------");
+        meta.setLore(lore);
+        sword.setItemMeta(meta);
+        return sword;
+    }
+
+    private static final ApexEnchant[] PREMIUM_WEAPON_CUSTOMS = {
+            ApexEnchant.LIFE_LEECH,
+            ApexEnchant.PLASMA,
+            ApexEnchant.THUNDERSTRIKE,
+            ApexEnchant.COMBO,
+            ApexEnchant.EXECUTE
+    };
+
+    /** APEX crate-only giveitem ids (see crates.yml) — not used for normal /giveitem. */
+    public boolean isPremiumCrateWeaponId(String itemId) {
+        if (itemId == null) return false;
+        switch (itemId.toLowerCase()) {
+            case "apex_god_sword":
+            case "apex_armandossword":
+            case "apex_blackbeardsword":
+            case "apex_immortalsword":
+            case "apex_damagesword_10":
+            case "apex_corsairscleave":
+            case "apex_warlordsfury":
+                return true;
+            default:
+                return false;
+        }
+    }
+
+    /**
+     * Applies max-tier custom weapon enchants (lore format matches {@link gg.theapex.core.listeners.AnvilListener}).
+     */
+    public ItemStack applyPremiumWeaponCustomEnchants(ItemStack weapon) {
+        if (weapon == null) return null;
+        String type = weapon.getType().name();
+        if (!type.endsWith("_SWORD") && !type.endsWith("_AXE")) return weapon;
+
+        ItemStack result = weapon.clone();
+        ItemMeta meta = result.getItemMeta();
+        if (meta == null) return result;
+
+        List<String> enchantLines = new ArrayList<>();
+        for (ApexEnchant ae : PREMIUM_WEAPON_CUSTOMS) {
+            enchantLines.add(customEnchantLoreColor(ae) + ae.getDisplayName(ae.getMaxLevel()));
+        }
+
+        List<String> extra = new ArrayList<>();
+        if (meta.hasLore()) {
+            for (String line : meta.getLore()) {
+                if (resolveApexEnchantFromGearLoreLine(line) != null) continue;
+                extra.add(line);
+            }
+        }
+
+        List<String> newLore = new ArrayList<>(enchantLines);
+        newLore.addAll(extra);
+        meta.setLore(newLore);
+        result.setItemMeta(meta);
+        return result;
+    }
+
+    private static String customEnchantLoreColor(ApexEnchant ae) {
+        switch (ae.getRarityTier()) {
+            case 1: return ChatColor.GREEN.toString();
+            case 2: return ChatColor.YELLOW.toString();
+            case 3: return ChatColor.GOLD.toString();
+            default: return ChatColor.GRAY.toString();
+        }
+    }
+
     // =========================================================================
     //                                LISTENERS
     // =========================================================================
@@ -1088,11 +1291,10 @@ public class ItemManager implements Listener {
             }
         }
 
-        // Bank Note (STRICT LORE VALIDATION REQUIRED)
-        if (hand.getType() == Material.PAPER && name.startsWith("Bank Note ($")) {
-            if (!meta.hasLore() || !ChatColor.stripColor(meta.getLore().get(0)).equals("Right-click to cash in.")) return;
+        if (isBankNote(hand)) {
             e.setCancelled(true);
-            handleBankNote(p, hand);
+            consumeItem(p, hand);
+            p.sendMessage(ChatColor.RED + "✖ Bank notes are no longer supported.");
             return;
         }
 
@@ -1104,8 +1306,22 @@ public class ItemManager implements Listener {
             return;
         }
 
+        // Mobcoin Booster
+        if (isMobcoinBooster(hand)) {
+            e.setCancelled(true);
+            if (plugin.getMobCoinManager() == null) {
+                p.sendMessage(ChatColor.RED + "MobCoin boosters are unavailable right now.");
+                return;
+            }
+            int seconds = getMobcoinBoosterSeconds(hand);
+            consumeItem(p, hand);
+            plugin.getMobCoinManager().extendPersonalBooster(p, seconds);
+            p.playSound(p.getLocation(), Sound.LEVEL_UP, 1f, 1.5f);
+            return;
+        }
+
         // KoTH Flare
-        if (hand.getType() == Material.REDSTONE_TORCH_ON && meta.hasLore() && meta.getLore().contains(ChatColor.GRAY + "Consumable Event Starter.")) {
+        if (isKothFlare(hand)) {
             e.setCancelled(true);
             if (plugin.getKothManager().isRunning()) {
                 p.sendMessage(ChatColor.RED + "A KoTH is already running!");
@@ -1502,20 +1718,6 @@ public class ItemManager implements Listener {
             }
         }
         return false;
-    }
-
-    private void handleBankNote(Player p, ItemStack hand) {
-        String name = ChatColor.stripColor(hand.getItemMeta().getDisplayName());
-        try {
-            String amountStr = name.split("\\$")[1].replace(")", "").trim();
-            int amount = Integer.parseInt(amountStr.split(" ")[0]);
-            plugin.getEconomyManager().deposit(p, amount);
-            consumeItem(p, hand);
-            p.sendMessage(ChatColor.GREEN + "✓ Cashed $" + amount + " Bank Note!");
-            p.playSound(p.getLocation(), Sound.LEVEL_UP, 1f, 1.5f);
-        } catch (Exception ex) {
-            p.sendMessage(ChatColor.RED + "Invalid Bank Note data.");
-        }
     }
 
     private void grantSeasonalArmorSet(Player p, String setName, int protectionLevel, int unbreakingLevel) {

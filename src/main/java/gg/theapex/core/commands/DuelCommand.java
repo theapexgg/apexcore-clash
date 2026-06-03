@@ -272,8 +272,9 @@ public class DuelCommand implements CommandExecutor {
                     }
                 }
 
-                // Store wager before opening kit GUI
+                // Store wager before opening kit GUI (clear stale amount when none specified)
                 if (wager > 0) dm.setPendingWager(player, wager);
+                else dm.clearPendingWager(player);
 
                 // Open kit selector GUI
                 plugin.getDuelKitSelectorGUI().open(player, target);

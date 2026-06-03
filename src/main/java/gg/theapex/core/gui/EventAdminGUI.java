@@ -101,12 +101,9 @@ public class EventAdminGUI implements Listener {
         if (session.availableMaps.isEmpty()) session.availableMaps.add("Default");
         if (!session.availableMaps.contains(session.map)) session.map = session.availableMaps.get(0);
 
-        if (type.equalsIgnoreCase("SUMO")) {
-            session.min = 2;
-            session.max = 2;
-        } else if (session.max == -1) {
+        if (session.max == -1) {
             String key = "events." + type.toLowerCase();
-            session.min = plugin.getConfig().getInt(key + ".min_players", 2);
+            session.min = plugin.getConfig().getInt(key + ".min_players", 3);
             session.max = plugin.getConfig().getInt(key + ".max_players", 100);
         }
 
@@ -193,7 +190,7 @@ public class EventAdminGUI implements Listener {
             else if (slot == 22) {
                 int change = session.type.equalsIgnoreCase("SUMO") ? 2 : 1;
                 if (e.isRightClick()) change = -change;
-                session.min = Math.max(2, Math.min(session.max, session.min + change));
+                session.min = Math.max(3, Math.min(session.max, session.min + change));
                 if (session.type.equalsIgnoreCase("SUMO") && session.min % 2 != 0) session.min++;
                 updateConfigInv(p, session);
             }

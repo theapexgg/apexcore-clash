@@ -285,8 +285,9 @@ public class EnchantListCommand implements CommandExecutor, Listener {
             case WITHER:
             case CRIPPLE:
             case THUNDERSTRIKE:
-            case BERSERKER:
                 return "Duration";
+            case BERSERKER:
+                return "Effect";
             case EXECUTE:
             case COMBO:
             case LIFE_LEECH:
@@ -324,7 +325,8 @@ public class EnchantListCommand implements CommandExecutor, Listener {
             case JUMPBOOST:
                 return "Jump I / II / III";
             case BERSERKER:
-                return valueByLevel(e, lvl -> shortSeconds(e.getValue(lvl))) + " Strength II";
+                return "5 / 4 / 4 hits at 4% / 5% / 6%, "
+                        + valueByLevel(e, lvl -> shortSeconds(e.getValue(lvl))) + " Str II";
             case WEB:
                 return valueByLevel(e, lvl -> String.format("%.0fs", e.getValue(lvl))) + " trap";
             case REPULSE:

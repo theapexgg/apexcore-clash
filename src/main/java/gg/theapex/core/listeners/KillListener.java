@@ -163,7 +163,9 @@ public class KillListener implements Listener {
             }
         }
 
-        broadcastKillMessage(victim, killer, statTrakKills);
+        if (!inDuel) {
+            broadcastKillMessage(victim, killer, statTrakKills);
+        }
         event.setDeathMessage(null);
 
         if (!inDuel && killer != null && !killer.equals(victim) && victimStreakBeforeDeath >= 5) {
@@ -264,7 +266,7 @@ public class KillListener implements Listener {
         double pctMin = plugin.getConfig().getDouble("progression-xp.pvp-theft-percent-min", 0.02);
         double pctMax = plugin.getConfig().getDouble("progression-xp.pvp-theft-percent-max", 0.04);
         double combatPct = plugin.getConfig().getDouble("progression-xp.pvp-theft-combat-tag-percent", 0.05);
-        int cap = plugin.getConfig().getInt("progression-xp.pvp-theft-max-per-kill", 150);
+        int cap = plugin.getConfig().getInt("progression-xp.pvp-theft-max-per-kill", 40);
 
         if (pctMin > pctMax) {
             double swap = pctMin;
@@ -316,8 +318,8 @@ public class KillListener implements Listener {
 
         plugin.getPlayerDataManager().addKill(killer);
 
-        int minXp = plugin.getConfig().getInt("progression-xp.kill-min", 10);
-        int maxXp = plugin.getConfig().getInt("progression-xp.kill-max", 18);
+        int minXp = plugin.getConfig().getInt("progression-xp.kill-min", 4);
+        int maxXp = plugin.getConfig().getInt("progression-xp.kill-max", 8);
         if (maxXp < minXp) {
             maxXp = minXp;
         }
@@ -326,8 +328,8 @@ public class KillListener implements Listener {
         PlayerData killerData = plugin.getPlayerDataManager().getData(killer);
         if (killerData != null) {
             int streak = killerData.getCurrentStreak();
-            int streakEvery = Math.max(1, plugin.getConfig().getInt("progression-xp.streak-bonus-every", 5));
-            int streakBonus = Math.max(0, plugin.getConfig().getInt("progression-xp.streak-bonus-amount", 50));
+            int streakEvery = Math.max(1, plugin.getConfig().getInt("progression-xp.streak-bonus-every", 10));
+            int streakBonus = Math.max(0, plugin.getConfig().getInt("progression-xp.streak-bonus-amount", 15));
             if (streak > 0 && streak % streakEvery == 0 && streakBonus > 0) {
                 passXp += streakBonus;
                 killer.sendMessage(ChatColor.translateAlternateColorCodes('&',

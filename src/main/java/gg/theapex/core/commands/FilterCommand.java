@@ -1,9 +1,8 @@
 package gg.theapex.core.commands;
 
 import gg.theapex.core.ApexCore;
-import gg.theapex.core.gui.FilterGUI;
 import gg.theapex.core.managers.FilterManager;
-import org.bukkit.ChatColor;
+import gg.theapex.core.utils.ChatUtil;
 import org.bukkit.command.Command;
 import org.bukkit.command.CommandExecutor;
 import org.bukkit.command.CommandSender;
@@ -21,7 +20,7 @@ public class FilterCommand implements CommandExecutor {
     @Override
     public boolean onCommand(CommandSender sender, Command command, String label, String[] args) {
         if (!(sender instanceof Player)) {
-            sender.sendMessage("§cOnly players!");
+            sender.sendMessage(ChatUtil.color("&cOnly players can use this command."));
             return true;
         }
 
@@ -29,7 +28,6 @@ public class FilterCommand implements CommandExecutor {
         FilterManager filter = plugin.getFilterManager();
 
         if (args.length == 0) {
-            // Open the GUI
             plugin.getFilterGUI().open(player);
             return true;
         }
@@ -51,18 +49,22 @@ public class FilterCommand implements CommandExecutor {
                 if (args.length < 2) {
                     handleAddUsage(player);
                 } else if (args[1].equalsIgnoreCase("hand")) {
-                    handleAddHand(player, filter);
+                    filter.addKeyFromHand(player, player.getItemInHand());
                 } else {
-                    filter.addJunkItem(player, args[1].toUpperCase());
+                    filter.addKey(player, args[1]);
                 }
                 break;
 
             case "remove":
                 if (args.length < 2) {
-                    player.sendMessage("§c/filter remove <ITEM>");
+                    player.sendMessage(ChatUtil.color("&cUsage: &f/itemfilter remove <ITEM>"));
                 } else {
-                    filter.removeJunkItem(player, args[1].toUpperCase());
+                    filter.removeKey(player, args[1]);
                 }
+                break;
+
+            case "clear":
+                filter.clearAll(player);
                 break;
 
             case "guide":
@@ -70,45 +72,36 @@ public class FilterCommand implements CommandExecutor {
                 break;
 
             default:
-                player.sendMessage("§c/filter [gui|toggle|list|add|remove|guide]");
+                player.sendMessage(ChatUtil.color("&c/itemfilter [gui|toggle|list|add|remove|clear|guide]"));
         }
         return true;
     }
 
-    private void handleAddHand(Player player, FilterManager filter) {
-        ItemStack hand = player.getItemInHand();
-        if (hand == null || hand.getType() == org.bukkit.Material.AIR) {
-            player.sendMessage("§cNothing in hand!");
-            return;
-        }
-
-        String materialName = hand.getType().name();
-        filter.addJunkItem(player, materialName);
-    }
-
     private void handleAddUsage(Player player) {
-        player.sendMessage("§cUsage: §f/itemfilter add <ITEM|hand>");
-        player.sendMessage("§7• §f/itemfilter add hand §7- Adds held item");
-        player.sendMessage("§7• §f/itemfilter add IRON_SWORD §7- Adds by name");
-        player.sendMessage("§7• §e/itemfilter guide §7- Full tutorial");
+        player.sendMessage(ChatUtil.color("&cUsage: &f/itemfilter add <ITEM|hand>"));
+        player.sendMessage(ChatUtil.color("&7• &f/itemfilter add hand &7- Adds held item (with data if applicable)"));
+        player.sendMessage(ChatUtil.color("&7• &f/itemfilter add DIRT &7- Adds by material key"));
+        player.sendMessage(ChatUtil.color("&7• &e/itemfilter guide &7- Full tutorial"));
     }
 
     private void sendGuide(Player player) {
-        player.sendMessage(ChatColor.DARK_GRAY + "§m══════════════════════════════");
-        player.sendMessage("§6     §lJUNK FILTER §6GUIDE");
-        player.sendMessage(ChatColor.DARK_GRAY + "§m══════════════════════════════");
+        player.sendMessage(ChatUtil.color("&8▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬"));
+        player.sendMessage(ChatUtil.color("      &6&lSMART KITPVP ITEM FILTER"));
+        player.sendMessage(ChatUtil.color("&8▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬"));
         player.sendMessage("");
-        player.sendMessage("§7▸ §f/itemfilter toggle §7- §eEnable/disable filter");
-        player.sendMessage("§7▸ §f/itemfilter list §7- §eView filtered items");
+        player.sendMessage(ChatUtil.color("&7Filter victim loot (plain armor, steak, pearls, keys)."));
+        player.sendMessage(ChatUtil.color("&7Your enchanted kit gear & special pots always bypass."));
         player.sendMessage("");
-        player.sendMessage("§a  §lADD ITEMS");
-        player.sendMessage("§7▸ §f/itemfilter add hand §7- Hold item + run command");
-        player.sendMessage("§7▸ §f/itemfilter add <ITEM> §7- Direct material name");
-        player.sendMessage("§7  §eExamples: §fDIRT, STONE, IRON_INGOT");
+        player.sendMessage(ChatUtil.color("&7▸ &f/itemfilter &7- &eOpen filter GUI"));
+        player.sendMessage(ChatUtil.color("&7▸ &f/itemfilter toggle &7- &eEnable/disable"));
+        player.sendMessage(ChatUtil.color("&7▸ &f/itemfilter list &7- &eView filtered items"));
         player.sendMessage("");
-        player.sendMessage("§c  §lREMOVE ITEMS");
-        player.sendMessage("§7▸ §f/itemfilter remove <ITEM>");
+        player.sendMessage(ChatUtil.color("&a  ADD / REMOVE"));
+        player.sendMessage(ChatUtil.color("&7▸ &f/itemfilter add hand"));
+        player.sendMessage(ChatUtil.color("&7▸ &f/itemfilter add GOLDEN_APPLE:1 &7(notch apple)"));
+        player.sendMessage(ChatUtil.color("&7▸ &f/itemfilter remove DIRT"));
+        player.sendMessage(ChatUtil.color("&7▸ &f/itemfilter clear &7- Remove all filters"));
         player.sendMessage("");
-        player.sendMessage(ChatColor.DARK_GRAY + "§m══════════════════════════════");
+        player.sendMessage(ChatUtil.color("&8▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬"));
     }
 }

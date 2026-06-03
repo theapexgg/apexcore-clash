@@ -72,6 +72,8 @@ public class DuelManager implements Listener {
             String path = "duels.arenas." + key;
             Location pos1 = parseConfigLoc(path + ".pos1");
             Location pos2 = parseConfigLoc(path + ".pos2");
+            if (pos1 == null) pos1 = parseConfigLoc(path + ".first-location");
+            if (pos2 == null) pos2 = parseConfigLoc(path + ".second-location");
             if (pos1 != null && pos2 != null) {
                 availableArenas.add(new DuelArena.Available(new Pair<>(pos1, pos2), key));
             }
@@ -244,10 +246,19 @@ public class DuelManager implements Listener {
     }
 
     public boolean denyRequest(Player player) {
-        if (isSentRequest(player)) { duelRequests.remove(player); pendingKits.remove(player); return true; }
+        if (isSentRequest(player)) {
+            duelRequests.remove(player);
+            pendingKits.remove(player);
+            pendingWagers.remove(player);
+            return true;
+        }
         if (isHaveRequest(player)) {
             Player sender = MapUtils.getKeyByValue(duelRequests, player);
-            if (sender != null) { duelRequests.remove(sender); pendingKits.remove(sender); }
+            if (sender != null) {
+                duelRequests.remove(sender);
+                pendingKits.remove(sender);
+                pendingWagers.remove(sender);
+            }
             return true;
         }
         return false;

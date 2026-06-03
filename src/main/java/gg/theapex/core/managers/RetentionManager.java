@@ -98,7 +98,7 @@ public class RetentionManager {
                     if (data != null) {
                         data.addPlaytime(60); // Add 1 minute
                         if (data.getPlaytimeSeconds() > 0 && data.getPlaytimeSeconds() % 3600 == 0) {
-                            int hourlyXp = plugin.getConfig().getInt("progression-xp.playtime-hour", 15);
+                            int hourlyXp = plugin.getConfig().getInt("progression-xp.playtime-hour", 5);
                             plugin.getPlayerDataManager().addPassiveProgressionXp(p, hourlyXp);
                             p.sendMessage(ChatColor.translateAlternateColorCodes('&',
                                     "&e&l✦ &6&lPLAYTIME &8» &7Hourly bonus: &a+" + hourlyXp + " progression XP"));

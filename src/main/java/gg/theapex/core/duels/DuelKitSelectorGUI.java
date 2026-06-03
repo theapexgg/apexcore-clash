@@ -207,12 +207,8 @@ public class DuelKitSelectorGUI implements Listener {
     private void sendInvite(Player sender, Player target, String kitId) {
         DuelManager dm = plugin.getDuelManager();
         double wager = dm.getPendingWager(sender);
-        if (wager > 0) {
-            dm.sendRequest(sender, target, kitId, wager);
-            dm.clearPendingWager(sender);
-        } else {
-            dm.sendRequest(sender, target, kitId);
-        }
+        dm.sendRequest(sender, target, kitId, wager);
+        // Wager stays in pendingWagers until accept, deny, or expire (see DuelManager).
     }
 
     private ItemStack buildHeaderItem(Player sender, Player target, int page, int totalPages) {

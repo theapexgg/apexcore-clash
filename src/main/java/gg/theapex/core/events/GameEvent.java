@@ -10,7 +10,7 @@ public abstract class GameEvent {
     protected final ApexCore plugin;
     protected final EventManager manager;
     protected String mapName;
-    protected int minPlayers = 2;
+    protected int minPlayers = 3;
     protected int maxPlayers = 100;
 
     // --- LEGACY SUPPORT (Required for Fishing/KOTH) ---

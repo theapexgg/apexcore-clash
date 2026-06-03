@@ -321,7 +321,7 @@ public class ChatGameManager implements Listener {
         String timeStr = String.format("%.2f", seconds);
 
         giveReward(winner, finalReward);
-        int progressionXp = plugin.getConfig().getInt("progression-xp.chat-game-win", 50);
+        int progressionXp = plugin.getConfig().getInt("progression-xp.chat-game-win", 15);
         plugin.getPlayerDataManager().addProgressionXp(winner, progressionXp);
 
         double clanPoints = getChatGameClanPoints(streak);

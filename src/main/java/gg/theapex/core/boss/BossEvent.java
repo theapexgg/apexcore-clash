@@ -750,7 +750,7 @@ public class BossEvent implements Listener {
                 BlockState state = safeLoc.getBlock().getState();
                 if (!(state instanceof Chest)) return;
                 Inventory inv = ((Chest) state).getBlockInventory();
-                inv.addItem(new ItemStack(Material.GOLDEN_APPLE, 2));
+                inv.addItem(new ItemStack(Material.EXP_BOTTLE, 16));
                 inv.addItem(plugin.getItemManager().getMysteryBook("Rare"));
             }
         }, 2L);
@@ -1052,7 +1052,7 @@ public class BossEvent implements Listener {
     }
 
     /**
-     * Give non-config item rewards (Ender Pearls, Gapples, CE books) per tier and rank.
+     * Give non-config item rewards (Ender Pearls, XP, CE books) per tier and rank.
      * rank -1 = participation.
      */
     private void giveItemRewards(Player player, int rank) {
@@ -1065,7 +1065,7 @@ public class BossEvent implements Listener {
                 } else if (rank == 2) {
                     giveItems(player, new ItemStack(Material.ENDER_PEARL, 1));
                 } else if (rank < 0) { // participation
-                    giveItems(player, new ItemStack(Material.GOLDEN_APPLE, 2));
+                    giveItems(player, new ItemStack(Material.EXP_BOTTLE, 8));
                 }
                 break;
             }
@@ -1079,7 +1079,7 @@ public class BossEvent implements Listener {
                 } else if (rank == 2) {
                     giveItems(player, new ItemStack(Material.ENDER_PEARL, 1));
                 } else if (rank < 0) { // participation
-                    giveItems(player, new ItemStack(Material.GOLDEN_APPLE, 1));
+                    giveItems(player, new ItemStack(Material.EXP_BOTTLE, 4));
                 }
                 break;
             }
@@ -1087,8 +1087,7 @@ public class BossEvent implements Listener {
                 if (rank == 0) {
                     giveItems(player,
                             plugin.getItemManager().getMysteryBook("Legendary"),
-                            new ItemStack(Material.ENDER_PEARL, 2),
-                            new ItemStack(Material.GOLDEN_APPLE, 4));
+                            new ItemStack(Material.ENDER_PEARL, 2));
                 } else if (rank == 1) {
                     giveItems(player,
                             plugin.getItemManager().getMysteryBook("Rare"),
@@ -1102,7 +1101,7 @@ public class BossEvent implements Listener {
                 } else if (rank == 4) {
                     giveItems(player, new ItemStack(Material.ENDER_PEARL, 1));
                 } else if (rank < 0) { // participation
-                    giveItems(player, new ItemStack(Material.GOLDEN_APPLE, 2));
+                    giveItems(player, new ItemStack(Material.EXP_BOTTLE, 8));
                 }
                 break;
             }

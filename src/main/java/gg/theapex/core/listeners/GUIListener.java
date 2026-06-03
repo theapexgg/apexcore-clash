@@ -104,6 +104,10 @@ public class GUIListener implements Listener {
                 title.equals(SetsCommand.GUI_MENU_TITLE) ||
                 title.equals(KothGUI.TITLE) ||
                 title.equals(KothSetupGUI.TITLE) ||
+                title.equals(KothScheduleGUI.LIST_TITLE) ||
+                title.equals(KothScheduleGUI.EDIT_TITLE) ||
+                title.equals(KothRewardsGUI.HUB_TITLE) ||
+                title.equals(KothRewardsGUI.EDIT_TITLE) ||
                 title.equals("Player Statistics") ||
                 title.equals(StatsGUI.TITLE) ||
                 title.equals(UpgradeGUI.TITLE) ||
@@ -176,7 +180,8 @@ public class GUIListener implements Listener {
                 || topHolder instanceof KitManager.SubGUIHolder
                 || topHolder instanceof KitManager.PreviewGUIHolder
                 || topHolder instanceof KitManager.AdminGUIHolder
-                || topHolder instanceof DuelKitSelectorGUI.SelectorHolder;
+                || topHolder instanceof DuelKitSelectorGUI.SelectorHolder
+                || topHolder instanceof ClanUpgradeGUI.ClanUpgradeHolder;
 
         if (!holderProtected && !isProtectedGuiTitle(title)) return;
 
@@ -430,6 +435,13 @@ public class GUIListener implements Listener {
         // END REPORT ROUTING
         // ─────────────────────────────────────────────────────────────────────
 
+        if (topHolder instanceof ClanUpgradeGUI.ClanUpgradeHolder) {
+            event.setCancelled(true);
+            if (!topInventoryClick || item == null || item.getType() == Material.AIR) return;
+            handleClanUpgradeClick(p, item);
+            return;
+        }
+
         // Now handle non-top-inventory clicks (player inventory while a menu is open).
         if (!topInventoryClick) {
             org.bukkit.inventory.InventoryHolder menuHolder =
@@ -528,69 +540,9 @@ public class GUIListener implements Listener {
 
         if (item == null || item.getType() == Material.AIR) return;
 
-// CLAN UPGRADE
+// CLAN UPGRADE (title fallback for legacy sessions)
         if (title.equals(ClanUpgradeGUI.TITLE)) {
-            Clan clan = plugin.getClanManager().getClanByPlayer(p);
-            if (clan == null) {
-                p.closeInventory();
-                return;
-            }
-
-            if (item.getType() == Material.BLAZE_POWDER) {
-                if (plugin.getClanManager().upgradeBardStrength(p, clan)) {
-                    p.playSound(p.getLocation(), Sound.LEVEL_UP, 1f, 1f);
-                    openSafe(p, () -> new ClanUpgradeGUI(plugin).open(p, clan));
-                } else {
-                    p.playSound(p.getLocation(), Sound.VILLAGER_NO, 1f, 1f);
-                }
-
-            } else if (item.getType() == Material.SUGAR) {
-                if (plugin.getClanManager().upgradeBardSpeed(p, clan)) {
-                    p.playSound(p.getLocation(), Sound.LEVEL_UP, 1f, 1f);
-                    openSafe(p, () -> new ClanUpgradeGUI(plugin).open(p, clan));
-                } else {
-                    p.playSound(p.getLocation(), Sound.VILLAGER_NO, 1f, 1f);
-                }
-
-            } else if (item.getType() == Material.FEATHER) {
-                if (plugin.getClanManager().upgradeBardJump(p, clan)) {
-                    p.playSound(p.getLocation(), Sound.LEVEL_UP, 1f, 1f);
-                    openSafe(p, () -> new ClanUpgradeGUI(plugin).open(p, clan));
-                } else {
-                    p.playSound(p.getLocation(), Sound.VILLAGER_NO, 1f, 1f);
-                }
-
-            } else if (item.getType() == Material.CHEST) {
-                if (plugin.getClanManager().upgradeVault(p, clan)) {
-                    p.playSound(p.getLocation(), Sound.LEVEL_UP, 1f, 1f);
-                    openSafe(p, () -> new ClanUpgradeGUI(plugin).open(p, clan));
-                } else {
-                    p.playSound(p.getLocation(), Sound.VILLAGER_NO, 1f, 1f);
-                }
-
-            } else if (item.getType() == Material.TRAP_DOOR) {  // ← member slot upgrade
-                if (plugin.getClanManager().upgradeMemberSlot(p, clan)) {
-                    p.playSound(p.getLocation(), Sound.LEVEL_UP, 1f, 1f);
-                    p.sendMessage(ChatColor.GREEN + "Purchased +1 member slot! Max: " + clan.getMaxMembers());
-                    openSafe(p, () -> new ClanUpgradeGUI(plugin).open(p, clan));
-                } else {
-                    p.playSound(p.getLocation(), Sound.VILLAGER_NO, 1f, 1f);
-                    p.sendMessage(ChatColor.RED + "Insufficient funds or max slots reached.");
-                }
-            } else if (item.getType() == Material.INK_SACK) {  // ← nametag colour upgrade
-                if (plugin.getClanManager().purchaseNametagColor(p, clan)) {
-                    p.playSound(p.getLocation(), Sound.LEVEL_UP, 1f, 1f);
-                    String colorName = ChatColor.getByChar(clan.getNametagColorCode().charAt(0)) != null
-                            ? ChatColor.getByChar(clan.getNametagColorCode().charAt(0)).name().toLowerCase().replace('_', ' ')
-                            : clan.getNametagColorCode();
-                    p.sendMessage(ChatColor.translateAlternateColorCodes('&',
-                            "&6&l» &7Nametag colour set to §" + clan.getNametagColorCode() + colorName + "&7."));
-                    openSafe(p, () -> new ClanUpgradeGUI(plugin).open(p, clan));
-                } else {
-                    p.playSound(p.getLocation(), Sound.VILLAGER_NO, 1f, 1f);
-                    p.sendMessage(ChatColor.RED + "Insufficient clan funds ($5,000 required).");
-                }
-            }
+            handleClanUpgradeClick(p, item);
             return;
         }
 
@@ -726,5 +678,73 @@ public class GUIListener implements Listener {
             return;
         }
 
+    }
+
+    private void handleClanUpgradeClick(Player p, ItemStack item) {
+        Clan clan = plugin.getClanManager().getClanByPlayer(p);
+        if (clan == null) {
+            p.closeInventory();
+            return;
+        }
+
+        if (item.getType() == Material.BLAZE_POWDER) {
+            if (plugin.getClanManager().upgradeBardStrength(p, clan)) {
+                p.playSound(p.getLocation(), Sound.LEVEL_UP, 1f, 1f);
+                openSafe(p, () -> new ClanUpgradeGUI(plugin).open(p, clan));
+            } else {
+                p.playSound(p.getLocation(), Sound.VILLAGER_NO, 1f, 1f);
+                p.sendMessage(ChatColor.RED + "Insufficient funds or max level reached.");
+            }
+
+        } else if (item.getType() == Material.SUGAR) {
+            if (plugin.getClanManager().upgradeBardSpeed(p, clan)) {
+                p.playSound(p.getLocation(), Sound.LEVEL_UP, 1f, 1f);
+                openSafe(p, () -> new ClanUpgradeGUI(plugin).open(p, clan));
+            } else {
+                p.playSound(p.getLocation(), Sound.VILLAGER_NO, 1f, 1f);
+                p.sendMessage(ChatColor.RED + "Insufficient funds or max level reached.");
+            }
+
+        } else if (item.getType() == Material.FEATHER) {
+            if (plugin.getClanManager().upgradeBardJump(p, clan)) {
+                p.playSound(p.getLocation(), Sound.LEVEL_UP, 1f, 1f);
+                openSafe(p, () -> new ClanUpgradeGUI(plugin).open(p, clan));
+            } else {
+                p.playSound(p.getLocation(), Sound.VILLAGER_NO, 1f, 1f);
+                p.sendMessage(ChatColor.RED + "Insufficient funds or max level reached.");
+            }
+
+        } else if (item.getType() == Material.CHEST) {
+            if (plugin.getClanManager().upgradeVault(p, clan)) {
+                p.playSound(p.getLocation(), Sound.LEVEL_UP, 1f, 1f);
+                openSafe(p, () -> new ClanUpgradeGUI(plugin).open(p, clan));
+            } else {
+                p.playSound(p.getLocation(), Sound.VILLAGER_NO, 1f, 1f);
+                p.sendMessage(ChatColor.RED + "Insufficient funds or max level reached.");
+            }
+
+        } else if (item.getType() == Material.IRON_DOOR) {
+            if (plugin.getClanManager().upgradeMemberSlot(p, clan)) {
+                p.playSound(p.getLocation(), Sound.LEVEL_UP, 1f, 1f);
+                p.sendMessage(ChatColor.GREEN + "Purchased +1 member slot! Max: " + clan.getMaxMembers());
+                openSafe(p, () -> new ClanUpgradeGUI(plugin).open(p, clan));
+            } else {
+                p.playSound(p.getLocation(), Sound.VILLAGER_NO, 1f, 1f);
+                p.sendMessage(ChatColor.RED + "Insufficient funds or max slots reached.");
+            }
+        } else if (item.getType() == Material.INK_SACK) {
+            if (plugin.getClanManager().purchaseNametagColor(p, clan)) {
+                p.playSound(p.getLocation(), Sound.LEVEL_UP, 1f, 1f);
+                String colorName = ChatColor.getByChar(clan.getNametagColorCode().charAt(0)) != null
+                        ? ChatColor.getByChar(clan.getNametagColorCode().charAt(0)).name().toLowerCase().replace('_', ' ')
+                        : clan.getNametagColorCode();
+                p.sendMessage(ChatColor.translateAlternateColorCodes('&',
+                        "&6&l» &7Nametag colour set to §" + clan.getNametagColorCode() + colorName + "&7."));
+                openSafe(p, () -> new ClanUpgradeGUI(plugin).open(p, clan));
+            } else {
+                p.playSound(p.getLocation(), Sound.VILLAGER_NO, 1f, 1f);
+                p.sendMessage(ChatColor.RED + "Insufficient clan funds ($5,000 required).");
+            }
+        }
     }
 }

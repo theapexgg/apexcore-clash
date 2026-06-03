@@ -27,6 +27,11 @@ import java.util.concurrent.ConcurrentHashMap;
 
 public class BoardTask extends BukkitRunnable {
 
+    /** Must match {@code ApexCore} timer period (2 ticks = 0.1s). */
+    public static final long UPDATE_PERIOD_TICKS = 2L;
+    /** {@code tickCounter} wraps at this value → snapshot refresh every {@code RUNS_PER_SNAPSHOT * UPDATE_PERIOD_TICKS} ticks. */
+    private static final int RUNS_PER_SNAPSHOT = 10;
+
     private static final String DETAIL = "&f &7┃ ";
 
     private final ApexCore plugin;
@@ -60,10 +65,10 @@ public class BoardTask extends BukkitRunnable {
 
     @Override
     public void run() {
-        tickCounter = (tickCounter + 1) % 10;
+        tickCounter = (tickCounter + 1) % RUNS_PER_SNAPSHOT;
         boolean fullRefreshTick = tickCounter == 0;
 
-        // Keep expensive snapshots at 1Hz; combat sidebars still update every run.
+        // Keep expensive snapshots at ~1Hz; combat sidebars (cooldowns) update every 0.1s.
         if (fullRefreshTick) {
             List<Clan> allTop = plugin.getClanManager().getTopClans();
             topClansSnapshot = allTop != null ? allTop.subList(0, Math.min(10, allTop.size())) : new ArrayList<>();

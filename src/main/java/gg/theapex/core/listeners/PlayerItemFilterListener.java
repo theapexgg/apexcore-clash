@@ -1,15 +1,19 @@
 package gg.theapex.core.listeners;
 
 import gg.theapex.core.ApexCore;
+import gg.theapex.core.managers.DuelManager;
+import gg.theapex.core.managers.EventManager;
 import gg.theapex.core.managers.FilterManager;
-import org.bukkit.Material;
 import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
 import org.bukkit.event.player.PlayerPickupItemEvent;
+import org.bukkit.inventory.ItemStack;
 
 public class PlayerItemFilterListener implements Listener {
+
+    private static final int BLOCKED_PICKUP_DELAY = 20;
 
     private final ApexCore plugin;
 
@@ -17,31 +21,36 @@ public class PlayerItemFilterListener implements Listener {
         this.plugin = plugin;
     }
 
-    // FIXED: Item Filter deletes items
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
     public void onPickup(PlayerPickupItemEvent event) {
         Player player = event.getPlayer();
-        // Null check for safety
-        if (event.getItem() == null || event.getItem().getItemStack() == null) return;
+        if (event.getItem() == null) return;
 
-        Material material = event.getItem().getItemStack().getType();
+        ItemStack stack = event.getItem().getItemStack();
+        if (stack == null) return;
+
+        if (isSandboxed(player)) return;
 
         FilterManager filter = plugin.getFilterManager();
-        if (filter.shouldBlockPickup(player, material)) {
-            // Stop the pickup event
+        if (filter == null) return;
+
+        if (filter.shouldBlockPickup(player, stack)) {
             event.setCancelled(true);
-
-            // REMOVED: event.getItem().remove();
-            // This line was permanently deleting the item entity from the world.
-            // By removing it, the item stays on the ground (clientside and serverside).
-
-            // OPTIONAL: Prevent pickup spam sound/lag
-            // If the item is blocked, you might want to set a small temporary pickup delay
-            // so the event doesn't fire 20 times a second while standing on it.
-            // Note: This affects everyone, so only use if 'Filter' implies 'Global Trash'.
-            // if (filter.isGlobalTrash(material)) {
-            //     event.getItem().setPickupDelay(20);
-            // }
+            event.getItem().setPickupDelay(BLOCKED_PICKUP_DELAY);
         }
+    }
+
+    private boolean isSandboxed(Player player) {
+        EventManager em = plugin.getEventManager();
+        if (em != null && em.isPlayerInEvent(player)) return true;
+
+        DuelManager dm = plugin.getDuelManager();
+        if (dm != null && dm.isInDuel(player)) return true;
+
+        if (plugin.getPlayerDataManager() != null) {
+            gg.theapex.core.data.PlayerData data = plugin.getPlayerDataManager().getData(player);
+            if (data != null && data.isJailed()) return true;
+        }
+        return false;
     }
 }

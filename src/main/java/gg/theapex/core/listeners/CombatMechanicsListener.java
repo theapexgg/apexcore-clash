@@ -2,8 +2,11 @@ package gg.theapex.core.listeners;
 
 import gg.theapex.core.ApexCore;
 import gg.theapex.core.events.OITCEvent;
+import gg.theapex.core.managers.GrindingMobManager;
 import gg.theapex.core.quests.QuestType;
+import gg.theapex.core.sets.SetBonus;
 import org.bukkit.Material;
+import org.bukkit.Sound;
 import org.bukkit.entity.*;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.EventPriority;
@@ -14,6 +17,8 @@ import org.bukkit.event.player.PlayerItemDamageEvent;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.projectiles.ProjectileSource;
 
+import java.util.concurrent.ThreadLocalRandom;
+
 public class CombatMechanicsListener implements Listener {
 
     private final ApexCore plugin;
@@ -21,19 +26,21 @@ public class CombatMechanicsListener implements Listener {
     /**
      * Durability model — KitPvP drain, tuned for multi-fight sessions:
      *
-     *   Armor  : sword 1 / axe 2 per PvP melee hit (no Unbreaking skip).
-     *            Axes shred armor faster than swords — trade-off for slower swing cadence.
+     *   Armor (PvP melee, applied manually — Unbreaking does not reduce loss):
+     *            sword 1 / axe 2 / axe vs set piece 4 per hit.
+     *            Axes shred set armor fastest — counter to full-set bonuses.
+     *   Armor (PvP projectile): 1 per hit.
+     *   Armor (Silvermites): 1 per piece, 50% chance per bite (light grind tax).
      *   Weapons: 1 per connecting swing vs a player.
-     *            Diamond sword (1561 dura) @ ~3 swings/s = ~520s of combat.
      *
-     * Non-PvP (mobs, fall, fire, magic, explosions…) → always 0.
-     * Unbreaking is ignored so drain is consistent regardless of enchant level.
+     * Other non-PvP (mobs, fall, fire, magic, explosions…) → 0.
      * Adjust ARMOR_LOSS_* constants if in-game feedback wants it faster or slower.
      */
 
     private static final int ARMOR_LOSS_SWORD_PER_HIT = 1;
+    private static final int ARMOR_LOSS_SILVERMITE_PER_HIT = 1;
     private static final int ARMOR_LOSS_AXE_PER_HIT   = 2;
-    /** Bows / other projectiles — between sword and axe. */
+    private static final int ARMOR_LOSS_AXE_SET_PER_HIT = 4;
     private static final int ARMOR_LOSS_PROJECTILE_PER_HIT = 1;
     private static final int WEAPON_LOSS_PER_HIT = 1;
 
@@ -64,19 +71,30 @@ public class CombatMechanicsListener implements Listener {
         if (!(lastDamage instanceof EntityDamageByEntityEvent)) { e.setDamage(0); return; }
 
         Entity damager = ((EntityDamageByEntityEvent) lastDamage).getDamager();
-        if (resolvePlayer(damager) == null) { e.setDamage(0); return; }
+        Player attacker = resolvePlayer(damager);
 
-        // Empty-hand fist hits: no durability loss
-        if (cause == EntityDamageEvent.DamageCause.ENTITY_ATTACK) {
-            Player attacker = resolvePlayer(damager);
-            if (attacker == null) { e.setDamage(0); return; }
-            ItemStack hand = attacker.getItemInHand();
-            if (hand == null || hand.getType() == Material.AIR) { e.setDamage(0); return; }
-            e.setDamage(isAxe(hand.getType()) ? ARMOR_LOSS_AXE_PER_HIT : ARMOR_LOSS_SWORD_PER_HIT);
+        int loss;
+        if (attacker != null) {
+            if (cause == EntityDamageEvent.DamageCause.ENTITY_ATTACK) {
+                loss = resolveArmorLoss(attacker, e.getItem());
+                if (loss <= 0) { e.setDamage(0); return; }
+            } else {
+                loss = ARMOR_LOSS_PROJECTILE_PER_HIT;
+            }
+        } else if (cause == EntityDamageEvent.DamageCause.ENTITY_ATTACK
+                && GrindingMobManager.isApexSilvermite(damager)) {
+            if (ThreadLocalRandom.current().nextBoolean()) {
+                e.setDamage(0);
+                return;
+            }
+            loss = ARMOR_LOSS_SILVERMITE_PER_HIT;
+        } else {
+            e.setDamage(0);
             return;
         }
 
-        e.setDamage(ARMOR_LOSS_PROJECTILE_PER_HIT);
+        e.setCancelled(true);
+        applyArmorDurability(victim, e.getItem(), loss);
     }
 
     // ─────────────────────────────────────────────────────────────────────────
@@ -192,5 +210,39 @@ public class CombatMechanicsListener implements Listener {
 
     private boolean isAxe(Material m) {
         return m != null && m.name().endsWith("_AXE");
+    }
+
+    private int resolveArmorLoss(Player attacker, ItemStack armorPiece) {
+        ItemStack hand = attacker.getItemInHand();
+        if (hand == null || hand.getType() == Material.AIR) return 0;
+        if (!isAxe(hand.getType())) return ARMOR_LOSS_SWORD_PER_HIT;
+        if (SetBonus.detectSetFromSinglePiece(armorPiece) != null) {
+            return ARMOR_LOSS_AXE_SET_PER_HIT;
+        }
+        return ARMOR_LOSS_AXE_PER_HIT;
+    }
+
+    private void applyArmorDurability(Player victim, ItemStack piece, int loss) {
+        int current = piece.getDurability();
+        int max = piece.getType().getMaxDurability();
+        int next = current + loss;
+        if (next >= max) {
+            clearArmorSlot(victim, piece);
+            victim.playSound(victim.getLocation(), Sound.ITEM_BREAK, 1f, 1f);
+        } else {
+            piece.setDurability((short) next);
+        }
+        victim.updateInventory();
+    }
+
+    private void clearArmorSlot(Player victim, ItemStack piece) {
+        ItemStack[] armor = victim.getInventory().getArmorContents();
+        for (int i = 0; i < armor.length; i++) {
+            if (armor[i] == piece || (armor[i] != null && armor[i].equals(piece))) {
+                armor[i] = new ItemStack(Material.AIR);
+                victim.getInventory().setArmorContents(armor);
+                return;
+            }
+        }
     }
 }
