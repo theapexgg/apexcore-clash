@@ -339,16 +339,6 @@ public class ChatListener implements Listener {
     private String buildPrefixLegacy(Player p) {
         StringBuilder sb = new StringBuilder();
 
-        if (plugin.getChatTagManager() != null) {
-            String activeId = plugin.getChatTagManager().getActiveTagId(p);
-            if (activeId != null && !activeId.equalsIgnoreCase("default")) {
-                String display = plugin.getChatTagManager().getActiveTagDisplay(p);
-                if (display != null && !display.trim().isEmpty()) {
-                    sb.append(display.trim()).append(" ");
-                }
-            }
-        }
-
         PlayerData data = plugin.getPlayerDataManager() != null
                 ? plugin.getPlayerDataManager().getData(p.getUniqueId()) : null;
         if (data != null) {
@@ -380,6 +370,17 @@ public class ChatListener implements Listener {
         }
 
         sb.append(nameColor).append(p.getName());
+
+        if (plugin.getChatTagManager() != null) {
+            String activeId = plugin.getChatTagManager().getActiveTagId(p);
+            if (activeId != null && !activeId.equalsIgnoreCase("default")) {
+                String display = plugin.getChatTagManager().getActiveTagDisplay(p);
+                if (display != null && !display.trim().isEmpty()) {
+                    sb.append(" ").append(display.trim());
+                }
+            }
+        }
+
         return ChatColor.translateAlternateColorCodes('&', sb.toString());
     }
 

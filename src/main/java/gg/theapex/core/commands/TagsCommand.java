@@ -2,6 +2,7 @@ package gg.theapex.core.commands;
 
 import gg.theapex.core.ApexCore;
 import gg.theapex.core.data.ChatTag;
+import gg.theapex.core.gui.TagsAdminGUI;
 import org.bukkit.Bukkit;
 import org.bukkit.ChatColor;
 import org.bukkit.command.Command;
@@ -68,6 +69,21 @@ public class TagsCommand implements CommandExecutor {
 
         if (!sender.hasPermission("apex.admin")) {
             sender.sendMessage(PREFIX + ChatColor.RED + "Unknown subcommand. Use &f/tags &cto open the menu.");
+            return true;
+        }
+
+        // ─── Admin: edit / admin ─────────────────────────────────────────────
+        if (sub.equals("edit") || sub.equals("admin")) {
+            if (!(sender instanceof Player)) {
+                sender.sendMessage(PREFIX + ChatColor.RED + "Players only.");
+                return true;
+            }
+            TagsAdminGUI gui = plugin.getChatTagManager().getTagsAdminGUI();
+            if (gui == null) {
+                sender.sendMessage(PREFIX + ChatColor.RED + "Tag manager is not loaded.");
+                return true;
+            }
+            gui.openMain((Player) sender);
             return true;
         }
 
@@ -182,7 +198,7 @@ public class TagsCommand implements CommandExecutor {
 
         // ─── Unknown subcommand ──────────────────────────────────────────────
         sender.sendMessage(PREFIX + ChatColor.RED + "Unknown subcommand.");
-        sender.sendMessage(ChatColor.GRAY + "Admin: /tags [give|voucher|reload|list|info]");
+        sender.sendMessage(ChatColor.GRAY + "Admin: /tags [edit|give|voucher|reload|list|info]");
         return true;
     }
 }
