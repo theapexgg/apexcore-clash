@@ -9,6 +9,7 @@ import org.bukkit.event.EventHandler;
 import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
 import org.bukkit.event.block.Action;
+import org.bukkit.event.block.BlockPlaceEvent;
 import org.bukkit.event.player.PlayerInteractEvent;
 import org.bukkit.event.player.PlayerQuitEvent;
 import org.bukkit.inventory.ItemStack;
@@ -69,6 +70,20 @@ public class MoneyPouchListener implements Listener {
         }
 
         manager.openPouch(player, item);
+    }
+
+    @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
+    public void onBlockPlace(BlockPlaceEvent event) {
+        MoneyPouchManager manager = plugin.getMoneyPouchManager();
+        if (manager == null || !manager.isEnabled()) {
+            return;
+        }
+
+        ItemStack item = event.getItemInHand();
+        if (item != null && manager.isMoneyPouch(item)) {
+            event.setCancelled(true);
+            event.getPlayer().sendMessage(ChatColor.RED + "You cannot place a money pouch.");
+        }
     }
 
     @EventHandler

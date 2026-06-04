@@ -46,7 +46,7 @@ public class MoneyPouchManager {
         for (String tierId : plugin.getConfig().getConfigurationSection("money-pouches.tiers").getKeys(false)) {
             String path = "money-pouches.tiers." + tierId + ".";
             String displayName = plugin.getConfig().getString(path + "display-name", "&a&lMoney Pouch");
-            Material material = parseMaterial(plugin.getConfig().getString(path + "material", "GOLD_NUGGET"));
+            Material material = parseMaterial(plugin.getConfig().getString(path + "material", "ENDER_CHEST"));
             int min = plugin.getConfig().getInt(path + "min", 1);
             int max = plugin.getConfig().getInt(path + "max", min);
             boolean broadcast = plugin.getConfig().getBoolean(path + "broadcast", true);
@@ -163,7 +163,7 @@ public class MoneyPouchManager {
         consumeOne(player, hand);
         pendingOpens.put(uuid, new PendingOpen(tier, amount, player.getName()));
 
-        MoneyPouchRevealUtil.play(plugin, player, amount, () -> completeOpen(uuid));
+        MoneyPouchRevealUtil.play(plugin, player, amount, tier, () -> completeOpen(uuid));
     }
 
     private void completeOpen(UUID uuid) {
@@ -248,9 +248,9 @@ public class MoneyPouchManager {
     }
 
     private static Material parseMaterial(String raw) {
-        if (raw == null) return Material.GOLD_NUGGET;
+        if (raw == null) return Material.ENDER_CHEST;
         Material mat = Material.matchMaterial(raw.trim().toUpperCase(Locale.ROOT));
-        return mat != null ? mat : Material.GOLD_NUGGET;
+        return mat != null ? mat : Material.ENDER_CHEST;
     }
 
     private static final class PendingOpen {

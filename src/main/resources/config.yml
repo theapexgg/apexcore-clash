@@ -262,8 +262,12 @@ money-pouches:
   block-in-combat: true
   strip-from-duels: true
   animation:
-    tick-delay: 4
-    title-stay-ticks: 22
+    tick-delay: 8
+    tick-delay-max: 18
+    shimmer-frames: 6
+    shimmer-delay: 8
+    title-stay-ticks: 40
+    final-pause-ticks: 35
   sound: LEVEL_UP
   sound-volume: 1.0
   sound-pitch: 0.8
@@ -271,21 +275,21 @@ money-pouches:
   tiers:
     small:
       display-name: '&a&lSmall Money Pouch'
-      material: GOLD_NUGGET
+      material: ENDER_CHEST
       min: 250
       max: 1000
       broadcast: true
       broadcast-message: '&a&lMONEY POUCH &8» &f%player% &7received &a$%amount% &7from a &aSmall Money Pouch&7!'
     medium:
       display-name: '&e&lMedium Money Pouch'
-      material: GOLD_INGOT
+      material: ENDER_CHEST
       min: 1000
       max: 5000
       broadcast: true
       broadcast-message: '&e&lMONEY POUCH &8» &f%player% &7received &a$%amount% &7from a &eMedium Money Pouch&7!'
     large:
       display-name: '&6&lLarge Money Pouch'
-      material: EMERALD
+      material: ENDER_CHEST
       min: 5000
       max: 50000
       broadcast: true
