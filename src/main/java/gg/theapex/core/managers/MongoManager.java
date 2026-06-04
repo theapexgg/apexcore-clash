@@ -67,6 +67,10 @@ public class MongoManager {
         }
     }
 
+    public boolean isConnected() {
+        return mongoClient != null;
+    }
+
     // Direct access getters
     public MongoCollection<Document> getPlayerCollection() { return playerCollection; }
     public MongoCollection<Document> getClanCollection() { return clanCollection; }

@@ -15,7 +15,7 @@ commands:
 
   shop:
     description: Opens the shop GUI
-    usage: /<command> [reload]
+    usage: /<command> [reload|editor]
     aliases: [market]
 
   mobcoins:

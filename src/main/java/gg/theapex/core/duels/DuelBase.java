@@ -18,7 +18,7 @@ public class DuelBase {
     private final Location spawnLocation;
     private final DuelPreviewInventory opponentPreview;
     private boolean lost = false;
-    private String kitId = DuelKitManager.OWN_ITEMS_ID;
+    private String kitId = DuelKitManager.DEFAULT_DUEL_KIT_ID;
 
     private final Map<UUID, ItemStack[]>              savedContents = new HashMap<>();
     private final Map<UUID, ItemStack[]>              savedArmor    = new HashMap<>();
@@ -123,7 +123,15 @@ public class DuelBase {
     // ── Getters / Setters ─────────────────────────────────────────────────────
 
     public String getKitId()              { return kitId; }
-    public void setKitId(String kitId)    { this.kitId = kitId == null ? DuelKitManager.OWN_ITEMS_ID : kitId; }
+    public void setKitId(String kitId) {
+        this.kitId = kitId == null ? DuelKitManager.DEFAULT_DUEL_KIT_ID : kitId;
+    }
+
+    public void removePlayer(Player player) {
+        if (player == null) return;
+        players.remove(player);
+        alivePlayers.remove(player);
+    }
 
     /** @deprecated Use {@link #getKitId()} */
     public DuelKit getKit() {

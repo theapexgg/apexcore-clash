@@ -21,6 +21,12 @@ public class MongoPunishmentStorage implements PunishmentStorage {
         refreshCollection();
     }
 
+    private boolean mongoReady() {
+        return collection != null
+                && plugin.getMongoManager() != null
+                && plugin.getMongoManager().isConnected();
+    }
+
     private void refreshCollection() {
         if (plugin.getMongoManager() == null) {
             collection = null;
@@ -53,7 +59,7 @@ public class MongoPunishmentStorage implements PunishmentStorage {
 
     @Override
     public void saveAll(Map<String, List<Punishment>> cache) {
-        if (collection == null) return;
+        if (!mongoReady()) return;
         try {
             for (List<Punishment> list : cache.values()) {
                 for (Punishment p : list) upsert(p);
@@ -65,7 +71,7 @@ public class MongoPunishmentStorage implements PunishmentStorage {
 
     @Override
     public void upsert(Punishment punishment) {
-        if (collection == null || punishment == null) return;
+        if (!mongoReady() || punishment == null) return;
         try {
             collection.replaceOne(
                     Filters.eq("_id", punishment.getId().toString()),
@@ -79,7 +85,7 @@ public class MongoPunishmentStorage implements PunishmentStorage {
 
     @Override
     public void delete(Collection<Punishment> punishments) {
-        if (collection == null || punishments == null || punishments.isEmpty()) return;
+        if (!mongoReady() || punishments == null || punishments.isEmpty()) return;
         try {
             List<String> ids = new ArrayList<>();
             for (Punishment p : punishments) ids.add(p.getId().toString());
@@ -91,11 +97,11 @@ public class MongoPunishmentStorage implements PunishmentStorage {
 
     @Override
     public boolean isAvailable() {
-        return collection != null;
+        return mongoReady();
     }
 
     public long countDocuments() {
-        if (collection == null) return 0;
+        if (!mongoReady()) return 0;
         try {
             return collection.countDocuments();
         } catch (Exception e) {

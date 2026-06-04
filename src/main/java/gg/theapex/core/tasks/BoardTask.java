@@ -9,6 +9,7 @@ import gg.theapex.core.duels.DuelBase;
 import gg.theapex.core.events.GameEvent;
 import gg.theapex.core.events.KothEvent;
 import gg.theapex.core.events.OITCEvent;
+import gg.theapex.core.events.TDMEvent;
 import gg.theapex.core.managers.DuelManager;
 import org.bukkit.Bukkit;
 import org.bukkit.ChatColor;
@@ -221,6 +222,16 @@ public class BoardTask extends BukkitRunnable {
             }
         }
 
+        // ── TDM team sidebar ───────────────────────────────────────────────────────
+        if (!specialEventShown && !kothSidebar && plugin.getEventManager() != null
+                && plugin.getEventManager().isEventRunning()
+                && plugin.getEventManager().getCurrentEvent() instanceof TDMEvent
+                && plugin.getEventManager().isPlayerInEvent(player)) {
+            TDMEvent tdm = (TDMEvent) plugin.getEventManager().getCurrentEvent();
+            addTdmSidebar(lines, player, tdm);
+            specialEventShown = true;
+        }
+
         // ── Duel sidebar ──────────────────────────────────────────────────────────
         if (!specialEventShown && !kothSidebar) {
             DuelManager duelMgr = plugin.getDuelManager();
@@ -380,6 +391,28 @@ public class BoardTask extends BukkitRunnable {
 
     // ── Duel sidebars ─────────────────────────────────────────────────────────
 
+    private void addTdmSidebar(List<String> lines, Player viewer, TDMEvent tdm) {
+        String team = tdm.getTeam(viewer);
+        if ("red".equals(team)) {
+            lines.add("&c&lRED TEAM");
+        } else if ("blue".equals(team)) {
+            lines.add("&9&lBLUE TEAM");
+        } else {
+            lines.add("&6&lTDM");
+        }
+
+        for (String mate : tdm.getTeammateNames(viewer)) {
+            lines.add(DETAIL + "&f" + mate);
+        }
+
+        lines.add(DETAIL + "&7Your kills: &e" + tdm.getPersonalKills(viewer));
+        if (team != null) {
+            lines.add(DETAIL + "&7Team kills: &e" + tdm.getTeamKills(team));
+        }
+        lines.add(DETAIL + "&7Time: &e" + duelMmSs(tdm.getTimeRemainingSeconds()));
+        lines.add(DETAIL + "&7Red &c" + tdm.getRedTeamSize() + " &8| &7Blue &9" + tdm.getBlueTeamSize());
+    }
+
     private void addDuelSidebar(List<String> lines, Player viewer, DuelArena arena) {
         DuelBase myBase  = arena.getFirstBase().getPlayers().contains(viewer)
                 ? arena.getFirstBase() : arena.getSecondBase();
@@ -426,6 +459,12 @@ public class BoardTask extends BukkitRunnable {
         }
         if (plugin.getEventManager() != null
                 && plugin.getEventManager().getCurrentEvent() instanceof OITCEvent
+                && plugin.getEventManager().isPlayerInEvent(player)) {
+            return true;
+        }
+        if (plugin.getEventManager() != null
+                && plugin.getEventManager().isEventRunning()
+                && plugin.getEventManager().getCurrentEvent() instanceof TDMEvent
                 && plugin.getEventManager().isPlayerInEvent(player)) {
             return true;
         }

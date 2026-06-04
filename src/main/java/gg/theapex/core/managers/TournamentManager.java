@@ -521,6 +521,10 @@ public class TournamentManager {
     public void finalizeMatchVictory(TournamentMatch match, TournamentTeam winner, TournamentTeam loser) {
         if (!match.tryLockRound()) return;
 
+        // Clear any stray ground items from the arena so they don't linger as un-pickup-able
+        // ghost items for spectators / the next round.
+        cleanupArenaItems(match.getArenaName());
+
         if (match.isBO3()) {
             int winnerScore = match.addWin(winner);
             int loserScore = match.getWins().getOrDefault(loser, 0);
@@ -738,6 +742,14 @@ public class TournamentManager {
             p.teleport(loc);
             plugin.getDuelKitManager().applyTo(p, activeKitId);
         }
+    }
+
+    private void cleanupArenaItems(String arenaName) {
+        if (arenaName == null) return;
+        Location[] locs = arenaCache.get(arenaName.toLowerCase(Locale.ROOT));
+        if (locs == null) return;
+        if (locs[0] != null) gg.theapex.core.utils.GroundItemCleanupUtil.clearGroundItems(locs[0], 50);
+        if (locs[1] != null) gg.theapex.core.utils.GroundItemCleanupUtil.clearGroundItems(locs[1], 50);
     }
 
     private void spectateAtArena(Player p, TournamentMatch match) {

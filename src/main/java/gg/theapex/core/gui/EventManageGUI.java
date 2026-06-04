@@ -64,13 +64,18 @@ public class EventManageGUI implements Listener {
     }
 
     public void openMapDetails(Player p, String mode, String map) {
-        Inventory inv = Bukkit.createInventory(null, 45, ChatUtil.color("&8» &0Settings: " + mode.toUpperCase() + " / " + map));
-        drawBorder(inv);
+        boolean oitcExtended = mode.equalsIgnoreCase("OITC");
+        int invSize = oitcExtended ? 54 : 45;
+        Inventory inv = Bukkit.createInventory(null, invSize,
+                ChatUtil.color("&8» &0Settings: " + mode.toUpperCase() + " / " + map));
+        drawBorder(inv, invSize);
 
         List<ItemStack> pointItems = new ArrayList<>();
         String[] required;
 
-        if (mode.equalsIgnoreCase("FFA") || mode.equalsIgnoreCase("SPLEEF") || mode.equalsIgnoreCase("OITC") || mode.equalsIgnoreCase("BLOCKPARTY")) {
+        if (mode.equalsIgnoreCase("OITC")) {
+            required = EventManager.buildOitcSpawnPointNames(manager.getOitcMaxSpawnPoints());
+        } else if (mode.equalsIgnoreCase("FFA") || mode.equalsIgnoreCase("SPLEEF") || mode.equalsIgnoreCase("BLOCKPARTY")) {
             required = new String[]{"L1", "L2", "L3", "L4", "lobby", "spectator"};
         } else {
             required = new String[]{"team1", "team2", "lobby", "spectator"};
@@ -89,20 +94,26 @@ public class EventManageGUI implements Listener {
             pointItems.add(createItem(mat, "&b&lREGION LINK", "&7Status: " + (regionSet ? "&a&lLINKED" : "&c&lUNLINKED"), "", "&7Use /event setlocation ... region"));
         }
 
-        int[] dynamicSlots;
-        int size = pointItems.size();
-        if (size == 4) dynamicSlots = new int[]{20, 21, 23, 24};
-        else if (size == 5) dynamicSlots = new int[]{20, 21, 22, 23, 24};
-        else if (size == 6) dynamicSlots = new int[]{19, 20, 21, 23, 24, 25};
-        else dynamicSlots = new int[]{19, 20, 21, 22, 23, 24, 25};
+        int[] dynamicSlots = oitcExtended
+                ? new int[]{10, 11, 12, 13, 14, 15, 16, 19, 20, 21, 22, 23, 24, 25}
+                : layoutSlotsForCount(pointItems.size());
 
-        for (int i = 0; i < size; i++) {
+        for (int i = 0; i < pointItems.size() && i < dynamicSlots.length; i++) {
             inv.setItem(dynamicSlots[i], pointItems.get(i));
         }
 
-        inv.setItem(40, createItem(Material.ARROW, "&c« Back"));
-        inv.setItem(44, createItem(Material.TNT, "&4&lWIPE REGISTRY"));
+        int backSlot = oitcExtended ? 49 : 40;
+        int wipeSlot = oitcExtended ? 53 : 44;
+        inv.setItem(backSlot, createItem(Material.ARROW, "&c« Back"));
+        inv.setItem(wipeSlot, createItem(Material.TNT, "&4&lWIPE REGISTRY"));
         p.openInventory(inv);
+    }
+
+    private static int[] layoutSlotsForCount(int size) {
+        if (size == 4) return new int[]{20, 21, 23, 24};
+        if (size == 5) return new int[]{20, 21, 22, 23, 24};
+        if (size == 6) return new int[]{19, 20, 21, 23, 24, 25};
+        return new int[]{19, 20, 21, 22, 23, 24, 25};
     }
 
     @EventHandler
@@ -176,9 +187,16 @@ public class EventManageGUI implements Listener {
     }
 
     private void drawBorder(Inventory inv) {
+        drawBorder(inv, inv.getSize());
+    }
+
+    private void drawBorder(Inventory inv, int size) {
         ItemStack dark = createItem(Material.STAINED_GLASS_PANE, " ", (short) 15);
-        for (int i = 0; i < inv.getSize(); i++) {
-            if (i < 9 || i >= inv.getSize() - 9 || i % 9 == 0 || i % 9 == 8) {
+        int rows = size / 9;
+        for (int i = 0; i < size; i++) {
+            int row = i / 9;
+            int col = i % 9;
+            if (row == 0 || row == rows - 1 || col == 0 || col == 8) {
                 inv.setItem(i, dark);
             }
         }

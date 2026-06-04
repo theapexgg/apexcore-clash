@@ -192,7 +192,13 @@ public class EventCommand implements CommandExecutor, TabCompleter {
     private void reviewSetup(Player p, String mode, String map, EventManager manager) {
         List<String> required = new ArrayList<>();
         if (mode.equals("TDM")) required.addAll(Arrays.asList("team1", "team2", "lobby", "spectator"));
-        else if (mode.equals("FFA") || mode.equals("OITC")) required.addAll(Arrays.asList("l1", "l2", "l3", "l4", "lobby", "spectator"));
+        else if (mode.equals("FFA")) required.addAll(Arrays.asList("l1", "l2", "l3", "l4", "lobby", "spectator"));
+        else if (mode.equals("OITC")) {
+            int max = manager.getOitcMaxSpawnPoints();
+            for (int i = 1; i <= max; i++) required.add("l" + i);
+            required.add("lobby");
+            required.add("spectator");
+        }
         else if (mode.equals("SUMO")) required.addAll(Arrays.asList("team1", "team2", "lobby", "spectator"));
         else if (mode.equals("SPLEEF") || mode.equals("BLOCKPARTY")) required.addAll(Arrays.asList("l1", "l2", "l3", "l4", "lobby", "spectator"));
         else if (mode.equals("REDROVER")) required.addAll(Arrays.asList("team1", "team2", "lobby", "spectator"));
@@ -284,7 +290,13 @@ public class EventCommand implements CommandExecutor, TabCompleter {
 
             List<String> nodes = new ArrayList<>();
             if (mode.equals("TDM")) nodes.addAll(Arrays.asList("team1", "team2", "lobby", "spectator"));
-            else if (mode.equals("FFA") || mode.equals("OITC")) nodes.addAll(Arrays.asList("L1", "L2", "L3", "L4", "lobby", "spectator"));
+            else if (mode.equals("FFA")) {
+                nodes.addAll(Arrays.asList("L1", "L2", "L3", "L4", "lobby", "spectator"));
+            } else if (mode.equals("OITC")) {
+                int max = manager.getOitcMaxSpawnPoints();
+                for (int i = 1; i <= max; i++) nodes.add("L" + i);
+                nodes.addAll(Arrays.asList("lobby", "spectator"));
+            }
             return StringUtil.copyPartialMatches(args[3], nodes, new ArrayList<>());
         }
 

@@ -245,7 +245,8 @@ public class KothEvent extends GameEvent {
         KothRewards.Set rewards = plugin.getKothManager().getConquestRewards();
         String[] placements = {"#1", "#2", "#3"};
 
-        for (int rank = 0; rank < Math.min(3, sorted.size()); rank++) {
+        // Winner takes all — only the #1 clan/player is rewarded (no 2nd/3rd gang prizes).
+        for (int rank = 0; rank < Math.min(1, sorted.size()); rank++) {
             KothRewards.Tier tier = rewards.tier(rank);
             int keyAmount = tier.rollKeyCount();
             double deposit = tier.getMoney();
@@ -381,7 +382,8 @@ public class KothEvent extends GameEvent {
         KothRewards.Set rewards = plugin.getKothManager().getRewardsForHill(rewardHill);
         String[] places   = {"#1", "#2", "#3"};
 
-        for (int rank = 0; rank < rewardKeys.size(); rank++) {
+        // Winner takes all — only the #1 clan/player is rewarded (no 2nd/3rd gang prizes).
+        for (int rank = 0; rank < Math.min(1, rewardKeys.size()); rank++) {
             KothRewards.Tier tier = rewards.tier(rank);
             String clanKey  = rewardKeys.get(rank);
             boolean captureWin = captured && rank == 0;

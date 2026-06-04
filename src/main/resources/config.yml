@@ -16,6 +16,7 @@ events:
     min_players: 3
     max_players: 100
     map_list: []
+    gapple-count: 64
   sumo:
     min_players: 3
     max_players: 64
@@ -29,6 +30,7 @@ events:
   oitc:
     min_players: 3
     target_kills: 10
+    max-spawn-points: 12
   fishingcontest:
     enabled: true
     duration: 600
@@ -38,12 +40,9 @@ events:
     - '16:00'
     - '20:00'
     - 00:00
+    # Winner takes all — only 1st place is paid.
     placement-rewards:
     - 750
-    - 400
-    - 200
-    - 100
-    - 50
   silverfishcontest:
     enabled: true
     duration: 600
@@ -53,12 +52,9 @@ events:
     - '16:00'
     - '18:00'
     - '20:00'
+    # Winner takes all — only 1st place is paid.
     placement-rewards:
     - 2400
-    - 500
-    - 400
-    - 300
-    - 200
   kotl:
     random-region: ''
     random-world: ''
@@ -94,7 +90,8 @@ clan-points:
   fishing-catch: 0.5
   silvermite-kill: 0.5
   kotl-win: 200
-  chat-game-win: 50
+  chat-game-win: 62
+  chat-game-win-streak: 100
 filter:
   blacklist:
   - hitler
@@ -299,7 +296,6 @@ silvermite:
   mobcoins:
     amount-min: 2
     amount-max: 4
-chat-game-win-streak: 100
 fishing:
   region: arena
   time-range:
@@ -483,27 +479,28 @@ hardpoint:
   max-points-per-zone: 60
   warning-seconds: 180
   rewards:
+    # Winner takes all — only #1 (and Solo MVP) are paid, and Hardpoint pays keys, not money.
     first:
       clan-points: 1000
-      money: 7500
+      money: 0
       key: event
       key-count: 3
       tokens: 600
     second:
-      clan-points: 325
-      money: 4500
-      key: kill
-      key-count: 2
-      tokens: 300
+      clan-points: 0
+      money: 0
+      key: ''
+      key-count: 0
+      tokens: 0
     third:
-      clan-points: 125
-      money: 2250
-      key: kill
-      key-count: 2
-      tokens: 250
+      clan-points: 0
+      money: 0
+      key: ''
+      key-count: 0
+      tokens: 0
     mvp:
       clan-points: 300
-      money: 3000
+      money: 0
       key: event
       key-count: 1
       tokens: 400

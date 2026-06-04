@@ -20,18 +20,18 @@ public enum PetType {
     public String getSkullOwner()          { return skullOwner; }
     public PotionEffectType getEffectType() { return effectType; }
 
-    /** Max uses before the pet breaks. Level 1=40, 2=80, 3=120 */
+    /** Max uses before the pet breaks. Level 1=25, 2=50, 3=75 */
     public int getMaxUses(int level) {
-        return level * 40;
+        return level * 25;
     }
 
     /** Cost to repair a broken pet back to full uses */
     public int getRepairCost(int level) {
         switch (level) {
-            case 1:  return 500;
-            case 2:  return 1500;
-            case 3:  return 3000;
-            default: return 500;
+            case 1:  return 2_400;
+            case 2:  return 4_800;
+            case 3:  return 7_200;
+            default: return 2_400;
         }
     }
 

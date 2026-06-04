@@ -46,10 +46,9 @@ public class OITCEvent extends GameEvent implements Listener {
         super(plugin, manager);
         this.mapName = mapName;
         this.targetKills = targetKills;
-        for (int i = 1; i <= 4; i++) {
-            Location loc = manager.getLocation("oitc", mapName, "L" + i);
-            if (loc != null) spawnPoints.add(loc);
-        }
+        int maxSpawns = plugin.getConfig().getInt("events.oitc.max-spawn-points", 12);
+        maxSpawns = Math.max(2, Math.min(32, maxSpawns));
+        spawnPoints.addAll(manager.loadArenaSpawns("oitc", mapName, maxSpawns));
         this.specSpawn = manager.getLocation("oitc", mapName, "spectator");
     }
 

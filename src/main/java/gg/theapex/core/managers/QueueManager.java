@@ -42,9 +42,12 @@ public class QueueManager {
         if (plugin.getEventManager().isEventRunning()) return;
         int current = plugin.getEventManager().getPlayers().size();
         int max = maxPlayers();
-        ApexTheme.line("&6&lMINIGAME &8| &c- &f" + p.getName()
-                + " &7left &8(&f" + current + "&7/&f" + max + "&8)");
-        if (current < requiredPlayers() && isCounting) {
+        if (!plugin.getEventManager().isSuppressingLobbyLeaveBroadcast()) {
+            ApexTheme.line("&6&lMINIGAME &8| &c- &f" + p.getName()
+                    + " &7left &8(&f" + current + "&7/&f" + max + "&8)");
+        }
+        if (current < requiredPlayers() && isCounting
+                && !plugin.getEventManager().isSuppressingLobbyLeaveBroadcast()) {
             cancelCountdown("Not enough players in the lobby.");
         }
     }
@@ -72,8 +75,8 @@ public class QueueManager {
                 }
 
                 if (countdown <= 0) {
-                    plugin.getEventManager().startEvent();
                     resetQueue();
+                    plugin.getEventManager().startEvent();
                     return;
                 }
 

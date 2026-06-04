@@ -173,8 +173,12 @@ public class DuelCommand implements CommandExecutor {
 
         // ── PLAYER ─────────────────────────────────────────────────────────
 
-        if (dm.isInDuel(player)) {
-            player.sendMessage(cc("&cYou are already in a duel!"));
+        if (dm.isActiveFighter(player)) {
+            player.sendMessage(cc("&cYou cannot do that while fighting in a duel!"));
+            return true;
+        }
+        if (dm.isSpectating(player) && !"spectate".equals(sub)) {
+            player.sendMessage(cc("&cLeave spectator mode first: &e/duel spectate"));
             return true;
         }
 
@@ -212,7 +216,7 @@ public class DuelCommand implements CommandExecutor {
                     if (dm.isSpectating(player)) {
                         for (DuelArena current : dm.getActiveArenas()) {
                             if (current.isSpectator(player)) {
-                                current.leave(player, false);
+                                dm.releasePlayerFromDuel(player, current, null);
                                 break;
                             }
                         }
@@ -227,7 +231,10 @@ public class DuelCommand implements CommandExecutor {
                 } else {
                     if (dm.isSpectating(player)) {
                         for (DuelArena arena : dm.getActiveArenas()) {
-                            if (arena.isSpectator(player)) { arena.leave(player, false); break; }
+                            if (arena.isSpectator(player)) {
+                                dm.releasePlayerFromDuel(player, arena, null);
+                                break;
+                            }
                         }
                         player.sendMessage(cc("&a✔ Left spectator mode."));
                     } else {
@@ -293,8 +300,8 @@ public class DuelCommand implements CommandExecutor {
             }
 
             case "rematch": {
-                if (dm.isInDuel(player)) {
-                    player.sendMessage(cc("&cYou are already in a duel!"));
+                if (dm.isInDuel(player) || dm.isSpectating(player)) {
+                    player.sendMessage(cc("&cYou cannot rematch right now!"));
                     return true;
                 }
                 // Send or accept a rematch request

@@ -229,8 +229,8 @@ public class StatsGUI {
         l.add(kvc("Deaths",         C_NEG,    String.valueOf(data.getDeaths())));
         l.add(kvc("K/D Ratio",      C_ACCENT, DF.format(data.getKDR())));
         l.add("");
-        l.add(kvc("Kill Streak",    ChatColor.YELLOW + "", String.valueOf(data.getCurrentStreak())));
-        l.add(kvc("Best Streak",    C_ACCENT,  String.valueOf(data.getBestStreak())));
+        l.add(kvc("Killstreak",    ChatColor.YELLOW + "", String.valueOf(data.getCurrentStreak())));
+        l.add(kvc("Best killstreak",    C_ACCENT,  String.valueOf(data.getBestStreak())));
 
         return card(Material.DIAMOND_SWORD, (short) 0,
                 "Combat", l);

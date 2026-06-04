@@ -49,6 +49,8 @@ public class PunishmentManager {
     /** Fast active lookup: UUID -> type -> punishment (main-thread + pre-login safe reads). */
     private final Map<UUID, Map<Punishment.Type, Punishment>> activeIndex = new ConcurrentHashMap<>();
 
+    private volatile boolean shutdown;
+
     public PunishmentManager(ApexCore plugin) {
         this.plugin = plugin;
         this.jsonStorage = new JsonPunishmentStorage(plugin);
@@ -180,9 +182,17 @@ public class PunishmentManager {
         }
     }
 
+    /** Stop async Mongo writes; call before final {@link #saveData()} on plugin disable. */
+    public void shutdown() {
+        shutdown = true;
+    }
+
     private void persistPunishment(Punishment p) {
-        if (!useMongo) return;
-        plugin.getServer().getScheduler().runTaskAsynchronously(plugin, () -> mongoStorage.upsert(p));
+        if (!useMongo || shutdown) return;
+        plugin.getServer().getScheduler().runTaskAsynchronously(plugin, () -> {
+            if (shutdown) return;
+            mongoStorage.upsert(p);
+        });
     }
 
     public void saveData() {
@@ -618,8 +628,10 @@ public class PunishmentManager {
         if (removed.isEmpty()) return;
         if (useMongo) {
             final List<Punishment> toDelete = removed;
-            plugin.getServer().getScheduler().runTaskAsynchronously(plugin,
-                    () -> mongoStorage.delete(toDelete));
+            plugin.getServer().getScheduler().runTaskAsynchronously(plugin, () -> {
+                if (shutdown) return;
+                mongoStorage.delete(toDelete);
+            });
         } else {
             saveData();
         }

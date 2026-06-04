@@ -992,11 +992,13 @@ public class BossEvent implements Listener {
                 String medal = rank < medals.length ? medals[rank] : cc("&7#" + (rank + 1));
                 Bukkit.broadcastMessage(cc("  ") + medal + cc(" &7") + name
                         + cc(" &8| &f") + String.format("%.0f dmg", entry.getValue()));
-                if (p != null && p.isOnline()) {
-                    giveRankedReward(p, rank);
-                    celebrateTop(p, rank);
+                // Winner takes all — only the #1 damage dealer earns the ranked reward.
+                // Lower placements fall through to the standard participation reward below.
+                if (rank == 0 && p != null && p.isOnline()) {
+                    giveRankedReward(p, 0);
+                    celebrateTop(p, 0);
+                    rewarded.add(entry.getKey());
                 }
-                rewarded.add(entry.getKey());
             }
             rank++;
         }
@@ -1207,7 +1209,7 @@ public class BossEvent implements Listener {
             case TIER_1: {
                 ApexTheme.announce(
                         tier.colorTag + "&l" + tier.plainName + " &8| &7Warzone",
-                        "&8| &7Top 3 damage earn rewards.",
+                        "&8| &7Top damage wins it all.",
                         "&8| &7" + coords
                 );
                 for (Player p : Bukkit.getOnlinePlayers()) {
@@ -1220,12 +1222,12 @@ public class BossEvent implements Listener {
             case TIER_2: {
                 ApexTheme.announce(
                         tier.colorTag + "&l" + tier.plainName + " &8| &7Warzone",
-                        "&8| &7Top 5 damage earn ranked rewards.",
+                        "&8| &7Top damage wins it all.",
                         "&8| &7Arrow immune for &e30s &8| &7" + coords
                 );
                 for (Player p : Bukkit.getOnlinePlayers()) {
                     TitleUtils.sendTitle(p, cc(tier.colorTag + "&l" + tier.plainName),
-                            cc("&7Top 5 earn rewards &8| Warzone"), 5, 40, 10);
+                            cc("&7Top damage wins &8| Warzone"), 5, 40, 10);
                     p.playSound(p.getLocation(), Sound.WITHER_SPAWN, 0.55f, 0.85f);
                 }
                 break;
@@ -1234,7 +1236,7 @@ public class BossEvent implements Listener {
                 BroadcastUtil.frame(
                         tier.colorTag + "&lTHE APEX OVERLORD",
                         "&7Spawned in the Warzone — move now.",
-                        "&7Top 5 earn premium rewards + &adeath chest&7.",
+                        "&7Top damage wins premium rewards + &adeath chest&7.",
                         "&8" + coords
                 );
                 for (Player p : Bukkit.getOnlinePlayers()) {

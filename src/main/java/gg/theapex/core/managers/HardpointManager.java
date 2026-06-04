@@ -87,10 +87,8 @@ public class HardpointManager {
                         int warnMin = Math.max(1, warningSeconds / 60);
                         broadcast(PREFIX + "&7Clan &6Hardpoint &7starts in &e" + warnMin + " minute"
                                 + (warnMin == 1 ? "" : "s") + "&7!");
-                        broadcast("&8» &7Top &63 &7clans earn &6Clan Points&7, balance, keys & MobCoins:");
+                        broadcast("&8» &7Winning clan takes all &8— &6Clan Points&7, keys & MobCoins:");
                         broadcast("&8▸ &6#1 &7" + formatTierRewardSummary("first"));
-                        broadcast("&8▸ &e#2 &7" + formatTierRewardSummary("second"));
-                        broadcast("&8▸ &f#3 &7" + formatTierRewardSummary("third"));
                         broadcast("&8▸ &eSolo MVP &7" + formatTierRewardSummary("mvp"));
                         Bukkit.getScheduler().runTaskLater(plugin, new Runnable() {
                             @Override public void run() { startEvent(Bukkit.getConsoleSender()); }

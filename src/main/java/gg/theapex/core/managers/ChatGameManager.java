@@ -1,7 +1,6 @@
 package gg.theapex.core.managers;
 
 import gg.theapex.core.ApexCore;
-import gg.theapex.core.utils.StackableItemUtil;
 import net.md_5.bungee.api.chat.BaseComponent;
 import net.md_5.bungee.api.chat.ClickEvent;
 import net.md_5.bungee.api.chat.ComponentBuilder;
@@ -9,14 +8,12 @@ import net.md_5.bungee.api.chat.HoverEvent;
 import net.md_5.bungee.api.chat.TextComponent;
 import org.bukkit.Bukkit;
 import org.bukkit.ChatColor;
-import org.bukkit.Material;
 import org.bukkit.Sound;
 import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
 import org.bukkit.event.player.AsyncPlayerChatEvent;
-import org.bukkit.inventory.ItemStack;
 import org.bukkit.scheduler.BukkitRunnable;
 import org.bukkit.scheduler.BukkitTask;
 
@@ -47,6 +44,12 @@ public class ChatGameManager implements Listener {
     // ── Layout ────────────────────────────────────────────────────────────────
     // Blank lines separate blocks (no strikethrough rails — matches arena chat tone).
     private static final String INDENT   = "  ";
+
+    private static final double MONEY_SMALL  = 150;
+    private static final double MONEY_MEDIUM = 300;
+    private static final double MONEY_LARGE  = 600;
+    /** Chance for a vote or kill key when the winner is on a streak (2+). */
+    private static final double STREAK_KEY_CHANCE = 0.06;
 
     // ── Words (unscramble — KitPvP / 1.8 flavour, one token each) ─────────────
     private static final String[] WORDS = {
@@ -320,7 +323,7 @@ public class ChatGameManager implements Listener {
         double seconds = (winTime - lastGameTime.get()) / 1000.0;
         String timeStr = String.format("%.2f", seconds);
 
-        giveReward(winner, finalReward);
+        String bonusKeyLabel = giveReward(winner, finalReward, streak);
         int progressionXp = plugin.getConfig().getInt("progression-xp.chat-game-win", 15);
         plugin.getPlayerDataManager().addProgressionXp(winner, progressionXp);
 
@@ -342,7 +345,11 @@ public class ChatGameManager implements Listener {
 
         broadcast("");
         broadcast(cc(INDENT + "&a&l" + winner.getName() + " &7wins in &f" + timeStr + "s"));
-        broadcast(cc(INDENT + "&7Reward: ") + rewardWithClanPointsColored(finalReward, clanPoints));
+        String rewardLine = rewardWithClanPointsColored(finalReward, clanPoints);
+        if (bonusKeyLabel != null) {
+            rewardLine += cc(" &8+ " + bonusKeyLabel);
+        }
+        broadcast(cc(INDENT + "&7Reward: ") + rewardLine);
         if (!streakLine.isEmpty()) broadcast(streakLine);
         broadcast("");
 
@@ -355,55 +362,39 @@ public class ChatGameManager implements Listener {
         switch (base) {
             case MONEY_SMALL:  return RewardTier.MONEY_MEDIUM;
             case MONEY_MEDIUM: return RewardTier.MONEY_LARGE;
-            case BOOK_COMMON:  return RewardTier.BOOK_RARE;
             default:           return base;
         }
     }
 
-    private void giveReward(Player p, RewardTier reward) {
-        ItemManager im = plugin.getItemManager();
-        ItemStack item = null;
-
+    /** @return colored bonus key label for broadcast, or null if none granted */
+    private String giveReward(Player p, RewardTier reward, int streak) {
         switch (reward) {
-            case MONEY_SMALL:   plugin.getEconomyManager().deposit(p, 250);  break;
-            case MONEY_MEDIUM:  plugin.getEconomyManager().deposit(p, 500);  break;
-            case MONEY_LARGE:   plugin.getEconomyManager().deposit(p, 1000); break;
-            case BOOK_COMMON:   item = im.getMysteryBook("Common");           break;
-            case BOOK_RARE:     item = im.getMysteryBook("Rare");             break;
-            case SUPPLY_SIGNAL: item = im.getSupplySignal();                  break;
-            case XP_BOTTLE:
-                StackableItemUtil.giveToPlayer(p, StackableItemUtil.createVanillaStack(Material.EXP_BOTTLE, 12));
-                break;
-            case STATTRAK:      item = im.getStatTrak();                      break;
+            case MONEY_SMALL:  plugin.getEconomyManager().deposit(p, MONEY_SMALL);  break;
+            case MONEY_MEDIUM: plugin.getEconomyManager().deposit(p, MONEY_MEDIUM); break;
+            case MONEY_LARGE:  plugin.getEconomyManager().deposit(p, MONEY_LARGE);  break;
         }
 
-        if (item != null) {
-            if (p.getInventory().firstEmpty() != -1) {
-                p.getInventory().addItem(item);
-            } else {
-                p.getWorld().dropItemNaturally(p.getLocation(), item);
-                p.sendMessage(cc("&cInventory full - reward dropped at your feet."));
-            }
-        }
+        if (streak < 2 || plugin.getCrateManager() == null) return null;
+        if (ThreadLocalRandom.current().nextDouble() >= STREAK_KEY_CHANCE) return null;
+
+        boolean voteKey = ThreadLocalRandom.current().nextBoolean();
+        String crateId = voteKey ? "vote" : "kill";
+        plugin.getCrateManager().giveKey(p, crateId, 1);
+        return voteKey ? "&d1x Vote Key" : "&c1x Kill Key";
     }
 
     private RewardTier generateRandomReward() {
         double roll = ThreadLocalRandom.current().nextDouble();
-        if (roll < 0.35) return RewardTier.MONEY_SMALL;
-        if (roll < 0.60) return RewardTier.MONEY_MEDIUM;
-        if (roll < 0.75) return RewardTier.XP_BOTTLE;
-        if (roll < 0.85) return RewardTier.BOOK_COMMON;
-        if (roll < 0.92) return RewardTier.MONEY_LARGE;
-        if (roll < 0.97) return RewardTier.BOOK_RARE;
-        if (roll < 0.99) return RewardTier.STATTRAK;
-        return RewardTier.SUPPLY_SIGNAL;
+        if (roll < 0.50) return RewardTier.MONEY_SMALL;
+        if (roll < 0.85) return RewardTier.MONEY_MEDIUM;
+        return RewardTier.MONEY_LARGE;
     }
 
     // ── UX helpers ────────────────────────────────────────────────────────────
 
     private double getChatGameClanPoints(int streak) {
         double base = plugin.getClanManager().getConfiguredClanPoints("chat-game-win");
-        if (base <= 0) base = 50;
+        if (base <= 0) base = 62;
         if (streak < 3) return base;
         double streakBonus = plugin.getClanManager().getConfiguredClanPoints("chat-game-win-streak");
         return streakBonus > 0 ? streakBonus : base * 2;
@@ -414,11 +405,6 @@ public class ChatGameManager implements Listener {
             case MONEY_SMALL:   return cc("&f"    + tier.displayName);
             case MONEY_MEDIUM:  return cc("&a"    + tier.displayName);
             case MONEY_LARGE:   return cc("&a&l"  + tier.displayName);
-            case XP_BOTTLE:     return cc("&b"    + tier.displayName);
-            case BOOK_COMMON:   return cc("&7"    + tier.displayName);
-            case BOOK_RARE:     return cc("&d"    + tier.displayName);
-            case STATTRAK:      return cc("&e&l"  + tier.displayName);
-            case SUPPLY_SIGNAL: return cc("&6&l"  + tier.displayName);
             default:            return tier.displayName;
         }
     }
@@ -480,14 +466,9 @@ public class ChatGameManager implements Listener {
     private enum GameType { UNSCRAMBLE, TYPE, MATH, TRIVIA }
 
     private enum RewardTier {
-        MONEY_SMALL("$250"),
-        MONEY_MEDIUM("$500"),
-        MONEY_LARGE("$1,000"),
-        BOOK_COMMON("Common Book"),
-        BOOK_RARE("Rare Book"),
-        SUPPLY_SIGNAL("Supply Signal"),
-        XP_BOTTLE("64x XP Bottles"),
-        STATTRAK("StatTrak Module");
+        MONEY_SMALL("$150"),
+        MONEY_MEDIUM("$300"),
+        MONEY_LARGE("$600");
 
         public final String displayName;
         RewardTier(String d) { this.displayName = d; }

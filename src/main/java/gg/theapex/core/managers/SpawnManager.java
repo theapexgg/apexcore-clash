@@ -57,10 +57,11 @@ public class SpawnManager {
         }
 
         DuelManager duelManager = plugin.getDuelManager();
-        if (duelManager != null && duelManager.isSpectating(player)) {
+        if (duelManager != null && !duelManager.isReleasingFromDuel(player.getUniqueId())
+                && duelManager.isSpectating(player)) {
             DuelArena arena = duelManager.getArenaForSpectator(player);
             if (arena != null) {
-                arena.leave(player, false);
+                duelManager.releasePlayerFromDuel(player, arena, null);
                 return;
             }
         }
@@ -70,8 +71,19 @@ public class SpawnManager {
             player.setGameMode(GameMode.SURVIVAL);
         }
 
+        teleportToSpawnDirect(player);
+    }
+
+    /** Spawn teleport only — no event/duel leave branches (used during duel release to avoid recursion). */
+    public void teleportToSpawnDirect(Player player) {
+        if (player == null || !player.isOnline()) return;
+        if (player.getGameMode() == GameMode.SPECTATOR) {
+            player.setGameMode(GameMode.SURVIVAL);
+        }
         Location spawn = getSpawnLocation();
-        if (spawn != null) player.teleport(spawn);
+        if (spawn != null) {
+            player.teleport(spawn);
+        }
     }
 
 

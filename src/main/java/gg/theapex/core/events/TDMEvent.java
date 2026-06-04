@@ -262,11 +262,11 @@ public class TDMEvent extends GameEvent implements Listener {
 
         if (redHas && blueHas) {
             if (redAllGone && blueAllGone) {
-                endGame("&7Draw — both teams wiped!", null);
+                endGame(null, null);
             } else if (redAllGone) {
-                endGame("&9&lBLUE TEAM WINS! &7(Red team eliminated!)", "blue");
+                endGame("&9&lBLUE TEAM WINS", "blue");
             } else if (blueAllGone) {
-                endGame("&c&lRED TEAM WINS! &7(Blue team eliminated!)", "red");
+                endGame("&c&lRED TEAM WINS", "red");
             }
         }
     }
@@ -278,11 +278,11 @@ public class TDMEvent extends GameEvent implements Listener {
         boolean blueHasActivePlayers = blueTeam.stream().anyMatch(u -> !eliminated.contains(u));
 
         if (!redHasActivePlayers && !blueHasActivePlayers) {
-            endGame("&7Draw — all players left.", null);
+            endGame(null, null);
         } else if (!redHasActivePlayers && !redTeam.isEmpty()) {
-            endGame("&9&lBLUE TEAM WINS! &7(Red team forfeited)", "blue");
+            endGame("&9&lBLUE TEAM WINS", "blue");
         } else if (!blueHasActivePlayers && !blueTeam.isEmpty()) {
-            endGame("&c&lRED TEAM WINS! &7(Blue team forfeited)", "red");
+            endGame("&c&lRED TEAM WINS", "red");
         }
     }
 
@@ -290,9 +290,9 @@ public class TDMEvent extends GameEvent implements Listener {
         int redKills  = redTeam.stream().mapToInt(u  -> kills.getOrDefault(u, 0)).sum();
         int blueKills = blueTeam.stream().mapToInt(u -> kills.getOrDefault(u, 0)).sum();
 
-        if (redKills > blueKills)  return "&c&lRED TEAM WINS! &7(" + redKills + " vs " + blueKills + " kills)";
-        if (blueKills > redKills)  return "&9&lBLUE TEAM WINS! &7(" + blueKills + " vs " + redKills + " kills)";
-        return "&7It's a &e&lDRAW! &8(" + redKills + " kills each)";
+        if (redKills > blueKills)  return "&c&lRED TEAM WINS";
+        if (blueKills > redKills)  return "&9&lBLUE TEAM WINS";
+        return null;
     }
 
     /**
@@ -315,12 +315,11 @@ public class TDMEvent extends GameEvent implements Listener {
      * @param msg         Display message broadcast to all players.
      * @param winningTeam "red", "blue", or null for draw.
      */
-    private void endGame(String msg, String winningTeam) {
+    private void endGame(String headline, String winningTeam) {
         if (ended) return;
         ended = true;
         if (timerTask != null) { timerTask.cancel(); timerTask = null; }
 
-        // Determine winner list from explicit team parameter — no string parsing
         List<UUID> winners = null;
         if ("red".equals(winningTeam))       winners = new ArrayList<>(redTeam);
         else if ("blue".equals(winningTeam)) winners = new ArrayList<>(blueTeam);
@@ -335,22 +334,29 @@ public class TDMEvent extends GameEvent implements Listener {
             }
         }
 
-        if (winners != null && !winners.isEmpty()) {
+        String killLine = "&8» &cRed &7kills: &c" + getTeamScore("red")
+                + " &8| &9Blue &7kills: &9" + getTeamScore("blue");
+
+        if (winners != null && !winners.isEmpty() && headline != null) {
+            List<String> extra = new ArrayList<>(manager.formatMinigameWinnerRoster(winners));
+            extra.add(killLine);
             manager.announceTeamMinigameWin(
-                    msg,
-                    "&8» &cRed &7kills: &c" + getTeamScore("red")
-                            + " &8| &9Blue &7kills: &9" + getTeamScore("blue"),
-                    1, rewardPerWinner);
+                    headline,
+                    null,
+                    1, rewardPerWinner,
+                    extra.toArray(new String[0]));
         } else {
-            manager.broadcast("");
-            manager.broadcast(msg);
-            manager.broadcast("&8» &cRed &7kills: &c" + getTeamScore("red")
-                    + " &8| &9Blue &7kills: &9" + getTeamScore("blue"));
-            manager.broadcast("");
+            String drawHeadline = "&7&lDRAW";
+            List<String> extra = new ArrayList<>();
+            extra.add(killLine);
+            manager.announceTeamMinigameWin(drawHeadline, null, 0, rewardPerWinner, extra.toArray(new String[0]));
+            headline = drawHeadline;
         }
 
-        Bukkit.getScheduler().runTask(plugin,
-                () -> manager.endEvent(ChatColor.stripColor(ChatUtil.color(msg))));
+        final String endReason = headline != null
+                ? ChatColor.stripColor(ChatUtil.color(headline))
+                : "Draw";
+        Bukkit.getScheduler().runTask(plugin, () -> manager.endEvent(endReason));
     }
 
     // ── Helpers ───────────────────────────────────────────────────────────────
@@ -381,6 +387,39 @@ public class TDMEvent extends GameEvent implements Listener {
     }
 
     private void giveKit(Player p) {
-        EventKits.applyStandardPvpKit(p);
+        int gapples = plugin.getConfig().getInt("events.tdm.gapple-count", 64);
+        EventKits.applyTdmKit(p, Math.max(0, gapples));
     }
+
+    public String getTeam(Player p) {
+        return teamMap.get(p.getUniqueId());
+    }
+
+    public List<String> getTeammateNames(Player viewer) {
+        String team = getTeam(viewer);
+        if (team == null) return Collections.emptyList();
+        List<UUID> roster = "red".equals(team) ? redTeam : blueTeam;
+        List<String> names = new ArrayList<>();
+        for (UUID uuid : roster) {
+            if (uuid.equals(viewer.getUniqueId())) continue;
+            Player mate = Bukkit.getPlayer(uuid);
+            names.add(mate != null ? mate.getName() : "?");
+        }
+        return names;
+    }
+
+    public int getTimeRemainingSeconds() {
+        return Math.max(0, timeLimit);
+    }
+
+    public int getPersonalKills(Player p) {
+        return kills.getOrDefault(p.getUniqueId(), 0);
+    }
+
+    public int getTeamKills(String team) {
+        return getTeamScore(team);
+    }
+
+    public int getRedTeamSize() { return redTeam.size(); }
+    public int getBlueTeamSize() { return blueTeam.size(); }
 }

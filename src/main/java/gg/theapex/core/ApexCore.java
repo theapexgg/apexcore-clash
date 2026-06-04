@@ -213,13 +213,14 @@ public class ApexCore extends JavaPlugin {
         // Stop async tasks that schedule follow-up work or touch Mongo before the client is closed.
         if (balanceTopManager != null) balanceTopManager.shutdown();
         if (leaderboardManager != null) leaderboardManager.shutdown();
-        if (mongoManager != null) mongoManager.shutdown();
-
-        if (jailManager != null) jailManager.saveData();
         if (punishmentManager != null) {
+            punishmentManager.shutdown();
             punishmentManager.backupDataOnDisable();
             punishmentManager.saveData();
         }
+        if (mongoManager != null) mongoManager.shutdown();
+
+        if (jailManager != null) jailManager.saveData();
         if (npcManager != null) {
             for(Player p : Bukkit.getOnlinePlayers()) npcManager.uninject(p);
         }
@@ -770,7 +771,8 @@ public class ApexCore extends JavaPlugin {
                 if (isMongoWritesSuspended()) return;
                 // Step 1: Sync — grab inventory snapshots on main thread
                 for (Player p : Bukkit.getOnlinePlayers()) {
-                    if (playerDataManager.getData(p) != null) {
+                    if (playerDataManager.getData(p) != null
+                            && !jailManager.isJailed(p.getUniqueId())) {
                         playerDataManager.saveInventoryToData(p);
                     }
                 }

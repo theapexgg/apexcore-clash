@@ -119,7 +119,8 @@ public class KillListener implements Listener {
         }
         // ─────────────────────────────────────────────────────
 
-        if (plugin.getDuelManager() != null && plugin.getDuelManager().isSpectating(victim)) {
+        if (plugin.getDuelManager() != null
+                && (plugin.getDuelManager().isSpectating(victim) || plugin.getDuelManager().isInDuel(victim))) {
             event.getDrops().clear();
             assistMap.remove(victim.getUniqueId());
             return;

@@ -138,7 +138,9 @@ public class JoinListener implements Listener {
     public void onQuit(PlayerQuitEvent e) {
         Player player = e.getPlayer();
         UUID uuid = player.getUniqueId();
-        plugin.getPlayerDataManager().saveInventoryToData(player);
+        if (!plugin.getJailManager().isJailed(uuid)) {
+            plugin.getPlayerDataManager().saveInventoryToData(player);
+        }
         if (plugin.getKitManager() != null) {
             plugin.getKitManager().clearKitReminderState(uuid);
         }

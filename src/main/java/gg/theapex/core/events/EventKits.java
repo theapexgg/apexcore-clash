@@ -19,6 +19,15 @@ public final class EventKits {
         applyStandardPvpKit(p, true);
     }
 
+    /** TDM kit: standard PvP loadout with gapples instead of XP bottles. */
+    public static void applyTdmKit(Player p, int gappleCount) {
+        applyStandardPvpKit(p, false);
+        if (gappleCount > 0) {
+            StackableItemUtil.giveItem(p, new ItemStack(Material.GOLDEN_APPLE, gappleCount, (short) 0));
+        }
+        p.updateInventory();
+    }
+
     /** Full diamond PvP kit; FFA omits XP bottles. */
     public static void applyStandardPvpKit(Player p, boolean includeXpBottles) {
         p.getInventory().clear();

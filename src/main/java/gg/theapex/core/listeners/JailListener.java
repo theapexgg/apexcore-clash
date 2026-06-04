@@ -169,7 +169,14 @@ public class JailListener implements Listener {
                 player.sendMessage("§7Type §f/labor §7to check remaining credits.");
             }
         } else {
-            manager.restoreInventory(player);
+            new BukkitRunnable() {
+                @Override
+                public void run() {
+                    if (player.isOnline() && !manager.isJailed(player)) {
+                        manager.restoreInventory(player);
+                    }
+                }
+            }.runTaskLater(plugin, 1L);
         }
     }
 
