@@ -66,8 +66,8 @@ public class ApexCore extends JavaPlugin {
     private StatsManager statsManager;
     private LeaderboardManager leaderboardManager;
     private gg.theapex.core.hooks.ApexExpansion apexExpansion;
+    private FilterManager filterManager;
     private PunishmentManager punishmentManager;
-    private gg.theapex.core.api.PunishmentService punishmentService;
     private CommandLogManager commandLogManager;
     private GiftManager giftManager;
     private NPCManager npcManager;
@@ -86,7 +86,6 @@ public class ApexCore extends JavaPlugin {
     private DuelKitSelectorGUI duelKitSelectorGUI;
     private OutpostManager outpostManager;
     private KothManager kothManager;
-    private KothFlareScanner kothFlareScanner;
     private TournamentManager tournamentManager;
     private gg.theapex.core.gui.TournamentArenaGUIHandler tournamentArenaGUIHandler;
     private gg.theapex.core.gui.TournamentKitEditorGUIHandler tournamentKitEditorGUIHandler;
@@ -108,7 +107,6 @@ public class ApexCore extends JavaPlugin {
     private LotteryManager lotteryManager;
     private BountyManager bountyManager;
     private ItemManager itemManager;
-    private MoneyPouchManager moneyPouchManager;
     private CrateManager crateManager;
     private EnchantManager enchantManager;
     private CombatEnchantListener combatEnchantListener;
@@ -147,8 +145,6 @@ public class ApexCore extends JavaPlugin {
     private WarpGUI warpGUI;
     private KothGUI kothGUI;
     private KothSetupGUI kothSetupGUI;
-    private KothScheduleGUI kothScheduleGUI;
-    private KothRewardsGUI kothRewardsGUI;
     private PetUpgradeGUI petUpgradeGUI;
     private SetUpgradeGUI setUpgradeGUI;
     private SwordUpgradeGUI swordUpgradeGUI;
@@ -171,6 +167,7 @@ public class ApexCore extends JavaPlugin {
     private ReportManager reportManager;
     private ReportGUI reportGUI;
     private RankChatColorGUI rankChatColorGUI;
+    private gg.theapex.core.gui.FilterGUI filterGUI;
     private VoteGUI voteGUI;
     private EnderChestCommand enderChestCommand;
     private KingOfTheLadderManager kingOfTheLadderManager;
@@ -213,14 +210,10 @@ public class ApexCore extends JavaPlugin {
         // Stop async tasks that schedule follow-up work or touch Mongo before the client is closed.
         if (balanceTopManager != null) balanceTopManager.shutdown();
         if (leaderboardManager != null) leaderboardManager.shutdown();
-        if (punishmentManager != null) {
-            punishmentManager.shutdown();
-            punishmentManager.backupDataOnDisable();
-            punishmentManager.saveData();
-        }
         if (mongoManager != null) mongoManager.shutdown();
 
         if (jailManager != null) jailManager.saveData();
+        if (punishmentManager != null) punishmentManager.saveData();
         if (npcManager != null) {
             for(Player p : Bukkit.getOnlinePlayers()) npcManager.uninject(p);
         }
@@ -258,9 +251,6 @@ public class ApexCore extends JavaPlugin {
 
     private void setupManagers() {
         this.spawnManager = new SpawnManager(this);
-        this.itemManager = new ItemManager(this);
-        getServer().getPluginManager().registerEvents(itemManager, this);
-        this.moneyPouchManager = new MoneyPouchManager(this);
         this.kitManager = new KitManager(this);
         this.vaultManager = new VaultManager(this);
         this.warpManager = new WarpManager(this);
@@ -273,6 +263,8 @@ public class ApexCore extends JavaPlugin {
         this.nicknameManager = new NicknameManager();
         this.duelManager = new DuelManager(this);
         this.duelKitSelectorGUI = new DuelKitSelectorGUI(this);
+        this.itemManager = new ItemManager(this);
+        getServer().getPluginManager().registerEvents(itemManager, this);
         this.crateManager = new CrateManager(this);
 
         this.outpostManager = new OutpostManager(this);
@@ -320,7 +312,6 @@ public class ApexCore extends JavaPlugin {
         getServer().getPluginManager().registerEvents(tournamentKitEditorGUIHandler, this);
         this.clanWarManager = new gg.theapex.core.managers.ClanWarManager(this);
         this.kothManager = new KothManager(this);
-        this.kothFlareScanner = new KothFlareScanner(this);
         this.targetEventManager = new TargetEventManager(this);
         this.envoyManager = new ApexEnvoy(this);
         this.supplySignalManager = new SupplySignalManager(this);
@@ -332,8 +323,8 @@ public class ApexCore extends JavaPlugin {
 
         this.chatFilterManager = new ChatFilterManager(this);
         this.chatTagManager = new ChatTagManager(this);
+        this.filterManager = new FilterManager(this);
         this.punishmentManager = new PunishmentManager(this);
-        this.punishmentService = new gg.theapex.core.api.PunishmentService(this);
         this.jailManager = new JailManager(this);
         this.rollbackManager = new RollbackManager(this);
         this.staffChatManager = new StaffChatManager(this);
@@ -344,7 +335,7 @@ public class ApexCore extends JavaPlugin {
         this.npcManager = new NPCManager(this);
         this.clanTopNPCManager = new ClanTopNPCManager(this);
 
-        this.inventoryManager = new InventoryManager(this);
+        this.inventoryManager = new InventoryManager();
         this.spawnListener = new SpawnListener(this);
         this.adminInventoryListener = new AdminInventoryListener(this);
 
@@ -374,10 +365,10 @@ public class ApexCore extends JavaPlugin {
         this.vaultHubGUI    = new VaultHubGUI(this);
         this.kothGUI        = new KothGUI(this);
         this.kothSetupGUI   = new KothSetupGUI(this);
-        this.kothScheduleGUI = new KothScheduleGUI(this);
-        this.kothRewardsGUI = new KothRewardsGUI(this);
         this.reportGUI      = new ReportGUI(this);
         this.rankChatColorGUI = new RankChatColorGUI(this);
+        this.filterGUI = new gg.theapex.core.gui.FilterGUI(this);
+        getServer().getPluginManager().registerEvents(this.filterGUI, this);
         this.voteGUI = new VoteGUI(this);
         getServer().getPluginManager().registerEvents(this.voteGUI, this);
 
@@ -415,8 +406,7 @@ public class ApexCore extends JavaPlugin {
 
     private void startTasks() {
         startAsyncDataSaveTask();
-        // 2-tick period: combat cooldown lines tick at 0.1s; snapshot refresh every 10 runs (~1s).
-        new BoardTask(this).runTaskTimer(this, 2L, 2L);
+        new BoardTask(this).runTaskTimer(this, 20L, 20L);
 
         // Portal system — event-driven (PlayerMoveEvent) for sub-tick latency
         // with a lightweight tick fallback sized by the config's poll interval.
@@ -507,7 +497,6 @@ public class ApexCore extends JavaPlugin {
                 new TradeListener(this),
                 new TagsGUIListener(this),
                 new TagVoucherListener(this),
-                new MoneyPouchListener(this),
                 new VaultListener(this),
                 new SupplyChestListener(this),
                 new CoinflipGUI(this),
@@ -523,6 +512,7 @@ public class ApexCore extends JavaPlugin {
                 new BountyListener(this),
                 new CombatWebListener(this),
                 new SupplySignalListener(this),
+                new PlayerItemFilterListener(this),
                 new VoteListener(this),
                 new TournamentListener(this),
                 new GameListener(eventManager),
@@ -535,7 +525,6 @@ public class ApexCore extends JavaPlugin {
                 this.combatEnchantListener = new CombatEnchantListener(this),
                 new BardListener(this),
                 new JailListener(this),
-                new gg.theapex.core.listeners.PunishmentLoginListener(this),
                 new OutpostBuffListener(this),
                 new PunishmentListener(this),
                 asListener(parkourManager),
@@ -550,8 +539,6 @@ public class ApexCore extends JavaPlugin {
                 this.staffListener = new StaffListener(this),
                 kothGUI,
                 kothSetupGUI,
-                kothScheduleGUI,
-                kothRewardsGUI,
                 new CrateOpenGUI(),
                 enderChestCommand,
                 new BackLocationListener(this)
@@ -600,6 +587,7 @@ public class ApexCore extends JavaPlugin {
         reg("tournament", new TournamentCommand(this));
         reg("clanwar", new gg.theapex.core.commands.ClanWarCommand(this));
         reg("tag", new TagsCommand(this));
+        reg("itemfilter", new FilterCommand(this));
         reg("nightvision", new NightVisionCommand(this));
         reg("kit", new KitCommand(this));
         reg("duel", new DuelCommand(this));
@@ -630,6 +618,7 @@ public class ApexCore extends JavaPlugin {
         reg("fix", new FixCommand(this));
         reg("crate", new CrateCommand(this));
         reg("pet", new PetCommand(this));
+        reg("cooldownbypass", new CooldownBypassCommand(this));
         reg("setupgrade", new SetUpgradeCommand(setUpgradeGUI));
         reg("upgrade", new UpgradeCommand(upgradeGUI));
         reg("mobcoins", new MobCoinsCommand(this));
@@ -676,19 +665,10 @@ public class ApexCore extends JavaPlugin {
         reg("ban", pc);
         reg("mute", pc);
         reg("kick", pc);
-        reg("warn", pc);
         reg("unban", pc);
         reg("unmute", pc);
         reg("history", pc);
         reg("staffhistory", pc);
-        reg("punishlist", pc);
-        reg("blacklist", pc);
-        reg("unblacklist", pc);
-        reg("acban", new gg.theapex.core.commands.AcBanCommand(this));
-
-        gg.theapex.core.commands.JailCreditsCommand jailCreditsCmd = new gg.theapex.core.commands.JailCreditsCommand(this);
-        reg("jailcredits", jailCreditsCmd);
-        reg("jc", jailCreditsCmd);
 
         StaffModeCommand staffCmd = new StaffModeCommand(this);
         getCommand("staffmode").setExecutor(staffCmd);
@@ -771,8 +751,7 @@ public class ApexCore extends JavaPlugin {
                 if (isMongoWritesSuspended()) return;
                 // Step 1: Sync — grab inventory snapshots on main thread
                 for (Player p : Bukkit.getOnlinePlayers()) {
-                    if (playerDataManager.getData(p) != null
-                            && !jailManager.isJailed(p.getUniqueId())) {
+                    if (playerDataManager.getData(p) != null) {
                         playerDataManager.saveInventoryToData(p);
                     }
                 }
@@ -857,7 +836,6 @@ public class ApexCore extends JavaPlugin {
     public QueueManager getQueueManager() { return queueManager; }
     public StatsManager getStatsManager() { return statsManager; }
     public KothManager getKothManager() { return kothManager; }
-    public KothFlareScanner getKothFlareScanner() { return kothFlareScanner; }
     public KitManager getKitManager() { return kitManager; }
     public VaultManager getVaultManager() { return vaultManager; }
     public ShopManager getShopManager() { return shopManager; }
@@ -872,8 +850,6 @@ public class ApexCore extends JavaPlugin {
     public LotteryManager getLotteryManager() { return lotteryManager; }
     public RetentionManager getRetentionManager() { return retentionManager; }
     public ItemManager getItemManager() { return itemManager; }
-    public MoneyPouchManager getMoneyPouchManager() { return moneyPouchManager; }
-    public AdminItemGUI getAdminItemGUI() { return adminItemGUI; }
     public CrateManager getCrateManager() { return crateManager; }
     public EnchantManager getEnchantManager() { return enchantManager; }
 
@@ -894,6 +870,7 @@ public class ApexCore extends JavaPlugin {
     public DuelManager getDuelManager() { return duelManager; }
     public DuelKitManager getDuelKitManager() { return duelKitManager; }
     public NicknameManager getNicknameManager() { return nicknameManager; }
+    public FilterManager getFilterManager() { return filterManager; }
     public ApexEnvoy getEnvoyManager() { return envoyManager; }
     public TournamentManager getTournamentManager() { return tournamentManager; }
 
@@ -930,7 +907,6 @@ public class ApexCore extends JavaPlugin {
     public FishingContest getFishingContest() { return fishingManager != null ? fishingManager.getFishingContest() : null; }
     public StaffChatManager getStaffChatManager() { return staffChatManager; }
     public PunishmentManager getPunishmentManager() { return punishmentManager; }
-    public gg.theapex.core.api.PunishmentService getPunishmentService() { return punishmentService; }
     public CommandLogManager getCommandLogManager() { return commandLogManager; }
     public gg.theapex.core.gui.StarMerchantGUI getStarMerchantGUI() { return starMerchantGUI; }
     public GiftManager getGiftManager() { return giftManager; }
@@ -940,8 +916,6 @@ public class ApexCore extends JavaPlugin {
     public VaultHubGUI getVaultHubGUI() { return vaultHubGUI; }
     public KothGUI getKothGUI() { return kothGUI; }
     public KothSetupGUI getKothSetupGUI() { return kothSetupGUI; }
-    public KothScheduleGUI getKothScheduleGUI() { return kothScheduleGUI; }
-    public KothRewardsGUI getKothRewardsGUI() { return kothRewardsGUI; }
     public PetUpgradeGUI getPetUpgradeGUI() { return petUpgradeGUI; }
     public SetUpgradeGUI getSetUpgradeGUI() { return setUpgradeGUI; }
     public SwordUpgradeGUI getSwordUpgradeGUI() { return swordUpgradeGUI; }
@@ -961,6 +935,7 @@ public class ApexCore extends JavaPlugin {
     public ReportManager getReportManager() { return reportManager; }
     public ReportGUI getReportGUI() { return reportGUI; }
     public RankChatColorGUI getRankChatColorGUI() { return rankChatColorGUI; }
+    public gg.theapex.core.gui.FilterGUI getFilterGUI() { return filterGUI; }
     public VoteGUI getVoteGUI() { return voteGUI; }
     public KingOfTheLadderManager getKingOfTheLadderManager() { return kingOfTheLadderManager; }
     public MessageManager getMessageManager() { return messageManager; }
@@ -985,11 +960,8 @@ public class ApexCore extends JavaPlugin {
 
     @Override
     public void reloadConfig() {
-        super.reloadConfig();
-        loadWarpsConfig();
-        if (playerDataManager != null) {
-            playerDataManager.applyProgressionXpConfig();
-        }
+        super.reloadConfig();  // ← Restores Bukkit's config.yml loading
+        loadWarpsConfig();     // ← Then load your warps on top
     }
 
 }

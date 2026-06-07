@@ -41,6 +41,7 @@ public class EventManageGUI implements Listener {
         inv.setItem(22, createItem(Material.DIAMOND_SPADE, "&f&lSPLEEF Editor", "&7Configure Spleef Arena"));
         inv.setItem(23, createItem(Material.BOW, "&c&lOITC Editor", "&7Configure OITC Spawns"));
         inv.setItem(24, createItem(Material.WOOL, "&d&lBLOCK PARTY Editor", (short) 6, "&7Configure Colors"));
+        inv.setItem(25, createItem(Material.GOLD_SWORD, "&6&lLMS Editor", "&7Configure Warzone LMS"));
 
         p.openInventory(inv);
         p.playSound(p.getLocation(), Sound.CHEST_OPEN, 1f, 1f);
@@ -64,18 +65,15 @@ public class EventManageGUI implements Listener {
     }
 
     public void openMapDetails(Player p, String mode, String map) {
-        boolean oitcExtended = mode.equalsIgnoreCase("OITC");
-        int invSize = oitcExtended ? 54 : 45;
-        Inventory inv = Bukkit.createInventory(null, invSize,
-                ChatUtil.color("&8» &0Settings: " + mode.toUpperCase() + " / " + map));
-        drawBorder(inv, invSize);
+        Inventory inv = Bukkit.createInventory(null, 45, ChatUtil.color("&8» &0Settings: " + mode.toUpperCase() + " / " + map));
+        drawBorder(inv);
 
         List<ItemStack> pointItems = new ArrayList<>();
         String[] required;
 
-        if (mode.equalsIgnoreCase("OITC")) {
-            required = EventManager.buildOitcSpawnPointNames(manager.getOitcMaxSpawnPoints());
-        } else if (mode.equalsIgnoreCase("FFA") || mode.equalsIgnoreCase("SPLEEF") || mode.equalsIgnoreCase("BLOCKPARTY")) {
+        if (mode.equalsIgnoreCase("LMS")) {
+            required = new String[]{"L1", "L2", "L3", "L4", "center", "lobby", "spectator"};
+        } else if (mode.equalsIgnoreCase("FFA") || mode.equalsIgnoreCase("SPLEEF") || mode.equalsIgnoreCase("OITC") || mode.equalsIgnoreCase("BLOCKPARTY")) {
             required = new String[]{"L1", "L2", "L3", "L4", "lobby", "spectator"};
         } else {
             required = new String[]{"team1", "team2", "lobby", "spectator"};
@@ -94,26 +92,20 @@ public class EventManageGUI implements Listener {
             pointItems.add(createItem(mat, "&b&lREGION LINK", "&7Status: " + (regionSet ? "&a&lLINKED" : "&c&lUNLINKED"), "", "&7Use /event setlocation ... region"));
         }
 
-        int[] dynamicSlots = oitcExtended
-                ? new int[]{10, 11, 12, 13, 14, 15, 16, 19, 20, 21, 22, 23, 24, 25}
-                : layoutSlotsForCount(pointItems.size());
+        int[] dynamicSlots;
+        int size = pointItems.size();
+        if (size == 4) dynamicSlots = new int[]{20, 21, 23, 24};
+        else if (size == 5) dynamicSlots = new int[]{20, 21, 22, 23, 24};
+        else if (size == 6) dynamicSlots = new int[]{19, 20, 21, 23, 24, 25};
+        else dynamicSlots = new int[]{19, 20, 21, 22, 23, 24, 25};
 
-        for (int i = 0; i < pointItems.size() && i < dynamicSlots.length; i++) {
+        for (int i = 0; i < size; i++) {
             inv.setItem(dynamicSlots[i], pointItems.get(i));
         }
 
-        int backSlot = oitcExtended ? 49 : 40;
-        int wipeSlot = oitcExtended ? 53 : 44;
-        inv.setItem(backSlot, createItem(Material.ARROW, "&c« Back"));
-        inv.setItem(wipeSlot, createItem(Material.TNT, "&4&lWIPE REGISTRY"));
+        inv.setItem(40, createItem(Material.ARROW, "&c« Back"));
+        inv.setItem(44, createItem(Material.TNT, "&4&lWIPE REGISTRY"));
         p.openInventory(inv);
-    }
-
-    private static int[] layoutSlotsForCount(int size) {
-        if (size == 4) return new int[]{20, 21, 23, 24};
-        if (size == 5) return new int[]{20, 21, 22, 23, 24};
-        if (size == 6) return new int[]{19, 20, 21, 23, 24, 25};
-        return new int[]{19, 20, 21, 22, 23, 24, 25};
     }
 
     @EventHandler
@@ -137,6 +129,7 @@ public class EventManageGUI implements Listener {
             else if (item.getType() == Material.DIAMOND_SPADE) openMapSelect(p, "SPLEEF");
             else if (item.getType() == Material.BOW) openMapSelect(p, "OITC");
             else if (item.getType() == Material.WOOL) openMapSelect(p, "BLOCKPARTY");
+            else if (item.getType() == Material.GOLD_SWORD) openMapSelect(p, "LMS");
         }
         else if (plainTitle.contains("Database:")) {
             String mode = plainTitle.replace("» Database: ", "").trim();
@@ -187,16 +180,9 @@ public class EventManageGUI implements Listener {
     }
 
     private void drawBorder(Inventory inv) {
-        drawBorder(inv, inv.getSize());
-    }
-
-    private void drawBorder(Inventory inv, int size) {
         ItemStack dark = createItem(Material.STAINED_GLASS_PANE, " ", (short) 15);
-        int rows = size / 9;
-        for (int i = 0; i < size; i++) {
-            int row = i / 9;
-            int col = i % 9;
-            if (row == 0 || row == rows - 1 || col == 0 || col == 8) {
+        for (int i = 0; i < inv.getSize(); i++) {
+            if (i < 9 || i >= inv.getSize() - 9 || i % 9 == 0 || i % 9 == 8) {
                 inv.setItem(i, dark);
             }
         }

@@ -218,6 +218,6 @@ public class FFAEvent extends GameEvent implements Listener {
     }
 
     private void giveKit(Player p) {
-        EventKits.applyStandardPvpKit(p, false);
+        EventKits.applyStandardPvpKit(p);
     }
 }

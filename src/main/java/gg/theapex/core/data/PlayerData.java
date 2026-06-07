@@ -6,6 +6,7 @@ import gg.theapex.core.managers.CrateManager;
 
 import org.bukkit.Bukkit;
 import org.bukkit.Location;
+import org.bukkit.Material;
 import org.bukkit.entity.Player;
 
 import java.util.*;
@@ -29,33 +30,28 @@ public class PlayerData {
     private int profileXp = 0;
     /**
      * Progression curve:
-     * - Levels 1-99: escalating ramp between config anchors (level-1 … level-99)
-     * - Levels 100+: prestige grind; grows every N levels + per-century bonus
+     * - Levels 1-100: easy (early + mid brackets should match in config)
+     * - Levels 100+: long-term prestige grind; grows every N levels + per-century bonus
      */
-    private static volatile int[] curveAnchorLevels = {1, 25, 50, 75, 99};
-    private static volatile int[] curveAnchorXp = {400, 1500, 3500, 7500, 12000};
-    private static volatile boolean useAnchorCurve = true;
-    /** Legacy flat brackets — used only when anchor curve is disabled. */
-    private static volatile int xpPerLevelEarly = 600;
-    private static volatile int xpPerLevelMid = 600;
-    private static volatile int xpPerLevelLate = 12000;
+    private static volatile int xpPerLevelEarly = 600; // levels 1-50
+    private static volatile int xpPerLevelMid = 600;   // levels 50-100
+    private static volatile int xpPerLevelLate = 12000; // levels 100+
     private static volatile int xpPerLevelLateGrowthEvery = 10;
-    private static volatile int xpPerLevelLateGrowthAmount = 3000;
-    private static volatile int xpPerLevelCenturyBonus = 8000;
+    private static volatile int xpPerLevelLateGrowthAmount = 2000;
+    private static volatile int xpPerLevelCenturyBonus = 5000;
     private static volatile int prestigeMaxSteps = 3;
     private static volatile double prestigeHeartsPerStep = 1.0D;
     private static volatile double prestigeDamagePercentPerStep = 1.0D;
 
-    /** Legacy setter (kept for compatibility): disables anchor curve, uses flat brackets. */
+    /** Legacy setter (kept for compatibility): uses one value for all brackets. */
     public static void setXpPerLevel(int perLevel) {
         int safe = Math.max(100, perLevel);
-        useAnchorCurve = false;
         configureProgressionCurve(safe, safe, safe, 50, 0, 0);
     }
 
-    /** Legacy getter (kept for compatibility): returns anchor XP at level 1 or early flat bracket. */
+    /** Legacy getter (kept for compatibility): returns early bracket value. */
     public static int getXpPerLevel() {
-        return useAnchorCurve ? interpolateAnchorXp(1) : xpPerLevelEarly;
+        return xpPerLevelEarly;
     }
 
     public static void configureProgressionCurve(int early, int mid, int late, int lateGrowthEvery, int lateGrowthAmount) {
@@ -72,65 +68,15 @@ public class PlayerData {
         xpPerLevelCenturyBonus = Math.max(0, centuryBonus);
     }
 
-    /**
-     * Configures the escalating 1–99 curve from sorted anchor points.
-     * Anchor XP values must be non-decreasing.
-     */
-    public static void configureProgressionAnchors(int[] levels, int[] xpValues, int late,
-                                                   int lateGrowthEvery, int lateGrowthAmount, int centuryBonus) {
-        if (levels == null || xpValues == null || levels.length < 2 || levels.length != xpValues.length) {
-            useAnchorCurve = false;
-            return;
-        }
-        curveAnchorLevels = levels.clone();
-        curveAnchorXp = xpValues.clone();
-        useAnchorCurve = true;
-        configureProgressionCurve(xpValues[0], xpValues[xpValues.length - 1], late,
-                lateGrowthEvery, lateGrowthAmount, centuryBonus);
-    }
-
     public static void configurePrestigeBonuses(int maxSteps, double heartsPerStep, double damagePercentPerStep) {
         prestigeMaxSteps = Math.max(0, maxSteps);
         prestigeHeartsPerStep = Math.max(0.0D, heartsPerStep);
         prestigeDamagePercentPerStep = Math.max(0.0D, damagePercentPerStep);
     }
 
-    /** XP required to advance from {@code currentLevel} to {@code currentLevel + 1}. */
-    public static int getXpRequiredForLevel(int currentLevel) {
-        return getXpRequiredForCurrentLevel(Math.max(1, currentLevel));
-    }
-
-    /** Human-readable curve segment for admin/debug output. */
-    public static String getCurveBracketName(int level) {
-        if (level >= 100) return "prestige";
-        if (level >= 75) return "late-ramp";
-        if (level >= 50) return "mid-ramp";
-        if (level >= 25) return "early-mid-ramp";
-        return "early-ramp";
-    }
-
-    private static int interpolateAnchorXp(int currentLevel) {
-        int level = Math.max(1, Math.min(99, currentLevel));
-        int[] levels = curveAnchorLevels;
-        int[] xp = curveAnchorXp;
-        if (level <= levels[0]) return xp[0];
-        for (int i = 1; i < levels.length; i++) {
-            if (level <= levels[i]) {
-                int span = levels[i] - levels[i - 1];
-                if (span <= 0) return xp[i];
-                double t = (level - levels[i - 1]) / (double) span;
-                return (int) Math.round(xp[i - 1] + t * (xp[i] - xp[i - 1]));
-            }
-        }
-        return xp[xp.length - 1];
-    }
-
     private static int getXpRequiredForCurrentLevel(int currentLevel) {
-        if (currentLevel < 100) {
-            if (useAnchorCurve) return Math.max(100, interpolateAnchorXp(currentLevel));
-            if (currentLevel < 50) return xpPerLevelEarly;
-            return xpPerLevelMid;
-        }
+        if (currentLevel < 50) return xpPerLevelEarly;
+        if (currentLevel < 100) return xpPerLevelMid;
         int growthSteps = (currentLevel - 100) / xpPerLevelLateGrowthEvery;
         int centurySteps = Math.max(0, (currentLevel - 100) / 100);
         return xpPerLevelLate
@@ -138,9 +84,36 @@ public class PlayerData {
                 + (centurySteps * xpPerLevelCenturyBonus);
     }
 
+    private static int addLateCurveXp(int levelStart, int transitions) {
+        int total = 0;
+        int level = Math.max(100, levelStart);
+        for (int i = 0; i < transitions; i++) {
+            total += getXpRequiredForCurrentLevel(level);
+            level++;
+        }
+        return total;
+    }
+
     private static LevelProgress resolveLevelProgress(int totalXp) {
         int xp = Math.max(0, totalXp);
-        int level = 1;
+        int earlyBand = 49 * xpPerLevelEarly; // levels 1->50
+        int midBand = 50 * xpPerLevelMid;     // levels 50->100
+
+        if (xp < earlyBand) {
+            int level = 1 + (xp / xpPerLevelEarly);
+            int into = xp % xpPerLevelEarly;
+            return new LevelProgress(level, into, xpPerLevelEarly);
+        }
+
+        xp -= earlyBand;
+        if (xp < midBand) {
+            int level = 50 + (xp / xpPerLevelMid);
+            int into = xp % xpPerLevelMid;
+            return new LevelProgress(level, into, xpPerLevelMid);
+        }
+
+        xp -= midBand;
+        int level = 100;
         while (true) {
             int req = getXpRequiredForCurrentLevel(level);
             if (xp < req) {
@@ -157,9 +130,19 @@ public class PlayerData {
      */
     public static int getTotalXpForLevel(int targetLevel) {
         int level = Math.max(1, targetLevel);
-        int total = 0;
-        for (int l = 1; l < level; l++) {
-            total += getXpRequiredForCurrentLevel(l);
+        int transitions = level - 1;
+        if (transitions <= 0) return 0;
+
+        int earlyCount = Math.min(transitions, 49);
+        int total = earlyCount * xpPerLevelEarly;
+        transitions -= earlyCount;
+
+        int midCount = Math.min(transitions, 50);
+        total += midCount * xpPerLevelMid;
+        transitions -= midCount;
+
+        if (transitions > 0) {
+            total += addLateCurveXp(100, transitions);
         }
         return total;
     }
@@ -198,6 +181,10 @@ public class PlayerData {
 
     private Set<String> ownedTags = new HashSet<>();
     private String      activeTag;
+
+    // ── Junk filter ──────────────────────────────────────────────────────────
+    private boolean     filterEnabled = true;
+    private Set<String> junkFilter    = new HashSet<>();
 
     // ── Playtime & daily streak ──────────────────────────────────────────────
     private int         playtimeSeconds        = 0;
@@ -280,6 +267,7 @@ public class PlayerData {
         if (vaultHashes            == null) vaultHashes            = new HashMap<>();
         if (vaultLastAccess        == null) vaultLastAccess        = new HashMap<>();
         if (ownedTags              == null) ownedTags              = new HashSet<>();
+        if (junkFilter             == null) junkFilter             = new HashSet<>();
         if (claimedPlaytimeRewards == null) claimedPlaytimeRewards = new HashSet<>();
         if (jailFlags              == null) jailFlags              = new HashSet<>();
         if (claimedFreeRewards     == null) claimedFreeRewards     = new HashSet<>();
@@ -488,6 +476,17 @@ public class PlayerData {
     public void        addOwnedTag(String t)  { ownedTags.add(t); }
     public String      getActiveTag()         { return activeTag; }
     public void        setActiveTag(String t) { activeTag = t; }
+
+    // ─────────────────────────────────────────────────────────────────────────
+    // Junk filter
+    // ─────────────────────────────────────────────────────────────────────────
+
+    public boolean     isFilterEnabled()            { return filterEnabled; }
+    public void        setFilterEnabled(boolean v)  { filterEnabled = v; }
+    public Set<String> getJunkFilter()              { return junkFilter; }
+    public void        addJunkItem(String mat)      { junkFilter.add(mat); }
+    public void        removeJunkItem(String mat)   { junkFilter.remove(mat); }
+    public boolean     isJunkItem(Material mat)     { return junkFilter.contains(mat.name()); }
 
     // ─────────────────────────────────────────────────────────────────────────
     // Playtime & daily streak

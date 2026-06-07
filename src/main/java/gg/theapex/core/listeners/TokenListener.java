@@ -79,7 +79,7 @@ public class TokenListener implements Listener {
         String map = maps.isEmpty() ? "Default" : maps.get(random.nextInt(maps.size()));
 
         // Load Settings
-        int min = plugin.getConfig().getInt("events.tdm.min_players", 3);
+        int min = plugin.getConfig().getInt("events.tdm.min_players", 2);
         int max = plugin.getConfig().getInt("events.tdm.max_players", 100);
 
         // Host

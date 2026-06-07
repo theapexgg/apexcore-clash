@@ -152,12 +152,6 @@ public class JailListener implements Listener {
     public void onJoin(PlayerJoinEvent e) {
         Player player = e.getPlayer();
 
-        // Reconcile: active BAN record but missing jail state
-        if (!manager.isJailed(player)
-                && plugin.getPunishmentManager().getActivePunishment(player.getUniqueId(), gg.theapex.core.data.Punishment.Type.BAN) != null) {
-            manager.jailPlayer(player.getUniqueId());
-        }
-
         if (manager.isJailed(player)) {
             manager.checkAndUnjail(player);
         }
@@ -169,14 +163,7 @@ public class JailListener implements Listener {
                 player.sendMessage("§7Type §f/labor §7to check remaining credits.");
             }
         } else {
-            new BukkitRunnable() {
-                @Override
-                public void run() {
-                    if (player.isOnline() && !manager.isJailed(player)) {
-                        manager.restoreInventory(player);
-                    }
-                }
-            }.runTaskLater(plugin, 1L);
+            manager.restoreInventory(player);
         }
     }
 

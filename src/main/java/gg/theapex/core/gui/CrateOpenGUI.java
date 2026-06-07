@@ -558,6 +558,14 @@ public class CrateOpenGUI implements Listener {
     }
 
     static void safeGive(Player p, ItemStack item) {
-        StackableItemUtil.giveItem(p, item);
+        if (StackableItemUtil.isStackableVanillaMaterial(item.getType())) {
+            StackableItemUtil.giveToPlayer(p, item);
+            return;
+        }
+        if (p.getInventory().firstEmpty() != -1) {
+            p.getInventory().addItem(item);
+        } else {
+            p.getWorld().dropItemNaturally(p.getLocation(), item);
+        }
     }
 }

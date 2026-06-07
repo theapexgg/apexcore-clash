@@ -2,7 +2,6 @@ package gg.theapex.core.events;
 
 import gg.theapex.core.ApexCore;
 import gg.theapex.core.managers.EventManager;
-import gg.theapex.core.utils.BroadcastUtil;
 import gg.theapex.core.utils.ChatUtil;
 import net.md_5.bungee.api.chat.ClickEvent;
 import net.md_5.bungee.api.chat.ComponentBuilder;
@@ -122,11 +121,14 @@ public class RedRoverEvent extends GameEvent implements Listener {
         String redName  = cRed  != null ? cRed.getName()  : "?";
         String blueName = cBlue != null ? cBlue.getName() : "?";
 
-        BroadcastUtil.frame(
-                "&c&l⚑ RED ROVER &8— &9&l⚑ BLUE ROVER",
-                "&c&lRed Captain: &f" + redName + "  &8│  &9&lBlue Captain: &f" + blueName,
-                "&7" + draftPool.size() + " players entering the draft..."
-        );
+        Bukkit.broadcastMessage("§8§m                                          ");
+        Bukkit.broadcastMessage("        §c§l⚑  RED ROVER  §8—  §9§l⚑  BLUE ROVER");
+        Bukkit.broadcastMessage(" ");
+        Bukkit.broadcastMessage("  §c§lRed Captain: §f"  + redName);
+        Bukkit.broadcastMessage("  §9§lBlue Captain: §f" + blueName);
+        Bukkit.broadcastMessage(" ");
+        Bukkit.broadcastMessage("  §7" + draftPool.size() + " players entering the draft...");
+        Bukkit.broadcastMessage("§8§m                                          ");
 
         for (UUID uid : joined) {
             Player p = Bukkit.getPlayer(uid);
@@ -157,8 +159,10 @@ public class RedRoverEvent extends GameEvent implements Listener {
         String teamLabel = redPicksTurn ? "RED" : "BLUE";
         String captainName = captain != null ? captain.getName() : "?";
 
-        Bukkit.broadcastMessage("");
-        Bukkit.broadcastMessage(ChatUtil.color("  " + teamColor + teamLabel + " &8» &7Captain: &f" + captainName + "  &8│  &7Remaining: &f" + draftPool.size() + " &7player(s)"));
+        Bukkit.broadcastMessage("§8§m                                          ");
+        Bukkit.broadcastMessage("  " + teamColor + teamLabel + " §7picks next!  §8— §7Captain: §f" + captainName);
+        Bukkit.broadcastMessage("  §7Remaining: §f" + draftPool.size() + " §7player(s)");
+        Bukkit.broadcastMessage(" ");
 
         // Display clickable pick list
         if (captain != null && captain.isOnline()) {
@@ -175,7 +179,7 @@ public class RedRoverEvent extends GameEvent implements Listener {
                 captain.spigot().sendMessage(line);
             }
         }
-        Bukkit.broadcastMessage("");
+        Bukkit.broadcastMessage("§8§m                                          ");
 
         // Auto-pick timer
         final int[] countdown = {DRAFT_PICK_SECONDS};
@@ -254,15 +258,18 @@ public class RedRoverEvent extends GameEvent implements Listener {
         phase = RRPhase.FIGHTING;
 
         // Announce teams
-        StringBuilder redNames  = new StringBuilder();
-        StringBuilder blueNames = new StringBuilder();
-        teamRed.forEach(uid  -> { Player p = Bukkit.getPlayer(uid);  redNames.append( p != null ? p.getName() : "?").append(" "); });
-        teamBlue.forEach(uid -> { Player p = Bukkit.getPlayer(uid); blueNames.append(p != null ? p.getName() : "?").append(" "); });
-        BroadcastUtil.frame(
-                "&c&l⚑ RED ROVER &8— &7Teams Locked",
-                "&c&lRed  &8(" + teamRed.size()  + ") &8│ &f" + redNames.toString().trim(),
-                "&9&lBlue &8(" + teamBlue.size() + ") &8│ &f" + blueNames.toString().trim()
-        );
+        Bukkit.broadcastMessage("§8§m                                          ");
+        Bukkit.broadcastMessage("  §c§l⚑ RED TEAM §8(" + teamRed.size() + ")§7:");
+        teamRed.forEach(uid -> {
+            Player p = Bukkit.getPlayer(uid);
+            Bukkit.broadcastMessage("    §8» §f" + (p != null ? p.getName() : uid.toString().substring(0, 8)));
+        });
+        Bukkit.broadcastMessage("  §9§l⚑ BLUE TEAM §8(" + teamBlue.size() + ")§7:");
+        teamBlue.forEach(uid -> {
+            Player p = Bukkit.getPlayer(uid);
+            Bukkit.broadcastMessage("    §8» §f" + (p != null ? p.getName() : uid.toString().substring(0, 8)));
+        });
+        Bukkit.broadcastMessage("§8§m                                          ");
 
         // Teleport + equip both teams
         for (UUID uid : teamRed) {
@@ -349,7 +356,7 @@ public class RedRoverEvent extends GameEvent implements Listener {
         sword.setItemMeta(meta);
         sword.addUnsafeEnchantment(Enchantment.DAMAGE_ALL, 1);
         inv.setItem(0, sword);
-        inv.setItem(1, new ItemStack(org.bukkit.Material.COOKED_BEEF, 16));
+        inv.setItem(1, new ItemStack(org.bukkit.Material.GOLDEN_APPLE, 8));
         p.updateInventory();
     }
 
@@ -530,10 +537,13 @@ public class RedRoverEvent extends GameEvent implements Listener {
                     1, rewardPerWinner,
                     extraLines.toArray(new String[0]));
         } else {
-            List<String> body = new ArrayList<>();
-            body.add("&e&lWinner: &f" + winnerLabel);
-            for (String line : extraLines) body.add(line);
-            BroadcastUtil.frame("&6&l✦ RED ROVER RESULTS ✦", body.toArray(new String[0]));
+            Bukkit.broadcastMessage("§8§m                                          ");
+            Bukkit.broadcastMessage("        §6§l✦  RED ROVER RESULTS  ✦");
+            Bukkit.broadcastMessage("          §e§lWINNER: §f" + winnerLabel.toUpperCase());
+            for (String line : extraLines) {
+                Bukkit.broadcastMessage(ChatUtil.color("  " + line));
+            }
+            Bukkit.broadcastMessage("§8§m                                          ");
         }
 
         broadcastTitle(ChatUtil.color("&6&l" + winnerLabel), ChatUtil.color("&7Red Rover ended!"));

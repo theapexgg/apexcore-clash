@@ -9,12 +9,11 @@ import gg.theapex.core.managers.KothManager;
 import gg.theapex.core.sets.SetBonus;
 import gg.theapex.core.quests.QuestType;
 import gg.theapex.core.utils.DeathRespawnUtil;
-import gg.theapex.core.utils.StackableItemUtil;
+import gg.theapex.core.utils.ExperienceManager;
 import gg.theapex.core.utils.StatTrakKillMessages;
 
 import org.bukkit.Bukkit;
 import org.bukkit.ChatColor;
-import org.bukkit.Material;
 import org.bukkit.entity.Arrow;
 import org.bukkit.entity.Player;
 import org.bukkit.entity.Projectile;
@@ -119,14 +118,6 @@ public class KillListener implements Listener {
         }
         // ─────────────────────────────────────────────────────
 
-        if (plugin.getDuelManager() != null
-                && (plugin.getDuelManager().isSpectating(victim) || plugin.getDuelManager().isInDuel(victim))) {
-            event.getDrops().clear();
-            assistMap.remove(victim.getUniqueId());
-            return;
-        }
-        // ─────────────────────────────────────────────────────
-
         // Lightning effect at death location (visual only — no fire/damage)
         // Only runs for live KitPvP deaths, not mini-game deaths.
         if (victim.getWorld() != null) {
@@ -147,6 +138,7 @@ public class KillListener implements Listener {
                 }
             }
 
+            handleExperienceLoss(victim, killer, event);
             handleVictim(victim);
         }
 
@@ -159,7 +151,6 @@ public class KillListener implements Listener {
                 handleKillerStats(killer);
 
                 if (isValidKillForRewards(killer, victim)) {
-                    maybeGrantKillExpBottles(killer);
                     handleCustomDrops(killer, victim, event);
                     double killerMoney = handleImmediateRewards(killer, victim);
                     handleAssistPayout(killer, victim, killerMoney);
@@ -172,9 +163,7 @@ public class KillListener implements Listener {
             }
         }
 
-        if (!inDuel) {
-            broadcastKillMessage(victim, killer, statTrakKills);
-        }
+        broadcastKillMessage(victim, killer, statTrakKills);
         event.setDeathMessage(null);
 
         if (!inDuel && killer != null && !killer.equals(victim) && victimStreakBeforeDeath >= 5) {
@@ -228,19 +217,84 @@ public class KillListener implements Listener {
         return bestId != null ? Bukkit.getPlayer(bestId) : null;
     }
 
-    /** ~20% chance per valid PvP kill to award plain exp bottles (vanilla XP handled by CarbonSpigot). */
-    private void maybeGrantKillExpBottles(Player killer) {
-        double chance = plugin.getConfig().getDouble("progression-xp.kill-exp-bottle-chance", 0.20);
-        if (chance <= 0 || ThreadLocalRandom.current().nextDouble() >= chance) {
+    // ─────────────────────────────────────────────
+    // EXPERIENCE THEFT LOGIC
+    // ─────────────────────────────────────────────
+
+    private void handleExperienceLoss(Player victim, Player killer, PlayerDeathEvent event) {
+        event.setKeepLevel(false);
+        event.setDroppedExp(0);
+        event.setNewLevel(0);
+        event.setNewExp(0);
+        event.setNewTotalExp(0);
+
+        int totalXp = ExperienceManager.getTotalExperience(victim);
+        if (totalXp <= 0) return;
+
+        boolean combatTagged = plugin.getCombatManager() != null
+                && plugin.getCombatManager().isTagged(victim);
+        int xpToTransfer = calculatePvPTheft(totalXp, combatTagged);
+
+        if (combatTagged) {
+            // Combat-tagged: victim loses all level XP; killer only receives capped theft
+            if (killer != null && xpToTransfer > 0) {
+                grantStolenXp(killer, victim, xpToTransfer);
+            }
             return;
         }
 
-        int min = Math.max(1, plugin.getConfig().getInt("progression-xp.kill-exp-bottle-min", 2));
-        int max = Math.max(min, plugin.getConfig().getInt("progression-xp.kill-exp-bottle-max", 4));
-        int amount = min + ThreadLocalRandom.current().nextInt(max - min + 1);
+        int remaining = Math.max(0, totalXp - xpToTransfer);
+        if (remaining > 0) {
+            int[] calc = ExperienceManager.calculateLevelAndProgress(remaining);
+            event.setNewLevel(calc[0]);
+            Bukkit.getScheduler().runTaskLater(plugin, () -> {
+                if (victim.isOnline()) ExperienceManager.setTotalExperience(victim, remaining);
+            }, 5L);
+        }
 
-        StackableItemUtil.giveToPlayer(killer,
-                StackableItemUtil.createVanillaStack(Material.EXP_BOTTLE, amount));
+        if (killer != null && xpToTransfer > 0) {
+            grantStolenXp(killer, victim, xpToTransfer);
+        }
+    }
+
+    /** Steal a small % of victim level XP, capped so high-level victims cannot dump thousands per kill. */
+    private int calculatePvPTheft(int victimTotalXp, boolean combatTagged) {
+        if (victimTotalXp <= 0) return 0;
+
+        double pctMin = plugin.getConfig().getDouble("progression-xp.pvp-theft-percent-min", 0.02);
+        double pctMax = plugin.getConfig().getDouble("progression-xp.pvp-theft-percent-max", 0.04);
+        double combatPct = plugin.getConfig().getDouble("progression-xp.pvp-theft-combat-tag-percent", 0.05);
+        int cap = plugin.getConfig().getInt("progression-xp.pvp-theft-max-per-kill", 150);
+
+        if (pctMin > pctMax) {
+            double swap = pctMin;
+            pctMin = pctMax;
+            pctMax = swap;
+        }
+        pctMin = clamp(pctMin, 0.0, 1.0);
+        pctMax = clamp(pctMax, 0.0, 1.0);
+        combatPct = clamp(combatPct, 0.0, 1.0);
+        cap = Math.max(0, cap);
+
+        double pct;
+        if (combatTagged) {
+            pct = combatPct;
+        } else if (pctMax <= pctMin) {
+            pct = pctMin;
+        } else {
+            pct = ThreadLocalRandom.current().nextDouble(pctMin, pctMax);
+        }
+        int raw = (int) Math.round(victimTotalXp * pct);
+        return cap > 0 ? Math.min(raw, cap) : raw;
+    }
+
+    private static double clamp(double value, double min, double max) {
+        return Math.max(min, Math.min(max, value));
+    }
+
+    private void grantStolenXp(Player killer, Player victim, int amount) {
+        killer.giveExp(amount);
+        killer.sendMessage(ChatColor.GREEN + "\u2756 You got " + amount + " XP from " + victim.getName());
     }
 
     // ─────────────────────────────────────────────
@@ -262,8 +316,8 @@ public class KillListener implements Listener {
 
         plugin.getPlayerDataManager().addKill(killer);
 
-        int minXp = plugin.getConfig().getInt("progression-xp.kill-min", 4);
-        int maxXp = plugin.getConfig().getInt("progression-xp.kill-max", 8);
+        int minXp = plugin.getConfig().getInt("progression-xp.kill-min", 10);
+        int maxXp = plugin.getConfig().getInt("progression-xp.kill-max", 18);
         if (maxXp < minXp) {
             maxXp = minXp;
         }
@@ -272,8 +326,8 @@ public class KillListener implements Listener {
         PlayerData killerData = plugin.getPlayerDataManager().getData(killer);
         if (killerData != null) {
             int streak = killerData.getCurrentStreak();
-            int streakEvery = Math.max(1, plugin.getConfig().getInt("progression-xp.streak-bonus-every", 10));
-            int streakBonus = Math.max(0, plugin.getConfig().getInt("progression-xp.streak-bonus-amount", 15));
+            int streakEvery = Math.max(1, plugin.getConfig().getInt("progression-xp.streak-bonus-every", 5));
+            int streakBonus = Math.max(0, plugin.getConfig().getInt("progression-xp.streak-bonus-amount", 50));
             if (streak > 0 && streak % streakEvery == 0 && streakBonus > 0) {
                 passXp += streakBonus;
                 killer.sendMessage(ChatColor.translateAlternateColorCodes('&',

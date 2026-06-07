@@ -234,41 +234,6 @@ public class AuctionManager {
         return collectionBin.getOrDefault(uuid, new ArrayList<>());
     }
 
-    public Map<UUID, List<ItemStack>> getAllCollectionBins() {
-        return new HashMap<>(collectionBin);
-    }
-
-    /** Removes matching items from a player's collection bin and persists to Mongo. */
-    public int purgeCollectionBin(UUID uuid, java.util.function.Predicate<ItemStack> matcher) {
-        if (uuid == null || matcher == null) return 0;
-        List<ItemStack> bin = collectionBin.get(uuid);
-        if (bin == null || bin.isEmpty()) return 0;
-
-        int removed = 0;
-        Iterator<ItemStack> it = bin.iterator();
-        while (it.hasNext()) {
-            ItemStack item = it.next();
-            if (item != null && matcher.test(item)) {
-                removed += Math.max(1, item.getAmount());
-                it.remove();
-            }
-        }
-        if (removed > 0) {
-            saveBin(uuid);
-        }
-        return removed;
-    }
-
-    /** Removes matching items from every collection bin. */
-    public int purgeAllCollectionBins(java.util.function.Predicate<ItemStack> matcher) {
-        if (matcher == null) return 0;
-        int total = 0;
-        for (UUID uuid : new ArrayList<>(collectionBin.keySet())) {
-            total += purgeCollectionBin(uuid, matcher);
-        }
-        return total;
-    }
-
     // Maintained for backward compatibility if other classes use it
     public List<ItemStack> getCollectionItems(UUID uuid) {
         return getCollectionBin(uuid);

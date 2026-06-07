@@ -8,10 +8,8 @@ import gg.theapex.core.data.PlayerData;
 import gg.theapex.core.data.Punishment;
 import gg.theapex.core.envoy.ApexEnvoy;
 import gg.theapex.core.events.KothEvent;
-import gg.theapex.core.hardpoint.HardpointEvent;
 import gg.theapex.core.managers.EventManager;
 import gg.theapex.core.managers.KothManager;
-import gg.theapex.core.managers.KothHill;
 import gg.theapex.core.managers.OutpostManager;
 import gg.theapex.core.managers.StatsManager;
 import gg.theapex.core.quests.CompetitiveQuest;
@@ -113,13 +111,6 @@ public class ApexExpansion extends PlaceholderExpansion {
             return String.valueOf(plugin.getJailManager().isJailed(player));
         }
 
-        // Purchasable Jail Credits balance (store currency to buy off a sentence)
-        if (params.equalsIgnoreCase("jail_credits_balance")
-                || params.equalsIgnoreCase("jailcredits")) {
-            if (player == null) return "0";
-            return String.valueOf(plugin.getPlayerDataManager().getJailCredits(player.getUniqueId()));
-        }
-
 
         // ------------------------------------------------------------------ //
         //  clan_*                                                              //
@@ -142,30 +133,28 @@ public class ApexExpansion extends PlaceholderExpansion {
         }
 
 // ------------------------------------------------------------------ //
-//  koth_* / snow_koth_* / end_koth_*                                   //
+//  koth_*                                                              //
 // ------------------------------------------------------------------ //
-        if (params.equalsIgnoreCase("snow_koth_progress_bar")
-                || params.equalsIgnoreCase("end_koth_progress_bar")) {
-            KothHill hill = params.startsWith("end") ? KothHill.END : KothHill.SNOW;
-            return kothProgressBarForHill(hill);
-        }
-
-        if (params.equalsIgnoreCase("snow_koth_next") || params.equalsIgnoreCase("end_koth_next")) {
-            KothHill hill = params.startsWith("end") ? KothHill.END : KothHill.SNOW;
-            if (plugin.getKothManager() == null) return "&cNone scheduled";
-            return ChatColor.translateAlternateColorCodes('&',
-                    plugin.getKothManager().getNextEventFormatted(KothEvent.KothType.STANDARD, hill));
-        }
-
         if (params.startsWith("koth_")) {
             if (params.equalsIgnoreCase("koth_progress_bar")) {
-                return kothProgressBarForHill(null);
+                try {
+                    KothManager km = plugin.getKothManager();
+                    if (km == null || !km.isRunning()) return "&8[&7::::::::::::::::::::&8]";
+                    KothEvent koth = km.getActiveKoth();
+                    if (koth == null || koth.getType() != KothEvent.KothType.STANDARD)
+                        return "&8[&7::::::::::::::::::::&8]";
+                    int maxTime  = Math.max(koth.getMaxTime(), 300);
+                    int timeHeld = maxTime - koth.getTimer();
+                    return ChatColor.translateAlternateColorCodes('&', "&8[" + buildBar(timeHeld, maxTime) + "&8]");
+                } catch (Exception e) {
+                    return "&8[&7::::::::::::::::::::&8]";
+                }
             }
 
             if (params.equalsIgnoreCase("koth_next")) {
-                if (plugin.getKothManager() == null) return "&cNone scheduled";
+                // FIX: reads from scheduler instead of hardcoded string
                 return ChatColor.translateAlternateColorCodes('&',
-                        plugin.getKothManager().getNextEventFormatted(KothEvent.KothType.STANDARD, KothHill.SNOW));
+                        plugin.getKothManager().getNextEventFormatted(KothEvent.KothType.STANDARD));
             }
 
             if (params.equalsIgnoreCase("conquest_next")) {
@@ -193,79 +182,12 @@ public class ApexExpansion extends PlaceholderExpansion {
         }
 
         // ------------------------------------------------------------------ //
-        //  hardpoint_*  (zone holos: %apex_hardpoint_zone_status_hp_ice%, etc.) //
+        //  hardpoint_next                                                      //
         // ------------------------------------------------------------------ //
-        if (lowerParams.startsWith("hardpoint_")) {
-            if (params.equalsIgnoreCase("hardpoint_next")) {
-                if (plugin.getHardpointManager() == null) return "&7Disabled";
-                if (plugin.getHardpointManager().isActive()) return "&aACTIVE NOW";
-                return formatEtaFromSeconds(getNextScheduleSeconds(plugin.getHardpointManager().getScheduledTimes()));
-            }
-
-            if (plugin.getHardpointManager() == null) {
-                if (params.equalsIgnoreCase("hardpoint_active")) return "&cfalse";
-                if (params.equalsIgnoreCase("hardpoint_name")) return "&7None";
-                if (params.equalsIgnoreCase("hardpoint_state")) return "&7Inactive";
-                if (params.equalsIgnoreCase("hardpoint_controller")) return "&7None";
-                if (params.equalsIgnoreCase("hardpoint_event_time")) return "0:00";
-                if (params.equalsIgnoreCase("hardpoint_zone_time")) return "0:00";
-                if (lowerParams.startsWith("hardpoint_zone_")) return "&7Disabled";
-                return "&7Disabled";
-            }
-
-            HardpointEvent hp = plugin.getHardpointManager().getActiveEvent();
-            boolean active = hp != null && hp.isActive();
-
-            if (params.equalsIgnoreCase("hardpoint_active")) {
-                return active ? "&atrue" : "&cfalse";
-            }
-            if (params.equalsIgnoreCase("hardpoint_name")) {
-                return active && hp != null ? "&6" + hp.getActiveZoneDisplayName() : "&7None";
-            }
-            if (params.equalsIgnoreCase("hardpoint_state")) {
-                if (!active || hp == null) return "&7Inactive";
-                if (hp.isContested()) return "&cContested";
-                if (!hp.getControllingClanName().isEmpty()) return "&aControlled";
-                return "&eOpen";
-            }
-            if (params.equalsIgnoreCase("hardpoint_controller")) {
-                if (!active || hp == null) return "&7None";
-                String clanName = hp.getControllingClanName();
-                return clanName.isEmpty() ? "&7None" : "&6" + clanName;
-            }
-            if (params.equalsIgnoreCase("hardpoint_event_time")) {
-                return active && hp != null ? formatClockMmSs(hp.getEventTimeRemainingSeconds()) : "0:00";
-            }
-            if (params.equalsIgnoreCase("hardpoint_zone_time")) {
-                return active && hp != null ? formatClockMmSs(hp.getZoneTimeRemainingSeconds()) : "0:00";
-            }
-            if (params.equalsIgnoreCase("hardpoint_zone_id")) {
-                return active && hp != null ? hp.getActiveZoneId() : "none";
-            }
-
-            if (lowerParams.startsWith("hardpoint_zone_name_")) {
-                String zoneId = normalizeHardpointZoneKey(lowerParams.substring("hardpoint_zone_name_".length()));
-                return plugin.getHardpointManager().getZoneDisplayName(zoneId);
-            }
-            if (lowerParams.startsWith("hardpoint_zone_active_")) {
-                String zoneId = normalizeHardpointZoneKey(lowerParams.substring("hardpoint_zone_active_".length()));
-                return active && hp != null && hp.isZoneActive(zoneId) ? "&atrue" : "&cfalse";
-            }
-            if (lowerParams.startsWith("hardpoint_zone_status_")) {
-                String zoneId = normalizeHardpointZoneKey(lowerParams.substring("hardpoint_zone_status_".length()));
-                String label = plugin.getHardpointManager().getZoneDisplayName(zoneId);
-                if (active && hp != null && hp.isZoneActive(zoneId)) {
-                    return "&a" + label + " &8- &aACTIVE";
-                }
-                return "&7" + label + " &8- &7Inactive";
-            }
-            if (lowerParams.startsWith("hardpoint_zone_time_")) {
-                String zoneId = normalizeHardpointZoneKey(lowerParams.substring("hardpoint_zone_time_".length()));
-                if (active && hp != null && hp.isZoneActive(zoneId)) {
-                    return formatClockMmSs(hp.getZoneTimeRemainingSeconds());
-                }
-                return "0:00";
-            }
+        if (params.equalsIgnoreCase("hardpoint_next")) {
+            if (plugin.getHardpointManager() == null) return "Not scheduled";
+            if (plugin.getHardpointManager().isActive()) return "&aACTIVE NOW";
+            return formatEtaFromSeconds(getNextScheduleSeconds(plugin.getHardpointManager().getScheduledTimes()));
         }
 
         // ------------------------------------------------------------------ //
@@ -396,12 +318,6 @@ public class ApexExpansion extends PlaceholderExpansion {
             }
 
             // DecentHolograms arena boards — %apex_outpost_holo_*%
-            if (params.startsWith("outpost_holo_lock_")) {
-                return om.getHoloLockLine(params.substring(18));
-            }
-            if (params.startsWith("outpost_holo_perks_")) {
-                return om.getHoloPerksLine(params.substring(19));
-            }
             if (params.startsWith("outpost_holo_status_")) {
                 return om.getHoloStatusLine(params.substring(20));
             }
@@ -792,28 +708,6 @@ public class ApexExpansion extends PlaceholderExpansion {
         } catch (Exception e) { return 0; }
     }
 
-    private String emptyKothBar() {
-        return ChatColor.translateAlternateColorCodes('&', "&8[&7::::::::::::::::::::&8]");
-    }
-
-    /**
-     * Capture streak bar for a standard KoTH hill. {@code hillFilter == null} accepts any active standard KoTH.
-     */
-    private String kothProgressBarForHill(KothHill hillFilter) {
-        try {
-            KothManager km = plugin.getKothManager();
-            if (km == null || !km.isRunning()) return emptyKothBar();
-            KothEvent koth = km.getActiveKoth();
-            if (koth == null || koth.getType() != KothEvent.KothType.STANDARD) return emptyKothBar();
-            if (hillFilter != null && koth.getHill() != hillFilter) return emptyKothBar();
-            int maxTime = Math.max(koth.getMaxTime(), 300);
-            int timeHeld = maxTime - koth.getTimer();
-            return ChatColor.translateAlternateColorCodes('&', "&8[" + buildBar(timeHeld, maxTime) + "&8]");
-        } catch (Exception e) {
-            return emptyKothBar();
-        }
-    }
-
     private String buildBar(int current, int max) {
         if (max <= 0) max = 1;
         int filled = Math.max(0, Math.min(20, (int) ((double) current / max * 20)));
@@ -869,18 +763,6 @@ public class ApexExpansion extends PlaceholderExpansion {
         if (hours > 0) return "&e" + hours + "h " + minutes + "m";
         if (minutes > 0) return "&e" + minutes + "m";
         return "&e<1m";
-    }
-
-    private String normalizeHardpointZoneKey(String raw) {
-        if (raw == null) return "";
-        return raw.trim().toLowerCase();
-    }
-
-    private String formatClockMmSs(int seconds) {
-        int safe = Math.max(0, seconds);
-        int min = safe / 60;
-        int sec = safe % 60;
-        return String.format("%d:%02d", min, sec);
     }
 
     /** Short value for holos: {@code &a&lFREE &8(&f3&8/&f6&7)} or {@code &6&l$450}. */

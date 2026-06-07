@@ -602,12 +602,6 @@ public class PlayerAdminCommand implements CommandExecutor {
         sender.sendMessage(ChatUtil.color("&8&m━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"));
         sender.sendMessage(ChatUtil.color("&7Balance: &a$" + String.format("%,.2f", balance)));
         sender.sendMessage(ChatUtil.color("&7Profile: &fLevel " + profileLevel + " &8(&f" + profileXp + " XP&8)"));
-        sender.sendMessage(ChatUtil.color("&7Profile XP: &f" + data.getXpIntoCurrentLevel() + "/"
-                + data.getXpForNextLevel() + " &8(&7" + PlayerData.getCurveBracketName(profileLevel) + "&8)"));
-        sender.sendMessage(ChatUtil.color("&7Grant scale: &f" + String.format("%.0f",
-                plugin.getPlayerDataManager().getProfileXpGrantScale(target) * 100) + "%"
-                + " &8| &7Prestige: &e" + data.getEffectivePrestigeSteps() + "/"
-                + plugin.getConfig().getInt("progression-xp.prestige-max-steps", 3)));
         int bpLevel = plugin.getPlayerDataManager().getApexLevel(target.getUniqueId());
         int bpXp = plugin.getPlayerDataManager().getApexXP(target.getUniqueId());
         sender.sendMessage(ChatUtil.color("&7Battle Pass: &6Tier " + bpLevel + " &8(&f" + bpXp + "/1000 XP&8)"));

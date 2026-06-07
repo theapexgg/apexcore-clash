@@ -5,7 +5,9 @@ import org.bukkit.entity.Player;
 import org.bukkit.scheduler.BukkitRunnable;
 
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 
 public class CooldownManager {
@@ -14,6 +16,9 @@ public class CooldownManager {
 
     private final Map<UUID, Long> pearlCooldowns = new HashMap<>();
     private final Map<UUID, Long> godAppleCooldowns = new HashMap<>();
+
+    private final Set<UUID> godAppleCooldownBypass = new HashSet<>();
+    private final Set<UUID> petCooldownBypass = new HashSet<>();
 
     private final Map<UUID, Map<String, Long>> genericCooldowns = new HashMap<>();
 
@@ -45,26 +50,10 @@ public class CooldownManager {
         }.runTaskLater(plugin, 15 * 20L);  // ↑ 15s exact
     }
 
-    public boolean isGodAppleCooldownBypassed(Player p) {
-        if (p == null) return false;
-        if (p.hasPermission("apex.staff") || p.hasPermission("apex.admin")) return true;
-        if (plugin.getDuelManager() != null && plugin.getDuelManager().isInDuel(p)) return true;
-        return plugin.getTournamentManager() != null && plugin.getTournamentManager().isFighting(p);
-    }
-
-    public void clearGodAppleCooldown(Player p) {
-        if (p != null) godAppleCooldowns.remove(p.getUniqueId());
-    }
-
     public boolean isGodAppleOnCooldown(Player p) {
-        if (isGodAppleCooldownBypassed(p)) return false;
-        Long expiry = godAppleCooldowns.get(p.getUniqueId());
-        if (expiry == null) return false;
-        if (expiry <= System.currentTimeMillis()) {
-            godAppleCooldowns.remove(p.getUniqueId());
-            return false;
-        }
-        return true;
+        if (hasGodAppleCooldownBypass(p)) return false;
+        if (!godAppleCooldowns.containsKey(p.getUniqueId())) return false;
+        return godAppleCooldowns.get(p.getUniqueId()) > System.currentTimeMillis();
     }
 
     public double getGodAppleCooldown(Player p) {
@@ -73,9 +62,16 @@ public class CooldownManager {
     }
 
     public void applyGodAppleCooldown(Player p) {
-        if (isGodAppleCooldownBypassed(p)) return;
-        int seconds = Math.max(0, plugin.getConfig().getInt("combat.god-apple-cooldown-seconds", 105));
-        godAppleCooldowns.put(p.getUniqueId(), System.currentTimeMillis() + (seconds * 1000L));
+        if (hasGodAppleCooldownBypass(p)) return;
+
+        godAppleCooldowns.put(p.getUniqueId(), System.currentTimeMillis() + 105000L);
+
+        new BukkitRunnable() {
+            @Override
+            public void run() {
+                godAppleCooldowns.remove(p.getUniqueId());
+            }
+        }.runTaskLater(plugin, 105L * 20L);
     }
     public void applyCooldown(Player player, String identifier, int cooldownSeconds) {
         UUID uuid = player.getUniqueId();
@@ -137,6 +133,46 @@ public class CooldownManager {
                 genericCooldowns.remove(uuid);
             }
         }
+    }
+
+
+    public boolean hasGodAppleCooldownBypass(Player player) {
+        return player != null && (
+                player.hasPermission("apex.cooldownbypass.all")
+                        || player.hasPermission("apex.cooldownbypass.egap")
+                        || godAppleCooldownBypass.contains(player.getUniqueId())
+        );
+    }
+
+    public boolean hasPetCooldownBypass(Player player) {
+        return player != null && (
+                player.hasPermission("apex.cooldownbypass.all")
+                        || player.hasPermission("apex.cooldownbypass.pets")
+                        || petCooldownBypass.contains(player.getUniqueId())
+        );
+    }
+
+    public void setGodAppleCooldownBypass(UUID uuid, boolean enabled) {
+        if (enabled) godAppleCooldownBypass.add(uuid);
+        else godAppleCooldownBypass.remove(uuid);
+    }
+
+    public void setPetCooldownBypass(UUID uuid, boolean enabled) {
+        if (enabled) petCooldownBypass.add(uuid);
+        else petCooldownBypass.remove(uuid);
+    }
+
+    public boolean hasGodAppleCooldownBypass(UUID uuid) {
+        return godAppleCooldownBypass.contains(uuid);
+    }
+
+    public boolean hasPetCooldownBypass(UUID uuid) {
+        return petCooldownBypass.contains(uuid);
+    }
+
+    public void clearCooldownBypass(UUID uuid) {
+        godAppleCooldownBypass.remove(uuid);
+        petCooldownBypass.remove(uuid);
     }
 
     public void cleanupPlayer(UUID uuid) {

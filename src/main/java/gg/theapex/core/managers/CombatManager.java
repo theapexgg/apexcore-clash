@@ -205,7 +205,6 @@ public class CombatManager implements Listener {
         }
 
         boolean inProtectedMatch = plugin.getDuelManager() != null && plugin.getDuelManager().isInDuel(p);
-        inProtectedMatch = inProtectedMatch || (plugin.getDuelManager() != null && plugin.getDuelManager().isSpectating(p));
         inProtectedMatch = inProtectedMatch || (plugin.getTournamentManager() != null && plugin.getTournamentManager().isFighting(p));
 
         if (isTagged(p) && !inProtectedMatch) {

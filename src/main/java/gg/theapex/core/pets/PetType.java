@@ -20,18 +20,18 @@ public enum PetType {
     public String getSkullOwner()          { return skullOwner; }
     public PotionEffectType getEffectType() { return effectType; }
 
-    /** Max uses before the pet breaks. Level 1=25, 2=50, 3=75 */
+    /** Max uses before the pet breaks. Level 1=40, 2=80, 3=120 */
     public int getMaxUses(int level) {
-        return level * 25;
+        return level * 40;
     }
 
     /** Cost to repair a broken pet back to full uses */
     public int getRepairCost(int level) {
         switch (level) {
-            case 1:  return 2_400;
-            case 2:  return 4_800;
-            case 3:  return 7_200;
-            default: return 2_400;
+            case 1:  return 500;
+            case 2:  return 1500;
+            case 3:  return 3000;
+            default: return 500;
         }
     }
 
@@ -88,7 +88,7 @@ public enum PetType {
             case LION:    return "&7Grants &cStrength II &7for &f" + getDurationSeconds(level) + "s";
             case RHINO:   return "&7Grants &6Absorption &7(" + (level == 1 ? "3" : level == 2 ? "4" : "5") + " golden hearts)";
             case CHEETAH: return "&7Grants &aSpeed III &7for &f" + getDurationSeconds(level) + "s";
-            case CAGE:    return "&7Traps last-hit enemy in a &f5x5 cage &7within &f3 blocks";
+            case CAGE:    return "&7Traps last-hit enemy in a &fcage";
             default:      return "";
         }
     }

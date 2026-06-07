@@ -268,10 +268,19 @@ public class TournamentManager {
     }
 
     public void leaveTournament(Player p) {
-        if (!registrationOpen) {
-            TournamentMessages.error(p, "You cannot leave after brackets have started.");
+        if (p == null) return;
+
+        if (isFighting(p)) {
+            forfeitActiveMatch(p, "left the tournament");
             return;
         }
+
+        if (isSpectator(p) || hasBackup(p.getUniqueId())) {
+            releasePlayerFromTournament(p);
+            TournamentMessages.send(p, "&aYou left the tournament and your inventory was restored.");
+            return;
+        }
+
         removeFromRegistration(p.getUniqueId(), true);
         teleportToMainSpawn(p);
         TournamentMessages.send(p, "&aYou left the tournament.");
@@ -504,7 +513,7 @@ public class TournamentManager {
         if (match == null || !activeMatches.containsValue(match)) return false;
 
         match.markEliminated(dead.getUniqueId());
-        spectateAtArena(dead, match);
+        returnEliminatedPlayerToSpawn(dead.getUniqueId(), dead, "&cYou were eliminated from this round.");
 
         TournamentTeam loserTeam = match.getTeam(dead);
         if (loserTeam == null || !match.isTeamEliminated(loserTeam)) {
@@ -519,13 +528,13 @@ public class TournamentManager {
     }
 
     public void finalizeMatchVictory(TournamentMatch match, TournamentTeam winner, TournamentTeam loser) {
+        finalizeMatchVictory(match, winner, loser, false);
+    }
+
+    private void finalizeMatchVictory(TournamentMatch match, TournamentTeam winner, TournamentTeam loser, boolean forceMatchEnd) {
         if (!match.tryLockRound()) return;
 
-        // Clear any stray ground items from the arena so they don't linger as un-pickup-able
-        // ghost items for spectators / the next round.
-        cleanupArenaItems(match.getArenaName());
-
-        if (match.isBO3()) {
+        if (match.isBO3() && !forceMatchEnd) {
             int winnerScore = match.addWin(winner);
             int loserScore = match.getWins().getOrDefault(loser, 0);
             winner.sendMessage(TournamentMessages.prefix("&aRound won! &7Score &a" + winnerScore + " &7- &c" + loserScore));
@@ -559,15 +568,17 @@ public class TournamentManager {
 
         for (UUID uuid : loser.getMembers()) {
             Player p = Bukkit.getPlayer(uuid);
-            if (p != null) {
-                spectators.add(uuid);
-                spectateAtArena(p, match);
+            returnEliminatedPlayerToSpawn(uuid, p, "&cYour team was eliminated. Your inventory was restored.");
+            if (plugin.getEventManager() != null) {
+                plugin.getEventManager().markSkipNextRespawnKit(uuid);
             }
         }
         for (UUID uuid : winner.getMembers()) {
             Player p = Bukkit.getPlayer(uuid);
-            if (p != null) {
-                spectateAtArena(p, match);
+            if (p != null && p.isOnline()) {
+                spectators.remove(uuid);
+                resetTournamentPlayerState(p);
+                teleportToLobby(p);
                 TournamentMessages.send(p, "&aYou advance to the next round!");
             }
         }
@@ -635,6 +646,38 @@ public class TournamentManager {
                 || plugin.getConfig().contains(BACKUP_ROOT + uuid);
     }
 
+    private void returnEliminatedPlayerToSpawn(UUID uuid, Player online, String message) {
+        spectators.remove(uuid);
+        if (online == null || !online.isOnline()) return;
+        if (online.isDead()) {
+            online.spigot().respawn();
+        }
+        restoreBackupToPlayer(uuid, online);
+        resetTournamentPlayerState(online);
+        teleportToMainSpawn(online);
+        if (message != null && !message.isEmpty()) {
+            TournamentMessages.send(online, message);
+        }
+    }
+
+    private void resetTournamentPlayerState(Player player) {
+        if (player == null || !player.isOnline()) return;
+        player.setGameMode(GameMode.SURVIVAL);
+        if (player.getHealth() > 0.0D) {
+            player.setHealth(player.getMaxHealth());
+        }
+        player.setFoodLevel(20);
+        player.setFireTicks(0);
+        player.setFallDistance(0.0F);
+        for (PotionEffect effect : player.getActivePotionEffects()) {
+            player.removePotionEffect(effect.getType());
+        }
+        for (Player other : Bukkit.getOnlinePlayers()) {
+            other.showPlayer(player);
+            player.showPlayer(other);
+        }
+    }
+
     public void releasePlayerFromTournament(Player p) {
         if (p == null) return;
         releasePlayerFromTournament(p.getUniqueId(), p);
@@ -653,17 +696,8 @@ public class TournamentManager {
                 online.spigot().respawn();
             }
             restoreBackupToPlayer(uuid, online);
-            online.setGameMode(GameMode.SURVIVAL);
+            resetTournamentPlayerState(online);
             teleportToMainSpawn(online);
-            online.setHealth(online.getMaxHealth());
-            online.setFireTicks(0);
-            for (PotionEffect effect : online.getActivePotionEffects()) {
-                online.removePotionEffect(effect.getType());
-            }
-            for (Player other : Bukkit.getOnlinePlayers()) {
-                other.showPlayer(online);
-                online.showPlayer(other);
-            }
         }
 
         savedInventory.remove(uuid);
@@ -730,26 +764,13 @@ public class TournamentManager {
     private void prepareTeam(TournamentTeam team, Location loc) {
         for (UUID uuid : team.getMembers()) {
             Player p = Bukkit.getPlayer(uuid);
-            if (p == null || p.isDead()) continue;
+            if (p == null || !p.isOnline() || p.isDead()) continue;
+            spectators.remove(uuid);
             saveBackupOnce(uuid, p);
-            p.setGameMode(GameMode.SURVIVAL);
-            p.setHealth(p.getMaxHealth());
-            p.setFoodLevel(20);
-            p.setFireTicks(0);
-            for (PotionEffect effect : p.getActivePotionEffects()) {
-                p.removePotionEffect(effect.getType());
-            }
-            p.teleport(loc);
+            resetTournamentPlayerState(p);
+            p.teleport(loc.clone());
             plugin.getDuelKitManager().applyTo(p, activeKitId);
         }
-    }
-
-    private void cleanupArenaItems(String arenaName) {
-        if (arenaName == null) return;
-        Location[] locs = arenaCache.get(arenaName.toLowerCase(Locale.ROOT));
-        if (locs == null) return;
-        if (locs[0] != null) gg.theapex.core.utils.GroundItemCleanupUtil.clearGroundItems(locs[0], 50);
-        if (locs[1] != null) gg.theapex.core.utils.GroundItemCleanupUtil.clearGroundItems(locs[1], 50);
     }
 
     private void spectateAtArena(Player p, TournamentMatch match) {
@@ -770,29 +791,35 @@ public class TournamentManager {
         UUID uuid = p.getUniqueId();
 
         if (isFighting(p)) {
-            TournamentMatch match = getMatch(p);
-            TournamentTeam quitTeam = match != null ? match.getTeam(p) : null;
-            if (match != null && quitTeam != null) {
-                for (UUID member : quitTeam.getMembers()) {
-                    match.markEliminated(member);
-                }
-                TournamentTeam winner = match.getOpponent(p);
-                if (winner != null) {
-                    finalizeMatchVictory(match, winner, quitTeam);
-                }
-            }
-            releasePlayerFromTournament(p);
+            forfeitActiveMatch(p, "disconnected");
             return;
         }
 
-        if (isSpectator(p)) {
-            releasePlayerFromTournament(p);
+        if (isSpectator(p) || hasBackup(uuid)) {
+            releasePlayerFromTournament(uuid, p);
             return;
         }
 
         if (getTeam(p) != null || partialTeams.containsKey(uuid)) {
             removeFromRegistration(uuid, true);
         }
+    }
+
+    private void forfeitActiveMatch(Player player, String reason) {
+        TournamentMatch match = getMatch(player);
+        TournamentTeam leavingTeam = match != null ? match.getTeam(player) : null;
+        TournamentTeam winner = match != null ? match.getOpponent(player) : null;
+
+        if (match == null || leavingTeam == null || winner == null) {
+            releasePlayerFromTournament(player);
+            return;
+        }
+
+        for (UUID member : leavingTeam.getMembers()) {
+            match.markEliminated(member);
+        }
+        BroadcastUtil.inline("&6&lTOURNAMENT &8| &c" + player.getName() + " &7" + reason + " — &c" + leavingTeam.getName() + " &7forfeited.");
+        finalizeMatchVictory(match, winner, leavingTeam, true);
     }
 
     public void onPlayerJoin(Player p) {

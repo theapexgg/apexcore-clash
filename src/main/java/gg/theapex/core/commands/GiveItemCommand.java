@@ -145,7 +145,7 @@ public class GiveItemCommand implements CommandExecutor {
 
     private boolean giveItemById(CommandSender sender, Player target, String itemId) {
         ItemStack item = resolveItem(itemId);
-
+        
         if (item != null) {
             target.getInventory().addItem(item);
             String itemName = item.hasItemMeta() && item.getItemMeta().hasDisplayName()
@@ -258,34 +258,10 @@ public class GiveItemCommand implements CommandExecutor {
                 return plugin.getItemManager().createImmortalSword();
             case "armandossword":
                 return plugin.getItemManager().createArmandosSword();
-            case "apex_god_sword":
-                return plugin.getItemManager().createApexGodSword();
-            case "apex_armandossword":
-                return plugin.getItemManager().createArmandosSword();
-            case "apex_blackbeardsword":
-                return plugin.getItemManager().createBlackbeardSword();
-            case "apex_immortalsword":
-                return plugin.getItemManager().createImmortalSword();
-            case "apex_damagesword_10":
-                return plugin.getItemManager().applyPremiumWeaponCustomEnchants(
-                        plugin.getItemManager().createDamageSword(10));
-            case "apex_corsairscleave":
-                return plugin.getItemManager().createCorsairsCleave();
-            case "apex_warlordsfury":
-                return plugin.getItemManager().createWarlordsFury();
             case "corsairscleave":
                 return plugin.getItemManager().createCorsairsCleave();
             case "warlordsfury":
                 return plugin.getItemManager().createWarlordsFury();
-            case "damageaxe":
-                return plugin.getItemManager().createDamageAxe(5);
-            case "damageaxe_10":
-                return plugin.getItemManager().createDamageAxe(10);
-            case "apex_damageaxe_10":
-                return plugin.getItemManager().applyPremiumWeaponCustomEnchants(
-                        plugin.getItemManager().createDamageAxe(10));
-            case "p5u5_axe":
-                return createP5U5Axe();
 
             // ── Combat Potions ────────────────────────────────────────────
             case "pot_strength3":
@@ -300,11 +276,6 @@ public class GiveItemCommand implements CommandExecutor {
                 return createSplashPotion(PotionType.POISON, true);
             case "slowness_splash_1_30":
                 return createSplashPotion(PotionType.SLOWNESS, true);
-            case "jump_boost_splash":
-                return plugin.getItemManager().createJumpBoostSplash(1);
-            case "pot_instant_health_splash":
-            case "instant_health_splash":
-                return plugin.getItemManager().createInstantHealthSplash(1);
 
             // ── God Armor & Weapons ───────────────────────────────────────
             case "p5_iron_piece":
@@ -357,23 +328,12 @@ public class GiveItemCommand implements CommandExecutor {
                 return plugin.getItemManager().createSpecialSetBox("Easter", 5, 5);
 
             // ── Economy Items ─────────────────────────────────────────────
+            case "banknote_10k":
+                return plugin.getItemManager().createBankNote(10000);
             case "xpbottle_5k":
                 return plugin.getItemManager().createXPBottle(5000);
-            case "exp_bottles_8":
-                return gg.theapex.core.utils.StackableItemUtil.createVanillaStack(Material.EXP_BOTTLE, 8);
             case "vault_unlocker":
                 return plugin.getItemManager().createPrivateVaultUnlocker();
-            case "mobcoin_booster":
-                return plugin.getItemManager().createMobcoinBooster();
-            case "money_pouch_small":
-                return plugin.getMoneyPouchManager() != null
-                        ? plugin.getMoneyPouchManager().createPouch("small") : null;
-            case "money_pouch_medium":
-                return plugin.getMoneyPouchManager() != null
-                        ? plugin.getMoneyPouchManager().createPouch("medium") : null;
-            case "money_pouch_large":
-                return plugin.getMoneyPouchManager() != null
-                        ? plugin.getMoneyPouchManager().createPouch("large") : null;
 
             // ─────────────────────────────────────────────────────────────
             default:
@@ -514,13 +474,6 @@ public class GiveItemCommand implements CommandExecutor {
         sword.addUnsafeEnchantment(org.bukkit.enchantments.Enchantment.DAMAGE_ALL, 5);
         sword.addUnsafeEnchantment(org.bukkit.enchantments.Enchantment.DURABILITY, 3);
         return sword;
-    }
-
-    private ItemStack createP5U5Axe() {
-        ItemStack axe = new ItemStack(Material.DIAMOND_AXE);
-        axe.addUnsafeEnchantment(org.bukkit.enchantments.Enchantment.DAMAGE_ALL, 5);
-        axe.addUnsafeEnchantment(org.bukkit.enchantments.Enchantment.DURABILITY, 3);
-        return axe;
     }
 
     // ═════════════════════════════════════════════════════════════════════

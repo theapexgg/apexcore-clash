@@ -1,7 +1,6 @@
 package gg.theapex.core.commands;
 
 import gg.theapex.core.ApexCore;
-import gg.theapex.core.gui.MobShopAdminGUI;
 import gg.theapex.core.managers.MobCoinManager;
 import gg.theapex.core.utils.ChatUtil;
 import org.bukkit.ChatColor;
@@ -52,11 +51,6 @@ public class MobCoinsCommand implements CommandExecutor {
 
         if (args[0].equalsIgnoreCase("shop")) {
             plugin.getMobCoinManager().openShop(player);
-            return true;
-        }
-
-        if (args[0].equalsIgnoreCase("shopadmin") && player.hasPermission("apex.admin")) {
-            MobShopAdminGUI.openMain(player);
             return true;
         }
 

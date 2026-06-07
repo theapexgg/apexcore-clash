@@ -289,23 +289,20 @@ public class HardpointEvent implements Listener {
         if (sortedClans.isEmpty()) {
             resultLines.add("&7No clan scored this round.");
         } else {
-            // Winner takes all — only the #1 clan is rewarded (no 2nd/3rd gang prizes).
             int rank = 1;
             for (Map.Entry<String, Integer> entry : sortedClans) {
                 if (rank > 3) break;
                 Clan clan = plugin.getClanManager().getClanById(entry.getKey());
                 String clanName = clan != null ? clan.getName() : entry.getKey();
+                String tier = manager.tierKeyForRank(rank);
                 String medal = manager.formatPlacementTag(rank);
                 resultLines.add(medal + " &f" + clanName + " &8— &e" + entry.getValue() + " &7pts");
+                if (tier != null) {
+                    resultLines.add("&8  └ " + manager.formatTierRewardSummary(tier));
+                }
 
-                if (rank == 1) {
-                    String tier = manager.tierKeyForRank(rank);
-                    if (tier != null) {
-                        resultLines.add("&8  └ " + manager.formatTierRewardSummary(tier));
-                        if (clan != null) {
-                            rewardClan(clan, tier);
-                        }
-                    }
+                if (clan != null && tier != null) {
+                    rewardClan(clan, tier);
                 }
                 rank++;
             }
@@ -360,7 +357,11 @@ public class HardpointEvent implements Listener {
     }
 
     private void giveReward(Player player, String tier, double clanPointsAwarded) {
-        // Hardpoint pays out in crate keys (+ tokens / clan points), never money.
+        double money = manager.getRewardMoney(tier);
+        if (money > 0) {
+            plugin.getEconomyManager().deposit(player, money);
+        }
+
         String key   = manager.getRewardKey(tier);
         int keyCount = manager.getRewardKeyCount(tier);
         if (key != null && !key.isEmpty() && keyCount > 0) {
@@ -380,6 +381,9 @@ public class HardpointEvent implements Listener {
 
         player.sendMessage(cc("&8&m━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"));
         player.sendMessage(cc(PREFIX + "&aHardpoint reward claimed &8— " + tierLabel));
+        if (money > 0) {
+            player.sendMessage(cc("  &8» &7Balance: &a+$" + String.format("%,.0f", money)));
+        }
         if (key != null && !key.isEmpty() && keyCount > 0) {
             String keyLabel = key.substring(0, 1).toUpperCase() + key.substring(1).toLowerCase();
             player.sendMessage(cc("  &8» &7Crate keys: &e+" + keyCount + "x " + keyLabel));
@@ -556,13 +560,14 @@ public class HardpointEvent implements Listener {
                 "&6&lHARDPOINT",
                 "&7Secure hardpoints to earn points",
                 "&6#1 &8» " + manager.formatTierRewardSummary("first"),
+                "&e#2 &8» " + manager.formatTierRewardSummary("second"),
+                "&f#3 &8» " + manager.formatTierRewardSummary("third"),
                 "&eSolo MVP &8» " + manager.formatTierRewardSummary("mvp"),
-                "&7Winner takes all &8— &7no 2nd/3rd prizes",
                 "&7Zones Duration &e" + znSec + "s &8| &e" + manager.getPointsPerSecond() + " &7Pt/s when secured"
         );
 
         for (Player p : Bukkit.getOnlinePlayers()) {
-            TitleUtils.sendTitle(p, cc("&6&lHARDPOINT"), cc("&7Winning clan takes &6Clan Points &7+ Keys"), 10, 55, 15);
+            TitleUtils.sendTitle(p, cc("&6&lHARDPOINT"), cc("&7Top 3 clans win &6Clan Points &7+ Rewards"), 10, 55, 15);
             p.playSound(p.getLocation(), Sound.WITHER_SPAWN, 0.55f, 1.15f);
         }
     }

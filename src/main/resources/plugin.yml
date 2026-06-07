@@ -15,7 +15,7 @@ commands:
 
   shop:
     description: Opens the shop GUI
-    usage: /<command> [reload|editor]
+    usage: /<command> [reload]
     aliases: [market]
 
   mobcoins:
@@ -25,7 +25,7 @@ commands:
 
   mobshop:
     description: Opens the MobCoin shop
-    usage: /<command> [admin]
+    usage: /<command>
 
   staffmode:
     description: Toggle staff mode
@@ -42,6 +42,13 @@ commands:
   pet:
     description: Pet management
     usage: /pet <upgrade|info|give|clearcooldown|fixheld>
+
+
+  cooldownbypass:
+    description: Toggle pet and egap cooldown bypass for staff
+    usage: /cooldownbypass <egap|pets|all|status> [player] [on|off]
+    aliases: [cdbypass, cbypass]
+    permission: apex.cooldownbypass.admin
 
   setupgrade:
     description: Upgrade equipped special set
@@ -150,6 +157,10 @@ commands:
     description: Manage player tags
     usage: /<command> [list|set|remove]
     aliases: [tags]
+
+  itemfilter:
+    description: Toggle and edit item filter
+    usage: /itemfilter
 
   nightvision:
     description: Toggle permanent night vision
@@ -374,7 +385,9 @@ commands:
     description: Set the jail location
     permission: apex.staff
   rollback:
-    description: rolls back your inventory
+    description: Player and server data rollback tools
+    usage: /rollback <player|snapshot|restore|restoretime|server|logs>
+    aliases: [playerrollback, rb]
     permission: apex.staff
   staffchat:
     description: Toggle staff chat
@@ -408,29 +421,6 @@ commands:
     description: View staff punishment history
     usage: /staffhistory <player>
     permission: apex.admin
-  warn:
-    description: Warn a player
-    usage: /warn <player> [reason]
-    permission: apex.staff
-  acban:
-    description: Anticheat ladder ban (console/Karhu)
-    usage: /acban <player> [category]
-  punishlist:
-    description: List active punishments
-    usage: /punishlist [BAN|MUTE|BLACKLIST|KICK|WARN]
-    permission: apex.staff
-  blacklist:
-    description: Blacklist a player (login deny)
-    usage: /blacklist <player> [reason]
-    permission: apex.staff
-  unblacklist:
-    description: Remove a blacklist
-    usage: /unblacklist <player> [-f]
-    permission: apex.staff
-  jailcredits:
-    description: View balance or redeem your sentence with Jail Credits
-    usage: /jailcredits [redeem <amount|all>|give|take|set|balance <player> <amount>]
-    aliases: [jc]
 
   apexlog:
     description: View the recent command history of a player
@@ -509,33 +499,15 @@ permissions:
   apex.rewards:
     description: Open rewards menu (daily GUI)
     default: true
-  apex.punish.use:
-    description: Ban, mute, blacklist players
+  apex.cooldownbypass.admin:
+    description: Allows staff to toggle cooldown bypass with /cooldownbypass
     default: op
-  apex.punish.kick:
-    description: Kick players
-    default: op
-  apex.punish.warn:
-    description: Warn players
-    default: op
-  apex.punish.revoke:
-    description: Unban, unmute, unblacklist
-    default: op
-  apex.punish.history:
-    description: View punishment history and active list
-    default: op
-  apex.punish.ac:
-    description: In-game use of /acban
-    default: op
-  apex.jailcredits.admin:
-    description: Grant, take, or set Jail Credits (store / staff)
-    default: op
-  apex.staff:
-    description: Staff moderation bundle
-    default: op
-    children:
-      apex.punish.use: true
-      apex.punish.kick: true
-      apex.punish.warn: true
-      apex.punish.revoke: true
-      apex.punish.history: true
+  apex.cooldownbypass.egap:
+    description: Always bypasses enchanted golden apple cooldown
+    default: false
+  apex.cooldownbypass.pets:
+    description: Always bypasses pet cooldowns
+    default: false
+  apex.cooldownbypass.all:
+    description: Always bypasses pet and enchanted golden apple cooldowns
+    default: false

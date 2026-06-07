@@ -81,6 +81,7 @@ public class JailCommand implements CommandExecutor {
             OfflinePlayer target = Bukkit.getOfflinePlayer(args[0]);
             if (target != null && (target.hasPlayedBefore() || target.isOnline())) {
                 plugin.getPunishmentManager().revokePunishment(p, target.getName(), target.getUniqueId(), Punishment.Type.BAN);
+                plugin.getJailManager().unjailPlayer(target.getUniqueId());
                 p.sendMessage(ChatUtil.color("&aSuccessfully unjailed " + target.getName()));
             } else {
                 p.sendMessage(ChatUtil.color("&cPlayer not found."));

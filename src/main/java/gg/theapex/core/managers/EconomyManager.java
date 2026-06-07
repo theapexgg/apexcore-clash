@@ -84,10 +84,6 @@ public class EconomyManager {
         return economy != null ? economy.getBalance(player) : 0.0;
     }
 
-    public double getBalance(OfflinePlayer player) {
-        return economy != null && player != null ? economy.getBalance(player) : 0.0;
-    }
-
     public boolean has(Player player, double amount) {
         if (!isSafeAmount(amount)) return false;
         return economy != null && economy.has(player, amount);

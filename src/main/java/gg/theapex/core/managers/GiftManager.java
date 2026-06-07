@@ -11,9 +11,7 @@ import java.io.File;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Collections;
-import java.util.HashSet;
 import java.util.List;
-import java.util.Set;
 import java.util.UUID;
 import java.util.function.Predicate;
 
@@ -203,65 +201,6 @@ public class GiftManager {
         }
 
         if (execute) save();
-        return result;
-    }
-
-    public Set<String> getAllReceiverKeys() {
-        return new HashSet<>(config.getKeys(false));
-    }
-
-    /**
-     * Purges matching items from one receiver's gift inbox only.
-     */
-    public GiftPurgeResult purgeMatchingItemsForReceiver(UUID receiver, Predicate<ItemStack> matcher, boolean execute) {
-        GiftPurgeResult result = new GiftPurgeResult();
-        if (receiver == null || matcher == null) return result;
-
-        String key = receiver.toString();
-        List<String> gifts = new ArrayList<>(config.getStringList(key));
-        if (gifts.isEmpty()) return result;
-
-        result.receiversScanned = 1;
-        boolean receiverChanged = false;
-
-        for (int i = 0; i < gifts.size(); i++) {
-            String encoded = gifts.get(i);
-            if (encoded == null || encoded.isEmpty()) continue;
-
-            try {
-                ItemStack[] arr = BukkitSerialization.itemStackArrayFromBase64(encoded);
-                if (arr == null || arr.length == 0) continue;
-
-                boolean giftChanged = false;
-                int removedInGift = 0;
-                for (int slot = 0; slot < arr.length; slot++) {
-                    ItemStack item = arr[slot];
-                    if (item == null || item.getType() == Material.AIR) continue;
-                    if (!matcher.test(item)) continue;
-                    removedInGift += Math.max(1, item.getAmount());
-                    giftChanged = true;
-                    if (execute) arr[slot] = null;
-                }
-
-                if (!giftChanged) continue;
-
-                receiverChanged = true;
-                result.giftEntriesTouched++;
-                result.itemsRemoved += removedInGift;
-
-                if (execute) {
-                    gifts.set(i, BukkitSerialization.toBase64(arr));
-                }
-            } catch (Exception ignored) {
-                result.errors++;
-            }
-        }
-
-        if (receiverChanged) result.receiversAffected = 1;
-        if (execute && receiverChanged) {
-            config.set(key, gifts);
-            save();
-        }
         return result;
     }
 

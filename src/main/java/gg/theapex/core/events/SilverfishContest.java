@@ -2,11 +2,8 @@ package gg.theapex.core.events;
 
 import gg.theapex.core.ApexCore;
 import gg.theapex.core.managers.EventManager;
-import gg.theapex.core.utils.ApexTheme;
-import gg.theapex.core.utils.BroadcastUtil;
 import gg.theapex.core.utils.ChatUtil;
 import gg.theapex.core.utils.TitleUtils;
-import java.util.ArrayList;
 import org.bukkit.Bukkit;
 import org.bukkit.Sound;
 import org.bukkit.entity.Player;
@@ -23,7 +20,8 @@ import java.util.stream.Collectors;
 
 public class SilverfishContest {
 
-    private static final String TAG   = "&7&lSILVERFISH &8»";
+    private static final String PREFIX = ChatUtil.color("&7&lSILVERFISH CONTEST &8» &f");
+    private static final String SEPARATOR = ChatUtil.color("&8&m━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━");
     private static final DecimalFormat MONEY = new DecimalFormat("#,##0");
 
     private static final int[] ANNOUNCE_AT = {300, 180, 60, 30, 10};
@@ -101,7 +99,7 @@ public class SilverfishContest {
             announceResults(top);
             rewardTop(top);
         } else {
-            ApexTheme.line(TAG + " &7No kills were recorded this time.");
+            broadcast(PREFIX + ChatUtil.color("&cContest ended with no kills."));
         }
         leaderboard.clear();
     }
@@ -112,7 +110,7 @@ public class SilverfishContest {
 
         for (int mark : ANNOUNCE_AT) {
             if (timer == mark) {
-                ApexTheme.line(TAG + " &7Ending in &f" + formatTime(timer) + "&7.");
+                broadcast(PREFIX + ChatUtil.color("&fEnding in &a" + formatTime(timer) + "&f!"));
                 if (timer <= 30) playGlobalSound(Sound.CLICK, 1.0f, timer <= 10 ? 2.0f : 1.5f);
                 break;
             }
@@ -129,13 +127,16 @@ public class SilverfishContest {
                 k -> new PlayerScore(uuid, player.getName(), 0));
         score.addScore(1);
 
-        player.sendMessage(ChatUtil.color("  &8» &a+1 kill &7(" + score.getScore() + " total)"));
+        player.sendMessage(PREFIX + ChatUtil.color(
+                "&a+1 Kill &8(&7Total: &a" + score.getScore() + " &7kills&8)"));
 
         if (score.getScore() > leaderScore) {
             leaderScore = score.getScore();
             if (!uuid.equals(leaderUUID)) {
                 leaderUUID = uuid;
-                ApexTheme.line(TAG + " &e" + player.getName() + " &7leads &8— &a" + leaderScore + " kills");
+                broadcast(PREFIX + ChatUtil.color(
+                        "&e" + player.getName() + " &ftook the lead with &a"
+                                + leaderScore + " &fkills!"));
                 playGlobalSound(Sound.NOTE_PLING, 1.0f, 1.8f);
             }
         }
@@ -162,68 +163,79 @@ public class SilverfishContest {
     }
 
     private void broadcastStart() {
-        BroadcastUtil.frame(
-                "&7&l✦ Silverfish Contest ✦",
-                "&7Kill the most silvermites before time runs out.",
-                "&7Time limit &8» &a" + formatTime(maxTime) + "  &8│  &7Location: &fSilvermite Pit",
-                "&7Winner takes all &8» &a$" + MONEY.format(rewards.length > 0 ? rewards[0] : 0) + " &8+ &6Event Key&7."
-        );
+        broadcast(SEPARATOR);
+        broadcast(ChatUtil.color("           &7&lSILVERFISH CONTEST STARTED"));
+        broadcast(SEPARATOR);
+        broadcast(PREFIX + ChatUtil.color("&fSlay silvermites to compete!"));
+        broadcast(PREFIX + ChatUtil.color("&fTime limit: &a" + formatTime(maxTime)));
+        broadcast(PREFIX + ChatUtil.color("&fHead to the &7silvermite pit &fto participate."));
+        broadcast(SEPARATOR);
 
         for (Player p : Bukkit.getOnlinePlayers()) {
             TitleUtils.sendTitle(p,
                     "&7&lSILVERFISH CONTEST",
-                    "&7Head to the silvermite pit!",
+                    "&fKill the most silvermites to win prizes!",
                     TITLE_FADE_IN, TITLE_STAY, TITLE_FADE_OUT);
         }
     }
 
     private void announceResults(List<PlayerScore> top) {
-        // Winner takes all — only #1 earns a prize; lower placements are shown for bragging rights only.
+        broadcast(SEPARATOR);
+        broadcast(ChatUtil.color("           &7&lSILVERFISH CONTEST &8» &f&lRESULTS"));
+        broadcast(SEPARATOR);
+
         String[] rankFormats = {"&6&l#1", "&e&l#2", "&7&l#3", "&8#4", "&8#5"};
-        List<String> body = new ArrayList<>();
         for (int i = 0; i < top.size(); i++) {
             PlayerScore s = top.get(i);
             String rank = rankFormats[Math.min(i, rankFormats.length - 1)];
-            String reward = (i == 0 && rewards.length > 0)
-                    ? " &8(&a+$" + MONEY.format(rewards[0]) + "&8)"
+            String reward = (i < rewards.length)
+                    ? ChatUtil.color(" &8(&a+$" + MONEY.format(rewards[i]) + "&8)")
                     : "";
-            body.add(rank + " &f" + s.getName() + " &8» &a" + s.getScore() + " kills" + reward);
+            broadcast(ChatUtil.color(
+                    "  " + rank + " &f" + s.getName()
+                            + " &8- &a" + s.getScore() + " kills" + reward));
         }
-        BroadcastUtil.frame("&7&l✦ SILVERFISH CONTEST RESULTS ✦", body.toArray(new String[0]));
+        broadcast(SEPARATOR);
     }
 
     private void rewardTop(List<PlayerScore> top) {
-        // Winner takes all — no rewards for 2nd/3rd place.
-        if (top.isEmpty() || rewards.length == 0) return;
+        for (int i = 0; i < top.size() && i < rewards.length; i++) {
+            PlayerScore s = top.get(i);
+            double cashReward = rewards[i];
+            int placement = i + 1;
 
-        PlayerScore s = top.get(0);
-        double cashReward = rewards[0];
+            plugin.getEconomyManager().deposit(Bukkit.getOfflinePlayer(s.getUuid()), cashReward);
+            if (plugin.getStatsManager() != null) {
+                plugin.getStatsManager().addStat(s.getUuid(), "silverfish_contest_wins", placement == 1 ? 1 : 0);
+            }
 
-        plugin.getEconomyManager().deposit(Bukkit.getOfflinePlayer(s.getUuid()), cashReward);
-        if (plugin.getStatsManager() != null) {
-            plugin.getStatsManager().addStat(s.getUuid(), "silverfish_contest_wins", 1);
+            Player online = Bukkit.getPlayer(s.getUuid());
+            if (online != null && online.isOnline()) {
+                online.playSound(online.getLocation(), Sound.LEVEL_UP, 1f, 1.0f);
+                online.sendMessage(PREFIX + ChatUtil.color(
+                        "You placed &a#" + placement + " &fand won &a$"
+                                + MONEY.format(cashReward) + "&f! &8(Deposited to balance)"));
+
+                if (placement == 1) {
+                    TitleUtils.sendTitle(online,
+                            "&6&l⭐ WINNER!",
+                            "&fYou won the Silverfish Contest!",
+                            TITLE_FADE_IN, TITLE_STAY * 2, TITLE_FADE_OUT);
+                    playGlobalSound(Sound.LEVEL_UP, 1.0f, 1.2f);
+                    EventManager.MinigameWinReward winReward = plugin.getEventManager().giveToken(online, 1);
+                    plugin.getEventManager().announceMinigameWinner(
+                            "&7&lSILVERFISH CONTEST &8— &6&l" + online.getName() + " &e&lWINS!",
+                            "&7Slayed the most silvermites in the time limit.",
+                            1, winReward,
+                            "&a$" + MONEY.format(cashReward));
+                    online.sendMessage(ChatUtil.color(plugin.getEventManager().formatWinRewardLine(1, winReward)));
+                }
+            }
         }
+    }
 
-        Player online = Bukkit.getPlayer(s.getUuid());
-        if (online != null && online.isOnline()) {
-            online.playSound(online.getLocation(), Sound.LEVEL_UP, 1f, 1.0f);
-            online.sendMessage(ChatUtil.color(
-                    "  &8» &7You won and earned &a$"
-                    + MONEY.format(cashReward) + " &8(added to balance)"));
-
-            TitleUtils.sendTitle(online,
-                    "&7&l✦ WINNER ✦",
-                    "&7Silverfish Contest champion!",
-                    TITLE_FADE_IN, TITLE_STAY * 2, TITLE_FADE_OUT);
-            playGlobalSound(Sound.LEVEL_UP, 1.0f, 1.2f);
-            EventManager.MinigameWinReward winReward = plugin.getEventManager().giveToken(online, 1);
-            plugin.getEventManager().announceMinigameWinner(
-                    "&7&l✦ SILVERFISH CONTEST &8— &6&l" + online.getName() + " &7&lWINS! ✦",
-                    "&7Slayed the most silvermites in the time limit.",
-                    1, winReward,
-                    "&a$" + MONEY.format(cashReward));
-            online.sendMessage(ChatUtil.color(plugin.getEventManager().formatWinRewardLine(1, winReward)));
-        }
+    private void broadcast(String msg) {
+        Bukkit.broadcastMessage(msg);
     }
 
     private void playGlobalSound(Sound sound, float volume, float pitch) {

@@ -2,8 +2,6 @@ package gg.theapex.core.duels;
 
 import gg.theapex.core.ApexCore;
 import gg.theapex.core.managers.DuelKitManager;
-import gg.theapex.core.managers.ItemManager;
-import gg.theapex.core.managers.MoneyPouchManager;
 import org.bukkit.Location;
 import org.bukkit.entity.Player;
 import org.bukkit.inventory.ItemStack;
@@ -18,7 +16,7 @@ public class DuelBase {
     private final Location spawnLocation;
     private final DuelPreviewInventory opponentPreview;
     private boolean lost = false;
-    private String kitId = DuelKitManager.DEFAULT_DUEL_KIT_ID;
+    private String kitId = DuelKitManager.OWN_ITEMS_ID;
 
     private final Map<UUID, ItemStack[]>              savedContents = new HashMap<>();
     private final Map<UUID, ItemStack[]>              savedArmor    = new HashMap<>();
@@ -38,22 +36,10 @@ public class DuelBase {
      * Called once in prepareDuelists(), BEFORE im.saveInventoryOnly().
      */
     public void saveState() {
-        ItemManager items = itemManager();
         for (Player p : players) {
-            ItemStack[] contents = deepClone(p.getInventory().getContents());
-            ItemStack[] armor = deepClone(p.getInventory().getArmorContents());
-            if (items != null) {
-                contents = items.stripBankNotes(contents);
-                armor = items.stripBankNotes(armor);
-            }
-            MoneyPouchManager pouches = moneyPouchManager();
-            if (pouches != null && pouches.shouldStripFromDuels()) {
-                contents = pouches.strip(contents);
-                armor = pouches.strip(armor);
-            }
-            savedContents.put(p.getUniqueId(), contents);
-            savedArmor.put(p.getUniqueId(), armor);
-            savedEffects.put(p.getUniqueId(), new ArrayList<>(p.getActivePotionEffects()));
+            savedContents.put(p.getUniqueId(), deepClone(p.getInventory().getContents()));
+            savedArmor.put(p.getUniqueId(),    deepClone(p.getInventory().getArmorContents()));
+            savedEffects.put(p.getUniqueId(),  new ArrayList<>(p.getActivePotionEffects()));
         }
     }
 
@@ -101,16 +87,6 @@ public class DuelBase {
 
     // ── Internal ──────────────────────────────────────────────────────────────
 
-    private static ItemManager itemManager() {
-        ApexCore core = ApexCore.getInstance();
-        return core != null ? core.getItemManager() : null;
-    }
-
-    private static MoneyPouchManager moneyPouchManager() {
-        ApexCore core = ApexCore.getInstance();
-        return core != null ? core.getMoneyPouchManager() : null;
-    }
-
     private ItemStack[] deepClone(ItemStack[] original) {
         if (original == null) return new ItemStack[0];
         ItemStack[] copy = new ItemStack[original.length];
@@ -123,15 +99,7 @@ public class DuelBase {
     // ── Getters / Setters ─────────────────────────────────────────────────────
 
     public String getKitId()              { return kitId; }
-    public void setKitId(String kitId) {
-        this.kitId = kitId == null ? DuelKitManager.DEFAULT_DUEL_KIT_ID : kitId;
-    }
-
-    public void removePlayer(Player player) {
-        if (player == null) return;
-        players.remove(player);
-        alivePlayers.remove(player);
-    }
+    public void setKitId(String kitId)    { this.kitId = kitId == null ? DuelKitManager.OWN_ITEMS_ID : kitId; }
 
     /** @deprecated Use {@link #getKitId()} */
     public DuelKit getKit() {

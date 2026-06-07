@@ -6,7 +6,6 @@ import com.sk89q.worldguard.protection.regions.ProtectedRegion;
 import gg.theapex.core.ApexCore;
 import gg.theapex.core.data.Clan;
 import gg.theapex.core.managers.KothHill;
-import gg.theapex.core.managers.KothRewards;
 import gg.theapex.core.quests.QuestType;
 import gg.theapex.core.util.EventBonusLoot;
 import gg.theapex.core.utils.ActionBar;
@@ -19,6 +18,7 @@ import org.bukkit.GameMode;
 import org.bukkit.entity.Player;
 
 import java.util.*;
+import java.util.concurrent.ThreadLocalRandom;
 
 public class KothEvent extends GameEvent {
 
@@ -32,12 +32,10 @@ public class KothEvent extends GameEvent {
     private String cappingName = "None";
     private Player dominantPlayer = null;
     private Clan cappingClan = null;
-    /** Seconds held on the current uninterrupted cap (resets on empty cap or new capper; pauses when contested). */
+    /** Seconds held on the current uninterrupted cap (resets on contest / empty / new capper). */
     private int capStreakSeconds = 0;
-    /** Seconds remaining until consecutive-hold capture; {@code maxTime - capStreakSeconds}. */
+    /** Seconds remaining until capture by cumulative hold; {@code maxTime - currentCapperTotal}. */
     private int timer;
-    /** Set when a faction completes {@code maxTime} consecutive seconds on cap (natural win). */
-    private String standardCaptureWinnerKey = null;
 
     // Standard KoTH time leaderboard — tracks cumulative seconds per clan/player
     private final Map<String, Integer> kothTimeHeld = new LinkedHashMap<>();
@@ -185,7 +183,7 @@ public class KothEvent extends GameEvent {
                 "&5&lCONQUEST &8— &f" + displayName,
                 "&7Hold the capture zone uncontested to score points.",
                 "&8┃ &7Win at &d" + conquestWinPoints + " pts &8┃ &7Capture &d+1 &8┃ &7Death &c-" + conquestDeathPenalty,
-                "&8┃ &7Rewards &8» &f" + plugin.getKothManager().getConquestRewards().formatBroadcastLine(),
+                "&8┃ &7Rewards &8» &d#1 &7$20k + 8 Keys  &8·  &d#2 &7$10k + 4 Keys  &8·  &d#3 &7$5k + 2 Keys",
                 "",
                 "&eHead to the &cWarzone &eto fight for the zone!"
             );
@@ -196,9 +194,13 @@ public class KothEvent extends GameEvent {
             kothTimeHeld.clear();
             kothClanNames.clear();
             kothRepresentatives.clear();
-            standardCaptureWinnerKey = null;
 
-            broadcastStandardStart();
+            ApexTheme.announce(
+                "&e&lKing of the Hill",
+                "&7First clan to &f" + formatTime(maxTime) + " &7total hold wins.",
+                "&7Top &f3 &7by total hold still get rewards.",
+                "&7Fight in the &cWarzone &7for control of &f" + displayName + "&7."
+            );
         }
     }
 
@@ -241,16 +243,13 @@ public class KothEvent extends GameEvent {
             lb.toString()
         );
 
-        // Tiered rewards from config (koth.rewards.conquest)
-        KothRewards.Set rewards = plugin.getKothManager().getConquestRewards();
+        // Tiered rewards: #1 $20k + 8 keys | #2 $10k + 4 keys | #3 $5k + 2 keys
+        int[] keyAmounts   = {8, 4, 2};
+        double[] deposits  = {20000, 10000, 5000};
+        double[] points    = {5000, 1000, 500};
         String[] placements = {"#1", "#2", "#3"};
 
-        // Winner takes all — only the #1 clan/player is rewarded (no 2nd/3rd gang prizes).
-        for (int rank = 0; rank < Math.min(1, sorted.size()); rank++) {
-            KothRewards.Tier tier = rewards.tier(rank);
-            int keyAmount = tier.rollKeyCount();
-            double deposit = tier.getMoney();
-            double pts = tier.getClanPoints();
+        for (int rank = 0; rank < Math.min(3, sorted.size()); rank++) {
             String clanKey   = sorted.get(rank).getKey();
             String clanName  = conquestFactionNames.getOrDefault(clanKey, "Unknown");
 
@@ -267,27 +266,27 @@ public class KothEvent extends GameEvent {
 
             // Clan bank deposit (falls back to personal if no clan)
             if (clan != null) {
-                clan.deposit(deposit, "Conquest " + placements[rank]);
-                if (pts > 0) plugin.getClanManager().addCompetitivePoints(clan, pts, true);
+                clan.deposit(deposits[rank], "Conquest " + placements[rank]);
+                plugin.getClanManager().addCompetitivePoints(clan, points[rank], true);
                 if (rank == 0) {
                     // Record actual Conquest win for clan top/papi stats.
                     clan.addKothWin();
                 }
                 plugin.getClanManager().saveClan(clan);
             } else if (rep != null) {
-                plugin.getEconomyManager().deposit(rep, deposit);
+                plugin.getEconomyManager().deposit(rep, deposits[rank]);
             }
 
             // Keys + progression XP to representative
             if (rep != null && rep.isOnline()) {
-                for (int k = 0; k < keyAmount; k++) {
-                    plugin.getCrateManager().giveKey(rep, tier.getKeyType(), 1);
+                for (int k = 0; k < keyAmounts[rank]; k++) {
+                    plugin.getCrateManager().giveKey(rep, "conquest", 1);
                 }
                 if (plugin.getCompetitiveQuestManager() != null) {
                     plugin.getCompetitiveQuestManager().addProgress(rep, QuestType.PLACE_TOP_3, 1);
                 }
                 if (rank == 0) {
-                    int xp = plugin.getConfig().getInt("progression-xp.koth-capture", 60);
+                    int xp = plugin.getConfig().getInt("progression-xp.koth-capture", 180);
                     plugin.getPlayerDataManager().addProgressionXp(rep, xp);
                     if (plugin.getCompetitiveQuestManager() != null) {
                         plugin.getCompetitiveQuestManager().addProgress(rep, QuestType.WIN_KOTH, 1);
@@ -297,8 +296,8 @@ public class KothEvent extends GameEvent {
             }
 
             BroadcastUtil.inline("&5" + placements[rank] + " &8— &f" + clanName
-                    + " &8» &e" + keyAmount + "x Keys &7+ &a$" + String.format("%,.0f", deposit)
-                    + (pts > 0 ? " &7+ &6" + (int) pts + " Pts" : ""));
+                    + " &8» &e" + keyAmounts[rank] + "x Keys &7+ &a$" + String.format("%,.0f", deposits[rank])
+                    + (points[rank] > 0 ? " &7+ &6" + (int) points[rank] + " Pts" : ""));
         }
 
         if (plugin.getCompetitiveQuestManager() != null) {
@@ -330,7 +329,7 @@ public class KothEvent extends GameEvent {
     // ── STANDARD KOTH END — tiered #1 / #2 / #3 ─────────────────────────────
 
     private void handleStandardEnd() {
-        if (kothTimeHeld.isEmpty() && standardCaptureWinnerKey == null) {
+        if (kothTimeHeld.isEmpty()) {
             ApexTheme.announce("&6&lKoTH Ended", "&7Nobody held the hill.");
             return;
         }
@@ -338,95 +337,78 @@ public class KothEvent extends GameEvent {
         List<Map.Entry<String, Integer>> sorted = new ArrayList<>(kothTimeHeld.entrySet());
         sorted.sort((a, b) -> b.getValue() - a.getValue());
 
-        boolean captured = standardCaptureWinnerKey != null;
-        List<String> rewardKeys = new ArrayList<>();
-        if (captured) {
-            rewardKeys.add(standardCaptureWinnerKey);
-            for (Map.Entry<String, Integer> e : sorted) {
-                if (rewardKeys.size() >= 3) break;
-                if (e.getKey().equals(standardCaptureWinnerKey)) continue;
-                rewardKeys.add(e.getKey());
-            }
-        } else {
-            for (int i = 0; i < Math.min(3, sorted.size()); i++) {
-                rewardKeys.add(sorted.get(i).getKey());
-            }
-        }
-
+        String winnerName = kothClanNames.getOrDefault(sorted.get(0).getKey(), "Unknown");
         StringBuilder lbKoth = new StringBuilder();
-        for (int i = 0; i < rewardKeys.size(); i++) {
-            String key = rewardKeys.get(i);
-            String cName = kothClanNames.getOrDefault(key, "Unknown");
-            int secs = kothTimeHeld.getOrDefault(key, captured && i == 0 ? maxTime : 0);
+        for (int i = 0; i < Math.min(3, sorted.size()); i++) {
+            String cName = kothClanNames.getOrDefault(sorted.get(i).getKey(), "Unknown");
             if (i > 0) lbKoth.append("  ");
-            lbKoth.append(cc("&8#" + (i + 1) + " &e")).append(cName).append(cc(" &8— &f")).append(formatTime(secs));
+            lbKoth.append(cc("&8#" + (i + 1) + " &e")).append(cName).append(cc(" &8— &f")).append(formatTime(sorted.get(i).getValue()));
         }
 
-        if (captured) {
-            String winnerName = kothClanNames.getOrDefault(standardCaptureWinnerKey, "Unknown");
-            ApexTheme.announce(
-                "&6&lKoTH Captured",
-                "&6" + winnerName + " &7held the cap for &f" + formatTime(maxTime) + " &7straight.",
-                lbKoth.toString()
-            );
-        } else {
-            ApexTheme.announce(
-                "&6&lKoTH Ended",
-                "&7Nobody captured the hill.",
-                lbKoth.length() > 0 ? lbKoth.toString() : "&7No time on cap recorded."
-            );
-        }
+        ApexTheme.announce(
+            "&6&lKoTH Captured",
+            "&6" + winnerName + " &7reached &f" + formatTime(maxTime) + " &7total hold.",
+            lbKoth.toString()
+        );
 
-        // Reward tiers from config (koth.rewards.snow or koth.rewards.end)
-        KothHill rewardHill = hill != null ? hill : KothHill.SNOW;
-        KothRewards.Set rewards = plugin.getKothManager().getRewardsForHill(rewardHill);
+        // Reward tiers — top money reads from config (economy.koth-win-payout)
+        // #1: 3-5 basic/rare keys + configurable $ clan bank + 500 pts
+        // #2: 2 basic/rare keys + 50% of #1
+        // #3: 1-2 basic/rare keys + 25% of #1
+        int[] minKeys = {3, 2, 1};
+        int[] maxKeys = {5, 2, 2};
+        double first = plugin.getConfig().getDouble("economy.koth-win-payout", 5000.0);
+        double[] deposits = {first, first * 0.5, first * 0.25};
+        double[] pts      = {500, 0, 0};
         String[] places   = {"#1", "#2", "#3"};
 
-        // Winner takes all — only the #1 clan/player is rewarded (no 2nd/3rd gang prizes).
-        for (int rank = 0; rank < Math.min(1, rewardKeys.size()); rank++) {
-            KothRewards.Tier tier = rewards.tier(rank);
-            String clanKey  = rewardKeys.get(rank);
-            boolean captureWin = captured && rank == 0;
+        for (int rank = 0; rank < Math.min(3, sorted.size()); rank++) {
+            String clanKey  = sorted.get(rank).getKey();
             String clanName = kothClanNames.getOrDefault(clanKey, "Unknown");
             UUID repUuid    = kothRepresentatives.get(clanKey);
             Player rep      = (repUuid != null) ? Bukkit.getPlayer(repUuid) : null;
 
+            // Resolve clan
             Clan clan = null;
             if (!clanKey.startsWith("SOLO_")) {
                 clan = plugin.getClanManager().getClanById(clanKey);
             }
             if (rep == null || !rep.isOnline()) rep = findClanRepresentative(clan);
 
-            int keyCount = tier.rollKeyCount();
-            double deposit = tier.getMoney();
-            double pts = tier.getClanPoints();
+            int keyCount = minKeys[rank] + ThreadLocalRandom.current().nextInt(maxKeys[rank] - minKeys[rank] + 1);
 
+            // Clan bank deposit
             if (clan != null) {
-                clan.deposit(deposit, "KoTH " + places[rank]);
-                if (pts > 0) plugin.getClanManager().addCompetitivePoints(clan, pts, true);
-                if (captureWin) {
+                clan.deposit(deposits[rank], "KoTH " + places[rank]);
+                if (pts[rank] > 0) plugin.getClanManager().addCompetitivePoints(clan, pts[rank], true);
+                if (rank == 0) {
+                    // Record actual KoTH win for clan top/papi stats.
                     clan.addKothWin();
                 }
                 plugin.getClanManager().saveClan(clan);
             } else if (rep != null && rep.isOnline()) {
-                plugin.getEconomyManager().deposit(rep, deposit);
+                plugin.getEconomyManager().deposit(rep, deposits[rank]);
             } else if (clanKey.startsWith("SOLO_")) {
+                // Offline solo winner: queue money for when they next log in by dispatching a command,
+                // or store for deposit. We log it for now and give keys via the pending queue.
                 try {
                     UUID soloUuid = UUID.fromString(clanKey.substring(5));
-                    plugin.getLogger().info("[KoTH] Offline solo " + places[rank] + " " + soloUuid
-                            + " — queuing " + keyCount + " keys + $" + String.format("%.0f", deposit));
+                    plugin.getLogger().info("[KoTH] Offline solo winner " + soloUuid
+                            + " — queuing " + keyCount + " keys + $" + String.format("%.0f", deposits[rank]));
                 } catch (IllegalArgumentException ignored) {}
             }
 
+            // Keys to representative (randomly basic or rare each key)
             if (rep != null && rep.isOnline()) {
                 for (int k = 0; k < keyCount; k++) {
-                    plugin.getCrateManager().giveKey(rep, tier.getKeyType(), 1);
+                    String keyType = "koth";
+                    plugin.getCrateManager().giveKey(rep, keyType, 1);
                 }
                 if (plugin.getCompetitiveQuestManager() != null) {
                     plugin.getCompetitiveQuestManager().addProgress(rep, QuestType.PLACE_TOP_3, 1);
                 }
-                if (captureWin) {
-                    int xp = plugin.getConfig().getInt("progression-xp.koth-capture", 60);
+                if (rank == 0) {
+                    int xp = plugin.getConfig().getInt("progression-xp.koth-capture", 180);
                     plugin.getPlayerDataManager().addProgressionXp(rep, xp);
                     if (plugin.getCompetitiveQuestManager() != null) {
                         plugin.getCompetitiveQuestManager().addProgress(rep, QuestType.WIN_KOTH, 1);
@@ -434,6 +416,7 @@ public class KothEvent extends GameEvent {
                     EventBonusLoot.rollKothWinBonus(plugin, rep);
                 }
             } else if (clanKey.startsWith("SOLO_") && plugin.getEventManager() != null) {
+                // Offline solo winner: queue keys so they are delivered on next login
                 try {
                     UUID soloUuid = UUID.fromString(clanKey.substring(5));
                     plugin.getEventManager().queuePendingKeys(soloUuid, keyCount);
@@ -441,8 +424,8 @@ public class KothEvent extends GameEvent {
             }
 
             ApexTheme.line("&6" + places[rank] + " &8— &f" + clanName
-                    + " &8» &e" + keyCount + "x Keys &7+ &a$" + String.format("%,.0f", deposit)
-                    + (pts > 0 ? " &7+ &6" + (int) pts + " Pts" : ""));
+                    + " &8» &e" + keyCount + "x Keys &7+ &a$" + String.format("%,.0f", deposits[rank])
+                    + (pts[rank] > 0 ? " &7+ &6" + (int) pts[rank] + " Pts" : ""));
         }
 
         if (plugin.getCompetitiveQuestManager() != null) {
@@ -644,19 +627,20 @@ public class KothEvent extends GameEvent {
         String timeKey  = (cappingClan != null) ? cappingClan.getId() : "SOLO_" + (dominantPlayer != null ? dominantPlayer.getUniqueId().toString() : "UNKNOWN");
         String timeName = (cappingClan != null) ? cappingClan.getName() : (dominantPlayer != null ? dominantPlayer.getName() : "Unknown");
         kothTimeHeld.merge(timeKey, 1, Integer::sum);
+        int heldTotal = kothTimeHeld.getOrDefault(timeKey, 0);
         kothClanNames.put(timeKey, timeName);
         kothRepresentatives.putIfAbsent(timeKey, dominantPlayer != null ? dominantPlayer.getUniqueId() : null);
 
+        // Keep tracking uninterrupted streak for admin UI context.
         capStreakSeconds++;
-        timer = Math.max(0, maxTime - capStreakSeconds);
+        timer = Math.max(0, maxTime - heldTotal);
         sendActionBarToAll(ApexTheme.barKoth(
                 displayName,
                 cappingName,
-                formatTime(capStreakSeconds) + " / " + formatTime(maxTime) + " &7(" + formatTime(timer) + " left&7)"
+                formatTime(heldTotal) + " / " + formatTime(maxTime) + " &7(" + formatTime(timer) + " left&7)"
         ));
 
-        if (capStreakSeconds >= maxTime) {
-            standardCaptureWinnerKey = timeKey;
+        if (heldTotal >= maxTime) {
             plugin.getKothManager().stopKoth();
         }
     }
@@ -733,30 +717,15 @@ public class KothEvent extends GameEvent {
         return seconds + "s";
     }
 
-    /** OG factions clock (e.g. 5:00). */
-    private static String formatOgClock(int seconds) {
-        return (seconds / 60) + ":" + String.format("%02d", seconds % 60);
-    }
-
-    /** Centered start — classic factions KoTH (no divider frame). */
-    private void broadcastStandardStart() {
-        BroadcastUtil.spaced(
-                "&a&lKing of the Hill",
-                "&7» &f" + displayName + " &7has started",
-                "&7» Capture time: &f" + formatOgClock(maxTime),
-                "&7» Hold uncontested for &f" + formatOgClock(maxTime) + " &7to capture"
-        );
-    }
-
     // -----------------------------------------------------------------------
     // GETTERS
     // -----------------------------------------------------------------------
     public Clan getCapper() { return type == KothType.CONQUEST ? conquestCappingClan : cappingClan; }
     public String getCapperName() { return type == KothType.CONQUEST ? "N/A" : cappingName; }
     public Player getKing() { return type == KothType.CONQUEST ? conquestDominantPlayer : dominantPlayer; }
-    /** Seconds remaining until consecutive-hold capture (0 when idle). */
+    /** Seconds remaining for the active capper to reach total-hold victory (0 when idle). */
     public int getTimer() { return timer; }
-    /** Seconds held on the current uninterrupted cap streak (pauses when contested). */
+    /** Seconds held on the current uninterrupted cap. */
     public int getCapStreakSeconds() { return capStreakSeconds; }
     /** Current capper cumulative held seconds (total across all uncontested sessions). */
     public int getCurrentCapperTotalSeconds() {

@@ -57,11 +57,8 @@ public class HistoryGUI implements Listener {
         inv.setItem(4, skull);
 
         // Category Buttons
-        inv.setItem(10, createItem(Material.STAINED_CLAY, (short) 14, "&c&lBAN HISTORY", "&7Jail / prison records."));
-        inv.setItem(12, createItem(Material.STAINED_CLAY, (short) 4, "&e&lMUTE HISTORY", "&7Chat mute records."));
-        inv.setItem(14, createItem(Material.STAINED_CLAY, (short) 15, "&4&lBLACKLIST", "&7Login-deny records."));
-        inv.setItem(16, createItem(Material.STAINED_CLAY, (short) 1, "&6&lKICKS", "&7Kick records."));
-        inv.setItem(22, createItem(Material.STAINED_CLAY, (short) 5, "&a&lWARNS", "&7Warning records."));
+        inv.setItem(11, createItem(Material.STAINED_CLAY, (short) 14, "&c&lBAN HISTORY", "&7Click to view ban records."));
+        inv.setItem(15, createItem(Material.STAINED_CLAY, (short) 4, "&e&lMUTE HISTORY", "&7Click to view mute records.")); // Yellow clay for mute
 
         // Admin Tools
         if (staff.hasPermission("apex.admin")) {
@@ -88,8 +85,7 @@ public class HistoryGUI implements Listener {
         ).thenAccept(history -> {
             Bukkit.getScheduler().runTask(plugin, () -> {
                 String targetName = Bukkit.getOfflinePlayer(targetUUID).getName();
-                String typeLabel = type.name();
-                String title = typeLabel + (isStaffView ? " StaffHist: " : " History: ") + targetName;
+                String title = (type == Punishment.Type.BAN ? "BAN" : "MUTE") + (isStaffView ? " StaffHist: " : " History: ") + targetName;
                 Inventory inv = Bukkit.createInventory(null, 54, title);
                 fillBorder(inv);
 
@@ -170,9 +166,6 @@ public class HistoryGUI implements Listener {
                 lore.add(ChatColor.RED + "Revoked:");
                 lore.add(ChatColor.GRAY + " By: " + ChatColor.WHITE + p.getRemovedBy());
                 lore.add(ChatColor.GRAY + " Reason: " + ChatColor.WHITE + p.getRemovedReason());
-                if (!p.isCountsTowardLadder()) {
-                    lore.add(ChatColor.GRAY + " Ladder: " + ChatColor.YELLOW + "did not count");
-                }
             } else {
                 lore.add(" ");
                 lore.add(ChatColor.GRAY + "Expired naturally.");
@@ -201,12 +194,12 @@ public class HistoryGUI implements Listener {
             Material mat = e.getCurrentItem().getType();
             short data = e.getCurrentItem().getDurability();
 
-            if (mat == Material.STAINED_CLAY) {
-                if (data == 14) openHistoryCategory(staff, targetUUID, Punishment.Type.BAN, 1);
-                else if (data == 4) openHistoryCategory(staff, targetUUID, Punishment.Type.MUTE, 1);
-                else if (data == 15) openHistoryCategory(staff, targetUUID, Punishment.Type.BLACKLIST, 1);
-                else if (data == 1) openHistoryCategory(staff, targetUUID, Punishment.Type.KICK, 1);
-                else if (data == 5) openHistoryCategory(staff, targetUUID, Punishment.Type.WARN, 1);
+            // Check durability to distinguish bans (Red Clay) vs Mutes (Yellow Clay)
+            if (mat == Material.STAINED_CLAY && data == 14) {
+                openHistoryCategory(staff, targetUUID, Punishment.Type.BAN, 1);
+            }
+            else if (mat == Material.STAINED_CLAY && data == 4) {
+                openHistoryCategory(staff, targetUUID, Punishment.Type.MUTE, 1);
             }
             else if (mat == Material.BLAZE_POWDER) {
                 plugin.getPunishmentManager().resetLadder(targetUUID, Punishment.Type.BAN);

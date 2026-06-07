@@ -179,7 +179,7 @@ public class GuideCommand implements CommandExecutor, Listener {
 
         inv.setItem(38, icon(Material.WATCH, "&7&lOther",
                 "&8┃ &e/quests &7— dailies & clan missions",
-                "&8┃ &e/lottery &7· &e/nightvision",
+                "&8┃ &e/lottery &7· &e/itemfilter &7· &e/nightvision",
                 "&8┃ &e/vote &7· &e/namemc &7(reward) · &e/outpost"));
 
         inv.setItem(40, icon(Material.BOOK, "&6&lLinks",

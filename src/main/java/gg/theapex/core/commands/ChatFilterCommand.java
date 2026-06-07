@@ -56,7 +56,7 @@ public class ChatFilterCommand implements CommandExecutor {
 
             case "mute":
             case "unmute":
-                sender.sendMessage(ChatColor.RED + "Use /mute or /unmute for player mutes.");
+                sender.sendMessage(ChatColor.RED + "Use LiteBans commands for punishments: /mute or /unmute");
                 break;
 
             default:

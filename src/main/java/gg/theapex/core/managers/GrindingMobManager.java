@@ -47,13 +47,13 @@ public class GrindingMobManager implements Listener {
     private static final String METAKEY    = "ApexSilvermite";
     private static final int    MAX_MOBS   = 32;
     private static final int    MIN_MOBS   = 20;
-    private static final long   SPAWN_RATE = 40L; // 2s between spawn attempts
+    private static final long   SPAWN_RATE = 40L;
     private static final long   MAX_LIFETIME_MS = 60_000L;
-    private static final long   MAX_LIFETIME_TICKS = 20L * 60;
 
     // --- BONUS LOOT TABLE (cumulative roll per kill; nether star rolled separately) ---
-    private static final double CHANCE_KEY_KILL      = 0.22;  // 0.22% cumulative
-    private static final double CHANCE_SUPPLY_SIGNAL = 0.25;  // 0.47% cumulative
+    private static final double CHANCE_KEY_KILL      = 0.22;  // 0.30% cumulative
+    private static final double CHANCE_GAPPLE        = 2.00;  // 2.30% cumulative
+    private static final double CHANCE_SUPPLY_SIGNAL = 0.25;  // 2.55% cumulative
     private static final double CHANCE_COMBAT_WEB    = 1.00;  // 3.55% cumulative
     // ~96.53% = no bonus drop (mobcoins and clan points still paid; nether star is a separate roll)
 
@@ -200,7 +200,7 @@ public class GrindingMobManager implements Listener {
                 if (current < MIN_MOBS) {
                     toSpawn = Math.min(5, MIN_MOBS - current);
                 } else if (current < MAX_MOBS) {
-                    if (ThreadLocalRandom.current().nextInt(100) < 28) toSpawn = 1;
+                    if (ThreadLocalRandom.current().nextInt(100) < 30) toSpawn = 1;
                 }
 
                 for (int i = 0; i < toSpawn; i++) {
@@ -327,26 +327,26 @@ public class GrindingMobManager implements Listener {
 
         mite.addPotionEffect(new PotionEffect(PotionEffectType.SPEED, Integer.MAX_VALUE, 0, false, false));
 
+        // 1.8.9 safe target setting — cast to Creature
         Player nearest = findNearestPlayer(loc);
         if (nearest != null) {
-            mite.setTarget(nearest);
+            ((Creature) mite).setTarget(nearest);
         }
 
         activeMobs.add(mite.getUniqueId());
         spawnedAtMs.put(mite.getUniqueId(), System.currentTimeMillis());
 
-        // Safety: force-remove if still alive after 1 minute regardless of grinder state
+        // Safety: force-remove if still alive after 70 s regardless of grinder state
         final org.bukkit.entity.Silverfish spawnedMite = mite;
         Bukkit.getScheduler().runTaskLater(plugin, new Runnable() {
             @Override public void run() {
                 if (spawnedMite.isValid() && !spawnedMite.isDead()) {
-                    UUID id = spawnedMite.getUniqueId();
                     spawnedMite.remove();
-                    activeMobs.remove(id);
-                    spawnedAtMs.remove(id);
+                    activeMobs.remove(spawnedMite.getUniqueId());
+                    spawnedAtMs.remove(spawnedMite.getUniqueId());
                 }
             }
-        }, MAX_LIFETIME_TICKS);
+        }, 20L * 70);
     }
 
     private Player findNearestPlayer(Location loc) {
@@ -363,11 +363,6 @@ public class GrindingMobManager implements Listener {
     }
 
     private boolean isValidSilvermite(Entity e) {
-        return isApexSilvermite(e);
-    }
-
-    /** Arena grinder silverfish (not boss adds or vanilla spawns). */
-    public static boolean isApexSilvermite(Entity e) {
         return e instanceof Silverfish && e.hasMetadata(METAKEY);
     }
 
@@ -441,9 +436,8 @@ public class GrindingMobManager implements Listener {
     @EventHandler
     public void onDeath(EntityDeathEvent e) {
         if (!active) return;
-        UUID mobId = e.getEntity().getUniqueId();
-        if (!activeMobs.remove(mobId)) return;
-        spawnedAtMs.remove(mobId);
+        if (!activeMobs.remove(e.getEntity().getUniqueId())) return;
+        spawnedAtMs.remove(e.getEntity().getUniqueId());
 
         // Vanilla-style EXP drop: small but grindable (1-4 XP per kill)
         e.setDroppedExp(1 + ThreadLocalRandom.current().nextInt(4));
@@ -453,7 +447,7 @@ public class GrindingMobManager implements Listener {
         if (killer == null) return;
 
         // Profile / progression XP
-        int profileXp = plugin.getConfig().getInt("progression-xp.silvermite-kill", 3);
+        int profileXp = plugin.getConfig().getInt("progression-xp.silvermite-kill", 8);
         plugin.getPlayerDataManager().addProgressionXp(killer, profileXp);
 
         if (plugin.getCompetitiveQuestManager() != null) {
@@ -598,6 +592,15 @@ public class GrindingMobManager implements Listener {
         if (roll < c) {
             plugin.getCrateManager().giveKey(killer, "kill", 1);
             notifyDrop(killer, ChatColor.YELLOW + "Kill Key", Sound.CLICK);
+            return;
+        }
+
+        // Golden apples — 2.00%
+        c += CHANCE_GAPPLE;
+        if (roll < c) {
+            int amt = 2 + ThreadLocalRandom.current().nextInt(3);
+            StackableItemUtil.giveToPlayer(killer, StackableItemUtil.createGoldenApple(amt));
+            notifyDrop(killer, ChatColor.GOLD + "" + amt + "x Golden Apple", Sound.ITEM_PICKUP);
             return;
         }
 

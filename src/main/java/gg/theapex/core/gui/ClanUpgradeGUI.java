@@ -8,7 +8,6 @@ import org.bukkit.ChatColor;
 import org.bukkit.Material;
 import org.bukkit.entity.Player;
 import org.bukkit.inventory.Inventory;
-import org.bukkit.inventory.InventoryHolder;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.meta.ItemMeta;
 
@@ -18,19 +17,6 @@ import java.util.List;
 import java.util.Locale;
 
 public class ClanUpgradeGUI {
-
-    public static final class ClanUpgradeHolder implements InventoryHolder {
-        private Inventory inventory;
-
-        @Override
-        public Inventory getInventory() {
-            return inventory;
-        }
-
-        public void setInventory(Inventory inventory) {
-            this.inventory = inventory;
-        }
-    }
 
     private final ApexCore plugin;
     public static final String TITLE = ChatColor.DARK_GRAY + "Clan Upgrades";
@@ -52,9 +38,7 @@ public class ClanUpgradeGUI {
     }
 
     public void open(Player player, Clan clan) {
-        ClanUpgradeHolder holder = new ClanUpgradeHolder();
-        Inventory inv = Bukkit.createInventory(holder, 54, TITLE);
-        holder.setInventory(inv);
+        Inventory inv = Bukkit.createInventory(null, 54, TITLE);
 
         // Background
         ItemStack grayGlass  = makeGlass((short) 7);

@@ -23,7 +23,6 @@ public class DeathRollbackListener implements Listener {
         RollbackManager rm = plugin.getRollbackManager();
 
         if (plugin.getDuelManager() != null && plugin.getDuelManager().isInDuel(p)) return;
-        if (plugin.getDuelManager() != null && plugin.getDuelManager().isSpectating(p)) return;
         if (plugin.getTournamentManager() != null && plugin.getTournamentManager().isFighting(p)) return;
 
         if (rm.isGlobalPreventDrops()) {

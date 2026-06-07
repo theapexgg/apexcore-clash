@@ -211,33 +211,13 @@ public class VaultManager {
     }
 
     private ItemStack[] deserializeInventory(String data) {
-        return deserializeVaultContents(data);
-    }
-
-    /** Shared PV vault deserialization (used by admin flare scanner). */
-    public static ItemStack[] deserializeVaultContents(String data) {
-        if (data == null || data.isEmpty()) return new ItemStack[0];
         try (ByteArrayInputStream bais = new ByteArrayInputStream(Base64.getDecoder().decode(data));
              BukkitObjectInputStream ois = new BukkitObjectInputStream(bais)) {
             int size = ois.readInt();
             ItemStack[] contents = new ItemStack[size];
             for (int i = 0; i < size; i++) contents[i] = (ItemStack) ois.readObject();
             return contents;
-        } catch (Exception e) {
-            return new ItemStack[0];
-        }
-    }
-
-    public static String serializeVaultContents(ItemStack[] contents) {
-        if (contents == null) return null;
-        try (ByteArrayOutputStream baos = new ByteArrayOutputStream();
-             BukkitObjectOutputStream oos = new BukkitObjectOutputStream(baos)) {
-            oos.writeInt(contents.length);
-            for (ItemStack item : contents) oos.writeObject(item);
-            return Base64.getEncoder().encodeToString(baos.toByteArray());
-        } catch (Exception e) {
-            return null;
-        }
+        } catch (Exception e) { return new ItemStack[0]; }
     }
 
     private String hashInventory(ItemStack[] contents) {

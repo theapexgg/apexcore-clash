@@ -51,10 +51,6 @@ public class JoinListener implements Listener {
 
         plugin.getPlayerDataManager().applyPrestigeAttributes(p);
 
-        if (plugin.getChatTagManager() != null) {
-            plugin.getChatTagManager().restoreActiveTag(p);
-        }
-
         // Crash-recovery: if this player's staff-mode inventory backup is
         // still on disk, it means the server died mid-session and their
         // real gear never got restored. Restore from the persisted backup
@@ -138,9 +134,7 @@ public class JoinListener implements Listener {
     public void onQuit(PlayerQuitEvent e) {
         Player player = e.getPlayer();
         UUID uuid = player.getUniqueId();
-        if (!plugin.getJailManager().isJailed(uuid)) {
-            plugin.getPlayerDataManager().saveInventoryToData(player);
-        }
+        plugin.getPlayerDataManager().saveInventoryToData(player);
         if (plugin.getKitManager() != null) {
             plugin.getKitManager().clearKitReminderState(uuid);
         }

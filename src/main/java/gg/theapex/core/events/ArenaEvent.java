@@ -13,7 +13,7 @@ public class ArenaEvent extends GameEvent {
     @Override
     public String getName() { return "Arena"; }
     @Override
-    public int getMinPlayers() { return 3; }
+    public int getMinPlayers() { return 2; }
     @Override
     public int getMaxPlayers() { return 100; }
     @Override

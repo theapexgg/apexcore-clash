@@ -89,7 +89,7 @@ public class AFKPoolManager implements Listener {
                 int hoursInside = (int) (newTotal / 3_600_000L);
                 int alreadyAwarded = afkXpHoursAwarded.getOrDefault(uuid, 0);
                 if (hoursInside > alreadyAwarded) {
-                    int hourlyXp = plugin.getConfig().getInt("afk-pool.hourly-progression-xp", 0);
+                    int hourlyXp = plugin.getConfig().getInt("afk-pool.hourly-progression-xp", 12);
                     plugin.getPlayerDataManager().addPassiveProgressionXp(p, hourlyXp);
                     afkXpHoursAwarded.put(uuid, hoursInside);
                     p.sendMessage(ChatColor.translateAlternateColorCodes('&',

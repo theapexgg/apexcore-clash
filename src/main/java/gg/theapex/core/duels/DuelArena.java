@@ -5,13 +5,9 @@ import gg.theapex.core.managers.CombatManager;
 import gg.theapex.core.managers.DuelKitManager;
 import gg.theapex.core.managers.DuelManager;
 import gg.theapex.core.managers.InventoryManager;
+import gg.theapex.core.managers.SpawnManager;
 import gg.theapex.core.utils.ChatUtil;
 import gg.theapex.core.utils.Pair;
-import net.md_5.bungee.api.chat.BaseComponent;
-import net.md_5.bungee.api.chat.ClickEvent;
-import net.md_5.bungee.api.chat.ComponentBuilder;
-import net.md_5.bungee.api.chat.HoverEvent;
-import net.md_5.bungee.api.chat.TextComponent;
 
 import org.bukkit.Bukkit;
 import org.bukkit.GameMode;
@@ -29,7 +25,7 @@ import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
 
 public class DuelArena {
-    private static final String PREFIX = "&6&lDUELS &8» &r";
+    private static final String PREFIX = "&6&l⚔ DUEL &8» &r";
 
     private final List<Player> spectators = new ArrayList<>();
     private final DuelBase firstBase;
@@ -58,9 +54,16 @@ public class DuelArena {
 
     public void start() {
         prepareDuelists();
-        firstBase.applyKit();
-        secondBase.applyKit();
-        letsStart();
+
+        boolean isKitDuel = !ApexCore.getInstance().getDuelKitManager().isOwnItems(firstBase.getKitId());
+
+        if (isKitDuel) {
+            firstBase.applyKit();
+            secondBase.applyKit();
+            letsStart();
+        } else {
+            letsWaiting();
+        }
     }
 
     // ── Prepare ───────────────────────────────────────────────────────────────
@@ -94,18 +97,6 @@ public class DuelArena {
         player.setFireTicks(0);
         player.getActivePotionEffects().forEach(e -> player.removePotionEffect(e.getType()));
         clearCraftingGrid(player);
-        ApexCore core = ApexCore.getInstance();
-        if (core != null) {
-            if (core.getItemManager() != null) {
-                core.getItemManager().stripBankNotesFromInventory(player);
-            }
-            if (core.getMoneyPouchManager() != null) {
-                core.getMoneyPouchManager().stripFromInventory(player);
-            }
-            if (core.getCooldownManager() != null) {
-                core.getCooldownManager().clearGodAppleCooldown(player);
-            }
-        }
     }
 
     // ── Waiting phase (OWN_ITEMS only) ────────────────────────────────────────
@@ -174,14 +165,6 @@ public class DuelArena {
             String p1 = firstBase.getPlayers().get(0).getName();
             String p2 = secondBase.getPlayers().get(0).getName();
             Bukkit.broadcastMessage(ChatUtil.color(PREFIX + "&6" + p1 + " &7vs &6" + p2 + " &8— &7Duel started!"));
-            TextComponent spectateLine = createSpectateClickComponent(p1);
-            Set<UUID> participants = new HashSet<>();
-            firstBase.getPlayers().forEach(pl -> participants.add(pl.getUniqueId()));
-            secondBase.getPlayers().forEach(pl -> participants.add(pl.getUniqueId()));
-            for (Player online : Bukkit.getOnlinePlayers()) {
-                if (participants.contains(online.getUniqueId())) continue;
-                online.spigot().sendMessage(spectateLine);
-            }
         }
 
         setState(DuelState.STARTING);
@@ -208,6 +191,7 @@ public class DuelArena {
     public void letsLoot() {
         DuelBase winnerBase = getWinner();
         DuelBase loserBase  = getLoser();
+        boolean isOwnItems  = ApexCore.getInstance().getDuelKitManager().isOwnItems(firstBase.getKitId());
 
         // ── Wager payout ──────────────────────────────────────────────────────
         if (wager > 0 && winnerBase != null && loserBase != null) {
@@ -243,8 +227,9 @@ public class DuelArena {
         }
 
         if (winnerBase != null) {
-            final String winSubtitle = ChatUtil.color(
-                    wager > 0 ? "&a+$" + String.format("%.0f", wager) + " earned!" : "&7Well played!");
+            final String winSubtitle = isOwnItems
+                    ? ChatUtil.color("&7Duel finished!")
+                    : ChatUtil.color(wager > 0 ? "&a+$" + String.format("%.0f", wager) + " earned!" : "&7Well played!");
             winnerBase.getPlayers().forEach(w -> {
                 preparePlayer(w);
                 w.sendTitle(ChatUtil.color("&6&lVICTORY"), winSubtitle);
@@ -272,35 +257,27 @@ public class DuelArena {
                     + " &7defeated &f" + loserName + " &7in a duel" + wagerStr));
 
             for (Player winner : winnerBase.getPlayers()) {
-                int duelXp = core.getConfig().getInt("progression-xp.duel-win", 10);
-                core.getPlayerDataManager().grantProfileXp(winner, duelXp);
-                core.getPlayerDataManager().addApexXp(winner, duelXp);
+                core.getPlayerDataManager().grantProfileXp(winner, 25);
+                core.getPlayerDataManager().addApexXp(winner, 25);
             }
         }
 
         setState(DuelState.LOOTING);
 
-        final DuelManager duelManager = core.getDuelManager();
-        final String specEndMsg = ChatUtil.color("&7The duel has ended.");
-
-        new BukkitRunnable() {
-            @Override public void run() {
-                for (Player p : new ArrayList<>(allPlayers())) {
-                    if (p != null && p.isOnline()) {
-                        duelManager.releasePlayerFromDuel(p, DuelArena.this, null);
+        // Send winner to spawn immediately — loot pickup is disabled; stop() finishes loser cleanup.
+        if (winnerBase != null) {
+            for (Player w : new ArrayList<>(winnerBase.getPlayers())) {
+                new BukkitRunnable() {
+                    @Override public void run() {
+                        if (w.isOnline() && isParticipant(w)) leave(w, false);
                     }
-                }
-                for (Player s : new ArrayList<>(spectators)) {
-                    if (s != null && s.isOnline()) {
-                        duelManager.releasePlayerFromDuel(s, DuelArena.this, specEndMsg);
-                    }
-                }
+                }.runTaskLater(core, 1L);
             }
-        }.runTaskLater(core, 1L);
+        }
 
         new BukkitRunnable() {
-            @Override public void run() { release(); }
-        }.runTaskLater(core, 2L);
+            @Override public void run() { stop(); }
+        }.runTaskLater(core, 40L);
     }
 
     // ── Death loot registration (called from DuelManager.onDeath) ────────────
@@ -334,19 +311,33 @@ public class DuelArena {
     // ── Stop / cleanup ────────────────────────────────────────────────────────
 
     public void forceStop() {
-        ApexCore core = ApexCore.getInstance();
-        DuelManager duelManager = core.getDuelManager();
-        final String specEndMsg = ChatUtil.color("&7The duel has ended.");
+        Set<Player> processed = new HashSet<>();
 
-        for (Player p : new ArrayList<>(allPlayers())) {
-            if (p != null && p.isOnline()) {
-                duelManager.releasePlayerFromDuel(p, this, null);
+        DuelBase winner = getWinner();
+        if (winner != null) {
+            for (Player p : new ArrayList<>(winner.getPlayers())) {
+                leave(p, false);
+                processed.add(p);
             }
         }
-        for (Player s : new ArrayList<>(spectators)) {
-            if (s != null && s.isOnline()) {
-                duelManager.releasePlayerFromDuel(s, this, specEndMsg);
+
+        DuelBase loser = getLoser();
+        if (loser != null) {
+            for (Player p : new ArrayList<>(loser.getPlayers())) {
+                if (!processed.contains(p)) leave(p, false);
+                processed.add(p);
             }
+        }
+
+        for (Player p : new ArrayList<>(firstBase.getPlayers())) {
+            if (!processed.contains(p)) leave(p, false);
+        }
+        for (Player p : new ArrayList<>(secondBase.getPlayers())) {
+            if (!processed.contains(p)) leave(p, false);
+        }
+
+        for (Player s : new ArrayList<>(spectators)) {
+            if (!processed.contains(s)) leave(s, false);
         }
         spectators.clear();
     }
@@ -357,30 +348,96 @@ public class DuelArena {
     }
 
     public void leave(Player player, boolean triggerRelease) {
-        if (player == null) return;
         ApexCore core = ApexCore.getInstance();
-        DuelManager duelManager = core.getDuelManager();
+        SpawnManager spawnManager = core.getSpawnManager();
 
-        if (triggerRelease && state != DuelState.AVAILABLE && isParticipant(player)) {
+        // ── External spectator ────────────────────────────────────────────────
+        if (isSpectator(player) && !isParticipant(player)) {
+            runLeaveCleanup(player, spawnManager, () -> {
+                core.getInventoryManager().restoreInventory(player);
+                player.setAllowFlight(false);
+                player.setFlying(false);
+                spectators.remove(player);
+            }, false, null);
+            return;
+        }
+
+        // ── Duel participant ──────────────────────────────────────────────────
+        if (isParticipant(player)) {
             DuelBase base = getParticipant(player);
+            boolean triggerStop = triggerRelease && state != DuelState.AVAILABLE;
+
+            runLeaveCleanup(player, spawnManager, () -> {
+                InventoryManager im = core.getInventoryManager();
+                if (im.hasSavedInventory(player)) {
+                    im.restoreInventory(player);
+                }
+            }, triggerStop, base);
+        }
+    }
+
+    /**
+     * Respawn-if-dead then restore + spawn TP (tournament/EventManager pattern).
+     * {@link CombatManager} otherwise cancels PLUGIN teleports.
+     */
+    private void runLeaveCleanup(Player player, SpawnManager spawnManager, Runnable extra,
+                                 boolean triggerStop, DuelBase base) {
+        ApexCore core = ApexCore.getInstance();
+
+        Runnable playerCleanup = () -> {
+            if (!player.isOnline()) return;
+
+            if (base != null) {
+                base.restoreState(player);
+            }
+
+            exitToSpawn(player, spawnManager);
+            clearCraftingGrid(player);
+            player.setGameMode(GameMode.SURVIVAL);
+            player.setHealth(player.getMaxHealth());
+            player.setFoodLevel(20);
+            player.setFireTicks(0);
+            player.setAllowFlight(false);
+            player.setFlying(false);
+
+            Bukkit.getOnlinePlayers().forEach(p -> p.showPlayer(player));
+
+            if (extra != null) extra.run();
+        };
+
+        if (core.getEventManager() != null) {
+            core.getEventManager().markSkipNextRespawnKit(player.getUniqueId());
+        }
+
+        if (triggerStop) {
             if (base != null) base.setLost(true);
             stop();
             return;
         }
 
-        if (isSpectator(player) || isParticipant(player)) {
-            duelManager.releasePlayerFromDuel(player, this, null);
+        if (player.isDead()) {
+            player.spigot().respawn();
+            new BukkitRunnable() {
+                @Override public void run() { playerCleanup.run(); }
+            }.runTaskLater(core, 1L);
+        } else {
+            playerCleanup.run();
         }
     }
 
-    public void unbindPlayer(Player player) {
-        if (player == null) return;
-        spectators.remove(player);
-        firstBase.removePlayer(player);
-        secondBase.removePlayer(player);
-        for (Player other : Bukkit.getOnlinePlayers()) {
-            other.showPlayer(player);
-            player.showPlayer(other);
+    private void exitToSpawn(Player player, SpawnManager spawnManager) {
+        ApexCore core = ApexCore.getInstance();
+        if (core.getEventManager() != null) {
+            core.getEventManager().markSkipNextRespawnKit(player.getUniqueId());
+        }
+        CombatManager combat = core.getCombatManager();
+        if (combat != null) {
+            combat.clearTag(player);
+            combat.allowNextTeleport(player);
+        }
+        if (player.isOnline()) {
+            spawnManager.teleportToSpawn(player);
+            core.getDuelManager().clearPendingSpawnReturn(player.getUniqueId());
         }
     }
 
@@ -396,7 +453,6 @@ public class DuelArena {
 
     public void release() {
         DuelManager duelManager = ApexCore.getInstance().getDuelManager();
-        spectators.clear();
 
         if (waitingTask  != null) { waitingTask.cancel();  waitingTask  = null; }
         if (startingTask != null) { startingTask.cancel(); startingTask = null; }
@@ -423,54 +479,57 @@ public class DuelArena {
     }
 
     private void cleanupArenaItemsAround(Location center) {
-        // Force-destroy on clients too — a plain remove() can leave un-pickup-able ghost items
-        // when the removal races with the end-of-duel teleport / arena chunk unload.
-        gg.theapex.core.utils.GroundItemCleanupUtil.clearGroundItems(center, 50);
-    }
-
-    private static TextComponent createSpectateClickComponent(String targetPlayer) {
-        TextComponent line = new TextComponent("");
-        String legacy = ChatUtil.color("  &e&nClick here to spectate");
-        for (BaseComponent part : TextComponent.fromLegacyText(legacy)) {
-            line.addExtra(part);
-        }
-        line.setClickEvent(new ClickEvent(ClickEvent.Action.RUN_COMMAND, "/duel spectate " + targetPlayer));
-        line.setHoverEvent(new HoverEvent(HoverEvent.Action.SHOW_TEXT,
-                new ComponentBuilder(ChatUtil.color(
-                        "&6&lSpectate this duel\n"
-                                + "&8* &7Watching &f" + targetPlayer + "\n"
-                                + "&8* &7Type &f/duel spectate &7to leave"))
-                        .create()));
-        return line;
+        if (center == null || center.getWorld() == null) return;
+        center.getWorld().getNearbyEntities(center, 50, 50, 50).forEach(entity -> {
+            if (entity instanceof Item) entity.remove();
+        });
     }
 
     // ── Spectator ─────────────────────────────────────────────────────────────
 
     public boolean spectate(Player player) {
-        if (isSpectator(player) || isParticipant(player)) return false;
+        if (isSpectator(player)) return false;
         InventoryManager im = ApexCore.getInstance().getInventoryManager();
 
         allPlayers().forEach(p -> { if (!p.equals(player)) p.hidePlayer(player); });
 
-        im.saveInventory(player);
-        player.setGameMode(GameMode.SPECTATOR);
+        // Only save+clear inventory for external spectators.
+        // Participants (dead players) already have their snapshot in DuelBase.saveState()
+        // — do NOT overwrite the IM backup or clear their live inventory here.
+        if (!isParticipant(player)) {
+            im.saveInventory(player); // saves AND clears — correct for externals
+            player.setGameMode(GameMode.SPECTATOR);
+        } else {
+            // Participant entering spectate after death — just switch gamemode.
+            // inventory is already empty from natural death drops; restore happens in leave()
+            player.setGameMode(GameMode.SPECTATOR);
+        }
+
         player.updateInventory();
 
-        List<Player> alive = new ArrayList<>();
-        alive.addAll(firstBase.getAlivePlayers());
-        alive.addAll(secondBase.getAlivePlayers());
-        if (!alive.isEmpty()) {
-            player.teleport(alive.get((int) (Math.random() * alive.size())).getLocation());
+        if (isParticipant(player)) {
+            DuelBase winnerBase = getWinner();
+            List<Player> targets = (winnerBase != null) ? winnerBase.getAlivePlayers() : new ArrayList<>();
+            if (!targets.isEmpty()) player.teleport(targets.get(0).getLocation());
+        } else {
+            List<Player> alive = new ArrayList<>();
+            alive.addAll(firstBase.getAlivePlayers());
+            alive.addAll(secondBase.getAlivePlayers());
+            if (!alive.isEmpty()) player.teleport(alive.get((int) (Math.random() * alive.size())).getLocation());
         }
 
         spectators.add(player);
 
+        // Notify the spectator who they're watching
         String s1 = firstBase.getPlayers().isEmpty()  ? "?" : firstBase.getPlayers().get(0).getName();
         String s2 = secondBase.getPlayers().isEmpty() ? "?" : secondBase.getPlayers().get(0).getName();
         player.sendMessage(ChatUtil.color("&7You are now spectating &f" + s1 + " &7vs &f" + s2 + "&7."));
 
-        allPlayers().forEach(p -> p.sendMessage(
-                ChatUtil.color("&8[Spectator] &7" + player.getName() + " &8is now watching.")));
+        // Notify participants that an external spectator joined (skip dead players auto-spectating)
+        if (!isParticipant(player)) {
+            allPlayers().forEach(p -> p.sendMessage(
+                    ChatUtil.color("&8[Spectator] &7" + player.getName() + " &8is now watching.")));
+        }
 
         return true;
     }
@@ -533,12 +592,10 @@ public class DuelArena {
 
         public DuelArena activate(Player sender, Player receiver, String kitId) {
             DuelManager dm = ApexCore.getInstance().getDuelManager();
-            DuelKitManager kits = ApexCore.getInstance().getDuelKitManager();
-            String normalized = kits.normalizeDuelKitId(kitId);
             DuelBase first  = new DuelBase(sender,   baseLocations.getLeft());
             DuelBase second = new DuelBase(receiver, baseLocations.getRight());
-            first.setKitId(normalized);
-            second.setKitId(normalized);
+            first.setKitId(kitId);
+            second.setKitId(kitId);
             DuelArena arena = new DuelArena(first, second, arenaName);
             dm.getActiveArenas().add(arena);
             dm.getAvailableArenas().remove(this);
@@ -546,7 +603,7 @@ public class DuelArena {
         }
 
         public DuelArena activate(Player sender, Player receiver) {
-            return activate(sender, receiver, DuelKitManager.DEFAULT_DUEL_KIT_ID);
+            return activate(sender, receiver, DuelKitManager.OWN_ITEMS_ID);
         }
     }
 }

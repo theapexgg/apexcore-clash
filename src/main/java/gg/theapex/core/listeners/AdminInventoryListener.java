@@ -53,7 +53,7 @@ public class AdminInventoryListener implements Listener {
                     + "&7's inventory &8(&7editable&8)."));
         } else {
             admin.sendMessage(ChatUtil.channel("INVSEE") + ChatUtil.color("&7Viewing &f" + target.getName()
-                    + "&7's inventory"));
+                    + "&7's inventory &8(&7view-only&8)."));
         }
     }
 

@@ -79,74 +79,60 @@ public class LotteryManager {
 
     /**
      * Full pot-status announcement (15m / 10m / 5m / 1m marks).
-     * Matches {@link gg.theapex.core.gui.LotteryGUI} status lore layout.
+     * Blank lines separate blocks; no strikethrough borders.
      */
     private void announcePotStatus(long secondsLeft) {
+        String timeStr;
+        if (secondsLeft >= 60) {
+            long minutesLeft = secondsLeft / 60;
+            timeStr = minutesLeft + " minute" + (minutesLeft == 1 ? "" : "s");
+        } else {
+            timeStr = secondsLeft + "s";
+        }
         int totalTickets = getTotalTickets();
 
         ApexTheme.announce(
-                "&6&lLottery Status",
-                "&7Current Pot: &a$" + df.format(pot),
-                "&7Drawing in: &e" + formatTime(secondsLeft),
-                "",
-                "&7Total Entries: &f" + totalTickets,
-                "&7Last Winner: &f" + lastWinnerName,
-                "&7Last Pot: &a$" + df.format(lastWinnerAmount),
-                "",
-                "&7Buy tickets: &e/lottery"
+                "&6&lLottery &8— &eDraw Soon",
+                "&7Draw in &f" + timeStr + " &8» &7Pot &a$" + df.format(pot),
+                "&7Entries &8» &f" + totalTickets + " &7ticket" + (totalTickets == 1 ? "" : "s")
+                        + "  &8·  &eRun /lottery to buy"
         );
     }
 
-    /** Compact countdown (30s and 10s). Same status styling as the GUI. */
+    /**
+     * Compact countdown (30s and 10s–1s). Blank lines only — no border rails.
+     */
     private void announceCountdown(long secondsLeft) {
         int totalTickets = getTotalTickets();
 
         ApexTheme.announce(
-                "&6&lLottery Status",
-                "&7Drawing in: &c" + secondsLeft + "s",
-                "&7Current Pot: &a$" + df.format(pot),
-                "&7Total Entries: &f" + totalTickets
+                "&6&lLottery &8— &c" + secondsLeft + "s remaining",
+                "&7Pot &a$" + df.format(pot) + " &8» &f" + totalTickets + " &7entries"
         );
     }
 
-    /** Winner announcement — status lore layout. */
+    /**
+     * Winner announcement. Blank lines separate blocks; no strikethrough borders.
+     */
     private void announceWinner(String winnerName, double prize, int winnerTickets, int totalTickets) {
         double chancePercent = (double) winnerTickets / totalTickets * 100.0;
-        long secondsLeft = Math.max(0, (drawAtMillis - System.currentTimeMillis()) / 1000);
 
         ApexTheme.announce(
-                "&6&lLottery Status",
-                "&7Winner: &f" + winnerName,
-                "&7Prize: &a$" + df.format(prize),
-                "",
-                "&7Win Chance: &e" + String.format("%.1f", chancePercent) + "%",
-                "&7Tickets: &f" + winnerTickets + "/" + totalTickets,
-                "",
-                "&7Next draw: &e" + formatTime(secondsLeft)
+                "&6&lLottery &8— &aWinner",
+                "&f" + winnerName + " &7won &a$" + df.format(prize),
+                "&7Odds &f" + String.format("%.1f", chancePercent) + "% &8· &f" + winnerTickets
+                        + "&7/&f" + totalTickets + " &7tickets"
         );
     }
 
-    /** No entries — pot rolls over. */
+    /**
+     * No entries — pot rolls over. Blank lines only — no border rails.
+     */
     private void announceRollover() {
-        long secondsLeft = Math.max(0, (drawAtMillis - System.currentTimeMillis()) / 1000);
-
         ApexTheme.announce(
-                "&6&lLottery Status",
-                "&cNo entries this draw.",
-                "",
-                "&7Current Pot: &a$" + df.format(pot),
-                "&7Drawing in: &e" + formatTime(secondsLeft),
-                "",
-                "&7Last Winner: &f" + lastWinnerName,
-                "&7Last Pot: &a$" + df.format(lastWinnerAmount)
+                "&6&lLottery &8— &cNo Entries",
+                "&7Pot rolls over to &a$" + df.format(pot)
         );
-    }
-
-    private static String formatTime(long seconds) {
-        if (seconds < 0) seconds = 0;
-        long m = seconds / 60;
-        long s = seconds % 60;
-        return String.format("%02d:%02d", m, s);
     }
 
     // -----------------------------------------------------------------------
@@ -165,9 +151,7 @@ public class LotteryManager {
         int remaining      = maxTickets - currentTickets;
 
         if (remaining <= 0) {
-            sendStatusMessage(p,
-                    "&cTicket cap reached.",
-                    "&7Your Entries: &f" + currentTickets + "/" + maxTickets);
+            p.sendMessage(ChatUtil.color("&6&lLottery &8» &cTicket cap reached &8(&f" + maxTickets + "&8)."));
             p.playSound(p.getLocation(), Sound.VILLAGER_NO, 1f, 1f);
             return;
         }
@@ -177,10 +161,8 @@ public class LotteryManager {
         double totalCost = priceEach * toBuy;
 
         if (!plugin.getEconomyManager().has(p, totalCost)) {
-            sendStatusMessage(p,
-                    "&cInsufficient funds.",
-                    "&7Cost: &c$" + df.format(totalCost),
-                    "&7Tickets: &f" + toBuy);
+            p.sendMessage(ChatUtil.color("&6&lLottery &8» &cInsufficient funds. &7Need &a$" + df.format(totalCost)
+                    + " &7for &f" + toBuy + " &7ticket" + (toBuy == 1 ? "" : "s") + "&7."));
             p.playSound(p.getLocation(), Sound.VILLAGER_NO, 1f, 1f);
             return;
         }
@@ -190,18 +172,11 @@ public class LotteryManager {
         ticketsByPlayer.merge(uuid, toBuy, Integer::sum);
         pot += totalCost;
 
-        int yourTickets = getTicketsBought(uuid);
-        int totalTickets = getTotalTickets();
-        double chance = totalTickets == 0 ? 0.0 : ((double) yourTickets / totalTickets) * 100.0;
-        long secondsLeft = Math.max(0, (drawAtMillis - System.currentTimeMillis()) / 1000);
-
-        sendStatusMessage(p,
-                "&aPurchased &f" + toBuy + " &7ticket" + (toBuy == 1 ? "" : "s") + " &7for &a$" + df.format(totalCost),
-                "&7Current Pot: &a$" + df.format(pot),
-                "&7Drawing in: &e" + formatTime(secondsLeft),
-                "",
-                "&7Your Entries: &f" + yourTickets + "/" + maxTickets,
-                "&7Your Win Chance: &e" + String.format("%.1f", chance) + "%");
+        // Compact personal confirmation — no broadcast spam on buy
+        p.sendMessage(ChatUtil.color("&6&lLottery &8» &aPurchased &f" + toBuy + " &7ticket"
+                + (toBuy == 1 ? "" : "s") + " for &a$" + df.format(totalCost) + "&7."));
+        p.sendMessage(ChatUtil.color("&8» &7Your tickets &f" + getTicketsBought(uuid) + "&7/&f" + maxTickets
+                + " &8· &7Pot &a$" + df.format(pot)));
         p.playSound(p.getLocation(), Sound.NOTE_PLING, 1f, 1.5f);
     }
 
@@ -213,8 +188,8 @@ public class LotteryManager {
         int totalTickets = getTotalTickets();
 
         if (totalTickets <= 0) {
-            scheduleNextDraw();
             announceRollover();
+            scheduleNextDraw();
             startTask();
             return;
         }
@@ -239,17 +214,17 @@ public class LotteryManager {
             lastWinnerAmount = pot;
 
             plugin.getEconomyManager().deposit(Bukkit.getOfflinePlayer(winnerUUID), pot);
-            scheduleNextDraw();
             announceWinner(winnerName, pot, winnerTickets, totalTickets);
             playSoundGlobally(Sound.LEVEL_UP, 1f, 0.8f);
         } else {
-            scheduleNextDraw();
+            // Safety fallback — should never hit
             announceRollover();
         }
 
         ticketsByPlayer.clear();
         playerNameCache.clear();
         pot = plugin.getConfig().getDouble("lottery.starting-pot", 500);
+        scheduleNextDraw();
         startTask();
     }
 
@@ -257,18 +232,8 @@ public class LotteryManager {
     // HELPERS
     // -----------------------------------------------------------------------
 
-    /** Personal message block — same layout/colors as GUI status lore. */
-    private void sendStatusMessage(Player p, String... lines) {
-        p.sendMessage("");
-        p.sendMessage(ChatUtil.color("  &6&lLottery Status"));
-        for (String line : lines) {
-            if (line == null || line.isEmpty()) {
-                p.sendMessage("");
-            } else {
-                p.sendMessage(ChatUtil.color("  " + line));
-            }
-        }
-        p.sendMessage("");
+    private void broadcast(String message) {
+        Bukkit.broadcastMessage(message);
     }
 
     private void playSoundGlobally(Sound sound, float volume, float pitch) {

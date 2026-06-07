@@ -200,7 +200,7 @@ public class OutpostManager {
             long last = soloOutpostHintThrottle.getOrDefault(p.getUniqueId(), 0L);
             if (now - last < interval) continue;
             soloOutpostHintThrottle.put(p.getUniqueId(), now);
-            TitleUtils.sendActionBar(p, ApexTheme.barOutpostSolo(op.getDisplayName()));
+            TitleUtils.sendActionBar(p, ChatUtil.color("&eJoin a clan to capture &f" + op.getDisplayName()));
         }
     }
 
@@ -236,9 +236,9 @@ public class OutpostManager {
                 if (last != null && now - last < throttleMs) continue;
                 lockActionbarThrottle.put(tKey, now);
                 if (isOwner) {
-                    TitleUtils.sendActionBar(pl, ApexTheme.barOutpostLock(outpost.getDisplayName(), "&aDEFEND", timeStr));
+                    TitleUtils.sendActionBar(pl, ChatUtil.color("&a" + outpost.getDisplayName() + " Locked &8· &f" + timeStr));
                 } else {
-                    TitleUtils.sendActionBar(pl, ApexTheme.barOutpostLock(outpost.getDisplayName(), "&cLOCKED", timeStr));
+                    TitleUtils.sendActionBar(pl, ChatUtil.color("&c" + outpost.getDisplayName() + " Locked &8· &f" + timeStr));
                 }
             }
         }
@@ -252,32 +252,6 @@ public class OutpostManager {
         if (h > 0L) return h + "h " + m + "m";
         if (m > 0L) return m + "m " + s + "s";
         return s + "s";
-    }
-
-    private List<String> contestingClanNames(Map<UUID, List<Player>> byClan, Map<UUID, Clan> clanLookup) {
-        List<String> names = new ArrayList<>();
-        for (UUID clanId : byClan.keySet()) {
-            Clan clan = clanLookup.get(clanId);
-            if (clan == null) clan = plugin.getClanManager().getClanById(clanId);
-            names.add(clan != null ? clan.getName() : "Unknown");
-        }
-        Collections.sort(names, String.CASE_INSENSITIVE_ORDER);
-        return names;
-    }
-
-    /** Global contested broadcast body (KitPvP-style). */
-    private String formatContestedBroadcast(Outpost outpost, Map<UUID, List<Player>> byClan, Map<UUID, Clan> clanLookup) {
-        List<String> names = contestingClanNames(byClan, clanLookup);
-        String site = outpost.getDisplayName();
-        if (names.size() >= 2) {
-            return "&6" + names.get(0) + " &7vs &6" + names.get(1)
-                    + (names.size() > 2 ? " &7(+&f" + (names.size() - 2) + "&7)" : "")
-                    + " &7at &f" + site + "&7.";
-        }
-        if (names.size() == 1) {
-            return "&6" + names.get(0) + " &7is fighting at &f" + site + "&7.";
-        }
-        return "&f" + site + " &7is under attack.";
     }
 
     private void tickOutpost(Outpost outpost, Map<UUID, List<Player>> byClan, Map<UUID, Clan> clanLookup) {
@@ -308,8 +282,8 @@ public class OutpostManager {
             if (now - lastAlert > contestedCooldown) {
                 lastContestedBroadcastTime.put(outpost.getId(), now);
                 ApexTheme.announce(
-                        "&6&lOutpost Fight",
-                        formatContestedBroadcast(outpost, byClan, clanLookup)
+                        "&6&lOutpost Contested",
+                        "&f" + outpost.getDisplayName() + " &7is being contested by &f" + byClan.size() + " clans&7."
                 );
             }
         }
@@ -359,13 +333,15 @@ public class OutpostManager {
 
             if (isFriendly) {
                 friendlyStrength += players.size();
-                String label = controllerId != null ? "SECURE" : "CAP";
-                String bar = ApexTheme.barOutpost(outpost.getDisplayName(), label, pct);
+                String bar = ChatUtil.color((controllerId != null)
+                        ? "&aSecuring &f" + outpost.getDisplayName() + " &8· &f" + pct + "%"
+                        : "&aCapturing &f" + outpost.getDisplayName() + " &8· &f" + pct + "%");
                 for (Player p : players) TitleUtils.sendActionBar(p, bar);
             } else {
                 enemyStrength += players.size();
-                String label = controllerId != null ? "PUSH" : "FIGHT";
-                String bar = ApexTheme.barOutpost(outpost.getDisplayName(), label, pct);
+                String bar = ChatUtil.color((controllerId != null)
+                        ? "&cNeutralizing &f" + outpost.getDisplayName() + " &8· &f" + pct + "%"
+                        : "&cContested &f" + outpost.getDisplayName() + " &8· &f" + pct + "%");
                 for (Player p : players) TitleUtils.sendActionBar(p, bar);
             }
         }
@@ -419,8 +395,8 @@ public class OutpostManager {
                 long heldFor = now - capturedAtTime.getOrDefault(outpost.getId(), now);
                 if (heldFor >= maxHoldMs) {
                     neutralizeOutpost(outpost);
-                    ApexTheme.line("&f" + outpost.getDisplayName()
-                            + " &7reset &8— &e" + maxHoldMin + "m &7hold limit.");
+                    Bukkit.broadcastMessage(ChatUtil.color("&f" + outpost.getDisplayName()
+                            + " &7was auto-neutralized after a &e" + maxHoldMin + " minute &7hold."));
                     return;
                 }
                 // Drip only drops from the hold timer above — not the global idle-neutralize rule.
@@ -432,8 +408,8 @@ public class OutpostManager {
             long idleMs = plugin.getConfig().getLong("outposts.idle-neutralize-ms", 7200000L);
             if (lastContest != null && now - lastContest >= idleMs) {
                 neutralizeOutpost(outpost);
-                ApexTheme.line("&f" + outpost.getDisplayName()
-                        + " &7went &eneutral &8— &7no one contested it.");
+                Bukkit.broadcastMessage(ChatUtil.color("&f" + outpost.getDisplayName()
+                        + " &7has gone &eneutral &7due to inactivity."));
                 return;
             }
 
@@ -491,19 +467,19 @@ public class OutpostManager {
         saveOutpostsDeferred();
 
         List<String> captureBody = new ArrayList<>();
-        captureBody.add("&6" + clan.getName() + " &7secured &f" + outpost.getDisplayName() + "&7.");
+        captureBody.add("&6" + clan.getName() + " &ehas captured &f" + outpost.getDisplayName() + "&e.");
         if (appliedLockMs > 0L) {
-            captureBody.add("&7Contest lock &8— &f" + formatLockCountdown(appliedLockMs / 1000L));
+            captureBody.add("&7Locked for &f" + formatLockCountdown(appliedLockMs / 1000L) + "&7.");
         } else {
-            captureBody.add("&7Instantly contestable again.");
+            captureBody.add("&7Open for immediate contest.");
         }
-        ApexTheme.announce("&6&lOutpost Secured", captureBody.toArray(new String[0]));
+        ApexTheme.announce("&aOutpost Captured", captureBody.toArray(new String[0]));
 
         for (Player p : clan.getOnlineMembers()) {
             p.playSound(p.getLocation(), Sound.LEVEL_UP, 1f, 1.2f);
         }
 
-        int progressionXp = plugin.getConfig().getInt("progression-xp.outpost-capture", 40);
+        int progressionXp = plugin.getConfig().getInt("progression-xp.outpost-capture", 120);
         for (Player member : clan.getOnlineMembers()) {
             plugin.getPlayerDataManager().addProgressionXp(member, progressionXp);
         }
@@ -517,8 +493,8 @@ public class OutpostManager {
         if (ownedCount >= 3 && !dominationAlerted.contains(clan.getId())) {
             dominationAlerted.add(clan.getId());
             ApexTheme.announce(
-                    "&e&lMap Control",
-                    "&6" + clan.getName() + " &7holds &f" + ownedCount + "&7/&f" + outposts.size() + " &7warzone sites&7."
+                    "&eOutpost Dominance",
+                    "&6" + clan.getName() + " &7controls &f" + ownedCount + " outposts&7."
             );
         }
     }
@@ -585,13 +561,13 @@ public class OutpostManager {
 
         if (previousOwner != null) {
             ApexTheme.announce(
-                    "&c&lOutpost Lost",
-                    "&6" + previousOwner.getName() + " &7lost &f" + outpost.getDisplayName() + "&7."
+                    "&cOutpost Neutralized",
+                    "&f" + outpost.getDisplayName() + " &7has been neutralized from &6" + previousOwner.getName() + "&7."
             );
         } else {
             ApexTheme.announce(
-                    "&7&lOutpost Reset",
-                    "&f" + outpost.getDisplayName() + " &7is &eneutral&7."
+                    "&cOutpost Neutralized",
+                    "&f" + outpost.getDisplayName() + " &7has been neutralized."
             );
         }
 
@@ -659,10 +635,10 @@ public class OutpostManager {
                 rewardUpcomingWarnSentForCycle.put(cycleKey, now);
 
                 String detail = formatUpcomingRewardDetail(op, te.getKey());
-                long minsLeft = Math.max(1L, (diff + 59_999L) / 60_000L);
                 broadcastToClan(owner,
-                        ApexTheme.prefix("&e" + detail + " &7@ &f" + op.getDisplayName()
-                                + " &7in &e" + minsLeft + "m&7."),
+                        ChatUtil.color("&eOutpost reward incoming"),
+                        ChatUtil.color("&7" + detail + " &7drops at &f" + op.getDisplayName()
+                                + " &7in &e5 minutes&7."),
                         Sound.NOTE_PLING);
             }
         }
@@ -680,7 +656,7 @@ public class OutpostManager {
                 String amt = Math.abs(pts - Math.rint(pts)) < 0.001
                         ? String.valueOf((int) Math.rint(pts))
                         : String.valueOf(pts);
-                return "&6" + amt + " &7Clan Points";
+                return "&f" + amt + " &7clan points";
             }
             case MONEY_PERIODIC: {
                 int amount = cfg != null ? cfg.getInt("amount", 0) : 0;
@@ -888,8 +864,9 @@ public class OutpostManager {
                 owner.deposit(amount, "Outpost [" + outpost.getDisplayName() + "]");
                 plugin.getClanManager().saveClan(owner);
                 broadcastToClan(owner,
-                        ApexTheme.prefix("&a$" + String.format("%,d", amount)
-                                + " &7banked from &f" + outpost.getDisplayName() + "&7."),
+                        ChatUtil.color("&eOutpost payout"),
+                        ChatUtil.color("&a$" + String.format("%,d", amount) + " &7sent to your clan bank from &f"
+                                + outpost.getDisplayName() + "&7."),
                         Sound.ORB_PICKUP);
                 break;
 
@@ -917,8 +894,9 @@ public class OutpostManager {
                     if (!keys.isEmpty()) {
                         depositToVault(owner, keys);
                         broadcastToClan(owner,
-                                ApexTheme.prefix("&e" + keyAmount + "x " + crateTypeFinal.toUpperCase()
-                                        + " &7key" + (keyAmount > 1 ? "s" : "") + " &7→ clan vault."),
+                                ChatUtil.color("&eOutpost reward"),
+                                ChatUtil.color("&e" + keyAmount + "x " + crateTypeFinal.toUpperCase()
+                                        + " Key" + (keyAmount > 1 ? "s" : "") + " &7sent to your clan vault."),
                                 Sound.LEVEL_UP);
                     }
                 }
@@ -930,7 +908,8 @@ public class OutpostManager {
                 if (!loot.isEmpty()) {
                     depositToVault(owner, loot);
                     broadcastToClan(owner,
-                            ApexTheme.prefix("&7Loot from &f" + outpost.getDisplayName() + " &7→ clan vault."),
+                            ChatUtil.color("&eOutpost reward"),
+                            ChatUtil.color("&7Loot from &f" + outpost.getDisplayName() + " &7sent to your clan vault."),
                             Sound.LEVEL_UP);
                 }
                 break;
@@ -990,12 +969,13 @@ public class OutpostManager {
         depositToVault(owner, keys);
         StringBuilder summary = new StringBuilder();
         for (Map.Entry<String, Integer> e : counts.entrySet()) {
-            if (summary.length() > 0) summary.append("&7, ");
-            summary.append("&e").append(e.getValue()).append("x &6")
-                    .append(e.getKey().toUpperCase(Locale.ROOT));
+            if (summary.length() > 0) summary.append(ChatColor.GRAY).append(", ");
+            summary.append(ChatColor.YELLOW).append(e.getValue()).append("x ")
+                    .append(ChatColor.GOLD).append(e.getKey().toUpperCase(Locale.ROOT));
         }
         broadcastToClan(owner,
-                ApexTheme.prefix(summary + " &7→ clan vault."),
+                ChatUtil.color("&eOutpost reward"),
+                ChatUtil.color("&7Keys sent to your clan vault."),
                 Sound.LEVEL_UP);
     }
 
@@ -1037,7 +1017,7 @@ public class OutpostManager {
 
         if (lootTable.isEmpty()) {
             items.add(new ItemStack(Material.DIAMOND, 1 + r.nextInt(4)));
-            items.add(new ItemStack(Material.EXP_BOTTLE, 2 + r.nextInt(3)));
+            items.add(new ItemStack(Material.GOLDEN_APPLE, r.nextInt(1, 3)));
             return items;
         }
 
@@ -1450,76 +1430,6 @@ public class OutpostManager {
 
     // ── DecentHolograms / spawn boards (short, no duplicate outpost names) ─────
 
-    /** Post-capture lock expiry (epoch ms), or null if not locked. */
-    public Long getPostCaptureLockUntilMs(String rawId) {
-        return outpostLocks.get(resolveOutpostIdKey(rawId));
-    }
-
-    /** %apex_outpost_holo_lock_<id>% — countdown while locked; single space when open. */
-    public String getHoloLockLine(String rawId) {
-        Long lockUntil = getPostCaptureLockUntilMs(rawId);
-        long now = System.currentTimeMillis();
-        if (lockUntil == null || now >= lockUntil) {
-            return " ";
-        }
-        long remainSec = Math.max(0L, (lockUntil - now) / 1000L);
-        String timeStr = formatLockCountdown(remainSec);
-        return holoRow(ChatColor.RED + "Locked" + ChatColor.GRAY + " · " + ChatColor.YELLOW + timeStr);
-    }
-
-    /** %apex_outpost_holo_perks_<id>% — static buffs + primary reward label from config. */
-    public String getHoloPerksLine(String rawId) {
-        String id = resolveOutpostIdKey(rawId);
-        Outpost op = getOutpost(id);
-        if (op == null) return holoRow(ChatColor.GRAY + "—");
-
-        List<String> parts = new ArrayList<>();
-        for (Map.Entry<OutpostBuffType, BuffConfig> entry : op.getBuffs().entrySet()) {
-            parts.add(formatBuffHoloShort(entry.getKey(), entry.getValue()));
-            if (parts.size() >= 2) break;
-        }
-
-        if (!op.getRewards().isEmpty()) {
-            for (Map.Entry<OutpostRewardType, RewardConfig> entry : op.getRewards().entrySet()) {
-                OutpostRewardType type = entry.getKey();
-                RewardConfig cfg = entry.getValue();
-                if (type == OutpostRewardType.CLAN_POINTS_DRIP) {
-                    int amount = cfg != null ? cfg.getInt("amount", 12) : 12;
-                    parts.add(ChatColor.WHITE + String.valueOf(amount) + ChatColor.GRAY + " clan points");
-                } else {
-                    parts.add(formatHoloRewardSubject(type, cfg));
-                }
-                break;
-            }
-        }
-
-        if (parts.isEmpty()) {
-            String role = holoRoleTagline(id);
-            if (role != null) {
-                return holoRow(role);
-            }
-            return holoRow(ChatColor.GRAY + "Capture for clan perks");
-        }
-        return holoRow(String.join(ChatColor.DARK_GRAY + " · " + ChatColor.GRAY, parts));
-    }
-
-    private static String holoRoleTagline(String id) {
-        switch (id.toLowerCase(Locale.ROOT)) {
-            case "arsenal":
-                return ChatColor.RED + "Combat buffs";
-            case "mint":
-                return ChatColor.GREEN + "Economic edge";
-            case "forge":
-                return ChatColor.YELLOW + "Crate keys";
-            case "drip":
-                return ChatColor.LIGHT_PURPLE + "Clan points drip";
-            case "shrine":
-                return ChatColor.AQUA + "Clan buffs";
-            default:
-                return null;
-        }
-    }
-
     /** %apex_outpost_holo_status_<id>% — e.g. {@code &8┃ &7Held by &6Clan} */
     public String getHoloStatusLine(String rawId) {
         String id = resolveOutpostIdKey(rawId);
@@ -1804,9 +1714,12 @@ public class OutpostManager {
         plugin.getClanManager().saveClan(clan);
     }
 
-    private void broadcastToClan(Clan clan, String message, Sound sound) {
+    private void broadcastToClan(Clan clan, String line1, String line2, Sound sound) {
         for (Player p : clan.getOnlineMembers()) {
-            p.sendMessage(message);
+            p.sendMessage("");
+            p.sendMessage(line1);
+            p.sendMessage(line2);
+            p.sendMessage("");
             p.playSound(p.getLocation(), sound, 1f, 1f);
         }
     }

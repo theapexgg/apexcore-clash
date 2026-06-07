@@ -25,15 +25,12 @@ public class KothSetupGUI implements Listener {
 
     public static final String TITLE = ChatColor.translateAlternateColorCodes('&', "&8&lKoTH &8» &cSetup");
 
-    private static final int SIZE = 36;
-    private static final int SLOT_KOTH_REGION = 10;
-    private static final int SLOT_END_REGION = 12;
-    private static final int SLOT_CONQUEST_REGION = 14;
-    private static final int SLOT_ADD_SPAWN = 16;
+    private static final int SIZE = 27;
+    private static final int SLOT_KOTH_REGION = 11;
+    private static final int SLOT_CONQUEST_REGION = 13;
+    private static final int SLOT_ADD_SPAWN = 15;
     private static final int SLOT_LIST_REGIONS = 4;
     private static final int SLOT_LIST_SPAWNS = 22;
-    private static final int SLOT_REWARDS = 29;
-    private static final int SLOT_SCHEDULE = 31;
 
     private final ApexCore plugin;
 
@@ -44,16 +41,11 @@ public class KothSetupGUI implements Listener {
     public void open(Player p) {
         Inventory inv = Bukkit.createInventory(null, SIZE, TITLE);
         fillBorder(inv);
-        inv.setItem(SLOT_KOTH_REGION, icon(Material.BEACON, "&e&lSet Snow KoTH zone",
+        inv.setItem(SLOT_KOTH_REGION, icon(Material.BEACON, "&e&lSet KoTH capture zone",
                 "&7Uses the &fWorldGuard &7region at your feet",
                 "&7(highest priority, not &f__global__&7).",
                 "",
-                "&aClick &7— stand inside the Snow hill poly."));
-        inv.setItem(SLOT_END_REGION, icon(Material.ENDER_STONE, "&b&lSet End KoTH zone",
-                "&7Same as Snow: WG region at your feet",
-                "&7saved as &fkoth.end-region&7.",
-                "",
-                "&bClick &7— stand inside the End hill poly."));
+                "&aClick &7— then stand inside the hill poly."));
         inv.setItem(SLOT_CONQUEST_REGION, icon(Material.NETHER_STAR, "&5&lSet Conquest capture zone",
                 "&7Same as KoTH: WG region at your feet",
                 "&7is saved as the &dsingle &7Conquest zone.",
@@ -74,16 +66,6 @@ public class KothSetupGUI implements Listener {
                 "&f/koth setspawn remove <#>&7.",
                 "",
                 "&eClick"));
-        inv.setItem(SLOT_SCHEDULE, icon(Material.WATCH, "&e&lEdit schedule",
-                "&7Add, edit, or remove auto-start times",
-                "&7for Snow, End, and Conquest.",
-                "",
-                "&aClick"));
-        inv.setItem(SLOT_REWARDS, icon(Material.GOLD_INGOT, "&6&lEdit rewards",
-                "&7Configure #1 / #2 / #3 payouts",
-                "&7for KoTH and Conquest.",
-                "",
-                "&aClick"));
         p.openInventory(inv);
         p.playSound(p.getLocation(), Sound.CHEST_OPEN, 0.5f, 1.1f);
     }
@@ -94,10 +76,9 @@ public class KothSetupGUI implements Listener {
         m.setDisplayName(" ");
         glass.setItemMeta(m);
         for (int i = 0; i < SIZE; i++) {
-            if (i == SLOT_KOTH_REGION || i == SLOT_END_REGION || i == SLOT_CONQUEST_REGION
-                    || i == SLOT_ADD_SPAWN || i == SLOT_LIST_REGIONS || i == SLOT_LIST_SPAWNS
-                    || i == SLOT_SCHEDULE || i == SLOT_REWARDS) continue;
-            if (i < 9 || i >= 27 || i % 9 == 0 || i % 9 == 8) inv.setItem(i, glass);
+            if (i == SLOT_KOTH_REGION || i == SLOT_CONQUEST_REGION || i == SLOT_ADD_SPAWN
+                    || i == SLOT_LIST_REGIONS || i == SLOT_LIST_SPAWNS) continue;
+            if (i < 9 || i >= 18 || i % 9 == 0 || i % 9 == 8) inv.setItem(i, glass);
         }
     }
 
@@ -134,15 +115,6 @@ public class KothSetupGUI implements Listener {
             p.closeInventory();
             if (km.setKothRegionFromFeet(p)) {
                 p.playSound(p.getLocation(), Sound.LEVEL_UP, 0.4f, 1.4f);
-            } else {
-                p.playSound(p.getLocation(), Sound.NOTE_BASS, 1f, 0.5f);
-            }
-            return;
-        }
-        if (slot == SLOT_END_REGION) {
-            p.closeInventory();
-            if (km.setEndRegionFromFeet(p)) {
-                p.playSound(p.getLocation(), Sound.LEVEL_UP, 0.4f, 1.5f);
             } else {
                 p.playSound(p.getLocation(), Sound.NOTE_BASS, 1f, 0.5f);
             }
@@ -189,16 +161,6 @@ public class KothSetupGUI implements Listener {
                 p.sendMessage(ChatColor.DARK_GRAY + "  Use emerald in this menu or /koth setspawn add");
             }
             p.playSound(p.getLocation(), Sound.CLICK, 0.5f, 1.2f);
-            return;
-        }
-        if (slot == SLOT_SCHEDULE) {
-            p.closeInventory();
-            plugin.getKothScheduleGUI().openList(p, true);
-            return;
-        }
-        if (slot == SLOT_REWARDS) {
-            p.closeInventory();
-            plugin.getKothRewardsGUI().openHub(p, true);
         }
     }
 }

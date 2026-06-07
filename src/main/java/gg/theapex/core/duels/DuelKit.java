@@ -63,6 +63,39 @@ public enum DuelKit {
         }
     },
 
+    APEX_GKIT("APEX GKit", Material.DIAMOND_CHESTPLATE, "APEX ranked tournament class") {
+        @Override
+        public ItemStack[] getArmor() {
+            ItemStack helmet = enchant(new ItemStack(Material.DIAMOND_HELMET), Enchantment.PROTECTION_ENVIRONMENTAL, 4);
+            ItemStack chest  = enchant(new ItemStack(Material.DIAMOND_CHESTPLATE), Enchantment.PROTECTION_ENVIRONMENTAL, 4);
+            ItemStack legs   = enchant(new ItemStack(Material.DIAMOND_LEGGINGS), Enchantment.PROTECTION_ENVIRONMENTAL, 4);
+            ItemStack boots  = enchant(new ItemStack(Material.DIAMOND_BOOTS), Enchantment.PROTECTION_ENVIRONMENTAL, 4);
+            applyUnbreaking(helmet, chest, legs, boots);
+            return new ItemStack[]{ boots, legs, chest, helmet };
+        }
+
+        @Override
+        public ItemStack[] getContents() {
+            ItemStack speedPot = makeSplashPotion(PotionType.SPEED, true, true);
+            ItemStack bow = enchant(new ItemStack(Material.BOW), Enchantment.ARROW_DAMAGE, 5);
+            enchant(bow, Enchantment.ARROW_KNOCKBACK, 2);
+            enchant(bow, Enchantment.ARROW_INFINITE, 1);
+            enchant(bow, Enchantment.DURABILITY, 5);
+
+            ItemStack[] inv = new ItemStack[36];
+            inv[0] = diamondSharpSword();
+            inv[1] = new ItemStack(Material.FISHING_ROD);
+            inv[2] = new ItemStack(Material.ENDER_PEARL, 16);
+            inv[3] = new ItemStack(Material.GOLDEN_APPLE, 12);
+            inv[4] = new ItemStack(Material.COOKED_BEEF, 32);
+            inv[5] = bow;
+            inv[6] = new ItemStack(Material.ARROW, 48);
+            inv[7] = speedPot.clone();
+            fillSlots(inv, 9, 10, speedPot);
+            return inv;
+        }
+    },
+
     ARCHER("Archer", Material.BOW, "Bow pressure — rod, pearls, Speed II, light armor") {
         @Override
         public ItemStack[] getArmor() {

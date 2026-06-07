@@ -7,7 +7,6 @@ import me.clip.placeholderapi.PlaceholderAPI;
 import org.bukkit.Bukkit;
 import org.bukkit.ChatColor;
 import org.bukkit.Material;
-import org.bukkit.OfflinePlayer;
 import org.bukkit.entity.Player;
 import org.bukkit.inventory.Inventory;
 import org.bukkit.inventory.ItemStack;
@@ -89,11 +88,10 @@ public class StatsGUI {
     //  36 37 38 39 40 41 42 43 44     ← bottom border / close
     //  45 46 47 48 49 50 51 52 53     ← footer border
     // -----------------------------------------------------------------------
-    public void open(Player viewer, OfflinePlayer target) {
-        PlayerData data = plugin.getPlayerDataManager().getOrLoadData(target.getUniqueId(), target.getName());
-        String targetName = resolveTargetName(target, data);
+    public void open(Player viewer, Player target) {
+        PlayerData data = plugin.getPlayerDataManager().getData(target);
         if (data == null) {
-            viewer.sendMessage(ChatColor.RED + "Could not load stats for " + targetName + ".");
+            viewer.sendMessage(ChatColor.RED + "Could not load stats for " + target.getName() + ".");
             return;
         }
 
@@ -107,7 +105,7 @@ public class StatsGUI {
         for (int slot : new int[]{0, 8, 45, 53}) inv.setItem(slot, FILLER_ACCENT);
 
         // ── Skull (centre top) ───────────────────────────────────────────────
-        inv.setItem(13, createSkull(target, targetName, data));
+        inv.setItem(13, createSkull(viewer, target, data));
 
         // ── Stat cards ───────────────────────────────────────────────────────
         //  Row 1:  20 · 22 · 24
@@ -123,13 +121,6 @@ public class StatsGUI {
         viewer.openInventory(inv);
     }
 
-    /** Resolves the best available display name for an online or offline target. */
-    private String resolveTargetName(OfflinePlayer target, PlayerData data) {
-        if (target.getName() != null && !target.getName().isEmpty()) return target.getName();
-        if (data != null && data.getName() != null && !data.getName().isEmpty()) return data.getName();
-        return "Unknown";
-    }
-
     private boolean isBorderSlot(int i) {
         int row = i / 9;
         int col = i % 9;
@@ -139,17 +130,17 @@ public class StatsGUI {
     // -----------------------------------------------------------------------
     // SKULL
     // -----------------------------------------------------------------------
-    private ItemStack createSkull(OfflinePlayer target, String targetName, PlayerData data) {
+    private ItemStack createSkull(Player viewer, Player target, PlayerData data) {
         ItemStack skull = new ItemStack(Material.SKULL_ITEM, 1, (short) 3);
         SkullMeta meta  = (SkullMeta) skull.getItemMeta();
-        meta.setOwner(targetName);
+        meta.setOwner(target.getName());
 
         String rank    = getRankDisplay(target);
         String expiry  = getTempRankExpiry(target);
-        Clan   clan    = plugin.getClanManager().getClanByPlayer(target.getUniqueId());
+        Clan   clan    = plugin.getClanManager().getClanByPlayer(target);
         String clanTag = clan != null ? ChatColor.GOLD + "[" + clan.getName() + "] " : "";
 
-        meta.setDisplayName(C_TITLE + targetName + C_MUTED + " | " + rank);
+        meta.setDisplayName(C_TITLE + target.getName() + C_MUTED + " | " + rank);
 
         List<String> lore = new ArrayList<>();
         lore.add(DIV);
@@ -165,7 +156,7 @@ public class StatsGUI {
         lore.add(kv("XP", data.getXpIntoCurrentLevel() + C_MUTED + "/" + C_VAL + data.getXpForNextLevel()));
         lore.add(DIV);
         lore.add("");
-        lore.add(note("Viewing stats for " + ChatColor.WHITE + targetName));
+        lore.add(note("Viewing stats for " + ChatColor.WHITE + target.getName()));
 
         meta.setLore(lore);
         skull.setItemMeta(meta);
@@ -229,8 +220,8 @@ public class StatsGUI {
         l.add(kvc("Deaths",         C_NEG,    String.valueOf(data.getDeaths())));
         l.add(kvc("K/D Ratio",      C_ACCENT, DF.format(data.getKDR())));
         l.add("");
-        l.add(kvc("Killstreak",    ChatColor.YELLOW + "", String.valueOf(data.getCurrentStreak())));
-        l.add(kvc("Best killstreak",    C_ACCENT,  String.valueOf(data.getBestStreak())));
+        l.add(kvc("Kill Streak",    ChatColor.YELLOW + "", String.valueOf(data.getCurrentStreak())));
+        l.add(kvc("Best Streak",    C_ACCENT,  String.valueOf(data.getBestStreak())));
 
         return card(Material.DIAMOND_SWORD, (short) 0,
                 "Combat", l);
@@ -260,20 +251,18 @@ public class StatsGUI {
         StatsManager sm = plugin.getStatsManager();
         UUID uuid = data.getUuid();
 
-        int eventWins       = sm.getStat(uuid, "wins");
-        int ffaKills        = sm.getStat(uuid, "ffa_kills");
-        int tdmKills        = sm.getStat(uuid, "tdm_kills");
-        int oitcKills       = sm.getStat(uuid, "oitc_kills");
-        int sumoWins        = sm.getStat(uuid, "sumo_wins");
-        int silverfishKills = sm.getStat(uuid, "silverfish_kills");
+        int eventWins   = sm.getStat(uuid, "wins");
+        int ffaKills    = sm.getStat(uuid, "ffa_kills");
+        int tdmKills    = sm.getStat(uuid, "tdm_kills");
+        int oitcKills   = sm.getStat(uuid, "oitc_kills");
+        int sumoWins    = sm.getStat(uuid, "sumo_wins");
 
         List<String> l = new ArrayList<>();
-        l.add(kvc("Event Wins",      C_ACCENT, String.valueOf(eventWins)));
-        l.add(kv ("FFA Kills",       String.valueOf(ffaKills)));
-        l.add(kv ("TDM Kills",       String.valueOf(tdmKills)));
-        l.add(kv ("OITC Kills",      String.valueOf(oitcKills)));
-        l.add(kv ("Sumo Wins",       String.valueOf(sumoWins)));
-        l.add(kvc("Silverfish Kills", C_ACCENT, String.valueOf(silverfishKills)));
+        l.add(kvc("Event Wins",  C_ACCENT, String.valueOf(eventWins)));
+        l.add(kv ("FFA Kills",   String.valueOf(ffaKills)));
+        l.add(kv ("TDM Kills",   String.valueOf(tdmKills)));
+        l.add(kv ("OITC Kills",  String.valueOf(oitcKills)));
+        l.add(kv ("Sumo Wins",   String.valueOf(sumoWins)));
         l.add("");
         l.add(kvc("Bounties",    C_ACCENT, String.valueOf(data.getBountiesClaimedCount())));
         l.add(kvc("Bounty $",    C_POS,    "$" + MONEY_DF.format(data.getTotalBountyEarned())));
@@ -283,7 +272,7 @@ public class StatsGUI {
     }
 
     // ── Economy ─────────────────────────────────────────────────────────────
-    private ItemStack createEconomyStats(OfflinePlayer target, PlayerData data) {
+    private ItemStack createEconomyStats(Player target, PlayerData data) {
         double balance   = plugin.getEconomyManager().getBalance(target);
         double cfProfit  = data.getCfProfit();
         String profitCol = cfProfit >= 0 ? C_POS : C_NEG;
@@ -313,10 +302,10 @@ public class StatsGUI {
     }
 
     // ── Social (clan detail card) ────────────────────────────────────────────
-    private ItemStack createSocialStats(OfflinePlayer target, PlayerData data) {
-        Clan   clan     = plugin.getClanManager().getClanByPlayer(target.getUniqueId());
+    private ItemStack createSocialStats(Player target, PlayerData data) {
+        Clan   clan     = plugin.getClanManager().getClanByPlayer(target);
         String clanName = clan != null ? clan.getName()                    : C_MUTED + "None";
-        String clanRole = clan != null ? getClanRole(clan, target.getUniqueId()) : C_MUTED + "—";
+        String clanRole = clan != null ? getClanRole(clan, target)         : C_MUTED + "—";
         String clanSize = clan != null ? clan.getMembers().size() + " members" : C_MUTED + "—";
 
         List<String> l = new ArrayList<>();
@@ -329,15 +318,15 @@ public class StatsGUI {
     }
 
     /** Returns a formatted role string for the player within their clan. */
-    private String getClanRole(Clan clan, UUID targetUuid) {
-        if (clan.getLeader().equals(targetUuid))   return C_ACCENT  + "Owner";
+    private String getClanRole(Clan clan, Player target) {
+        if (clan.getLeader().equals(target.getUniqueId()))   return C_ACCENT  + "Owner";
         return C_VAL + "Member";
     }
 
     // -----------------------------------------------------------------------
     // RANK HELPERS
     // -----------------------------------------------------------------------
-    private String getRankDisplay(OfflinePlayer player) {
+    private String getRankDisplay(Player player) {
         if (HAS_PAPI) {
             String highest = PlaceholderAPI.setPlaceholders(player, "%luckperms_highest_group_by_weight%");
             if (highest != null && !highest.isEmpty()) return formatRank(highest);
@@ -345,12 +334,12 @@ public class StatsGUI {
         return ChatColor.GRAY + "Player";
     }
 
-    private String getTempRankExpiry(OfflinePlayer player) {
+    private String getTempRankExpiry(Player player) {
         if (!HAS_PAPI) return null;
         String group  = PlaceholderAPI.setPlaceholders(player, "%luckperms_highest_group_by_weight%");
-        if (group == null || group.isEmpty()) return null;
+        if (group.isEmpty()) return null;
         String expiry = PlaceholderAPI.setPlaceholders(player, "%luckperms_inherited_group_expiry_time_" + group + "%");
-        return expiry != null && !expiry.isEmpty() && !expiry.equals(group) ? expiry : null;
+        return !expiry.isEmpty() && !expiry.equals(group) ? expiry : null;
     }
 
     private String formatRank(String raw) {

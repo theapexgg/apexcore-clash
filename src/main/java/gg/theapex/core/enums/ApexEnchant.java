@@ -47,7 +47,7 @@ public enum ApexEnchant {
     EXPLOSIVE("Explosive", "explosive", 3, EnchantType.BOW, EnchantRarity.LEGENDARY,
             "Has a chance to explode when your arrow lands.", 30),
     BERSERKER("Berserker", "berserker", 3, EnchantType.ARMOR, EnchantRarity.LEGENDARY,
-            "Full armor set: consecutive hits on the same victim may grant Strength II. Their hits back do not break your streak.", 15),
+            "Full armor set: taking hits may grant Strength II.", 15),
     INSULATION("Insulation", "insulation", 3, EnchantType.ARMOR, EnchantRarity.LEGENDARY,
             "Reduces PvP damage taken. Wearing all 4 pieces adds a bonus.", 18),
     QUICK_BITE("QuickBite", "quickbite", 3, EnchantType.FISHING_ROD, EnchantRarity.LEGENDARY,

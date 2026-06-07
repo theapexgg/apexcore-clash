@@ -750,7 +750,7 @@ public class BossEvent implements Listener {
                 BlockState state = safeLoc.getBlock().getState();
                 if (!(state instanceof Chest)) return;
                 Inventory inv = ((Chest) state).getBlockInventory();
-                inv.addItem(new ItemStack(Material.EXP_BOTTLE, 8));
+                inv.addItem(new ItemStack(Material.GOLDEN_APPLE, 2));
                 inv.addItem(plugin.getItemManager().getMysteryBook("Rare"));
             }
         }, 2L);
@@ -992,13 +992,11 @@ public class BossEvent implements Listener {
                 String medal = rank < medals.length ? medals[rank] : cc("&7#" + (rank + 1));
                 Bukkit.broadcastMessage(cc("  ") + medal + cc(" &7") + name
                         + cc(" &8| &f") + String.format("%.0f dmg", entry.getValue()));
-                // Winner takes all — only the #1 damage dealer earns the ranked reward.
-                // Lower placements fall through to the standard participation reward below.
-                if (rank == 0 && p != null && p.isOnline()) {
-                    giveRankedReward(p, 0);
-                    celebrateTop(p, 0);
-                    rewarded.add(entry.getKey());
+                if (p != null && p.isOnline()) {
+                    giveRankedReward(p, rank);
+                    celebrateTop(p, rank);
                 }
+                rewarded.add(entry.getKey());
             }
             rank++;
         }
@@ -1054,7 +1052,7 @@ public class BossEvent implements Listener {
     }
 
     /**
-     * Give non-config item rewards (Ender Pearls, XP, CE books) per tier and rank.
+     * Give non-config item rewards (Ender Pearls, Gapples, CE books) per tier and rank.
      * rank -1 = participation.
      */
     private void giveItemRewards(Player player, int rank) {
@@ -1067,7 +1065,7 @@ public class BossEvent implements Listener {
                 } else if (rank == 2) {
                     giveItems(player, new ItemStack(Material.ENDER_PEARL, 1));
                 } else if (rank < 0) { // participation
-                    giveItems(player, new ItemStack(Material.EXP_BOTTLE, 4));
+                    giveItems(player, new ItemStack(Material.GOLDEN_APPLE, 2));
                 }
                 break;
             }
@@ -1081,7 +1079,7 @@ public class BossEvent implements Listener {
                 } else if (rank == 2) {
                     giveItems(player, new ItemStack(Material.ENDER_PEARL, 1));
                 } else if (rank < 0) { // participation
-                    giveItems(player, new ItemStack(Material.EXP_BOTTLE, 2));
+                    giveItems(player, new ItemStack(Material.GOLDEN_APPLE, 1));
                 }
                 break;
             }
@@ -1089,7 +1087,8 @@ public class BossEvent implements Listener {
                 if (rank == 0) {
                     giveItems(player,
                             plugin.getItemManager().getMysteryBook("Legendary"),
-                            new ItemStack(Material.ENDER_PEARL, 2));
+                            new ItemStack(Material.ENDER_PEARL, 2),
+                            new ItemStack(Material.GOLDEN_APPLE, 4));
                 } else if (rank == 1) {
                     giveItems(player,
                             plugin.getItemManager().getMysteryBook("Rare"),
@@ -1103,7 +1102,7 @@ public class BossEvent implements Listener {
                 } else if (rank == 4) {
                     giveItems(player, new ItemStack(Material.ENDER_PEARL, 1));
                 } else if (rank < 0) { // participation
-                    giveItems(player, new ItemStack(Material.EXP_BOTTLE, 4));
+                    giveItems(player, new ItemStack(Material.GOLDEN_APPLE, 2));
                 }
                 break;
             }
@@ -1209,7 +1208,7 @@ public class BossEvent implements Listener {
             case TIER_1: {
                 ApexTheme.announce(
                         tier.colorTag + "&l" + tier.plainName + " &8| &7Warzone",
-                        "&8| &7Top damage wins it all.",
+                        "&8| &7Top 3 damage earn rewards.",
                         "&8| &7" + coords
                 );
                 for (Player p : Bukkit.getOnlinePlayers()) {
@@ -1222,12 +1221,12 @@ public class BossEvent implements Listener {
             case TIER_2: {
                 ApexTheme.announce(
                         tier.colorTag + "&l" + tier.plainName + " &8| &7Warzone",
-                        "&8| &7Top damage wins it all.",
+                        "&8| &7Top 5 damage earn ranked rewards.",
                         "&8| &7Arrow immune for &e30s &8| &7" + coords
                 );
                 for (Player p : Bukkit.getOnlinePlayers()) {
                     TitleUtils.sendTitle(p, cc(tier.colorTag + "&l" + tier.plainName),
-                            cc("&7Top damage wins &8| Warzone"), 5, 40, 10);
+                            cc("&7Top 5 earn rewards &8| Warzone"), 5, 40, 10);
                     p.playSound(p.getLocation(), Sound.WITHER_SPAWN, 0.55f, 0.85f);
                 }
                 break;
@@ -1236,7 +1235,7 @@ public class BossEvent implements Listener {
                 BroadcastUtil.frame(
                         tier.colorTag + "&lTHE APEX OVERLORD",
                         "&7Spawned in the Warzone — move now.",
-                        "&7Top damage wins premium rewards + &adeath chest&7.",
+                        "&7Top 5 earn premium rewards + &adeath chest&7.",
                         "&8" + coords
                 );
                 for (Player p : Bukkit.getOnlinePlayers()) {

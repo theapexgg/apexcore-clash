@@ -51,57 +51,30 @@ public class PlayerDataManager {
 
     /** Loads progression-xp curve keys into {@link PlayerData} after config reload. */
     public void applyProgressionXpConfig() {
-        int late = plugin.getConfig().getInt("progression-xp.xp-per-level-100-plus", 12000);
-        int growthEvery = plugin.getConfig().getInt("progression-xp.xp-per-level-100-plus-growth-every", 10);
-        int growthAmount = plugin.getConfig().getInt("progression-xp.xp-per-level-100-plus-growth", 3000);
-        int centuryBonus = plugin.getConfig().getInt("progression-xp.xp-per-level-century-bonus", 8000);
-
+        int legacy = plugin.getConfig().getInt("progression-xp.xp-per-level", 800);
+        int early = plugin.getConfig().getInt("progression-xp.xp-per-level-1-50",
+                Math.max(300, (int) Math.round(legacy * 0.85D)));
+        int mid = plugin.getConfig().getInt("progression-xp.xp-per-level-50-100",
+                Math.max(early, (int) Math.round(legacy * 1.20D)));
         if (plugin.getConfig().contains("progression-xp.xp-per-level-1-100")) {
             int unified = plugin.getConfig().getInt("progression-xp.xp-per-level-1-100");
-            plugin.getLogger().warning("[Progression] progression-xp.xp-per-level-1-100 is deprecated — "
-                    + "remove it and use progression-xp.curve anchors instead.");
-            PlayerData.setXpPerLevel(unified);
-            PlayerData.configureProgressionCurve(unified, unified, late, growthEvery, growthAmount, centuryBonus);
-        } else if (plugin.getConfig().isConfigurationSection("progression-xp.curve")) {
-            int[] levels = {1, 25, 50, 75, 99};
-            int[] xp = new int[levels.length];
-            for (int i = 0; i < levels.length; i++) {
-                int defaultXp = defaultAnchorXp(levels[i]);
-                xp[i] = Math.max(100, plugin.getConfig().getInt(
-                        "progression-xp.curve.level-" + levels[i], defaultXp));
-                if (i > 0 && xp[i] < xp[i - 1]) {
-                    xp[i] = xp[i - 1];
-                }
-            }
-            PlayerData.configureProgressionAnchors(levels, xp, late, growthEvery, growthAmount, centuryBonus);
-        } else {
-            plugin.getLogger().warning("[Progression] progression-xp.curve missing — using legacy flat brackets.");
-            int legacy = plugin.getConfig().getInt("progression-xp.xp-per-level", 800);
-            int early = plugin.getConfig().getInt("progression-xp.xp-per-level-1-50",
-                    Math.max(300, (int) Math.round(legacy * 0.85D)));
-            int mid = plugin.getConfig().getInt("progression-xp.xp-per-level-50-100",
-                    Math.max(early, (int) Math.round(legacy * 1.20D)));
-            late = plugin.getConfig().getInt("progression-xp.xp-per-level-100-plus",
-                    Math.max(mid, (int) Math.round(legacy * 1.60D)));
-            PlayerData.setXpPerLevel(early);
-            PlayerData.configureProgressionCurve(early, mid, late, growthEvery, growthAmount, centuryBonus);
+            early = unified;
+            mid = unified;
+            plugin.getLogger().warning("[Progression] progression-xp.xp-per-level-1-100 overrides the 1-50 / 50-100 "
+                    + "bracket split — remove it to use separate early/mid curves.");
         }
+        int late = plugin.getConfig().getInt("progression-xp.xp-per-level-100-plus",
+                Math.max(mid, (int) Math.round(legacy * 1.60D)));
+        int growthEvery = plugin.getConfig().getInt("progression-xp.xp-per-level-100-plus-growth-every", 10);
+        int growthAmount = plugin.getConfig().getInt("progression-xp.xp-per-level-100-plus-growth", 2000);
+        int centuryBonus = plugin.getConfig().getInt("progression-xp.xp-per-level-century-bonus", 5000);
+
+        PlayerData.configureProgressionCurve(early, mid, late, growthEvery, growthAmount, centuryBonus);
 
         int maxSteps = plugin.getConfig().getInt("progression-xp.prestige-max-steps", 3);
         double heartsPerStep = plugin.getConfig().getDouble("progression-xp.prestige-hearts-per-step", 1.0D);
         double dmgPctPerStep = plugin.getConfig().getDouble("progression-xp.prestige-damage-percent-per-step", 1.0D);
         PlayerData.configurePrestigeBonuses(maxSteps, heartsPerStep, dmgPctPerStep);
-    }
-
-    private static int defaultAnchorXp(int level) {
-        switch (level) {
-            case 1:  return 400;
-            case 25: return 1500;
-            case 50: return 3500;
-            case 75: return 7500;
-            case 99: return 12000;
-            default: return 400;
-        }
     }
 
     // ─────────────────────────────────────────────────────────────────────────
@@ -269,6 +242,12 @@ public class PlayerDataManager {
                         try { data.setVaultHash(Integer.parseInt(k), vh.getString(k)); }
                         catch (NumberFormatException ignored) {}
                     }
+                }
+
+                // ── Junk filter ────────────────────────────────────────────
+                data.setFilterEnabled(doc.getBoolean("filterEnabled", true));
+                if (doc.containsKey("junkFilter")) {
+                    for (String m : (List<String>) doc.get("junkFilter")) data.addJunkItem(m);
                 }
 
                 // ── Jail ───────────────────────────────────────────────────
@@ -462,6 +441,10 @@ public class PlayerDataManager {
         final double totalBountyEarnedSnap = data.getTotalBountyEarned();
         final int bountiesClaimedCountSnap = data.getBountiesClaimedCount();
 
+        // Filter
+        final boolean filterEnabledSnap = data.isFilterEnabled();
+        final List<String> junkFilterSnap = new ArrayList<>(data.getJunkFilter());
+
         // Jail
         final boolean jailedSnap             = data.isJailed();
         final int     jailCreditsSnap        = data.getJailCredits();
@@ -553,6 +536,8 @@ public class PlayerDataManager {
                         .append("bounty",          bountySnap)
                         .append("totalBountyEarned", totalBountyEarnedSnap)
                         .append("bountiesClaimedCount", bountiesClaimedCountSnap)
+                        .append("filterEnabled",   filterEnabledSnap)
+                        .append("junkFilter",      junkFilterSnap)
                         .append("jailed",          jailedSnap)
                         .append("jailCredits",     jailCreditsSnap)
                         .append("jailTaskFinished", jailTaskFinishedSnap)
@@ -775,64 +760,6 @@ public class PlayerDataManager {
         return true;
     }
 
-    // ─────────────────────────────────────────────────────────────────────────
-    // JAIL CREDITS  (purchasable currency used to redeem / buy off a sentence)
-    // ─────────────────────────────────────────────────────────────────────────
-
-    public int getJailCredits(UUID uuid) {
-        PlayerData d = getData(uuid);
-        return d != null ? d.getJailCredits() : 0;
-    }
-
-    public void setJailCredits(UUID uuid, int amount) {
-        int safe = Math.max(0, amount);
-        PlayerData d = getData(uuid);
-        if (d != null) {
-            d.setJailCredits(safe);
-        } else {
-            applyJailCreditsOffline(uuid, Updates.set("jailCredits", safe));
-        }
-    }
-
-    /**
-     * Adds jail credits to a player. Works for online players (in-memory) and
-     * offline players (atomic Mongo $inc), so the store can grant credits at any time.
-     */
-    public void addJailCredits(UUID uuid, int amount) {
-        if (amount == 0) return;
-        PlayerData d = getData(uuid);
-        if (d != null) {
-            d.setJailCredits(Math.max(0, d.getJailCredits() + amount));
-        } else {
-            applyJailCreditsOffline(uuid, Updates.inc("jailCredits", amount));
-        }
-    }
-
-    /** Spends jail credits. Only succeeds for loaded (online) players with enough balance. */
-    public boolean removeJailCredits(UUID uuid, int amount) {
-        if (amount <= 0) return true;
-        PlayerData d = getData(uuid);
-        if (d == null) return false;
-        if (d.getJailCredits() < amount) return false;
-        d.setJailCredits(d.getJailCredits() - amount);
-        return true;
-    }
-
-    private void applyJailCreditsOffline(UUID uuid, org.bson.conversions.Bson update) {
-        plugin.getServer().getScheduler().runTaskAsynchronously(plugin, () -> {
-            MongoCollection<Document> collection = getCollection();
-            if (collection == null) return;
-            try {
-                collection.updateOne(
-                        Filters.eq("_id", uuid.toString()),
-                        update,
-                        new UpdateOptions().upsert(false));
-            } catch (Exception e) {
-                plugin.getLogger().warning("[JailCredits] Offline update failed for " + uuid + ": " + e.getMessage());
-            }
-        });
-    }
-
     public String   getChatColor(UUID uuid)                  { return chatColorMap.getOrDefault(uuid, "&f"); }
     public void     setChatColor(UUID uuid, String color)    { chatColorMap.put(uuid, (color == null || color.isEmpty()) ? "&f" : color); }
 
@@ -930,45 +857,18 @@ public class PlayerDataManager {
     }
 
     /**
-     * Scales profile XP grants by profile level tier (battle pass XP is unaffected).
+     * Scales profile XP grants for players at level 100+ (battle pass XP is unaffected).
      */
     public int scaleProfileXpGrant(Player p, int amount) {
         if (p == null || amount <= 0) return 0;
 
         PlayerData data = getData(p);
-        if (data == null) return amount;
+        if (data == null || data.getProfileLevel() < 100) return amount;
 
-        double scale = resolveProfileXpScaleTier(data.getProfileLevel());
-        scale *= plugin.getConfig().getDouble("progression-xp.global-grant-multiplier", 1.0D);
+        double scale = plugin.getConfig().getDouble("progression-xp.profile-xp-scale-at-100-plus", 0.25D);
         scale = Math.max(0.0D, Math.min(1.0D, scale));
         if (scale <= 0.0D) return 0;
         return Math.max(1, (int) Math.round(amount * scale));
-    }
-
-    /** Returns the active profile XP grant multiplier (0–1) for admin/debug. */
-    public double getProfileXpGrantScale(Player p) {
-        if (p == null) return 1.0D;
-        PlayerData data = getData(p);
-        if (data == null) return 1.0D;
-        double scale = resolveProfileXpScaleTier(data.getProfileLevel());
-        scale *= plugin.getConfig().getDouble("progression-xp.global-grant-multiplier", 1.0D);
-        return Math.max(0.0D, Math.min(1.0D, scale));
-    }
-
-    private double resolveProfileXpScaleTier(int profileLevel) {
-        if (profileLevel >= 100) {
-            return plugin.getConfig().getDouble("progression-xp.profile-xp-scale-tiers.level-100", 0.20D);
-        }
-        if (profileLevel >= 75) {
-            return plugin.getConfig().getDouble("progression-xp.profile-xp-scale-tiers.level-75", 0.40D);
-        }
-        if (profileLevel >= 50) {
-            return plugin.getConfig().getDouble("progression-xp.profile-xp-scale-tiers.level-50", 0.60D);
-        }
-        if (profileLevel >= 25) {
-            return plugin.getConfig().getDouble("progression-xp.profile-xp-scale-tiers.level-25", 0.80D);
-        }
-        return 1.0D;
     }
 
     /** Grants scaled profile XP and refreshes prestige attributes. */

@@ -83,12 +83,13 @@ public class CratePreviewGUI {
         ItemStack item;
 
         if (reward.getPreviewItem() != null) {
-            // Real item from giveitem / set piece / pet (set at crate load)
+            // Rich override — e.g. a real pet skull set by CrateManager
             item = reward.getPreviewItem().clone();
+        } else if (reward.getDisplayMaterial() != null) {
+            // FIXED: Simple Material → no parseItem needed
+            item = new ItemStack(reward.getDisplayMaterial());
         } else if (!reward.getItems().isEmpty()) {
             item = parseConfigItemMaterial(reward.getItems().get(0));
-        } else if (reward.getDisplayMaterial() != null) {
-            item = new ItemStack(reward.getDisplayMaterial());
         } else if (!reward.getCommands().isEmpty()) {
             item = generateCommandIcon(reward);
         } else {
@@ -126,22 +127,16 @@ public class CratePreviewGUI {
                 meta = item.getItemMeta();
             }
 
+            meta.setDisplayName(color("&r&l" + (reward.getName() != null ? reward.getName() : "&fUnknown Reward")));
             List<String> lore = new ArrayList<>();
 
-            // Rich preview — keep real item name + lore (legendary swords, set pieces, etc.)
+            // Show the real item lore (e.g. set bonus stats) when a rich preview is available
             if (reward.getPreviewItem() != null) {
                 ItemMeta richMeta = reward.getPreviewItem().getItemMeta();
-                if (richMeta != null && richMeta.hasDisplayName()) {
-                    meta.setDisplayName(richMeta.getDisplayName());
-                } else {
-                    meta.setDisplayName(color("&r&l" + (reward.getName() != null ? reward.getName() : "&fUnknown Reward")));
-                }
                 if (richMeta != null && richMeta.hasLore()) {
                     lore.addAll(richMeta.getLore());
                     lore.add("");
                 }
-            } else {
-                meta.setDisplayName(color("&r&l" + (reward.getName() != null ? reward.getName() : "&fUnknown Reward")));
             }
 
             if (reward.getItems().isEmpty() && lore.isEmpty()) lore.add(color("&7Spin to win this reward!"));

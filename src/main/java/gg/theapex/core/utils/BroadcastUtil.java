@@ -6,10 +6,12 @@ import org.bukkit.ChatColor;
 /**
  * Minimal, reusable broadcast templates for KitPvP server events.
  *
- * Format convention:
+ * Format convention (1.8-safe — ASCII strikethrough rails, no Unicode box drawing):
  *   (blank)
+ *   §8§m------------------------------------------------------
  *   (centered bold title line)
- *   (body lines — 2-space indent + &8│ prefix)
+ *   (centered subtitle/body lines — muted gray)
+ *   §8§m------------------------------------------------------
  *   (blank)
  *
  * All public methods handle ChatColor translation internally — callers may pass
@@ -17,30 +19,45 @@ import org.bukkit.ChatColor;
  */
 public final class BroadcastUtil {
 
+    /** Pixel width target for {@link ChatUtil#center(String)} — keep divider length in the same ballpark. */
+    private static final int DIV_DASH_COUNT = 54;
+
+    private static final String DIV = buildAsciiStrikethroughDivider();
+
+    private static String buildAsciiStrikethroughDivider() {
+        StringBuilder sb = new StringBuilder(DIV_DASH_COUNT + 4);
+        sb.append(ChatColor.DARK_GRAY).append(ChatColor.STRIKETHROUGH);
+        for (int i = 0; i < DIV_DASH_COUNT; i++) {
+            sb.append('-');
+        }
+        return sb.toString();
+    }
+
     private BroadcastUtil() {}
 
     // ── Core framed broadcast ─────────────────────────────────────────────────
 
     /**
-     * Send a clean event message to all online players.
+     * Send a framed event message to all online players.
      *
      * @param titleLine  Bold colored title — e.g. "&c&lTHE JUGGERNAUT"
      * @param bodyLines  0-N additional detail lines shown below the title
      */
     public static void frame(String titleLine, String... bodyLines) {
         Bukkit.broadcastMessage("");
+        Bukkit.broadcastMessage(DIV);
         Bukkit.broadcastMessage(ChatUtil.center(ChatUtil.color(titleLine)));
         for (String line : bodyLines) {
             if (line != null && !line.isEmpty()) {
-                Bukkit.broadcastMessage(ChatUtil.color("  &8│ " + line));
+                Bukkit.broadcastMessage(ChatUtil.center(ChatUtil.color(line)));
             }
         }
+        Bukkit.broadcastMessage(DIV);
         Bukkit.broadcastMessage("");
     }
 
     /**
-     * Multi-line broadcast with blank spacing only — no framing.
-     * Use for win announcements and results where centering stands alone.
+     * Centered multi-line broadcast with blank spacing only — no divider rails.
      */
     public static void spaced(String titleLine, String... bodyLines) {
         Bukkit.broadcastMessage("");

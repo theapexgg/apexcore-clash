@@ -503,7 +503,7 @@ public class OutpostCommand implements CommandExecutor, TabCompleter {
         p.sendMessage(c(""));
         p.sendMessage(c(" &7• MONEY_PERIODIC &8- &famount:1000"));
         p.sendMessage(c(" &7• CRATE_KEYS &8- &fcrate:vote amount:2 &7or &fuse-weighted-keys"));
-        p.sendMessage(c(" &7• LOOT_DROP &8- &fitems:[DIAMOND:16,EXP_BOTTLE:16]"));
+        p.sendMessage(c(" &7• LOOT_DROP &8- &fitems:[DIAMOND:16,GOLDEN_APPLE:4]"));
         p.sendMessage(c(" &7• CLAN_POINTS_DRIP &8- &famount:1.0"));
         p.sendMessage(c(""));
         p.sendMessage(c(" &fInterval is in seconds"));

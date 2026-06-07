@@ -4,15 +4,10 @@ import com.mongodb.client.MongoCollection;
 import com.mongodb.client.MongoCursor;
 import com.mongodb.client.model.Sorts;
 import gg.theapex.core.ApexCore;
-import gg.theapex.core.gui.MobShopAdminGUI;
-import gg.theapex.core.mobshop.MobShopEntry;
 import gg.theapex.core.pets.PetManager;
 import gg.theapex.core.pets.PetType;
 import gg.theapex.core.sets.SetBonus;
 import gg.theapex.core.utils.ChatUtil;
-import gg.theapex.core.utils.StackableItemUtil;
-import org.bukkit.configuration.ConfigurationSection;
-import org.bukkit.configuration.file.YamlConfiguration;
 import org.bson.Document;
 import org.bukkit.Bukkit;
 import org.bukkit.ChatColor;
@@ -32,23 +27,22 @@ import org.bukkit.inventory.meta.ItemMeta;
 import org.bukkit.scheduler.BukkitRunnable;
 import org.bukkit.scheduler.BukkitTask;
 
-import java.io.File;
-import java.io.IOException;
 import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ThreadLocalRandom;
-import java.util.logging.Level;
 
 public class MobCoinManager implements Listener {
 
     // ─── Constants ────────────────────────────────────────────────────────────
     private static final String TITLE        = ChatUtil.color("&6&lAPEX &8» &eMobShop");
-    public static final String TAB_ARMOR   = "armor";
-    public static final String TAB_WEAPONS = "weapons";
-    public static final String TAB_UTIL    = "util";
-    public static final String TAB_KEYS    = "keys";
+    private static final String TAB_ARMOR   = "armor";
+    private static final String TAB_WEAPONS = "weapons";
+    private static final String TAB_UTIL    = "util";
+    private static final String TAB_KEYS    = "keys";
 
-    private static final int ROTATING_SPECIAL_SHOW = 0;
+    private static final long ROTATION_MS   = 24L * 60L * 60L * 1000L; // 24 hours
+    private static final int  ROTATING_SHOW = 10; // util items shown per rotation
+    private static final int  ROTATING_SPECIAL_SHOW = 2; // seasonal set pieces (util tab)
 
     // Slots for items in the 3-row content area (cols 1-7 of rows 2-4)
     private static final int[] ITEM_SLOTS = {
@@ -60,17 +54,13 @@ public class MobCoinManager implements Listener {
     // ─── State ────────────────────────────────────────────────────────────────
     private final ApexCore plugin;
 
-    private final List<MobShopEntry> essentialEntries = new ArrayList<>();
-    private final List<MobShopEntry> enchantEntries   = new ArrayList<>();
-    private final List<MobShopEntry> rotatingPool           = new ArrayList<>();
-    private final List<MobShopEntry> activeRotating         = new ArrayList<>();
-    private final List<MobShopEntry> specialSetRotatingPool = new ArrayList<>();
-    private final List<MobShopEntry> activeSpecialSetRotating = new ArrayList<>();
-    private final List<MobShopEntry> keyEntries           = new ArrayList<>();
-
-    private final File shopFile;
-    private volatile long rotationMs = 24L * 60L * 60L * 1000L;
-    private volatile int rotatingShow = 10;
+    private final List<ShopEntry> essentialEntries = new ArrayList<>();
+    private final List<ShopEntry> enchantEntries   = new ArrayList<>();
+    private final List<ShopEntry> rotatingPool           = new ArrayList<>();
+    private final List<ShopEntry> activeRotating         = new ArrayList<>();
+    private final List<ShopEntry> specialSetRotatingPool = new ArrayList<>();
+    private final List<ShopEntry> activeSpecialSetRotating = new ArrayList<>();
+    private final List<ShopEntry> keyEntries           = new ArrayList<>();
 
     private final Map<UUID, String> openTab              = new ConcurrentHashMap<>();
     private final Map<UUID, Long>   personalBoosterExpiry = new ConcurrentHashMap<>();
@@ -86,17 +76,10 @@ public class MobCoinManager implements Listener {
     // ─── Constructor ──────────────────────────────────────────────────────────
     public MobCoinManager(ApexCore plugin) {
         this.plugin = plugin;
-        this.shopFile = new File(plugin.getDataFolder(), "mobshop.yml");
-        reloadShopFromFile();
-        if (essentialEntries.isEmpty() && enchantEntries.isEmpty()
-                && rotatingPool.isEmpty() && keyEntries.isEmpty()) {
-            seedShopEntries();
-            saveShopToFile();
-        }
+        seedShopEntries();
         rotateStock();
         startRotateTask();
         plugin.getServer().getPluginManager().registerEvents(this, plugin);
-        plugin.getServer().getPluginManager().registerEvents(new MobShopAdminGUI(plugin), plugin);
     }
 
     // ─── Economy helpers ──────────────────────────────────────────────────────
@@ -232,18 +215,6 @@ public class MobCoinManager implements Listener {
                 "&6&lAPEX &8» &aPersonal MobCoin booster activated! &7(&ex2.0 &7for &e" + seconds + "s&7)"));
     }
 
-    /** Extends an active personal booster or starts a new one (used by consumable booster items). */
-    public void extendPersonalBooster(Player player, int addSeconds) {
-        if (addSeconds <= 0) return;
-        UUID uuid = player.getUniqueId();
-        long now = System.currentTimeMillis();
-        long current = personalBoosterExpiry.getOrDefault(uuid, 0L);
-        long base = current > now ? current : now;
-        personalBoosterExpiry.put(uuid, base + (addSeconds * 1000L));
-        player.sendMessage(ChatUtil.color(
-                "&6&lAPEX &8» &aPersonal MobCoin booster activated! &7(&ex2.0 &7for &e" + addSeconds + "s&7)"));
-    }
-
     public void activateGlobalBooster(int seconds) {
         if (seconds <= 0) return;
         globalBoosterExpiry = System.currentTimeMillis() + (seconds * 1000L);
@@ -299,7 +270,7 @@ public class MobCoinManager implements Listener {
 
         // Item purchase
         String tab = openTab.getOrDefault(player.getUniqueId(), TAB_ARMOR);
-        List<MobShopEntry> source;
+        List<ShopEntry> source;
         if (TAB_WEAPONS.equals(tab)) {
             source = enchantEntries;
         } else if (TAB_UTIL.equals(tab)) {
@@ -313,37 +284,17 @@ public class MobCoinManager implements Listener {
         int entryIndex = slotToEntry(slot);
         if (entryIndex < 0 || entryIndex >= source.size()) return;
 
-        MobShopEntry entry = source.get(entryIndex);
-
-        if (entry.isRandomP5u5()) {
-            ItemStack rolled = plugin.getItemManager().createRandomP5U5Piece();
-            int cost = costForP5u5Piece(rolled.getType());
-            if (!spend(player.getUniqueId(), cost)) {
-                player.sendMessage(ChatUtil.color(
-                        "&6&lAPEX &8» &cInsufficient MobCoins! &7Cost: &6" + cost));
-                player.playSound(player.getLocation(), Sound.VILLAGER_NO, 1f, 1f);
-                return;
-            }
-            for (ItemStack leftover : player.getInventory().addItem(rolled).values()) {
-                player.getWorld().dropItemNaturally(player.getLocation(), leftover);
-            }
+        ShopEntry entry = source.get(entryIndex);
+        if (!spend(player.getUniqueId(), entry.cost)) {
             player.sendMessage(ChatUtil.color(
-                    "&6&lAPEX &8» &7Purchased &e" + entry.getName() + " &7for &6" + cost + " &7MobCoins!"));
-            player.playSound(player.getLocation(), Sound.LEVEL_UP, 1f, 1.3f);
-            player.openInventory(buildInventory(player, tab));
-            return;
-        }
-
-        if (!spend(player.getUniqueId(), entry.getCost())) {
-            player.sendMessage(ChatUtil.color(
-                    "&6&lAPEX &8» &cInsufficient MobCoins! &7Cost: &6" + entry.getCost()));
+                    "&6&lAPEX &8» &cInsufficient MobCoins! &7Cost: &6" + entry.cost));
             player.playSound(player.getLocation(), Sound.VILLAGER_NO, 1f, 1f);
             return;
         }
 
         giveShopReward(player, entry);
         player.sendMessage(ChatUtil.color(
-                "&6&lAPEX &8» &7Purchased &e" + entry.getName() + " &7for &6" + entry.getCost() + " &7MobCoins!"));
+                "&6&lAPEX &8» &7Purchased &e" + entry.name + " &7for &6" + entry.cost + " &7MobCoins!"));
         player.playSound(player.getLocation(), Sound.LEVEL_UP, 1f, 1.3f);
         player.openInventory(buildInventory(player, tab));
     }
@@ -404,8 +355,8 @@ public class MobCoinManager implements Listener {
         inv.setItem(13, tabItem(Material.DIAMOND_SWORD, "&cWeapons",
                 isWeapons, "&7Swords, bows and combat enchants"));
         inv.setItem(14, tabItem(Material.BLAZE_POWDER, "&eUtil",
-                isUtil, "&7Rotating utility stock",
-                "&7Pool: &f" + rotatingPool.size() + " &8· &f" + activeRotating.size() + " &7active",
+                isUtil, "&7Limited utility stock",
+                "&7Special sets: &6" + activeSpecialSetRotating.size() + "/" + ROTATING_SPECIAL_SHOW,
                 "&7Rotates in: &e" + formatDuration(Math.max(0L, nextRotateAt - System.currentTimeMillis()))));
         inv.setItem(15, tabItem(Material.TRIPWIRE_HOOK, "&bKeys",
                 isKeys, "&7Direct crate key purchases"));
@@ -414,7 +365,7 @@ public class MobCoinManager implements Listener {
         inv.setItem(49, pane((short) 7, " "));
 
         // ── Content items ────────────────────────────────────────────────────
-        List<MobShopEntry> entries;
+        List<ShopEntry> entries;
         if (TAB_WEAPONS.equals(tab)) {
             entries = enchantEntries;
         } else if (TAB_UTIL.equals(tab)) {
@@ -426,7 +377,7 @@ public class MobCoinManager implements Listener {
         }
 
         for (int i = 0; i < entries.size() && i < ITEM_SLOTS.length; i++) {
-            inv.setItem(ITEM_SLOTS[i], entries.get(i).asShopDisplayItem());
+            inv.setItem(ITEM_SLOTS[i], entries.get(i).asDisplayItem());
         }
 
         return inv;
@@ -534,32 +485,39 @@ public class MobCoinManager implements Listener {
 
     private void refreshSpecialSetRotatingPool() {
         specialSetRotatingPool.clear();
+        if (plugin.getItemManager() == null) return;
+        specialSetRotatingPool.add(new ShopEntry("Spring Set Piece",
+                28500, "Random Spring P5U5 armor piece",
+                plugin.getItemManager().createRandomSeasonalSetPiece("Spring")));
+        specialSetRotatingPool.add(new ShopEntry("Easter Set Piece",
+                31000, "Random Easter P5U5 armor piece",
+                plugin.getItemManager().createRandomSeasonalSetPiece("Easter")));
     }
 
     private void rotateStock() {
         refreshSpecialSetRotatingPool();
 
         activeRotating.clear();
-        List<MobShopEntry> pool = new ArrayList<>(rotatingPool);
+        List<ShopEntry> pool = new ArrayList<>(rotatingPool);
         Collections.shuffle(pool, ThreadLocalRandom.current() instanceof Random
                 ? (Random) ThreadLocalRandom.current() : new Random());
-        for (int i = 0; i < Math.min(rotatingShow, pool.size()); i++) {
+        for (int i = 0; i < Math.min(ROTATING_SHOW, pool.size()); i++) {
             activeRotating.add(pool.get(i));
         }
 
         activeSpecialSetRotating.clear();
-        List<MobShopEntry> specialPool = new ArrayList<>(specialSetRotatingPool);
+        List<ShopEntry> specialPool = new ArrayList<>(specialSetRotatingPool);
         Collections.shuffle(specialPool, ThreadLocalRandom.current() instanceof Random
                 ? (Random) ThreadLocalRandom.current() : new Random());
         for (int i = 0; i < Math.min(ROTATING_SPECIAL_SHOW, specialPool.size()); i++) {
             activeSpecialSetRotating.add(specialPool.get(i));
         }
 
-        nextRotateAt = System.currentTimeMillis() + rotationMs;
+        nextRotateAt = System.currentTimeMillis() + ROTATION_MS;
     }
 
-    private List<MobShopEntry> getUtilTabEntries() {
-        List<MobShopEntry> merged = new ArrayList<>(activeSpecialSetRotating.size() + activeRotating.size());
+    private List<ShopEntry> getUtilTabEntries() {
+        List<ShopEntry> merged = new ArrayList<>(activeSpecialSetRotating.size() + activeRotating.size());
         merged.addAll(activeSpecialSetRotating);
         merged.addAll(activeRotating);
         return merged;
@@ -579,111 +537,127 @@ public class MobCoinManager implements Listener {
         // ═══════════════════════════════════════════════════════════════════
         //  TAB 1: ARMOR  (cheap starter + medium P4U3 + very expensive P5U5)
         // ═══════════════════════════════════════════════════════════════════
-        essentialEntries.add(new MobShopEntry("Prot IV Helmet",
+        essentialEntries.add(new ShopEntry("Prot IV Helmet",
                 180, "Starter armor piece", protectedArmor(Material.DIAMOND_HELMET, 4, 3)));
-        essentialEntries.add(new MobShopEntry("Prot IV Chestplate",
+        essentialEntries.add(new ShopEntry("Prot IV Chestplate",
                 220, "Starter armor piece", protectedArmor(Material.DIAMOND_CHESTPLATE, 4, 3)));
-        essentialEntries.add(new MobShopEntry("Prot IV Leggings",
+        essentialEntries.add(new ShopEntry("Prot IV Leggings",
                 200, "Starter armor piece", protectedArmor(Material.DIAMOND_LEGGINGS, 4, 3)));
-        essentialEntries.add(new MobShopEntry("Prot IV Boots",
+        essentialEntries.add(new ShopEntry("Prot IV Boots",
                 170, "Starter armor piece", protectedArmor(Material.DIAMOND_BOOTS, 4, 3)));
 
-        essentialEntries.add(new MobShopEntry("Blackbeard Helm (P4U3)",
+        essentialEntries.add(new ShopEntry("Blackbeard Helm (P4U3)",
                 5200, "+5% PvP damage set — helmet", items.createBlackbeardSetPieceP4U3(Material.DIAMOND_HELMET)));
-        essentialEntries.add(new MobShopEntry("Blackbeard Chest (P4U3)",
+        essentialEntries.add(new ShopEntry("Blackbeard Chest (P4U3)",
                 7200, "+5% PvP damage set — chestplate", items.createBlackbeardSetPieceP4U3(Material.DIAMOND_CHESTPLATE)));
-        essentialEntries.add(new MobShopEntry("Blackbeard Legs (P4U3)",
+        essentialEntries.add(new ShopEntry("Blackbeard Legs (P4U3)",
                 6500, "+5% PvP damage set — leggings", items.createBlackbeardSetPieceP4U3(Material.DIAMOND_LEGGINGS)));
-        essentialEntries.add(new MobShopEntry("Blackbeard Boots (P4U3)",
+        essentialEntries.add(new ShopEntry("Blackbeard Boots (P4U3)",
                 4800, "+5% PvP damage set — boots", items.createBlackbeardSetPieceP4U3(Material.DIAMOND_BOOTS)));
 
-        essentialEntries.add(new MobShopEntry("P5U5 Helmet",
-                20000, "Rare prot V / unbreaking V", items.createP5U5Armor(Material.DIAMOND_HELMET)));
-        essentialEntries.add(new MobShopEntry("P5U5 Chestplate",
-                17500, "Rare prot V / unbreaking V", items.createP5U5Armor(Material.DIAMOND_CHESTPLATE)));
-        essentialEntries.add(new MobShopEntry("P5U5 Leggings",
-                17500, "Rare prot V / unbreaking V", items.createP5U5Armor(Material.DIAMOND_LEGGINGS)));
-        essentialEntries.add(new MobShopEntry("P5U5 Boots",
-                20000, "Rare prot V / unbreaking V", items.createP5U5Armor(Material.DIAMOND_BOOTS)));
+        essentialEntries.add(new ShopEntry("Blackbeard Helm (P5U5)",
+                28500, "Max-enchant Blackbeard helmet", items.createSetPiece(SetBonus.BLACKBEARD, Material.DIAMOND_HELMET)));
+        essentialEntries.add(new ShopEntry("Blackbeard Chest (P5U5)",
+                32000, "Max-enchant Blackbeard chestplate", items.createSetPiece(SetBonus.BLACKBEARD, Material.DIAMOND_CHESTPLATE)));
+        essentialEntries.add(new ShopEntry("Blackbeard Legs (P5U5)",
+                30000, "Max-enchant Blackbeard leggings", items.createSetPiece(SetBonus.BLACKBEARD, Material.DIAMOND_LEGGINGS)));
+        essentialEntries.add(new ShopEntry("Blackbeard Boots (P5U5)",
+                26500, "Max-enchant Blackbeard boots", items.createSetPiece(SetBonus.BLACKBEARD, Material.DIAMOND_BOOTS)));
 
         // ═══════════════════════════════════════════════════════════════════
         //  TAB 2: WEAPONS  (medium bows + expensive blades/axes)
         // ═══════════════════════════════════════════════════════════════════
-        enchantEntries.add(new MobShopEntry("Punch III Bow",
-                15000, "Maximum punch knockback", items.createPunchIIIBow()));
-        enchantEntries.add(new MobShopEntry("Power V Punch II Bow",
-                2500, "Max power + knockback bow", powerBow()));
-        enchantEntries.add(new MobShopEntry("Sharpness V Sword",
-                2000, "Sharpness V + Unbreaking III", sharpSword()));
-        enchantEntries.add(new MobShopEntry("Please Leave",
-                15000, "Knockback III + Unbreaking III", items.createPleaseLeaveSword()));
-        enchantEntries.add(new MobShopEntry("Common Enchant Book",
-                2000, "Random Common enchantment", plugin.getEnchantManager().getCustomBook(1)));
-        enchantEntries.add(new MobShopEntry("Rare Enchant Book",
-                4000, "Random Rare enchantment", plugin.getEnchantManager().getCustomBook(2)));
-        enchantEntries.add(new MobShopEntry("Legendary Enchant Book",
-                6500, "Random Legendary enchantment", plugin.getEnchantManager().getCustomBook(3)));
-        enchantEntries.add(new MobShopEntry("Mystery Book (Common)",
-                2000, "High-tier Common book", items.getMysteryBook("Common")));
-        enchantEntries.add(new MobShopEntry("Mystery Book (Rare)",
-                4000, "High-tier Rare book", items.getMysteryBook("Rare")));
-        enchantEntries.add(new MobShopEntry("Mystery Book (Legendary)",
-                6500, "High-tier Legendary book", items.getMysteryBook("Legendary")));
+        enchantEntries.add(new ShopEntry("Punch II Bow",
+                350, "Entry knockback bow", items.createPunchIIBow()));
+        enchantEntries.add(new ShopEntry("Punch III Bow",
+                10000, "Maximum punch knockback", items.createPunchIIIBow()));
+        enchantEntries.add(new ShopEntry("Power V Punch II Bow",
+                12500, "Max power + knockback bow", powerBow()));
+        enchantEntries.add(new ShopEntry("Sharpness V Sword",
+                10000, "Sharpness V + Unbreaking III", sharpSword()));
+        enchantEntries.add(new ShopEntry("Please Leave",
+                10000, "Knockback III + Unbreaking III", items.createPleaseLeaveSword()));
+        enchantEntries.add(new ShopEntry("Blackbeard's Blade",
+                14500, "+5% PvP damage sword", items.createBlackbeardSword()));
+        enchantEntries.add(new ShopEntry("Immortal Sword",
+                18500, "+10% PvP damage sword", items.createImmortalSword()));
+        enchantEntries.add(new ShopEntry("Corsair's Cleave",
+                13800, "+5% PvP damage axe", items.createCorsairsCleave()));
+        enchantEntries.add(new ShopEntry("Warlord's Fury",
+                19500, "+10% PvP damage axe", items.createWarlordsFury()));
+        enchantEntries.add(new ShopEntry("Berserker Blade (+5%)",
+                12800, "Standalone +5% PvP damage", items.createDamageSword(5)));
+        enchantEntries.add(new ShopEntry("Common Enchant Book",
+                3800, "Random Common enchantment", plugin.getEnchantManager().getCustomBook(1)));
+        enchantEntries.add(new ShopEntry("Rare Enchant Book",
+                6200, "Random Rare enchantment", plugin.getEnchantManager().getCustomBook(2)));
+        enchantEntries.add(new ShopEntry("Legendary Enchant Book",
+                9000, "Random Legendary enchantment", plugin.getEnchantManager().getCustomBook(3)));
+        enchantEntries.add(new ShopEntry("Mystery Book (Common)",
+                4200, "High-tier Common book", items.getMysteryBook("Common")));
+        enchantEntries.add(new ShopEntry("Mystery Book (Rare)",
+                7500, "High-tier Rare book", items.getMysteryBook("Rare")));
+        enchantEntries.add(new ShopEntry("Mystery Book (Legendary)",
+                9400, "High-tier Legendary book", items.getMysteryBook("Legendary")));
 
         // ═══════════════════════════════════════════════════════════════════
         //  TAB 3: UTIL (rotating) — cheap pots, expensive pets & KoTH starter
         // ═══════════════════════════════════════════════════════════════════
-        rotatingPool.add(new MobShopEntry("Instant Health II x8",
+        rotatingPool.add(new ShopEntry("Instant Health II x8",
                 150, "Splash heal potions", items.createInstantHealthSplash(1), 8));
-        rotatingPool.add(new MobShopEntry("Instant Health II x16",
+        rotatingPool.add(new ShopEntry("Instant Health II x16",
                 220, "Bulk splash heals", items.createInstantHealthSplash(1), 16));
-        rotatingPool.add(new MobShopEntry("KoTH Starter",
+        rotatingPool.add(new ShopEntry("KoTH Starter",
                 19200, "Force-start a KoTH event", items.getKothFlare()));
 
         if (pets != null) {
-            rotatingPool.add(new MobShopEntry("Pet Lion (Lv1)",
+            rotatingPool.add(new ShopEntry("Pet Lion (Lv1)",
                     16800, "40 uses — Strength burst pet", pets.createPetItem(PetType.LION, 1)));
-            rotatingPool.add(new MobShopEntry("Pet Rhino (Lv1)",
+            rotatingPool.add(new ShopEntry("Pet Rhino (Lv1)",
                     16800, "40 uses — Absorption pet", pets.createPetItem(PetType.RHINO, 1)));
-            rotatingPool.add(new MobShopEntry("Pet Cheetah (Lv1)",
+            rotatingPool.add(new ShopEntry("Pet Cheetah (Lv1)",
                     15500, "40 uses — Speed burst pet", pets.createPetItem(PetType.CHEETAH, 1)));
-            rotatingPool.add(new MobShopEntry("Pet Cage (Lv1)",
+            rotatingPool.add(new ShopEntry("Pet Cage (Lv1)",
                     18200, "40 uses — Trap cage pet", pets.createPetItem(PetType.CAGE, 1)));
         }
 
-        rotatingPool.add(new MobShopEntry("Random P5U5 Armor",
-                0, "Helm/Boots 15k · Chest/Legs 12.5k",
-                items.createP5U5Armor(Material.DIAMOND_CHESTPLATE), true));
-        rotatingPool.add(new MobShopEntry("Rare Combat Web x3",
+        rotatingPool.add(new ShopEntry("Event Key",
+                12500, "1x Event crate key", crateKeyItem("event", "Event Key")));
+        rotatingPool.add(new ShopEntry("Rare Combat Web x3",
                 4200, "3x3 web field trap", items.getRareCombatWeb(3)));
-        rotatingPool.add(new MobShopEntry("Titan Stimulant x2",
+        rotatingPool.add(new ShopEntry("Apex Stim",
+                8800, "Regen IV + Str III + Resist III", items.createApexStim()));
+        rotatingPool.add(new ShopEntry("Titan Stimulant x2",
                 5200, "Strength II burst (3-5s)", stack(items.createTitanStimulant(), 2)));
-        rotatingPool.add(new MobShopEntry("Instant Health II x2",
-                3600, "Splash heals for team fights", stack(items.createInstantHealthSplash(1), 2)));
-        rotatingPool.add(new MobShopEntry("Jump Boost II Splash",
-                6800, "Mobility splash potion", items.createJumpBoostSplash(1)));
-        rotatingPool.add(new MobShopEntry("Ender Pearl x2",
+        rotatingPool.add(new ShopEntry("Bank Note $500",
+                3600, "Instant $500 cash", items.createBankNote(500)));
+        rotatingPool.add(new ShopEntry("Bank Note $1,000",
+                6800, "Instant $1,000 cash", items.createBankNote(1000)));
+        rotatingPool.add(new ShopEntry("Enchanted Golden Apple",
+                18500, "Shop-approved enchanted gapple (combat use)",
+                gg.theapex.core.utils.StackableItemUtil.createApprovedGoldenApple(1, (short) 1, "mobshop")));
+        rotatingPool.add(new ShopEntry("Ender Pearl x2",
                 3800, "Mobility pearls", new ItemStack(Material.ENDER_PEARL, 2)));
-        rotatingPool.add(new MobShopEntry("XP Bottle x48",
-                2400, "Massive XP boost", new ItemStack(Material.EXP_BOTTLE, 16)));
-        rotatingPool.add(new MobShopEntry("Supply Signal x2",
+        rotatingPool.add(new ShopEntry("Nether Star x5",
+                7200, "Bulk trade currency", new ItemStack(Material.NETHER_STAR, 5)));
+        rotatingPool.add(new ShopEntry("XP Bottle x48",
+                2400, "Massive XP boost", new ItemStack(Material.EXP_BOTTLE, 48)));
+        rotatingPool.add(new ShopEntry("Supply Signal x2",
                 11200, "Dual supply drop", stack(items.getSupplySignal(), 2)));
-        rotatingPool.add(new MobShopEntry("Rename Token",
-                5000, "Rename with color codes", items.getRenameToken()));
+        rotatingPool.add(new ShopEntry("Rename Token",
+                8500, "Rename with color codes", items.getRenameToken()));
 
         refreshSpecialSetRotatingPool();
 
         // ═══════════════════════════════════════════════════════════════════
         //  TAB 4: KEYS  (expensive)
         // ═══════════════════════════════════════════════════════════════════
-        keyEntries.add(new MobShopEntry("Kill Key",
-                5000, "1x Kill crate key", crateKeyItem("kill", "Kill Key"), "kill", 1));
-        keyEntries.add(new MobShopEntry("KoTH Key",
-                12500, "1x KoTH crate key", crateKeyItem("koth", "KoTH Key"), "koth", 1));
-        keyEntries.add(new MobShopEntry("Event Key",
-                10000, "1x Event crate key", crateKeyItem("event", "Event Key"), "event", 1));
-        keyEntries.add(new MobShopEntry("Spring Key",
-                20000, "1x Spring crate key", crateKeyItem("spring", "Spring Key"), "spring", 1));
+        keyEntries.add(new ShopEntry("Kill Key",
+                10800, "1x Kill crate key", crateKeyItem("kill", "Kill Key")));
+        keyEntries.add(new ShopEntry("Event Key",
+                12500, "1x Event crate key", crateKeyItem("event", "Event Key")));
+        keyEntries.add(new ShopEntry("KoTH Key",
+                20000, "1x KoTH crate key", crateKeyItem("koth", "KoTH Key")));
     }
 
     private ItemStack protectedArmor(Material material, int prot, int unb) {
@@ -706,13 +680,6 @@ public class MobCoinManager implements Listener {
         item.addUnsafeEnchantment(org.bukkit.enchantments.Enchantment.DAMAGE_ALL, 5);
         item.addUnsafeEnchantment(org.bukkit.enchantments.Enchantment.DURABILITY, 3);
         return item;
-    }
-
-    private static int costForP5u5Piece(Material type) {
-        if (type == Material.DIAMOND_HELMET || type == Material.DIAMOND_BOOTS) {
-            return 15000;
-        }
-        return 12500;
     }
 
     // ─── Private helpers ──────────────────────────────────────────────────────
@@ -764,178 +731,73 @@ public class MobCoinManager implements Listener {
     }
 
     /** Gives shop loot; multi-count entries use one item per slot (no stacked bundles). */
-    private void giveShopReward(Player player, MobShopEntry entry) {
-        if (entry.isCrateKey() && plugin.getCrateManager() != null) {
-            plugin.getCrateManager().giveKey(player, entry.getCrateKeyId(), entry.getCrateKeyAmount());
-            return;
-        }
-        ItemStack reward = entry.getReward();
-        if (entry.getGiveCount() <= 1) {
-            StackableItemUtil.giveItem(player, reward);
+    private void giveShopReward(Player player, ShopEntry entry) {
+        if (entry.giveCount <= 1) {
+            for (ItemStack leftover : player.getInventory().addItem(entry.reward.clone()).values()) {
+                player.getWorld().dropItemNaturally(player.getLocation(), leftover);
+            }
             return;
         }
 
-        ItemStack single = reward.clone();
+        ItemStack single = entry.reward.clone();
         single.setAmount(1);
-        for (int i = 0; i < entry.getGiveCount(); i++) {
-            StackableItemUtil.giveItem(player, single.clone());
+        for (int i = 0; i < entry.giveCount; i++) {
+            int slot = player.getInventory().firstEmpty();
+            if (slot == -1) {
+                player.getWorld().dropItemNaturally(player.getLocation(), single.clone());
+            } else {
+                player.getInventory().setItem(slot, single.clone());
+            }
         }
+        player.updateInventory();
     }
 
-    // ─── Config load / save (mobshop.yml) ─────────────────────────────────────
+    // ─── ShopEntry ────────────────────────────────────────────────────────────
+    private static class ShopEntry {
+        private final String    name;
+        private final int       cost;
+        private final String    description;
+        private final ItemStack reward;
+        private final int       giveCount;
 
-    public synchronized void reloadShopFromFile() {
-        essentialEntries.clear();
-        enchantEntries.clear();
-        rotatingPool.clear();
-        keyEntries.clear();
-        refreshSpecialSetRotatingPool();
-
-        if (!shopFile.exists()) {
-            return;
-        }
-
-        YamlConfiguration yaml = YamlConfiguration.loadConfiguration(shopFile);
-        ConfigurationSection root = yaml.getConfigurationSection("mobshop");
-        if (root == null) return;
-
-        rotationMs = Math.max(1L, root.getLong("rotate-hours", 24L)) * 60L * 60L * 1000L;
-        rotatingShow = Math.max(1, root.getInt("rotating-show", 10));
-
-        loadEntryList(root.getConfigurationSection("armor"), essentialEntries);
-        loadEntryList(root.getConfigurationSection("weapons"), enchantEntries);
-        loadEntryList(root.getConfigurationSection("util-rotating"), rotatingPool);
-        loadEntryList(root.getConfigurationSection("keys"), keyEntries);
-    }
-
-    public synchronized void saveShopToFile() {
-        YamlConfiguration yaml = shopFile.exists()
-                ? YamlConfiguration.loadConfiguration(shopFile)
-                : new YamlConfiguration();
-
-        ConfigurationSection root = yaml.getConfigurationSection("mobshop");
-        if (root == null) {
-            root = yaml.createSection("mobshop");
+        private ShopEntry(String name, int cost, String description, ItemStack reward) {
+            this(name, cost, description, reward, 1);
         }
 
-        root.set("rotate-hours", Math.max(1L, rotationMs / (60L * 60L * 1000L)));
-        root.set("rotating-show", rotatingShow);
-
-        writeEntryList(root.createSection("armor"), essentialEntries);
-        writeEntryList(root.createSection("weapons"), enchantEntries);
-        writeEntryList(root.createSection("util-rotating"), rotatingPool);
-        writeEntryList(root.createSection("keys"), keyEntries);
-
-        try {
-            yaml.save(shopFile);
-        } catch (IOException e) {
-            plugin.getLogger().log(Level.WARNING, "[MobShop] Failed to save mobshop.yml", e);
+        private ShopEntry(String name, int cost, String description, ItemStack reward, int giveCount) {
+            this.name        = name;
+            this.cost        = cost;
+            this.description = description;
+            this.reward      = reward;
+            this.giveCount   = Math.max(1, giveCount);
         }
-    }
 
-    private void loadEntryList(ConfigurationSection section, List<MobShopEntry> target) {
-        if (section == null) return;
-        for (String key : section.getKeys(false)) {
-            MobShopEntry entry = MobShopEntry.fromSection(section.getConfigurationSection(key), plugin);
-            if (entry != null) target.add(entry);
+        private ItemStack asDisplayItem() {
+            ItemStack display = reward.clone();
+            ItemMeta meta = display.getItemMeta();
+            if (meta == null) return display;
+
+            String baseName = meta.hasDisplayName()
+                    ? meta.getDisplayName()
+                    : ChatColor.GOLD + "" + ChatColor.BOLD + name;
+            meta.setDisplayName(baseName);
+
+            List<String> lore = new ArrayList<>();
+            lore.add(ChatUtil.color("&8&m─────────────────"));
+            if (description != null && !description.isEmpty()) {
+                lore.add(ChatUtil.color("  &7" + description));
+                lore.add(ChatUtil.color(""));
+            }
+            lore.add(ChatUtil.color("  &7Price: &6" + cost + " &eMobCoins"));
+            if (cost >= 5000) {
+                lore.add(ChatUtil.color("  &8» &6Limited rotating stock"));
+            }
+            lore.add(ChatUtil.color("&8&m─────────────────"));
+            lore.add(ChatUtil.color("  &a&l» &fClick to purchase"));
+
+            meta.setLore(lore);
+            display.setItemMeta(meta);
+            return display;
         }
-    }
-
-    private void writeEntryList(ConfigurationSection section, List<MobShopEntry> source) {
-        for (String key : new ArrayList<>(section.getKeys(false))) {
-            section.set(key, null);
-        }
-        int i = 0;
-        for (MobShopEntry entry : source) {
-            entry.writeToSection(section.createSection(String.valueOf(i++)));
-        }
-    }
-
-    // ─── Admin API (MobShopAdminGUI) ──────────────────────────────────────────
-
-    public List<MobShopEntry> getTabEntries(String tab) {
-        List<MobShopEntry> list = getMutableTabList(tab);
-        return list == null ? Collections.emptyList() : Collections.unmodifiableList(new ArrayList<>(list));
-    }
-
-    public List<MobShopEntry> getMutableTabList(String tab) {
-        if (TAB_ARMOR.equals(tab)) return essentialEntries;
-        if (TAB_WEAPONS.equals(tab)) return enchantEntries;
-        if (TAB_UTIL.equals(tab)) return rotatingPool;
-        if (TAB_KEYS.equals(tab)) return keyEntries;
-        return null;
-    }
-
-    public String getTabDisplayName(String tab) {
-        if (TAB_ARMOR.equals(tab)) return "Armor";
-        if (TAB_WEAPONS.equals(tab)) return "Weapons";
-        if (TAB_UTIL.equals(tab)) return "Util Pool";
-        if (TAB_KEYS.equals(tab)) return "Keys";
-        return tab;
-    }
-
-    public int getRotatingPoolSize() { return rotatingPool.size(); }
-    public int getActiveRotatingCount() { return activeRotating.size(); }
-    public long getRotationMs() { return rotationMs; }
-    public int getRotatingShow() { return rotatingShow; }
-    public long getNextRotateAt() { return nextRotateAt; }
-
-    public void setRotationHours(long hours) {
-        rotationMs = Math.max(1L, hours) * 60L * 60L * 1000L;
-        saveShopToFile();
-    }
-
-    public void setRotatingShow(int count) {
-        rotatingShow = Math.max(1, Math.min(21, count));
-        saveShopToFile();
-        rotateStock();
-    }
-
-    public void forceRotateUtilStock() {
-        rotateStock();
-    }
-
-    public void addTabEntry(String tab, MobShopEntry entry) {
-        List<MobShopEntry> list = getMutableTabList(tab);
-        if (list == null || entry == null) return;
-        list.add(entry);
-        saveShopToFile();
-        if (TAB_UTIL.equals(tab)) rotateStock();
-    }
-
-    public void removeTabEntry(String tab, int index) {
-        List<MobShopEntry> list = getMutableTabList(tab);
-        if (list == null || index < 0 || index >= list.size()) return;
-        list.remove(index);
-        saveShopToFile();
-        if (TAB_UTIL.equals(tab)) rotateStock();
-    }
-
-    public MobShopEntry getTabEntry(String tab, int index) {
-        List<MobShopEntry> list = getMutableTabList(tab);
-        if (list == null || index < 0 || index >= list.size()) return null;
-        return list.get(index);
-    }
-
-    public void adjustTabEntryCost(String tab, int index, int delta) {
-        MobShopEntry entry = getTabEntry(tab, index);
-        if (entry == null) return;
-        entry.adjustCost(delta);
-        saveShopToFile();
-    }
-
-    public void toggleTabEntryRandomP5u5(String tab, int index) {
-        if (!TAB_UTIL.equals(tab)) return;
-        MobShopEntry entry = getTabEntry(tab, index);
-        if (entry == null) return;
-        entry.setRandomP5u5(!entry.isRandomP5u5());
-        saveShopToFile();
-        rotateStock();
-    }
-
-    public int countAllEntries() {
-        return essentialEntries.size() + enchantEntries.size()
-                + rotatingPool.size() + keyEntries.size();
     }
 }
-

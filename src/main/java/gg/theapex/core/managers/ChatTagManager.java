@@ -3,7 +3,6 @@ package gg.theapex.core.managers;
 import gg.theapex.core.ApexCore;
 import gg.theapex.core.data.ChatTag;
 import gg.theapex.core.data.PlayerData;
-import gg.theapex.core.gui.TagsAdminGUI;
 import net.milkbowl.vault.chat.Chat;
 import org.bukkit.Bukkit;
 import org.bukkit.ChatColor;
@@ -18,9 +17,7 @@ import org.bukkit.inventory.meta.ItemMeta;
 import org.bukkit.plugin.RegisteredServiceProvider;
 
 import java.io.File;
-import java.io.IOException;
 import java.util.*;
-import java.util.logging.Level;
 
 public class ChatTagManager {
 
@@ -38,17 +35,9 @@ public class ChatTagManager {
     // UUID -> filter state (true = owned only, false = all tags)
     private final Map<UUID, Boolean> filterOwnedOnly = new HashMap<>();
 
-    private final TagsAdminGUI tagsAdminGUI;
-
     public ChatTagManager(ApexCore plugin) {
         this.plugin = plugin;
-        this.tagsAdminGUI = new TagsAdminGUI(plugin);
         loadTags();
-        plugin.getServer().getPluginManager().registerEvents(tagsAdminGUI, plugin);
-    }
-
-    public TagsAdminGUI getTagsAdminGUI() {
-        return tagsAdminGUI;
     }
 
     public void loadTags() {
@@ -138,20 +127,11 @@ public class ChatTagManager {
         return owned;
     }
 
-    public List<String> getAllTagIds() {
-        return new ArrayList<>(availableTags.keySet());
-    }
-
-    public boolean isProtectedTag(String id) {
-        return id != null && defaultTags.contains(id.toLowerCase());
-    }
-
     public void setActiveTag(Player player, String tagId) {
         if (tagId == null) return;
         tagId = tagId.toLowerCase();
 
-        boolean isBuiltin = defaultTags.contains(tagId);
-        if (!isBuiltin && !availableTags.containsKey(tagId)) {
+        if (!availableTags.containsKey(tagId)) {
             player.sendMessage(ChatColor.RED + "Tag not found.");
             return;
         }
@@ -161,29 +141,7 @@ public class ChatTagManager {
         }
 
         activeTags.put(player.getUniqueId(), tagId);
-
-        PlayerData data = plugin.getPlayerDataManager().getData(player.getUniqueId());
-        if (data != null) {
-            data.setActiveTag(tagId);
-            plugin.getPlayerDataManager().savePlayer(player.getUniqueId());
-        }
-
-        if (isBuiltin && tagId.equals("default")) {
-            player.sendMessage(ChatColor.GREEN + "Active tag cleared.");
-        } else {
-            player.sendMessage(ChatColor.GREEN + "Active tag set to " + ChatColor.stripColor(getDisplayName(tagId)));
-        }
-    }
-
-    public void restoreActiveTag(Player player) {
-        if (player == null) return;
-        PlayerData data = plugin.getPlayerDataManager().getData(player.getUniqueId());
-        if (data == null) return;
-        String saved = data.getActiveTag();
-        if (saved == null || saved.trim().isEmpty()) return;
-        saved = saved.toLowerCase();
-        if (!getOwnedTags(player).contains(saved)) return;
-        activeTags.put(player.getUniqueId(), saved);
+        player.sendMessage(ChatColor.GREEN + "Active tag set to " + ChatColor.stripColor(getDisplayName(tagId)));
     }
 
     public String getActiveTagId(Player player) {
@@ -195,13 +153,13 @@ public class ChatTagManager {
         ChatTag tag = availableTags.get(id);
         if (tag == null) tag = availableTags.get("default");
         if (tag == null) return "";
-        return tag.formattedTag;
+        return ChatColor.translateAlternateColorCodes('&', tag.formattedTag);
     }
 
     private String getDisplayName(String tagId) {
         ChatTag tag = availableTags.get(tagId.toLowerCase());
         if (tag == null) return tagId;
-        return tag.displayName;
+        return ChatColor.translateAlternateColorCodes('&', tag.displayName);
     }
 
     // ============================================================
@@ -468,86 +426,5 @@ public class ChatTagManager {
         boolean current = filterOwnedOnly.getOrDefault(player.getUniqueId(), false);
         filterOwnedOnly.put(player.getUniqueId(), !current);
         openTagsGUI(player, 1); // Reset to page 1 when toggling filter
-    }
-
-    // ============================================================
-    // ADMIN API (TagsAdminGUI)
-    // ============================================================
-
-    public synchronized void saveTagsToFile() {
-        File tagsFile = new File(plugin.getDataFolder(), "tags.yml");
-        YamlConfiguration yaml = tagsFile.exists()
-                ? YamlConfiguration.loadConfiguration(tagsFile)
-                : new YamlConfiguration();
-
-        ConfigurationSection sec = yaml.getConfigurationSection("chat-tags");
-        if (sec == null) {
-            sec = yaml.createSection("chat-tags");
-        }
-
-        for (String key : new ArrayList<>(sec.getKeys(false))) {
-            if (!availableTags.containsKey(key.toLowerCase())) {
-                sec.set(key, null);
-            }
-        }
-
-        for (ChatTag tag : availableTags.values()) {
-            ConfigurationSection tagSec = sec.getConfigurationSection(tag.id);
-            if (tagSec == null) {
-                tagSec = sec.createSection(tag.id);
-            }
-            tagSec.set("display", tag.displayRaw);
-            tagSec.set("tag", tag.formattedTagRaw);
-            tagSec.set("description", tag.descriptionRaw);
-            tagSec.set("costDollars", tag.costDollars);
-            tagSec.set("free", tag.free);
-            tagSec.set("purchaseable", tag.purchaseable);
-            tagSec.set("voucherRequired", tag.voucherRequired);
-            tagSec.set("icon", "NAME_TAG");
-        }
-
-        try {
-            yaml.save(tagsFile);
-        } catch (IOException e) {
-            plugin.getLogger().log(Level.WARNING, "[Tags] Failed to save tags.yml", e);
-        }
-    }
-
-    public synchronized ChatTag upsertTag(ChatTag tag, boolean saveToFile) {
-        if (tag == null || tag.id == null) return null;
-        availableTags.put(tag.id.toLowerCase(), tag);
-        if (saveToFile) {
-            saveTagsToFile();
-        }
-        return tag;
-    }
-
-    public synchronized boolean deleteTag(String id) {
-        if (id == null) return false;
-        id = id.toLowerCase();
-        if (isProtectedTag(id)) return false;
-        if (!availableTags.containsKey(id)) return false;
-        availableTags.remove(id);
-        saveTagsToFile();
-        return true;
-    }
-
-    public synchronized ChatTag createTag(String id) {
-        if (id == null) return null;
-        id = id.toLowerCase();
-        String display = "&b&l" + id.toUpperCase();
-        ChatTag tag = new ChatTag(
-                id,
-                display,
-                display,
-                Material.NAME_TAG,
-                0,
-                false,
-                false,
-                true,
-                "&7New tag"
-        );
-        availableTags.put(id, tag);
-        return tag;
     }
 }

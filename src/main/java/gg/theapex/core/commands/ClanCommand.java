@@ -80,13 +80,7 @@ public class ClanCommand implements CommandExecutor {
             case "promote": handlePromote(p, clan, args); break;
             case "demote": handleDemote(p, clan, args); break;
             case "chat":
-            case "c":
-                if (args.length >= 2 && (args[1].equalsIgnoreCase("upgrade") || args[1].equalsIgnoreCase("upgrades"))) {
-                    if (checkClan(p, clan)) new ClanUpgradeGUI(plugin).open(p, clan);
-                    break;
-                }
-                handleChat(p, clan, args);
-                break;
+            case "c": handleChat(p, clan, args); break;
             case "top":
             case "list":
                 ClanTopGUI.open(p);

@@ -15,14 +15,28 @@ public final class SpawnRegionUtil {
     private SpawnRegionUtil() {}
 
     public static boolean isInSpawn(Player player) {
+        if (player == null) return false;
+
+        /*
+         * WorldGuard is a soft dependency for ApexCore. Some test servers do not
+         * have it installed, so this helper must never hard-crash /event join.
+         * When WorldGuard is missing or unavailable, allow the join instead of
+         * blocking every event behind a region check that cannot be evaluated.
+         */
+        if (player.getServer().getPluginManager().getPlugin("WorldGuard") == null) {
+            return true;
+        }
+
         try {
             RegionManager rm = WGBukkit.getRegionManager(player.getWorld());
-            if (rm == null) return false;
+            if (rm == null) return true;
             ApplicableRegionSet set = rm.getApplicableRegions(player.getLocation());
             for (ProtectedRegion region : set) {
                 if (region.getId().equalsIgnoreCase("spawn")) return true;
             }
-        } catch (Exception ignored) {}
+        } catch (Throwable ignored) {
+            return true;
+        }
         return false;
     }
 }

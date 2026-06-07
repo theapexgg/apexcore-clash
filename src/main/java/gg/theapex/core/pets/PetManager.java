@@ -10,14 +10,13 @@ import gg.theapex.core.utils.TitleUtils;
 import org.bukkit.*;
 import org.bukkit.block.Block;
 import org.bukkit.block.BlockState;
-import org.bukkit.entity.EnderPearl;
+import org.bukkit.entity.Entity;
 import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
 import org.bukkit.event.block.Action;
 import org.bukkit.event.entity.EntityDamageByEntityEvent;
-import org.bukkit.event.entity.ProjectileLaunchEvent;
 import org.bukkit.event.player.PlayerInteractEvent;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.meta.ItemMeta;
@@ -138,7 +137,7 @@ public class PetManager implements Listener {
     private final Map<UUID, Long> lastHitTimes   = new ConcurrentHashMap<>();
 
     private static final long   LAST_HIT_EXPIRY_MS       = 30_000L;
-    private static final double CAGE_RANGE_BLOCKS         = 3.0;
+    private static final double CAGE_RANGE_BLOCKS         = 20.0;
     /** Cage footprint is 5×5×5; centers within this block gap share space. */
     private static final int    CAGE_BOX_HALF_EXTENT      = 2;
     private static final int    CAGE_BOX_HEIGHT           = 4;
@@ -285,7 +284,9 @@ public class PetManager implements Listener {
             return;
         }
 
-        if (isOnCooldown(player, type)) {
+        boolean cooldownBypass = plugin.getCooldownManager().hasPetCooldownBypass(player);
+
+        if (!cooldownBypass && isOnCooldown(player, type)) {
             long left = getCooldownLeft(player, type);
             player.sendMessage(ChatUtil.color(
                     "&8[&c!&8] &c" + type.name() + " pet on cooldown: &l" + left + "s"));
@@ -300,7 +301,9 @@ public class PetManager implements Listener {
         }
 
         if (success) {
-            setCooldown(player, type, type.getCooldownSeconds(level));
+            if (!cooldownBypass) {
+                setCooldown(player, type, type.getCooldownSeconds(level));
+            }
             consumeUse(player, type, level, uses - 1, held.offHand);
             player.sendMessage(ChatUtil.color(
                     "&6&lPET &8» &aActivated &l" + type.name() + " &apet!"));
@@ -387,9 +390,14 @@ public class PetManager implements Listener {
                 }
 
                 // ── Priority 2: fallback to Bard passive if applicable ──────────────
-                // Use the BardManager's anticheat-safe finite passive (never Integer.MAX_VALUE,
-                // which makes movement anticheats false-flag legit Speed).
-                plugin.getBardManager().refreshPassives(player);
+                if (plugin.getBardManager().isActiveBard(player)) {
+                    int bardAmp = plugin.getBardManager().getBardPassiveAmplifier(effectType);
+                    if (bardAmp >= 0) {
+                        player.addPotionEffect(
+                                new PotionEffect(effectType, Integer.MAX_VALUE, bardAmp, true, false),
+                                true);
+                    }
+                }
 
                 // ── Priority 3: EnchantTask passives (AutoSpeed/JumpBoost) ─────────
                 // These are re-applied automatically every second by EnchantTask,
@@ -453,21 +461,30 @@ public class PetManager implements Listener {
 
     private Player getCageTarget(Player user) {
         UUID targetUUID = lastHitTargets.get(user.getUniqueId());
-        if (targetUUID == null) return null;
-
-        Long hitTime = lastHitTimes.get(user.getUniqueId());
-        if (hitTime == null || System.currentTimeMillis() - hitTime > LAST_HIT_EXPIRY_MS) {
-            return null;
+        if (targetUUID != null) {
+            Long hitTime = lastHitTimes.get(user.getUniqueId());
+            if (hitTime != null && System.currentTimeMillis() - hitTime <= LAST_HIT_EXPIRY_MS) {
+                Player lastHit = Bukkit.getPlayer(targetUUID);
+                if (lastHit != null && lastHit.isOnline()
+                        && lastHit.getWorld().equals(user.getWorld())
+                        && lastHit.getLocation().distance(user.getLocation()) <= CAGE_RANGE_BLOCKS) {
+                    return lastHit;
+                }
+            }
         }
 
-        Player lastHit = Bukkit.getPlayer(targetUUID);
-        if (lastHit == null || !lastHit.isOnline()
-                || !lastHit.getWorld().equals(user.getWorld())
-                || lastHit.getLocation().distance(user.getLocation()) > CAGE_RANGE_BLOCKS) {
-            return null;
+        Player nearest = null;
+        double nearestDist = CAGE_RANGE_BLOCKS;
+        for (Entity e : user.getNearbyEntities(CAGE_RANGE_BLOCKS, CAGE_RANGE_BLOCKS, CAGE_RANGE_BLOCKS)) {
+            if (!(e instanceof Player) || e.equals(user)) continue;
+            Player candidate = (Player) e;
+            double dist = candidate.getLocation().distance(user.getLocation());
+            if (dist < nearestDist && getCageInvolvingPlayer(candidate.getUniqueId()) == null) {
+                nearestDist = dist;
+                nearest = candidate;
+            }
         }
-
-        return lastHit;
+        return nearest;
     }
 
     // ── Cage pet ──────────────────────────────────────────────────────────────
@@ -485,7 +502,7 @@ public class PetManager implements Listener {
 
         Player target = getCageTarget(user);
         if (target == null) {
-            user.sendMessage(ChatUtil.color("&cNo valid last-hit target within &f"
+            user.sendMessage(ChatUtil.color("&cNo valid target found within &f"
                     + (int) CAGE_RANGE_BLOCKS + " blocks&c. Hit an enemy first!"));
             return false;
         }
@@ -604,35 +621,6 @@ public class PetManager implements Listener {
         return null;
     }
 
-    // ── Cage pearl containment ────────────────────────────────────────────────
-    // Block new pearls while caged; pearls already in flight (pre-pearls) still land normally.
-
-    @EventHandler(priority = EventPriority.HIGHEST)
-    public void onCagedPearlInteract(PlayerInteractEvent event) {
-        Action action = event.getAction();
-        if (action != Action.RIGHT_CLICK_AIR && action != Action.RIGHT_CLICK_BLOCK) return;
-
-        ItemStack item = event.getItem();
-        if (item == null || item.getType() != Material.ENDER_PEARL) return;
-
-        Player player = event.getPlayer();
-        if (getCageInvolvingPlayer(player.getUniqueId()) == null) return;
-
-        event.setCancelled(true);
-        plugin.getServer().getScheduler().runTask(plugin, player::updateInventory);
-    }
-
-    @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
-    public void onCagedPearlLaunch(ProjectileLaunchEvent event) {
-        if (!(event.getEntity() instanceof EnderPearl)) return;
-        if (!(event.getEntity().getShooter() instanceof Player)) return;
-
-        Player shooter = (Player) event.getEntity().getShooter();
-        if (getCageInvolvingPlayer(shooter.getUniqueId()) == null) return;
-
-        event.setCancelled(true);
-    }
-
     private void destroyCage(Player user, Player target, ActiveCage cage) {
         cage.restore();
         activeCages.remove(cage.ownerId);
@@ -710,13 +698,7 @@ public class PetManager implements Listener {
 
     // ── Cooldowns ─────────────────────────────────────────────────────────────
 
-    private static boolean isPetCooldownBypassed(Player player) {
-        return player != null
-                && (player.hasPermission("apex.staff") || player.hasPermission("apex.admin"));
-    }
-
     public boolean isOnCooldown(Player player, PetType type) {
-        if (isPetCooldownBypassed(player)) return false;
         Map<PetType, Long> pMap = cooldowns.get(player.getUniqueId());
         if (pMap == null) return false;
         Long expiry = pMap.get(type);
@@ -724,7 +706,6 @@ public class PetManager implements Listener {
     }
 
     public long getCooldownLeft(Player player, PetType type) {
-        if (isPetCooldownBypassed(player)) return 0;
         Map<PetType, Long> pMap = cooldowns.get(player.getUniqueId());
         if (pMap == null) return 0;
         Long expiry = pMap.get(type);
@@ -732,7 +713,6 @@ public class PetManager implements Listener {
     }
 
     public void setCooldown(Player player, PetType type, int seconds) {
-        if (isPetCooldownBypassed(player)) return;
         cooldowns.computeIfAbsent(player.getUniqueId(), k -> new ConcurrentHashMap<>())
                 .put(type, System.currentTimeMillis() + (seconds * 1000L));
     }

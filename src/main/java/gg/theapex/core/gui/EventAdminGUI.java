@@ -67,6 +67,7 @@ public class EventAdminGUI implements Listener {
             inv.setItem(22, createItem(Material.DIAMOND_SPADE, "&b&lSPLEEF", true, "&8Spleef Arena", "", "&7Break blocks to win.", "", "&e» Click to config"));
             inv.setItem(23, createItem(Material.BOW, "&c&lOITC", true, "&8One In The Chamber", "", "&7One shot bow kills.", "&7Configurable limits.", "", "&e» Click to config"));
             inv.setItem(24, createItem(Material.WOOL, "&d&lBLOCK PARTY", true, (short) 6, "&8Color matching", "", "&7Stand on the right color.", "", "&e» Click to config"));
+            inv.setItem(25, createItem(Material.GOLD_SWORD, "&6&lLMS", true, "&8Last Man Standing", "", "&7Warzone elimination event.", "&7Shrinking border over time.", "", "&e» Click to config"));
         }
 
         boolean autoOn = manager.isAutoScheduleEnabled();
@@ -101,9 +102,12 @@ public class EventAdminGUI implements Listener {
         if (session.availableMaps.isEmpty()) session.availableMaps.add("Default");
         if (!session.availableMaps.contains(session.map)) session.map = session.availableMaps.get(0);
 
-        if (session.max == -1) {
+        if (type.equalsIgnoreCase("SUMO")) {
+            session.min = 2;
+            session.max = 2;
+        } else if (session.max == -1) {
             String key = "events." + type.toLowerCase();
-            session.min = plugin.getConfig().getInt(key + ".min_players", 3);
+            session.min = plugin.getConfig().getInt(key + ".min_players", 2);
             session.max = plugin.getConfig().getInt(key + ".max_players", 100);
         }
 
@@ -162,6 +166,7 @@ public class EventAdminGUI implements Listener {
             else if (type == Material.DIAMOND_SPADE) openConfig(p, "SPLEEF");
             else if (type == Material.BOW) openConfig(p, "OITC");
             else if (type == Material.WOOL) openConfig(p, "BLOCKPARTY");
+            else if (type == Material.GOLD_SWORD) openConfig(p, "LMS");
             else if (type == Material.TNT && e.isShiftClick()) { manager.endEvent("Terminated by Admin"); p.closeInventory(); }
             else if (type == Material.EMERALD && slot == 29) { plugin.getQueueManager().forceStart(); p.closeInventory(); }
             else if (type == Material.BEACON && slot == 31) { manager.broadcastJoinMessage(); p.closeInventory(); } else if (type == Material.WATCH && slot == 40) {
@@ -190,7 +195,7 @@ public class EventAdminGUI implements Listener {
             else if (slot == 22) {
                 int change = session.type.equalsIgnoreCase("SUMO") ? 2 : 1;
                 if (e.isRightClick()) change = -change;
-                session.min = Math.max(3, Math.min(session.max, session.min + change));
+                session.min = Math.max(2, Math.min(session.max, session.min + change));
                 if (session.type.equalsIgnoreCase("SUMO") && session.min % 2 != 0) session.min++;
                 updateConfigInv(p, session);
             }
@@ -227,6 +232,9 @@ public class EventAdminGUI implements Listener {
                 } else if (session.type.equalsIgnoreCase("OITC")) {
                     event = new OITCEvent(plugin, manager, session.map, session.targetKills);
                     msg = "&6&lAPEX &8» &fOne In The Chamber initialized.";
+                } else if (session.type.equalsIgnoreCase("LMS")) {
+                    event = new LMSEvent(plugin, manager, session.map);
+                    msg = "&6&lAPEX &8» &fLast Man Standing initialized.";
                 } else {
                     event = new SumoEvent(plugin, manager, session.map);
                     msg = "&6&lAPEX &8» &fSumo Tournament initialized.";

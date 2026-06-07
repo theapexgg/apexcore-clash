@@ -37,10 +37,6 @@ public class KothManager {
     private String conquestDisplayNameOverride;
     private int captureTime = 300;
 
-    private KothRewards.Set snowRewardSet = KothRewards.Set.defaultsSnow(6500);
-    private KothRewards.Set endRewardSet = KothRewards.Set.defaultsEnd(6500);
-    private KothRewards.Set conquestRewardSet = KothRewards.Set.defaultsConquest();
-
     private final List<Location> spawnPoints = new ArrayList<>();
     private final Map<UUID, BukkitTask> pendingTeleports = new HashMap<>();
 
@@ -105,22 +101,7 @@ public class KothManager {
             return false;
         }
         setKothRegion(id);
-        p.sendMessage(ChatColor.GREEN + "Snow KoTH capture zone set to " + ChatColor.WHITE + id);
-        return true;
-    }
-
-    /**
-     * Sets {@code koth.end-region} from the highest-priority WG region at the player's block.
-     * @return false if no usable region
-     */
-    public boolean setEndRegionFromFeet(Player p) {
-        String id = KothRegionUtil.highestPriorityRegionIdAt(p.getLocation());
-        if (id == null) {
-            p.sendMessage(ChatColor.RED + "No WorldGuard region here (excluding __global__). Stand inside the End capture poly.");
-            return false;
-        }
-        setEndRegion(id);
-        p.sendMessage(ChatColor.AQUA + "End KoTH capture zone set to " + ChatColor.WHITE + id);
+        p.sendMessage(ChatColor.GREEN + "KoTH capture zone set to " + ChatColor.WHITE + id);
         return true;
     }
 
@@ -443,108 +424,6 @@ public class KothManager {
                 schedules.add(new KothSchedule(timeStr, dayStrs, parsedType, hill));
             } catch (Exception ignored) {}
         }
-
-        loadRewards(section);
-    }
-
-    private void loadRewards(ConfigurationSection section) {
-        double legacyFirst = plugin.getConfig().getDouble("economy.koth-win-payout", 6500.0);
-        KothRewards.Set snowDefaults = KothRewards.Set.defaultsSnow(legacyFirst);
-        KothRewards.Set endDefaults = KothRewards.Set.defaultsEnd(legacyFirst);
-        KothRewards.Set conquestDefaults = KothRewards.Set.defaultsConquest();
-
-        ConfigurationSection rewardsRoot = section != null ? section.getConfigurationSection("rewards") : null;
-        if (rewardsRoot == null) {
-            snowRewardSet = snowDefaults;
-            endRewardSet = endDefaults;
-            conquestRewardSet = conquestDefaults;
-            return;
-        }
-
-        ConfigurationSection legacyKoth = rewardsRoot.getConfigurationSection("koth");
-        ConfigurationSection snowSection = rewardsRoot.getConfigurationSection("snow");
-        if (snowSection == null && legacyKoth != null) {
-            snowSection = legacyKoth;
-        }
-        snowRewardSet = KothRewards.Set.load(snowSection, snowDefaults);
-
-        ConfigurationSection endSection = rewardsRoot.getConfigurationSection("end");
-        endRewardSet = KothRewards.Set.load(endSection, endDefaults);
-
-        conquestRewardSet = KothRewards.Set.load(rewardsRoot.getConfigurationSection("conquest"), conquestDefaults);
-    }
-
-    public KothRewards.Set getSnowRewards() {
-        return snowRewardSet;
-    }
-
-    public KothRewards.Set getEndRewards() {
-        return endRewardSet;
-    }
-
-    /** @deprecated Use {@link #getSnowRewards()} */
-    public KothRewards.Set getKothRewards() {
-        return snowRewardSet;
-    }
-
-    public KothRewards.Set getConquestRewards() {
-        return conquestRewardSet;
-    }
-
-    public KothRewards.Set getRewardsForHill(KothHill hill) {
-        return hill == KothHill.END ? endRewardSet : snowRewardSet;
-    }
-
-    public KothRewards.Set getRewards(KothRewards.Mode mode) {
-        if (mode == KothRewards.Mode.CONQUEST) return conquestRewardSet;
-        if (mode == KothRewards.Mode.END) return endRewardSet;
-        return snowRewardSet;
-    }
-
-    public void saveRewards(KothRewards.Mode mode, KothRewards.Set set) {
-        if (set == null) return;
-        KothRewards.Set copy = set.copy();
-        switch (mode) {
-            case CONQUEST:
-                conquestRewardSet = copy;
-                break;
-            case END:
-                endRewardSet = copy;
-                break;
-            default:
-                snowRewardSet = copy;
-                break;
-        }
-        ConfigurationSection kothSection = plugin.getConfig().getConfigurationSection("koth");
-        if (kothSection == null) {
-            plugin.getConfig().createSection("koth");
-            kothSection = plugin.getConfig().getConfigurationSection("koth");
-        }
-        ConfigurationSection rewardsRoot = kothSection.getConfigurationSection("rewards");
-        if (rewardsRoot == null) {
-            rewardsRoot = kothSection.createSection("rewards");
-        }
-        String key;
-        switch (mode) {
-            case CONQUEST:
-                key = "conquest";
-                break;
-            case END:
-                key = "end";
-                break;
-            default:
-                key = "snow";
-                break;
-        }
-        ConfigurationSection target = rewardsRoot.getConfigurationSection(key);
-        if (target == null) {
-            target = rewardsRoot.createSection(key);
-        }
-        copy.saveTo(target);
-        if (mode == KothRewards.Mode.SNOW) {
-            plugin.getConfig().set("economy.koth-win-payout", copy.getFirst().getMoney());
-        }
-        plugin.saveConfig();
     }
 
     private void startScheduler() {
@@ -574,60 +453,6 @@ public class KothManager {
     public void setConquestRegion(String region) {
         this.conquestRegion = region;
         plugin.getConfig().set("koth.conquest-region", region);
-        plugin.saveConfig();
-    }
-
-    public void setEndRegion(String region) {
-        this.endRegion = region;
-        plugin.getConfig().set("koth.end-region", region);
-        plugin.saveConfig();
-    }
-
-    /** Saves a new schedule or replaces {@code index} ({@code index < 0} appends). */
-    public boolean saveScheduleDraft(int index, KothScheduleDraft draft) {
-        if (draft == null || !draft.isValid()) return false;
-        try {
-            KothSchedule schedule = draft.toSchedule();
-            if (index < 0) {
-                schedules.add(schedule);
-            } else if (index < schedules.size()) {
-                schedules.set(index, schedule);
-            } else {
-                return false;
-            }
-            saveSchedulesToConfig();
-            return true;
-        } catch (Exception ignored) {
-            return false;
-        }
-    }
-
-    public boolean removeSchedule(int index) {
-        if (index < 0 || index >= schedules.size()) return false;
-        schedules.remove(index);
-        saveSchedulesToConfig();
-        return true;
-    }
-
-    private void saveSchedulesToConfig() {
-        List<Map<String, Object>> serialized = new ArrayList<>();
-        DateTimeFormatter fmt = DateTimeFormatter.ofPattern("HH:mm");
-        for (KothSchedule schedule : schedules) {
-            Map<String, Object> entry = new LinkedHashMap<>();
-            entry.put("time", schedule.getTime().format(fmt));
-            List<String> dayNames = new ArrayList<>();
-            for (DayOfWeek day : schedule.getDays()) {
-                dayNames.add(day.name());
-            }
-            entry.put("days", dayNames);
-            if (schedule.getType() == KothEvent.KothType.CONQUEST) {
-                entry.put("type", "CONQUEST");
-            } else if (schedule.getHill() == KothHill.END) {
-                entry.put("hill", "end");
-            }
-            serialized.add(entry);
-        }
-        plugin.getConfig().set("koth.schedules", serialized);
         plugin.saveConfig();
     }
 
@@ -710,114 +535,6 @@ public class KothManager {
 
         public LocalTime getTime() { return time; }
         public List<DayOfWeek> getDays() { return days; }
-        public KothEvent.KothType getType() { return type; }
-        public KothHill getHill() { return hill; }
-    }
-
-    /** Mutable schedule used by the admin GUI before persisting to config. */
-    public static final class KothScheduleDraft {
-        private int hour = 18;
-        private int minute = 0;
-        private final EnumSet<DayOfWeek> days = EnumSet.noneOf(DayOfWeek.class);
-        private KothEvent.KothType type = KothEvent.KothType.STANDARD;
-        private KothHill hill = KothHill.SNOW;
-
-        public static KothScheduleDraft defaults() {
-            KothScheduleDraft draft = new KothScheduleDraft();
-            draft.days.addAll(EnumSet.range(DayOfWeek.MONDAY, DayOfWeek.FRIDAY));
-            return draft;
-        }
-
-        public static KothScheduleDraft fromSchedule(KothSchedule schedule) {
-            KothScheduleDraft draft = new KothScheduleDraft();
-            draft.hour = schedule.getTime().getHour();
-            draft.minute = schedule.getTime().getMinute();
-            draft.days.addAll(schedule.getDays());
-            draft.type = schedule.getType();
-            draft.hill = schedule.getHill();
-            return draft;
-        }
-
-        public KothSchedule toSchedule() {
-            if (days.isEmpty()) throw new IllegalStateException("no days selected");
-            List<String> dayStrs = days.stream()
-                    .sorted(Comparator.comparingInt(DayOfWeek::getValue))
-                    .map(Enum::name)
-                    .collect(Collectors.toList());
-            return new KothSchedule(formatTime(), dayStrs, type, hill);
-        }
-
-        public boolean isValid() {
-            return !days.isEmpty();
-        }
-
-        public String formatTime() {
-            return String.format("%02d:%02d", hour, minute);
-        }
-
-        public void adjustHour(int delta) {
-            hour = Math.floorMod(hour + delta, 24);
-        }
-
-        public void adjustMinute(int delta) {
-            minute = Math.floorMod(minute + delta, 60);
-        }
-
-        public void toggleDay(DayOfWeek day) {
-            if (days.contains(day)) days.remove(day);
-            else days.add(day);
-        }
-
-        public boolean hasDay(DayOfWeek day) {
-            return days.contains(day);
-        }
-
-        public void setEveryDay() {
-            days.clear();
-            days.addAll(EnumSet.allOf(DayOfWeek.class));
-        }
-
-        public void setWeekdays() {
-            days.clear();
-            days.addAll(EnumSet.range(DayOfWeek.MONDAY, DayOfWeek.FRIDAY));
-        }
-
-        public void setWeekends() {
-            days.clear();
-            days.add(DayOfWeek.SATURDAY);
-            days.add(DayOfWeek.SUNDAY);
-        }
-
-        public void cycleEventType() {
-            if (type == KothEvent.KothType.CONQUEST) {
-                type = KothEvent.KothType.STANDARD;
-                hill = KothHill.SNOW;
-            } else if (hill == KothHill.SNOW) {
-                hill = KothHill.END;
-            } else {
-                type = KothEvent.KothType.CONQUEST;
-            }
-        }
-
-        public String eventLabel() {
-            if (type == KothEvent.KothType.CONQUEST) return "Conquest";
-            return hill == KothHill.END ? "End KoTH" : "Snow KoTH";
-        }
-
-        public String daysLabel() {
-            if (days.size() == 7) return "Every day";
-            int weekdays = (int) days.stream()
-                    .filter(d -> d != DayOfWeek.SATURDAY && d != DayOfWeek.SUNDAY).count();
-            int weekends = (int) days.stream()
-                    .filter(d -> d == DayOfWeek.SATURDAY || d == DayOfWeek.SUNDAY).count();
-            if (weekdays == 5 && weekends == 0) return "Weekdays";
-            if (weekdays == 0 && weekends == 2) return "Weekends";
-            return days.stream()
-                    .sorted(Comparator.comparingInt(DayOfWeek::getValue))
-                    .map(d -> d.name().substring(0, 3))
-                    .collect(Collectors.joining(", "));
-        }
-
         public KothEvent.KothType getType() { return type; }
         public KothHill getHill() { return hill; }
     }

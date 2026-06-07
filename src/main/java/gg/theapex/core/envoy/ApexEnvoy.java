@@ -68,7 +68,7 @@ public class ApexEnvoy implements Listener, CommandExecutor {
     /** Top hologram line (index 0): cycles for supply-drop preview. */
     private static final Material[] ENVOY_HOLO_ICONS = {
             Material.PAPER,
-            Material.ENDER_PEARL,
+            Material.GOLDEN_APPLE,
             Material.DIAMOND,
             Material.DIAMOND_HELMET,
             Material.DIAMOND_CHESTPLATE,

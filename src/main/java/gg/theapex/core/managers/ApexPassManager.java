@@ -109,7 +109,7 @@ public class ApexPassManager {
             return new PassReward(color("&eMilestone Reward"), Material.EMERALD, commands);
         }
         if (level % 5 == 0) {
-            commands.add("giveitem exp_bottles_8 %player%");
+            commands.add("giveitem xpbottle_5k %player%");
             commands.add("eco give %player% " + (700 + (level * 8)));
             return new PassReward(color("&7Tier Booster Pack"), Material.EXP_BOTTLE, commands);
         }

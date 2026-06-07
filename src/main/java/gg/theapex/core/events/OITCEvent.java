@@ -46,9 +46,10 @@ public class OITCEvent extends GameEvent implements Listener {
         super(plugin, manager);
         this.mapName = mapName;
         this.targetKills = targetKills;
-        int maxSpawns = plugin.getConfig().getInt("events.oitc.max-spawn-points", 12);
-        maxSpawns = Math.max(2, Math.min(32, maxSpawns));
-        spawnPoints.addAll(manager.loadArenaSpawns("oitc", mapName, maxSpawns));
+        for (int i = 1; i <= 4; i++) {
+            Location loc = manager.getLocation("oitc", mapName, "L" + i);
+            if (loc != null) spawnPoints.add(loc);
+        }
         this.specSpawn = manager.getLocation("oitc", mapName, "spectator");
     }
 
@@ -287,6 +288,40 @@ public class OITCEvent extends GameEvent implements Listener {
                 clearRespawnProtection(p2);
             }, 2L);
         }, (long) DeathRespawnUtil.getOitcAutoRespawnDelayTicks(plugin));
+    }
+
+    /**
+     * Melee between participants is normally blocked so OITC stays bow-first.
+     * If the attacker has no arrows (and is not holding a bow), allow melee so
+     * players are not hard-stuck when they miss / run out of ammo.
+     */
+    @EventHandler
+    public void onMeleeDamage(EntityDamageByEntityEvent e) {
+        if (!(e.getEntity() instanceof Player) || !(e.getDamager() instanceof Player)) return;
+        Player attacker = (Player) e.getDamager();
+        Player victim = (Player) e.getEntity();
+        if (!alivePlayers.contains(victim.getUniqueId()) || !alivePlayers.contains(attacker.getUniqueId())) return;
+        if (gracePeriod) return;
+
+        if (countArrows(attacker) > 0 || isHoldingBow(attacker)) {
+            e.setCancelled(true);
+        }
+        // else: allow vanilla melee (iron sword / fist) — not one-shot like arrows
+    }
+
+    private static boolean isHoldingBow(Player p) {
+        ItemStack hand = p.getItemInHand();
+        return hand != null && hand.getType() == Material.BOW;
+    }
+
+    private static int countArrows(Player p) {
+        int total = 0;
+        for (ItemStack stack : p.getInventory().getContents()) {
+            if (stack != null && stack.getType() == Material.ARROW) {
+                total += stack.getAmount();
+            }
+        }
+        return total;
     }
 
     @EventHandler

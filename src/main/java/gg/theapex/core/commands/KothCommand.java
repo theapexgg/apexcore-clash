@@ -51,24 +51,7 @@ public class KothCommand implements CommandExecutor {
                 break;
 
             case "schedule":
-                if (args.length > 1) {
-                    String schedSub = args[1].toLowerCase();
-                    if ((schedSub.equals("edit") || schedSub.equals("gui")) && sender instanceof Player) {
-                        if (!checkPerm(sender)) return true;
-                        plugin.getKothScheduleGUI().openList((Player) sender);
-                        break;
-                    }
-                }
                 sendSchedule(sender);
-                break;
-
-            case "rewards":
-                if (!checkPerm(sender)) return true;
-                if (!(sender instanceof Player)) {
-                    sender.sendMessage(c("&cPlayers only."));
-                    return true;
-                }
-                plugin.getKothRewardsGUI().openHub((Player) sender);
                 break;
 
             case "start":
@@ -96,47 +79,21 @@ public class KothCommand implements CommandExecutor {
                 sender.sendMessage(c("&c✗ Stopped active event."));
                 break;
 
-            // /koth setregion <snow|end|conquest|koth> [regionName]
-            // /koth setregion <regionName>   (backwards-compat — sets snow region)
+            // /koth setregion <koth|conquest> <regionName>
+            // /koth setregion <regionName>   (backwards-compat — sets koth region)
             case "setregion":
                 if (!checkPerm(sender)) return true;
                 if (args.length < 2) {
-                    sender.sendMessage(c("&cUsage: /koth setregion <snow|end|conquest> [region]"));
-                    sender.sendMessage(c("&7Omit region while standing in the cap to use WG at your feet."));
+                    sender.sendMessage(c("&cUsage: /koth setregion [koth|conquest] <region>"));
                     return true;
                 }
-                String zone = args[1].toLowerCase();
-                KothManager kmSet = plugin.getKothManager();
-                if (zone.equals("conquest")) {
-                    if (args.length >= 3) {
-                        kmSet.setConquestRegion(args[2]);
-                        sender.sendMessage(c("&a✓ Conquest region set to &f" + args[2]));
-                    } else if (sender instanceof Player) {
-                        kmSet.setConquestRegionFromFeet((Player) sender);
-                    } else {
-                        sender.sendMessage(c("&cUsage: /koth setregion conquest <region>"));
-                    }
-                } else if (zone.equals("end")) {
-                    if (args.length >= 3) {
-                        kmSet.setEndRegion(args[2]);
-                        sender.sendMessage(c("&a✓ End KoTH region set to &f" + args[2]));
-                    } else if (sender instanceof Player) {
-                        kmSet.setEndRegionFromFeet((Player) sender);
-                    } else {
-                        sender.sendMessage(c("&cUsage: /koth setregion end <region>"));
-                    }
-                } else if (zone.equals("snow") || zone.equals("koth")) {
-                    if (args.length >= 3) {
-                        kmSet.setKothRegion(args[2]);
-                        sender.sendMessage(c("&a✓ Snow KoTH region set to &f" + args[2]));
-                    } else if (sender instanceof Player) {
-                        kmSet.setKothRegionFromFeet((Player) sender);
-                    } else {
-                        sender.sendMessage(c("&cUsage: /koth setregion snow <region>"));
-                    }
+                if (args.length >= 3 && args[1].equalsIgnoreCase("conquest")) {
+                    plugin.getKothManager().setConquestRegion(args[2]);
+                    sender.sendMessage(c("&a✓ Conquest region set to &f" + args[2]));
                 } else {
-                    kmSet.setKothRegion(args[1]);
-                    sender.sendMessage(c("&a✓ Snow KoTH region set to &f" + args[1]));
+                    String region = args.length >= 3 ? args[2] : args[1];
+                    plugin.getKothManager().setKothRegion(region);
+                    sender.sendMessage(c("&a✓ KoTH region set to &f" + region));
                 }
                 break;
 
@@ -215,7 +172,7 @@ public class KothCommand implements CommandExecutor {
                     for (int i = 0; i < regIds.size(); i++) {
                         wp.sendMessage(c("  &8#" + (i + 1) + " &f" + regIds.get(i)));
                     }
-                    wp.sendMessage(c("  &7Tip: &f/koth setregion end &7or &f/koth setup &7(GUI)."));
+                    wp.sendMessage(c("  &7Tip: &f/koth setregion conquest <id> &7or KoTH setup GUI."));
                 }
                 break;
 
@@ -226,30 +183,6 @@ public class KothCommand implements CommandExecutor {
 
             case "next":
                 sendNextKoth(sender);
-                break;
-
-            case "scan":
-                if (!checkPerm(sender)) return true;
-                boolean fullScan = true;
-                if (args.length > 1) {
-                    String mode = args[1].toLowerCase();
-                    if (mode.equals("quick")) {
-                        fullScan = false;
-                    } else if (!mode.equals("full")) {
-                        sender.sendMessage(c("&cUsage: /koth scan [quick|full]"));
-                        return true;
-                    }
-                }
-                plugin.getKothFlareScanner().runScan(sender, fullScan);
-                break;
-
-            case "clearflares":
-                if (!checkPerm(sender)) return true;
-                if (args.length < 2) {
-                    sender.sendMessage(c("&cUsage: /koth clearflares <player|*>"));
-                    return true;
-                }
-                plugin.getKothFlareScanner().runClear(sender, args[1]);
                 break;
 
             default:
@@ -293,11 +226,9 @@ public class KothCommand implements CommandExecutor {
                 String capper = "None".equalsIgnoreCase(koth.getCapperName()) ? "&7None" : "&6" + koth.getCapperName();
                 sender.sendMessage(c(" &7Capping &8\u00BB " + capper));
                 int totalHeld = koth.getCurrentCapperTotalSeconds();
-                int streak = koth.getCapStreakSeconds();
                 int remain = koth.getTimer();
-                sender.sendMessage(c(" &7Streak   &8\u00BB &f" + formatKothSecs(streak) + " &8/ &f" + formatKothSecs(koth.getMaxTime())));
-                sender.sendMessage(c(" &7Capture &8\u00BB &f" + formatKothSecs(remain) + " &7left"));
-                sender.sendMessage(c(" &7Total    &8\u00BB &f" + formatKothSecs(totalHeld) + " &8(&7#2/#3&8)"));
+                sender.sendMessage(c(" &7Total    &8\u00BB &f" + formatKothSecs(totalHeld) + " &8/ &f" + formatKothSecs(koth.getMaxTime())));
+                sender.sendMessage(c(" &7To win   &8\u00BB &f" + formatKothSecs(remain)));
             }
             if (admin) {
                 sender.sendMessage(c(" &8WG region: &f" + koth.getRegionName()));
@@ -308,10 +239,9 @@ public class KothCommand implements CommandExecutor {
         }
         sender.sendMessage(c(""));
         sender.sendMessage(c(" &7Open menu &8\u00BB &f/koth gui"));
-        sender.sendMessage(c(" &7Schedule  &8\u00BB &f/koth schedule &8(&7edit with &f/koth schedule gui&8)"));
+        sender.sendMessage(c(" &7Schedule  &8\u00BB &f/koth schedule"));
         if (admin) {
             sender.sendMessage(c(" &7Admin     &8\u00BB &f/koth status"));
-            sender.sendMessage(c(" &7Flares    &8\u00BB &f/koth scan &8| &f/koth clearflares <player|*>"));
         }
         sender.sendMessage(c("&8&m─────────────────────────────────"));
     }
@@ -330,15 +260,11 @@ public class KothCommand implements CommandExecutor {
         sender.sendMessage(c("&eAdmin Commands:"));
         sender.sendMessage(c("  &f/koth start [snow|end|conquest] &8— &7Force-start"));
         sender.sendMessage(c("  &f/koth stop               &8— &7Force-stop current event"));
-        sender.sendMessage(c("  &f/koth setregion <snow|end|conquest> [region]"));
+        sender.sendMessage(c("  &f/koth setregion [koth|conquest] <region>"));
         sender.sendMessage(c("  &f/koth setspawn add|clear|list|remove <#>"));
         sender.sendMessage(c("  &f/koth setup              &8— &7WG + spawns GUI"));
         sender.sendMessage(c("  &f/koth where              &8— &7WG regions at feet"));
-        sender.sendMessage(c("  &f/koth schedule gui        &8— &7Edit auto-start times"));
-        sender.sendMessage(c("  &f/koth rewards             &8— &7Edit #1/#2/#3 payouts"));
         sender.sendMessage(c("  &f/koth schedule           &8— &7View schedule"));
-        sender.sendMessage(c("  &f/koth scan [quick|full]  &8— &7Find KoTH Starter flares server-wide"));
-        sender.sendMessage(c("  &f/koth clearflares <player|*> &8— &7Remove KoTH Starter flares"));
         sender.sendMessage(c("&8&m─────────────────────────────"));
     }
 

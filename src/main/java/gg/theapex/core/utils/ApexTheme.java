@@ -70,35 +70,9 @@ public final class ApexTheme {
         return ChatUtil.color("&6&lOUTPOST &8| &e" + outpostName + " &8| &7" + capturer + " &8| &c" + pct + "%");
     }
 
-    /** Post-capture lock bar (status may include color codes, e.g. {@code &aDEFEND}). */
-    public static String barOutpostLock(String outpostName, String status, String timeLeft) {
-        return ChatUtil.color("&6&lOUTPOST &8| &e" + outpostName + " &8| " + status + " &8| &f" + timeLeft);
-    }
-
-    /** Solo player in a capture zone without a clan. */
-    public static String barOutpostSolo(String outpostName) {
-        return ChatUtil.color("&6&lOUTPOST &8| &e" + outpostName + " &8| &7Join a clan to cap");
-    }
-
     /** KoTH capture bar segment. */
     public static String barKoth(String hillName, String capturer, String progress) {
         return ChatUtil.color("&6&lKOTH &8| &e" + hillName + " &8| &7" + capturer + " &8| &c" + progress);
-    }
-
-    /** Warzone Target — marked player HUD. */
-    public static String barTargetMarked(String timeLeft, String bountyFormatted) {
-        return ChatUtil.color("&6&lTARGET &8| &cSurvive &f" + timeLeft + " &8| &6$" + bountyFormatted);
-    }
-
-    /** Warzone Target — hunters in the same world. */
-    public static String barTargetTrack(String targetName, int distanceMeters, String timeLeft) {
-        return ChatUtil.color("&6&lTARGET &8| &c" + targetName
-                + " &8| &f" + distanceMeters + "m &8| &7" + timeLeft);
-    }
-
-    /** Warzone Target — hunters in another world. */
-    public static String barTargetRemote(String targetName, String timeLeft) {
-        return ChatUtil.color("&6&lTARGET &8| &c" + targetName + " &8| &7" + timeLeft);
     }
 
     /** Lottery ticket buy / draw segment. */

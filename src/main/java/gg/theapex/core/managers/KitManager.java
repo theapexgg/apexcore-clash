@@ -32,28 +32,9 @@ public class KitManager {
     private final Map<UUID, String> kitReminderSignature = new ConcurrentHashMap<>();
     private BukkitTask kitReminderTask;
 
-    /**
-     * Players who have already received their always-on (247/default) kit this life.
-     * Cleared when autoEquipRespawnKit runs (i.e. on respawn), marking the start of a new life.
-     */
-    private final Set<UUID> claimedDefaultThisLife = Collections.newSetFromMap(new ConcurrentHashMap<>());
-
-    // ── GUI titles & layout (player-facing) ───────────────────────────────────
-    public static final String HUB_TITLE      = ChatUtil.color("&8&l✦ &6&lKits &8&l✦");
-    public static final String PREVIEW_PREFIX = ChatUtil.color("&8Preview » &f");
-
-    private static final String GUI_DIVIDER = "&8▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬";
-
-    private static final int HUB_SLOT_HEADER = 4;
-    private static final int HUB_SLOT_FREE   = 20;
-    private static final int HUB_SLOT_RANK  = 22;
-    private static final int HUB_SLOT_BARD  = 24;
-    private static final int HUB_SLOT_PLAYER = 40;
-    private static final int HUB_SLOT_FOOTER = 49;
-
-    private static final int SUB_SLOT_HEADER = 4;
-    private static final int SUB_SLOT_BACK   = 49;
-    private static final int SUB_SLOT_HINT   = 53;
+    // ── GUI titles ─────────────────────────────────────────────────────────────
+    public static final String HUB_TITLE     = ChatUtil.color("&8» &6&lKIT MENU &8«");
+    public static final String PREVIEW_PREFIX = ChatUtil.color("&8Preview &8» &f");
 
     // ── Messaging prefix ──────────────────────────────────────────────────────
     private static final String PREFIX = ChatUtil.channel("KITS");
@@ -85,14 +66,6 @@ public class KitManager {
             kitReminderTask = null;
         }
         kitReminderSignature.clear();
-        claimedDefaultThisLife.clear();
-    }
-
-    /** Returns true for always-on (no-timer) kits that are gated once-per-life. */
-    private boolean isAlwaysOnKit(String id) {
-        if (id == null) return false;
-        String lower = id.toLowerCase(Locale.ROOT);
-        return "default".equals(lower) || lower.endsWith("247");
     }
 
     // ==========================================================================
@@ -101,18 +74,16 @@ public class KitManager {
 
     private void buildFirstLoginLoadout() {
         firstLoginLoadout = new KitLoadout()
-                .helm(armor(Material.DIAMOND_HELMET, 1, 0))
-                .chest(armor(Material.DIAMOND_CHESTPLATE, 1, 0))
-                .legs(armor(Material.DIAMOND_LEGGINGS, 1, 0))
-                .boots(armor(Material.DIAMOND_BOOTS, 1, 0))
-                .weapon(weapon(Material.DIAMOND_SWORD, 1, 0, 0))
-                .bow(new ItemStack(Material.BOW))
-                .extra(gapple(8), cooked(32), arrows(32), fishrod(), speed(2, 2), instantHeal(4));
+                .helm(armor(Material.IRON_HELMET, 1, 1))
+                .chest(armor(Material.IRON_CHESTPLATE, 1, 1))
+                .legs(armor(Material.IRON_LEGGINGS, 1, 1))
+                .boots(armor(Material.IRON_BOOTS, 1, 1))
+                .weapon(weapon(Material.IRON_SWORD, 1, 0, 0))
+                .extra(gapple(2), cooked(32));
     }
 
     public void giveFirstLoginKit(Player p) {
         firstLoginLoadout.equip(p);
-        claimedDefaultThisLife.add(p.getUniqueId());
         p.sendMessage(ChatUtil.color("&8&m━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"));
         p.sendMessage(ChatUtil.color("  &6&lWELCOME TO &f&lAPEX KITPVP"));
         p.sendMessage(ChatUtil.color(""));
@@ -136,14 +107,17 @@ public class KitManager {
         if (p.hasPermission("apex.rank.serpent"))   return "serpent247";
         if (p.hasPermission("apex.rank.vanguard"))  return "vanguard247";
         if (p.hasPermission("apex.rank.warrior"))   return "warrior247";
+        if (canUseLevelKit(p, "legend"))    return "legend";
+        if (canUseLevelKit(p, "platinum"))  return "platinum";
+        if (canUseLevelKit(p, "gold"))      return "gold";
+        if (canUseLevelKit(p, "silver"))    return "silver";
+        if (canUseLevelKit(p, "bronze"))    return "bronze";
         return "default";
     }
 
     /**
      * Silently clears the inventory and equips the player's best respawn kit.
      * Does NOT consume cooldown and fires no GUI messages — purely a respawn restore.
-     * Also resets the once-per-life tracker (new life begins) and marks the kit as
-     * claimed so the player cannot immediately re-claim the same kit via /kit.
      */
     public void autoEquipRespawnKit(Player p) {
         if (!p.isOnline()) return;
@@ -151,9 +125,6 @@ public class KitManager {
         p.getInventory().setArmorContents(new ItemStack[4]);
         Kit kit = getKit(getBestRespawnKitId(p));
         if (kit != null) kit.applyFresh(p);
-        // New life: clear previous life's claim, then mark the auto-given kit claimed.
-        claimedDefaultThisLife.remove(p.getUniqueId());
-        claimedDefaultThisLife.add(p.getUniqueId());
     }
 
     // ==========================================================================
@@ -163,172 +134,200 @@ public class KitManager {
     private void registerKits() {
 
         // ── Free kits ──────────────────────────────────────────────────────────
-        reg("default", "&7Default", "&7Starter combat kit.\n&7Diamond P1 + Sharp I + pots.", Material.DIAMOND_SWORD, 10, null, 0,
+        reg("default", "&7Default", "&7Starter combat kit.\n&7Free for all players.", Material.IRON_SWORD, 10, null, 0,
                 new KitLoadout()
-                        .helm(armor(Material.DIAMOND_HELMET, 1, 0)).chest(armor(Material.DIAMOND_CHESTPLATE, 1, 0))
-                        .legs(armor(Material.DIAMOND_LEGGINGS, 1, 0)).boots(armor(Material.DIAMOND_BOOTS, 1, 0))
-                        .weapon(weapon(Material.DIAMOND_SWORD, 1, 0, 0))
+                        .helm(armor(Material.IRON_HELMET, 0, 0)).chest(armor(Material.IRON_CHESTPLATE, 0, 0))
+                        .legs(armor(Material.IRON_LEGGINGS, 0, 0)).boots(armor(Material.IRON_BOOTS, 0, 0))
+                        .weapon(weapon(Material.IRON_SWORD, 0, 0, 0))
                         .bow(new ItemStack(Material.BOW))
-                        .extra(gapple(5), cooked(32), arrows(32), fishrod(), speed(2, 2), instantHeal(4)));
+                        .extra(gapple(5), cooked(32), arrows(32)));
 
-        reg("defaultweekly", "&aWeekly Kit", "&7Diamond P2 + Sharp II.\n&7Free once per &e7 days&7.", Material.DIAMOND_SWORD, 604800, null, 0,
+        reg("defaultweekly", "&aWeekly Kit", "&7Better gear, free once per &e7 days&7.", Material.IRON_SWORD, 604800, null, 0,
                 new KitLoadout()
-                        .helm(armor(Material.DIAMOND_HELMET, 2, 1)).chest(armor(Material.DIAMOND_CHESTPLATE, 2, 1))
-                        .legs(armor(Material.DIAMOND_LEGGINGS, 2, 1)).boots(armor(Material.DIAMOND_BOOTS, 2, 1))
-                        .weapon(weapon(Material.DIAMOND_SWORD, 2, 0, 1))
-                        .bow(bow(2, 0, 1))
-                        .extra(gapple(7), cooked(32), arrows(32), fishrod(), speed(2, 3), instantHeal(6)));
+                        .helm(armor(Material.IRON_HELMET, 2, 1)).chest(armor(Material.IRON_CHESTPLATE, 2, 1))
+                        .legs(armor(Material.IRON_LEGGINGS, 2, 1)).boots(armor(Material.IRON_BOOTS, 2, 1))
+                        .weapon(weapon(Material.IRON_SWORD, 2, 0, 1))
+                        .bow(new ItemStack(Material.BOW))
+                        .extra(gapple(6), cooked(32), arrows(32), fishrod()));
 
-        reg("defaultmonthly", "&6Monthly Kit", "&7Diamond P2/P2 mixed + bow.\n&7Free once per &e30 days&7.", Material.DIAMOND_SWORD, 2592000, null, 0,
+        reg("defaultmonthly", "&6Monthly Kit", "&7Premium loot, free once per &e30 days&7.", Material.DIAMOND_SWORD, 2592000, null, 0,
                 new KitLoadout()
-                        .helm(armor(Material.DIAMOND_HELMET, 2, 2)).chest(armor(Material.DIAMOND_CHESTPLATE, 2, 1))
-                        .legs(armor(Material.DIAMOND_LEGGINGS, 2, 1)).boots(armor(Material.DIAMOND_BOOTS, 2, 2))
-                        .weapon(weapon(Material.DIAMOND_SWORD, 2, 0, 1))
-                        .bow(bow(2, 1, 1))
-                        .extra(gapple(8), cooked(32), arrows(32), fishrod(), speed(2, 3), instantHeal(8)));
+                        .helm(armor(Material.IRON_HELMET, 3, 1)).chest(armor(Material.IRON_CHESTPLATE, 3, 1))
+                        .legs(armor(Material.IRON_LEGGINGS, 3, 1)).boots(armor(Material.IRON_BOOTS, 3, 1))
+                        .weapon(weapon(Material.IRON_SWORD, 3, 0, 1))
+                        .bow(bow(3, 2, 2))
+                        .extra(gapple(8), cooked(32), arrows(32), fishrod()));
 
-        // ── Warrior ───────────────────────────────────────────────────────────
-        reg("warrior247", "&6Warrior &7Default", "&7Diamond P3/P2 mixed + Sharp III.",
-                Material.DIAMOND_CHESTPLATE, 10, "apex.rank.warrior", 0,
+        // ── XP progression kits ────────────────────────────────────────────────
+        reg("bronze", "&eBronze", "&7Requires &eLevel 10&7.\nIron armor, Sharp II sword.", Material.STONE_SWORD, 140, null, 10,
                 new KitLoadout()
-                        .helm(armor(Material.DIAMOND_HELMET, 3, 1)).chest(armor(Material.DIAMOND_CHESTPLATE, 2, 1))
-                        .legs(armor(Material.DIAMOND_LEGGINGS, 2, 1)).boots(armor(Material.DIAMOND_BOOTS, 3, 1))
+                        .helm(armor(Material.IRON_HELMET, 2, 1)).chest(armor(Material.IRON_CHESTPLATE, 2, 1))
+                        .legs(armor(Material.IRON_LEGGINGS, 1, 1)).boots(armor(Material.IRON_BOOTS, 2, 1))
+                        .weapon(weapon(Material.IRON_SWORD, 2, 0, 0))
+                        .bow(new ItemStack(Material.BOW))
+                        .extra(gapple(5), cooked(32), arrows(32), fishrod()));
+
+        reg("silver", "&fSilver", "&7Requires &eLevel 25&7.\nFull Iron Prot I, Sharp II.", Material.IRON_SWORD, 140, null, 25,
+                new KitLoadout()
+                        .helm(armor(Material.IRON_HELMET, 2, 1)).chest(armor(Material.IRON_CHESTPLATE, 1, 1))
+                        .legs(armor(Material.IRON_LEGGINGS, 1, 1)).boots(armor(Material.IRON_BOOTS, 2, 1))
+                        .weapon(weapon(Material.IRON_SWORD, 2, 0, 0))
+                        .bow(new ItemStack(Material.BOW))
+                        .extra(gapple(6), cooked(32), arrows(32), fishrod()));
+
+        reg("gold", "&6Gold", "&7Requires &eLevel 50&7.\nIron Prot II + Diamond Sharp II.", Material.GOLD_SWORD, 140, null, 50,
+                new KitLoadout()
+                        .helm(armor(Material.IRON_HELMET, 2, 1)).chest(armor(Material.IRON_CHESTPLATE, 2, 1))
+                        .legs(armor(Material.IRON_LEGGINGS, 2, 1)).boots(armor(Material.IRON_BOOTS, 2, 1))
+                        .weapon(weapon(Material.DIAMOND_SWORD, 2, 0, 0))
+                        .bow(new ItemStack(Material.BOW))
+                        .extra(gapple(8), cooked(32), arrows(32), fishrod()));
+
+        reg("platinum", "&bPlatinum", "&7Requires &eLevel 75&7.\nIron Prot III + Diamond Sharp III.", Material.DIAMOND_SWORD, 140, null, 75,
+                new KitLoadout()
+                        .helm(armor(Material.IRON_HELMET, 3, 1)).chest(armor(Material.IRON_CHESTPLATE, 3, 1))
+                        .legs(armor(Material.IRON_LEGGINGS, 3, 1)).boots(armor(Material.IRON_BOOTS, 3, 1))
                         .weapon(weapon(Material.DIAMOND_SWORD, 3, 0, 0))
                         .bow(new ItemStack(Material.BOW))
-                        .extra(gapple(6), cooked(32), arrows(40), fishrod(), speed(2, 1), instantHeal(2)));
+                        .extra(gapple(9), cooked(32), arrows(32), speed(1, 1)));
 
-        reg("warriordaily", "&6Warrior &7Daily", "&7Diamond P3/P3 mixed daily kit.\n&7Cooldown: &e24h&7.",
+        reg("legend", "&d&lLEGEND", "&7Requires &eLevel 100&7.\nDiamond Prot III + Sharp IV.", Material.DIAMOND_SWORD, 140, null, 100,
+                new KitLoadout()
+                        .helm(armor(Material.DIAMOND_HELMET, 3, 2)).chest(armor(Material.DIAMOND_CHESTPLATE, 3, 2))
+                        .legs(armor(Material.DIAMOND_LEGGINGS, 3, 2)).boots(armor(Material.DIAMOND_BOOTS, 3, 2))
+                        .weapon(weapon(Material.DIAMOND_SWORD, 4, 0, 2))
+                        .bow(bow(4, 1, 2))
+                        .extra(gapple(10), cooked(32), arrows(64), speed(1, 2)));
+
+        // ── Vanguard ──────────────────────────────────────────────────────────
+        reg("vanguard247", "&dVanguard &724/7", "&7Default 24/7 kit.\nIron Prot II + Sharp II.",
+                Material.DIAMOND_HELMET, 10, "apex.rank.vanguard", 0,
+                new KitLoadout()
+                        .helm(armor(Material.IRON_HELMET, 2, 1)).chest(armor(Material.IRON_CHESTPLATE, 2, 1))
+                        .legs(armor(Material.IRON_LEGGINGS, 2, 1)).boots(armor(Material.IRON_BOOTS, 2, 1))
+                        .weapon(weapon(Material.IRON_SWORD, 2, 0, 0))
+                        .bow(new ItemStack(Material.BOW))
+                        .extra(gapple(5), cooked(32), arrows(32), fishrod()));
+
+        reg("vanguarddaily", "&dVanguard &7Daily", "&7Daily kit. Cooldown: &e24h&7.",
                 Material.DIAMOND_HELMET, 86400, "apex.donator.daily", 0,
                 new KitLoadout()
-                        .helm(armor(Material.DIAMOND_HELMET, 3, 2)).chest(armor(Material.DIAMOND_CHESTPLATE, 3, 1))
-                        .legs(armor(Material.DIAMOND_LEGGINGS, 3, 1)).boots(armor(Material.DIAMOND_BOOTS, 3, 2))
-                        .weapon(weapon(Material.DIAMOND_SWORD, 3, 0, 0))
-                        .bow(bow(2, 0, 0))
-                        .extra(gapple(8), cooked(32), arrows(40), fishrod(), speed(2, 2), instantHeal(4)));
+                        .helm(armor(Material.IRON_HELMET, 2, 1)).chest(armor(Material.IRON_CHESTPLATE, 2, 1))
+                        .legs(armor(Material.IRON_LEGGINGS, 2, 1)).boots(armor(Material.IRON_BOOTS, 2, 1))
+                        .weapon(weapon(Material.IRON_SWORD, 2, 0, 0))
+                        .bow(new ItemStack(Material.BOW))
+                        .extra(gapple(6), cooked(32), arrows(32), fishrod()));
 
-        reg("warriorweekly", "&6Warrior &7Weekly", "&7Full Diamond P3 + Sharp III bow.\n&7Cooldown: &e7 days&7.",
+        reg("vanguardweekly", "&dVanguard &7Weekly", "&7Weekly kit. Cooldown: &e7 days&7.",
+                Material.DIAMOND_SWORD, 604800, "apex.donator.weekly", 0,
+                new KitLoadout()
+                        .helm(armor(Material.DIAMOND_HELMET, 2, 1)).chest(armor(Material.DIAMOND_CHESTPLATE, 1, 1))
+                        .legs(armor(Material.DIAMOND_LEGGINGS, 1, 1)).boots(armor(Material.DIAMOND_BOOTS, 2, 1))
+                        .weapon(weapon(Material.DIAMOND_SWORD, 2, 0, 0))
+                        .bow(new ItemStack(Material.BOW))
+                        .extra(gapple(8), cooked(32), arrows(32), fishrod()));
+
+        // ── Warrior ───────────────────────────────────────────────────────────
+        reg("warrior247", "&6Warrior &724/7", "&7Default 24/7 kit.\nIron Prot III + Sharp III.",
+                Material.IRON_CHESTPLATE, 10, "apex.rank.warrior", 0,
+                new KitLoadout()
+                        .helm(armor(Material.IRON_HELMET, 3, 1)).chest(armor(Material.IRON_CHESTPLATE, 3, 1))
+                        .legs(armor(Material.IRON_LEGGINGS, 3, 1)).boots(armor(Material.IRON_BOOTS, 3, 1))
+                        .weapon(weapon(Material.IRON_SWORD, 3, 0, 0))
+                        .bow(new ItemStack(Material.BOW))
+                        .extra(gapple(6), cooked(32), arrows(40), fishrod()));
+
+        reg("warriordaily", "&6Warrior &7Daily", "&7Daily kit. Cooldown: &e24h&7.",
+                Material.IRON_HELMET, 86400, "apex.donator.daily", 0,
+                new KitLoadout()
+                        .helm(armor(Material.IRON_HELMET, 3, 2)).chest(armor(Material.IRON_CHESTPLATE, 3, 2))
+                        .legs(armor(Material.IRON_LEGGINGS, 3, 2)).boots(armor(Material.IRON_BOOTS, 3, 2))
+                        .weapon(weapon(Material.IRON_SWORD, 3, 0, 0))
+                        .bow(new ItemStack(Material.BOW))
+                        .extra(gapple(8), cooked(32), arrows(40), fishrod()));
+
+        reg("warriorweekly", "&6Warrior &7Weekly", "&7Weekly kit. Cooldown: &e7 days&7.",
                 Material.DIAMOND_SWORD, 604800, "apex.donator.weekly", 0,
                 new KitLoadout()
                         .helm(armor(Material.DIAMOND_HELMET, 3, 2)).chest(armor(Material.DIAMOND_CHESTPLATE, 3, 2))
                         .legs(armor(Material.DIAMOND_LEGGINGS, 3, 2)).boots(armor(Material.DIAMOND_BOOTS, 3, 2))
                         .weapon(weapon(Material.DIAMOND_SWORD, 3, 0, 0))
                         .bow(bow(3, 1, 2))
-                        .extra(gapple(10), cooked(32), arrows(48), fishrod(), speed(2, 3), instantHeal(6)));
-
-        // ── Vanguard ──────────────────────────────────────────────────────────
-        reg("vanguard247", "&dVanguard &7Default", "&7Full Diamond P3 + enchanted bow.",
-                Material.DIAMOND_HELMET, 10, "apex.rank.vanguard", 0,
-                new KitLoadout()
-                        .helm(armor(Material.DIAMOND_HELMET, 3, 1)).chest(armor(Material.DIAMOND_CHESTPLATE, 3, 1))
-                        .legs(armor(Material.DIAMOND_LEGGINGS, 3, 1)).boots(armor(Material.DIAMOND_BOOTS, 3, 1))
-                        .weapon(weapon(Material.DIAMOND_SWORD, 3, 0, 0))
-                        .bow(bow(2, 1, 1))
-                        .extra(gapple(7), cooked(32), arrows(48), fishrod(), speed(2, 2), instantHeal(3)));
-
-        reg("vanguarddaily", "&dVanguard &7Daily", "&7Diamond P3/P3 mixed daily kit.\n&7Cooldown: &e24h&7.",
-                Material.DIAMOND_HELMET, 86400, "apex.donator.daily", 0,
-                new KitLoadout()
-                        .helm(armor(Material.DIAMOND_HELMET, 3, 2)).chest(armor(Material.DIAMOND_CHESTPLATE, 3, 1))
-                        .legs(armor(Material.DIAMOND_LEGGINGS, 3, 1)).boots(armor(Material.DIAMOND_BOOTS, 3, 2))
-                        .weapon(weapon(Material.DIAMOND_SWORD, 3, 0, 0))
-                        .bow(bow(3, 0, 1))
-                        .extra(gapple(9), cooked(32), arrows(48), fishrod(), speed(2, 2), instantHeal(5)));
-
-        reg("vanguardweekly", "&dVanguard &7Weekly", "&7Full Diamond P3 + Sharp IV bow.\n&7Cooldown: &e7 days&7.",
-                Material.DIAMOND_SWORD, 604800, "apex.donator.weekly", 0,
-                new KitLoadout()
-                        .helm(armor(Material.DIAMOND_HELMET, 3, 2)).chest(armor(Material.DIAMOND_CHESTPLATE, 3, 2))
-                        .legs(armor(Material.DIAMOND_LEGGINGS, 3, 2)).boots(armor(Material.DIAMOND_BOOTS, 3, 2))
-                        .weapon(weapon(Material.DIAMOND_SWORD, 4, 0, 0))
-                        .bow(bow(4, 1, 2))
-                        .extra(gapple(10), cooked(32), arrows(48), fishrod(), speed(2, 3), instantHeal(7)));
+                        .extra(gapple(10), cooked(32), arrows(48), fishrod()));
 
         // ── Serpent ───────────────────────────────────────────────────────────
-        reg("serpent247", "&aSerpent &7Default", "&7Diamond P3/P3 mixed + Power III bow.",
+        reg("serpent247", "&aSerpent &724/7", "&7Default 24/7 kit.\nIron Prot III + Sharp III Bow setup.",
                 Material.BOW, 10, "apex.rank.serpent", 0,
                 new KitLoadout()
-                        .helm(armor(Material.DIAMOND_HELMET, 3, 2)).chest(armor(Material.DIAMOND_CHESTPLATE, 3, 1))
-                        .legs(armor(Material.DIAMOND_LEGGINGS, 3, 1)).boots(armor(Material.DIAMOND_BOOTS, 3, 2))
-                        .weapon(weapon(Material.DIAMOND_SWORD, 3, 0, 0))
-                        .bow(bow(3, 0, 1))
-                        .extra(gapple(8), cooked(32), arrows(48), fishrod(), speed(2, 2), instantHeal(4)));
+                        .helm(armor(Material.IRON_HELMET, 3, 1)).chest(armor(Material.IRON_CHESTPLATE, 3, 1))
+                        .legs(armor(Material.IRON_LEGGINGS, 3, 1)).boots(armor(Material.IRON_BOOTS, 3, 1))
+                        .weapon(weapon(Material.IRON_SWORD, 3, 0, 0))
+                        .bow(bow(2, 1, 1))
+                        .extra(gapple(7), cooked(32), arrows(48), fishrod()));
 
-        reg("serpentdaily", "&aSerpent &7Daily", "&7Full Diamond P3 + Power IV bow.\n&7Cooldown: &e24h&7.",
+        reg("serpentdaily", "&aSerpent &7Daily", "&7Daily kit. Cooldown: &e24h&7.",
                 Material.DIAMOND_HELMET, 86400, "apex.donator.daily", 0,
                 new KitLoadout()
-                        .helm(armor(Material.DIAMOND_HELMET, 3, 2)).chest(armor(Material.DIAMOND_CHESTPLATE, 3, 2))
-                        .legs(armor(Material.DIAMOND_LEGGINGS, 3, 2)).boots(armor(Material.DIAMOND_BOOTS, 3, 2))
-                        .weapon(weapon(Material.DIAMOND_SWORD, 3, 0, 0))
-                        .bow(bow(4, 1, 0))
-                        .extra(gapple(10), cooked(32), arrows(48), fishrod(), speed(2, 3), instantHeal(6)));
+                        .helm(armor(Material.IRON_HELMET, 3, 1)).chest(armor(Material.IRON_CHESTPLATE, 2, 1))
+                        .legs(armor(Material.IRON_LEGGINGS, 2, 1)).boots(armor(Material.IRON_BOOTS, 3, 1))
+                        .weapon(weapon(Material.IRON_SWORD, 2, 0, 0))
+                        .bow(bow(3, 1, 1))
+                        .extra(gapple(8), cooked(32), arrows(48), fishrod()));
 
-        reg("serpentweekly", "&aSerpent &7Weekly", "&7Diamond P3 + Sharp IV + god bow.\n&7Cooldown: &e7 days&7.",
+        reg("serpentweekly", "&aSerpent &7Weekly", "&7Weekly kit. Cooldown: &e7 days&7.",
                 Material.DIAMOND_SWORD, 604800, "apex.donator.weekly", 0,
                 new KitLoadout()
-                        .helm(armor(Material.DIAMOND_HELMET, 3, 2)).chest(armor(Material.DIAMOND_CHESTPLATE, 3, 2))
-                        .legs(armor(Material.DIAMOND_LEGGINGS, 3, 2)).boots(armor(Material.DIAMOND_BOOTS, 3, 2))
-                        .weapon(weapon(Material.DIAMOND_SWORD, 4, 0, 0))
+                        .helm(armor(Material.DIAMOND_HELMET, 2, 1)).chest(armor(Material.DIAMOND_CHESTPLATE, 2, 1))
+                        .legs(armor(Material.DIAMOND_LEGGINGS, 2, 1)).boots(armor(Material.DIAMOND_BOOTS, 2, 1))
+                        .weapon(weapon(Material.DIAMOND_SWORD, 3, 0, 0))
                         .bow(bow(4, 1, 2))
-                        .extra(gapple(10), cooked(32), arrows(64), fishrod(), speed(2, 3), instantHeal(8)));
+                        .extra(gapple(10), cooked(32), arrows(64), fishrod()));
 
-        reg("serpentmonthly", "&aSerpent &7Monthly", "&7Diamond P4/P3 mixed monthly kit.\n&7Cooldown: &e30 days&7.",
+        reg("serpentmonthly", "&aSerpent &7Monthly", "&7Monthly kit. Cooldown: &e30 days&7.",
                 Material.DIAMOND_SWORD, 2592000, "apex.donator.weekly", 0,
                 new KitLoadout()
-                        .helm(armor(Material.DIAMOND_HELMET, 4, 2)).chest(armor(Material.DIAMOND_CHESTPLATE, 3, 3))
-                        .legs(armor(Material.DIAMOND_LEGGINGS, 3, 3)).boots(armor(Material.DIAMOND_BOOTS, 4, 2))
-                        .weapon(weapon(Material.DIAMOND_SWORD, 4, 0, 0))
+                        .helm(armor(Material.DIAMOND_HELMET, 2, 1)).chest(armor(Material.DIAMOND_CHESTPLATE, 2, 1))
+                        .legs(armor(Material.DIAMOND_LEGGINGS, 2, 1)).boots(armor(Material.DIAMOND_BOOTS, 2, 1))
+                        .weapon(weapon(Material.DIAMOND_SWORD, 3, 0, 0))
                         .bow(bow(4, 2, 2))
-                        .extra(gapple(10), cooked(32), arrows(64), fishrod(), speed(2, 4), instantHeal(10)));
+                        .extra(gapple(10), cooked(32), arrows(64), fishrod()));
 
         // ── Apex ──────────────────────────────────────────────────────────────
-        reg("apex247", "&cAPEX &7Default", "&7Full Diamond P3 Unb II + Sharp III bow.",
+        reg("apex247", "&cAPEX &724/7", "&7Default 24/7 kit.\nIron Prot III Unb II + Diamond Sharp III.",
                 Material.DIAMOND_CHESTPLATE, 10, "apex.rank.apex", 0,
                 new KitLoadout()
-                        .helm(armor(Material.DIAMOND_HELMET, 3, 2)).chest(armor(Material.DIAMOND_CHESTPLATE, 3, 2))
-                        .legs(armor(Material.DIAMOND_LEGGINGS, 3, 2)).boots(armor(Material.DIAMOND_BOOTS, 3, 2))
+                        .helm(armor(Material.IRON_HELMET, 3, 2)).chest(armor(Material.IRON_CHESTPLATE, 3, 2))
+                        .legs(armor(Material.IRON_LEGGINGS, 3, 2)).boots(armor(Material.IRON_BOOTS, 3, 2))
                         .weapon(weapon(Material.DIAMOND_SWORD, 3, 0, 0))
-                        .bow(bow(3, 1, 1))
-                        .extra(gapple(8), cooked(32), arrows(40), fishrod(), speed(2, 2), instantHeal(4)));
+                        .bow(bow(2, 1, 1))
+                        .extra(gapple(8), cooked(32), arrows(40), fishrod()));
 
-        reg("apexdaily", "&cAPEX &7Daily", "&7Diamond P3 + Sharp IV + Power IV bow.\n&7Cooldown: &e24h&7.",
+        reg("apexdaily", "&cAPEX &7Daily", "&7Daily kit. Cooldown: &e24h&7.",
                 Material.DIAMOND_HELMET, 86400, "apex.donator.daily", 0,
                 new KitLoadout()
-                        .helm(armor(Material.DIAMOND_HELMET, 3, 2)).chest(armor(Material.DIAMOND_CHESTPLATE, 3, 2))
-                        .legs(armor(Material.DIAMOND_LEGGINGS, 3, 2)).boots(armor(Material.DIAMOND_BOOTS, 3, 2))
-                        .weapon(weapon(Material.DIAMOND_SWORD, 4, 0, 0))
-                        .bow(bow(4, 0, 0))
-                        .extra(gapple(10), cooked(32), arrows(40), fishrod(), speed(2, 3), instantHeal(6)));
+                        .helm(armor(Material.IRON_HELMET, 3, 1)).chest(armor(Material.IRON_CHESTPLATE, 3, 1))
+                        .legs(armor(Material.IRON_LEGGINGS, 3, 1)).boots(armor(Material.IRON_BOOTS, 3, 1))
+                        .weapon(weapon(Material.IRON_SWORD, 3, 0, 0))
+                        .bow(new ItemStack(Material.BOW))
+                        .extra(gapple(9), cooked(32), arrows(40), fishrod()));
 
-        reg("apexweekly", "&cAPEX &7Weekly", "&7God set + APEX God Bow.\n&7Cooldown: &e7 days&7.",
+        reg("apexweekly", "&cAPEX &7Weekly", "&7Weekly kit. Cooldown: &e7 days&7.",
                 Material.DIAMOND_SWORD, 604800, "apex.donator.weekly", 0,
                 new KitLoadout()
                         .helm(armor(Material.DIAMOND_HELMET, 4, 3)).chest(armor(Material.DIAMOND_CHESTPLATE, 4, 3))
                         .legs(armor(Material.DIAMOND_LEGGINGS, 4, 3)).boots(armor(Material.DIAMOND_BOOTS, 4, 3))
                         .weapon(weapon(Material.DIAMOND_SWORD, 4, 0, 0))
                         .bow(apexGodBow())
-                        .extra(gapple(12), cooked(32), arrows(48), fishrod(), speed(2, 3), instantHeal(8)));
+                        .extra(gapple(12), cooked(32), arrows(48), fishrod()));
 
-        reg("apexmonthly", "&cAPEX &7Monthly", "&7God set + APEX God Bow.\n&7Cooldown: &e30 days&7.",
+        reg("apexmonthly", "&cAPEX &7Monthly", "&7Monthly kit. Cooldown: &e30 days&7.",
                 Material.DIAMOND_SWORD, 2592000, "apex.donator.weekly", 0,
                 new KitLoadout()
                         .helm(armor(Material.DIAMOND_HELMET, 4, 3)).chest(armor(Material.DIAMOND_CHESTPLATE, 4, 3))
                         .legs(armor(Material.DIAMOND_LEGGINGS, 4, 3)).boots(armor(Material.DIAMOND_BOOTS, 4, 3))
                         .weapon(weapon(Material.DIAMOND_SWORD, 4, 0, 0))
                         .bow(apexGodBow())
-                        .extra(gapple(12), cooked(32), arrows(48), fishrod(), speed(2, 3), instantHeal(8)));
-
-        // ── Special Kit (loadout voucher only — not in /kit menu) ─────────────
-        reg("specialkit", "&6&lSpecial &7Kit",
-                "&7Diamond P4 mixed loadout.\n&7Stronger than rank kits, &6below Spring&7.",
-                Material.DIAMOND_CHESTPLATE, 0, "apex.kit.voucher.special", 0,
-                new KitLoadout()
-                        .helm(specialArmor(Material.DIAMOND_HELMET, 4, 4, "Helmet"))
-                        .chest(specialArmor(Material.DIAMOND_CHESTPLATE, 4, 3, "Chestplate"))
-                        .legs(specialArmor(Material.DIAMOND_LEGGINGS, 4, 3, "Leggings"))
-                        .boots(specialArmor(Material.DIAMOND_BOOTS, 4, 4, "Boots"))
-                        .weapon(specialWeapon(Material.DIAMOND_SWORD, 4, 2))
-                        .bow(specialBow(4, 1, 3))
-                        .extra(gapple(10), cooked(32), arrows(64), fishrod(), speed(2, 2), instantHeal(8)));
+                        .extra(gapple(12), cooked(32), arrows(48), fishrod()));
 
         // ── Bard ──────────────────────────────────────────────────────────────
         reg("bard", "&6Bard", "&7Support / Buff class.\nProt III Iron + Speed II.",
@@ -370,161 +369,59 @@ public class KitManager {
         int level = (data != null) ? data.getProfileLevel() : 0;
 
         fillBorders(gui);
-        gui.setItem(HUB_SLOT_HEADER, buildHubHeader(p));
 
-        int freeReady = countReadyInCategory(p, "free");
-        int rankReady = countReadyInCategory(p, "rank");
-        int bardReady = countReadyInCategory(p, "bard");
+        // ── Category buttons ─────────────────────────────────────────────────
 
-        gui.setItem(HUB_SLOT_FREE, buildHubCategoryItem(p, "free", Material.WOOD_SWORD,
-                "&f&lStarter & Rewards",
-                "Your default loadout plus free weekly and monthly kits.",
-                "Everyone can use these.",
-                freeReady, true));
+        // Free Kits
+        gui.setItem(11, catItem(Material.WOOD_SWORD, "&f&lFREE KITS",
+                "Default, weekly, and monthly rewards.",
+                "Available to all players."));
 
-        boolean hasRank = getRankPermission(p) != null;
-        if (hasRank) {
-            gui.setItem(HUB_SLOT_RANK, buildHubCategoryItem(p, "rank", Material.DIAMOND_CHESTPLATE,
-                    "&5&lRank Kits",
-                    "Better gear for supporters — daily, weekly, and always-on kits.",
-                    "&aUnlocked &8— &f" + ChatColor.stripColor(getRankLabel(p)),
-                    rankReady, true));
+        // XP Kits (progression)
+        gui.setItem(12, catItem(Material.NETHER_STAR, "&e&lXP KITS",
+                "Unlock at level milestones.",
+                "Your level: &e" + level + "&7/&e100"));
+
+        // Rank Kits — dimmed if no rank
+        String rankPerm = getRankPermission(p);
+        if (rankPerm != null) {
+            String rankLabel = getRankLabel(p);
+            gui.setItem(14, catItem(Material.DIAMOND_CHESTPLATE, "&5&lEXCLUSIVE KITS",
+                    "Exclusive kits for ranked players.",
+                    "&a✔ " + rankLabel + " &7rank detected."));
         } else {
-            gui.setItem(HUB_SLOT_RANK, buildHubCategoryItem(p, "rank", Material.DIAMOND_CHESTPLATE,
-                    "&7Rank Kits",
-                    "Preview rank loadouts before you buy.",
-                    "&7Browse locked kits &8— &fstore.theapex.gg",
-                    rankReady, false));
+            gui.setItem(14, lockedCatItem(Material.DIAMOND_CHESTPLATE, "&7EXCLUSIVE KITS",
+                    "&7Exclusive kits for ranked players.",
+                    "&cRequires a rank &8— &fstore.theapex.gg"));
         }
 
-        boolean bardUnlocked = p.hasPermission("apex.class.bard") || p.hasPermission("apex.kit.special");
-        if (bardUnlocked) {
-            gui.setItem(HUB_SLOT_BARD, buildHubCategoryItem(p, "bard", Material.BLAZE_ROD,
-                    "&6&lBard Class",
-                    "Support loadouts with team buffs.",
-                    "&aUnlocked",
-                    bardReady, true));
+        // Bard Class — dimmed if no permission
+        if (p.hasPermission("apex.class.bard") || p.hasPermission("apex.kit.special")) {
+            gui.setItem(15, catItem(Material.BLAZE_ROD, "&6&lBARD CLASS",
+                    "Support and buff role loadouts.",
+                    "&a✔ Unlocked"));
         } else {
-            gui.setItem(HUB_SLOT_BARD, buildHubCategoryItem(p, "bard", Material.BLAZE_ROD,
-                    "&7Bard Class",
-                    "Support loadouts with team buffs.",
-                    "&7Earn Bard access via &frank &7or &fcrates",
-                    bardReady, false));
+            gui.setItem(15, lockedCatItem(Material.BLAZE_ROD, "&7BARD CLASS",
+                    "&7Support and buff role loadouts.",
+                    "&cRequires &6apex.class.bard"));
         }
 
+        // ── Player head (info) ──────────────────────────────────────────────
         Kit bestKit = getKit(getBestRespawnKitId(p));
         String bestKitName = bestKit != null ? ChatColor.stripColor(bestKit.getDisplayName()) : "Default";
-        int totalReady = freeReady + rankReady + bardReady;
-        List<String> playerLore = new ArrayList<>();
-        playerLore.add(GUI_DIVIDER);
-        playerLore.add("&7Level &8» &e" + level);
-        playerLore.add("&7Rank &8» &f" + getRankDisplay(p));
-        playerLore.add("&7Respawn kit &8» &f" + bestKitName);
-        playerLore.add("");
-        if (totalReady > 0) {
-            playerLore.add("&a" + totalReady + " kit" + (totalReady == 1 ? "" : "s") + " ready to claim!");
-        } else {
-            playerLore.add("&7No timed kits ready right now.");
-        }
-        playerLore.add(GUI_DIVIDER);
-
-        gui.setItem(HUB_SLOT_PLAYER, new ItemBuilder(Material.SKULL_ITEM, 1, (short) 3)
+        gui.setItem(49, new ItemBuilder(Material.SKULL_ITEM, 1, (short) 3)
                 .setSkullOwner(p.getName())
                 .setName("&6&l" + p.getName())
-                .setLore(playerLore)
-                .build());
-
-        gui.setItem(HUB_SLOT_FOOTER, buildHubFooter());
+                .setLore(
+                        "&7Level &8» &e" + level,
+                        "&7Rank  &8» &f" + getRankDisplay(p),
+                        "&7Best kit &8» &f" + bestKitName,
+                        "",
+                        "&7Left-click a category to browse."
+                ).build());
 
         p.openInventory(gui);
         sound(p, Sound.CHEST_OPEN);
-    }
-
-    private ItemStack buildHubHeader(Player p) {
-        List<String> lore = new ArrayList<>();
-        lore.add(GUI_DIVIDER);
-        lore.add("&7Pick a category, then click a kit to equip.");
-        lore.add("&7Right-click any kit to &fpreview &7gear first.");
-        lore.add("");
-        lore.add("&6&lTips");
-        lore.add("&8│ &7Timed kits show when they are ready.");
-        lore.add("&8│ &7Higher ranks unlock more loadouts below yours.");
-        lore.add("&8│ &7You cannot open this menu in combat.");
-        lore.add(GUI_DIVIDER);
-        return new ItemBuilder(Material.NETHER_STAR).addGlow()
-                .setName("&6&l✦ &e&lYour Kits &6&l✦")
-                .setLore(lore)
-                .build();
-    }
-
-    private ItemStack buildHubFooter() {
-        return new ItemBuilder(Material.BOOK)
-                .setName("&6&lHow to use")
-                .setLore(
-                        GUI_DIVIDER,
-                        "&e1. &7Choose &fStarter&7, &fRank&7, or &fBard&7.",
-                        "&e2. &7Left-click a kit to &aequip&7.",
-                        "&e3. &7Right-click to &fpreview &7before equipping.",
-                        "",
-                        "&7Shortcut: &f/kit <name>",
-                        GUI_DIVIDER
-                ).build();
-    }
-
-    private ItemStack buildHubCategoryItem(Player p, String category, Material mat, String name,
-                                           String line1, String line2, int readyCount, boolean unlocked) {
-        ItemBuilder b = new ItemBuilder(mat).setName(name);
-        List<String> lore = new ArrayList<>();
-        lore.add("");
-        lore.add(ChatUtil.color("&7" + line1));
-        lore.add(ChatUtil.color(line2));
-        lore.add("");
-        if (readyCount > 0) {
-            lore.add(ChatUtil.color("&a" + readyCount + " ready to claim!"));
-            b.addGlow();
-        } else if (!unlocked && "rank".equals(category)) {
-            lore.add(ChatUtil.color("&7Click to browse locked kits."));
-        } else if (!unlocked) {
-            lore.add(ChatUtil.color("&7Available via ranks or crates."));
-        }
-        lore.add("");
-        lore.add(ChatUtil.color("&eClick to browse!"));
-        b.setLore(lore);
-        return b.build();
-    }
-
-    private int countReadyInCategory(Player p, String category) {
-        int ready = 0;
-        for (String id : getKitIdsForCategory(p, category)) {
-            Kit kit = getKit(id);
-            if (kit == null) continue;
-            if (!hasKitPermission(p, kit)) continue;
-            if (isKitOnCooldown(p, kit.getId())) continue;
-            if (kit.getCooldownSeconds() <= 0 && !isTimedRewardKit(id)) continue;
-            ready++;
-        }
-        return ready;
-    }
-
-    private boolean isTimedRewardKit(String id) {
-        if (id == null) return false;
-        String lower = id.toLowerCase(Locale.ROOT);
-        return lower.contains("weekly") || lower.contains("monthly") || lower.contains("daily")
-                || "bard".equals(lower) || "bardplus".equals(lower);
-    }
-
-    private List<String> getKitIdsForCategory(Player p, String category) {
-        switch (category.toLowerCase(Locale.ROOT)) {
-            case "free":
-                return Arrays.asList("default", "defaultweekly", "defaultmonthly");
-            case "rank":
-            case "donator":
-                return getRankKitIds(p);
-            case "bard":
-                return Arrays.asList("bard", "bardplus");
-            default:
-                return Collections.emptyList();
-        }
     }
 
     // ==========================================================================
@@ -532,14 +429,21 @@ public class KitManager {
     // ==========================================================================
 
     public void openSubGUI(Player p, String category) {
-        String cat = category.toLowerCase(Locale.ROOT);
+        PlayerData data = plugin.getPlayerDataManager().getData(p.getUniqueId());
+        int level = (data != null) ? data.getProfileLevel() : 0;
+
         String title;
         List<String> kitIds;
 
-        switch (cat) {
+        switch (category.toLowerCase()) {
             case "free":
-                title = ChatUtil.color("&8» &fStarter Kits");
+                title = ChatUtil.color("&8» &f&lFREE KITS");
                 kitIds = Arrays.asList("default", "defaultweekly", "defaultmonthly");
+                break;
+            case "xp":
+            case "progression":
+                title = ChatUtil.color("&8» &e&lXP KITS &8— &7Lv" + level + "/100");
+                kitIds = Arrays.asList("bronze", "silver", "gold", "platinum", "legend");
                 break;
             case "rank":
             case "donator":
@@ -547,7 +451,7 @@ public class KitManager {
                 kitIds = getRankKitIds(p);
                 break;
             case "bard":
-                title = ChatUtil.color("&8» &6Bard Class");
+                title = ChatUtil.color("&8» &6&lBARD CLASS");
                 kitIds = Arrays.asList("bard", "bardplus");
                 break;
             default:
@@ -558,172 +462,31 @@ public class KitManager {
         Inventory gui = Bukkit.createInventory(new SubGUIHolder(category, slotMap), 54, title);
         fillBorders(gui);
 
-        gui.setItem(SUB_SLOT_HEADER, buildSubHeader(p, cat));
-        if ("rank".equals(cat) || "donator".equals(cat)) {
-            layoutGroupedKits(gui, slotMap, p, kitIds);
-        } else {
-            layoutSimpleKits(gui, slotMap, p, kitIds, cat);
+        int[] slots = getSlotsForCount(kitIds.size());
+        int index = 0;
+        for (String kid : kitIds) {
+            Kit k = getKit(kid);
+            if (k != null && index < slots.length) {
+                gui.setItem(slots[index], buildKitDisplayItem(k, p));
+                slotMap.put(slots[index], kid);
+                index++;
+            }
         }
 
-        gui.setItem(SUB_SLOT_BACK, new ItemBuilder(Material.ARROW)
-                .setName("&c&l« Back")
-                .setLore("&7Return to the kit menu.")
-                .build());
-        gui.setItem(SUB_SLOT_HINT, new ItemBuilder(Material.PAPER)
-                .setName("&7Controls")
-                .setLore(
-                        "&eLeft-click &7— equip kit",
-                        "&7Right-click &7— preview loadout"
-                ).build());
-
+        gui.setItem(49, new ItemBuilder(Material.ARROW)
+                .setName("&c&lBack").setLore("&7Return to Kit Menu.").build());
         p.openInventory(gui);
         sound(p, Sound.CLICK);
     }
 
-    private ItemStack buildSubHeader(Player p, String category) {
-        String titleLine;
-        String subtitle;
-        switch (category) {
-            case "free":
-                titleLine = "&fStarter Kits";
-                subtitle = "&7Starter gear and free weekly / monthly rewards.";
-                break;
-            case "rank":
-            case "donator":
-                titleLine = "&6Rank Kits";
-                if (getRankTier(p) < 0) {
-                    subtitle = "&7Preview rank kits &8— &fstore.theapex.gg";
-                } else {
-                    subtitle = "&7Your rank and every kit below it are listed here.";
-                }
-                break;
-            case "bard":
-                titleLine = "&6Bard Class";
-                subtitle = "&7Support class loadouts for team fights.";
-                break;
-            default:
-                titleLine = "&7Kits";
-                subtitle = "&7Select a kit below.";
-        }
-        return new ItemBuilder(Material.CHEST)
-                .setName("&6&l" + titleLine)
-                .setLore(GUI_DIVIDER, subtitle, GUI_DIVIDER)
-                .build();
-    }
-
-    private void layoutSimpleKits(Inventory gui, Map<Integer, String> slotMap, Player p,
-                                  List<String> kitIds, String category) {
-        String sectionName = "free".equals(category) ? "&fFree Rewards" : "&6Class Loadouts";
-        List<String> sorted = sortKitIdsForDisplay(kitIds, p);
-        gui.setItem(13, buildSectionLabel(sectionName));
-        int[] slots = getSlotsForCount(sorted.size());
-        for (int i = 0; i < sorted.size() && i < slots.length; i++) {
-            String kid = sorted.get(i);
-            Kit k = getKit(kid);
-            if (k == null) continue;
-            gui.setItem(slots[i], buildKitDisplayItem(k, p));
-            slotMap.put(slots[i], kid);
-        }
-    }
-
-    private void layoutGroupedKits(Inventory gui, Map<Integer, String> slotMap, Player p, List<String> kitIds) {
-        String[][] sections = {
-                {"&eAlways On", "always"},
-                {"&bDaily", "daily"},
-                {"&aWeekly", "weekly"},
-                {"&6Monthly", "monthly"}
-        };
-        int row = 1;
-        for (String[] section : sections) {
-            List<String> sectionIds = filterKitIdsBySection(kitIds, section[1]);
-            if (sectionIds.isEmpty()) continue;
-            List<String> sorted = sortKitIdsForDisplay(sectionIds, p);
-            int rowBase = row * 9;
-            if (row > 4) break;
-            gui.setItem(rowBase + 1, buildSectionLabel(section[0]));
-            int col = 2;
-            for (String kid : sorted) {
-                if (col > 7) {
-                    row++;
-                    rowBase = row * 9;
-                    col = 2;
-                }
-                if (row > 4) break;
-                Kit k = getKit(kid);
-                if (k == null) continue;
-                int slot = rowBase + col;
-                gui.setItem(slot, buildKitDisplayItem(k, p));
-                slotMap.put(slot, kid);
-                col++;
-            }
-            row++;
-        }
-    }
-
-    private List<String> filterKitIdsBySection(List<String> kitIds, String section) {
-        List<String> out = new ArrayList<>();
-        for (String id : kitIds) {
-            String lower = id.toLowerCase(Locale.ROOT);
-            switch (section) {
-                case "monthly":
-                    if (lower.contains("monthly")) out.add(id);
-                    break;
-                case "weekly":
-                    if (lower.contains("weekly")) out.add(id);
-                    break;
-                case "daily":
-                    if (lower.contains("daily")) out.add(id);
-                    break;
-                case "always":
-                default:
-                    if (!lower.contains("monthly") && !lower.contains("weekly") && !lower.contains("daily")) {
-                        out.add(id);
-                    }
-                    break;
-            }
-        }
-        return out;
-    }
-
-    private List<String> sortKitIdsForDisplay(List<String> kitIds, Player p) {
-        List<String> sorted = new ArrayList<>(kitIds);
-        sorted.sort((a, b) -> {
-            int pa = kitDisplayPriority(a, p);
-            int pb = kitDisplayPriority(b, p);
-            if (pa != pb) return Integer.compare(pa, pb);
-            Kit ka = getKit(a);
-            Kit kb = getKit(b);
-            String na = ka != null ? ChatColor.stripColor(ka.getDisplayName()) : a;
-            String nb = kb != null ? ChatColor.stripColor(kb.getDisplayName()) : b;
-            return na.compareToIgnoreCase(nb);
-        });
-        return sorted;
-    }
-
-    /** Lower = shown first (ready, then cooldown, then locked). */
-    private int kitDisplayPriority(String kitId, Player p) {
-        Kit kit = getKit(kitId);
-        if (kit == null) return 3;
-        if (!hasKitPermission(p, kit)) return 2;
-        if (isKitOnCooldown(p, kit.getId())) return 1;
-        return 0;
-    }
-
-    private ItemStack buildSectionLabel(String name) {
-        return new ItemBuilder(Material.STAINED_GLASS_PANE, 1, (short) 7)
-                .setName(name)
-                .setLore("&7Kits in this group")
-                .build();
-    }
-
     private String buildRankTitle(Player p) {
         String rankLabel;
-        if (p.hasPermission("apex.rank.apex"))          rankLabel = "&cAPEX";
-        else if (p.hasPermission("apex.rank.serpent"))  rankLabel = "&aSerpent";
-        else if (p.hasPermission("apex.rank.vanguard")) rankLabel = "&dVanguard";
-        else if (p.hasPermission("apex.rank.warrior")) rankLabel = "&6Warrior";
-        else return ChatUtil.color("&8» &6Rank Kits &8— &7Preview");
-        return ChatUtil.color("&8» &6Rank Kits &8— " + rankLabel);
+        if (p.hasPermission("apex.rank.apex"))          rankLabel = "&c&lAPEX";
+        else if (p.hasPermission("apex.rank.serpent"))  rankLabel = "&a&lSERPENT";
+        else if (p.hasPermission("apex.rank.vanguard")) rankLabel = "&d&lVANGUARD";
+        else if (p.hasPermission("apex.rank.warrior")) rankLabel = "&6&lWARRIOR";
+        else return ChatUtil.color("&8» &5&lEXCLUSIVE KITS &8— &cNo Rank");
+        return ChatUtil.color("&8» &5&lEXCLUSIVE KITS &8— " + rankLabel);
     }
 
     private List<String> getRankKitIds(Player p) {
@@ -769,9 +532,6 @@ public class KitManager {
             if (RANK_TIER_PERMS[i].equals(perm)) {
                 return getRankTier(p) >= i;
             }
-        }
-        if ("bard".equals(kit.getId()) && p.hasPermission("apex.kit.special")) {
-            return true;
         }
         return p.hasPermission(perm);
     }
@@ -821,19 +581,17 @@ public class KitManager {
     public void handleKitClick(Player p, int slot, ClickType clickType, InventoryHolder holder) {
         if (holder instanceof HubGUIHolder) {
             switch (slot) {
-                case HUB_SLOT_FREE:  openSubGUI(p, "free"); break;
-                case HUB_SLOT_RANK:  openSubGUI(p, "rank"); break;
-                case HUB_SLOT_BARD:  openSubGUI(p, "bard"); break;
+                case 11: openSubGUI(p, "free");  break;
+                case 12: openSubGUI(p, "xp");    break;
+                case 14: openSubGUI(p, "rank");  break;
+                case 15: openSubGUI(p, "bard");  break;
             }
             return;
         }
 
         if (holder instanceof SubGUIHolder) {
             SubGUIHolder sub = (SubGUIHolder) holder;
-            if (slot == SUB_SLOT_BACK || slot == SUB_SLOT_HINT) {
-                if (slot == SUB_SLOT_BACK) openHubGUI(p);
-                return;
-            }
+            if (slot == 49) { openHubGUI(p); return; }
             String kitId = sub.getKitId(slot);
             if (kitId == null) return;
             Kit kit = getKit(kitId);
@@ -911,9 +669,10 @@ public class KitManager {
                 return false;
             }
 
-            if (isAlwaysOnKit(kit.getId()) && claimedDefaultThisLife.contains(uuid)) {
-                p.sendMessage(PREFIX + ChatUtil.color("&eYou already claimed your kit this life. &7It refreshes on respawn."));
-                TitleUtils.sendTitle(p, "&e&lONCE PER LIFE", "&7Refreshes on respawn", 10, 40, 10);
+            boolean levelOk = kit.getLevelReq() == 0 || canUseLevelKit(p, kit.getId());
+            if (!levelOk) {
+                p.sendMessage(PREFIX + ChatUtil.color("&cRequires &eLevel " + kit.getLevelReq() + "&c. Keep grinding!"));
+                TitleUtils.sendTitle(p, "&c&lLOCKED", "&7Level " + kit.getLevelReq() + " required", 10, 40, 10);
                 sound(p, Sound.ANVIL_BREAK);
                 return false;
             }
@@ -930,7 +689,6 @@ public class KitManager {
             p.setItemOnCursor(null);
             kit.apply(p);
             setKitCooldown(p, kit.getId(), kit.getCooldownSeconds());
-            if (isAlwaysOnKit(kit.getId())) claimedDefaultThisLife.add(uuid);
 
             p.sendMessage(PREFIX + ChatUtil.color("&aEquipped &f" + kit.getDisplayName() + "&a."));
             TitleUtils.sendTitle(p, "&a&lEQUIPPED", "&f" + ChatColor.stripColor(kit.getDisplayName()), 10, 40, 10);
@@ -953,8 +711,8 @@ public class KitManager {
         Kit kit = getKit(kitId.trim().toLowerCase());
         if (kit == null) return false;
         if (!hasKitPermission(p, kit)) return false;
+        if (kit.getLevelReq() != 0 && !canUseLevelKit(p, kit.getId())) return false;
         if (isKitOnCooldown(p, kit.getId())) return false;
-        if (isAlwaysOnKit(kit.getId()) && claimedDefaultThisLife.contains(p.getUniqueId())) return false;
         return true;
     }
 
@@ -1025,23 +783,23 @@ public class KitManager {
     // ==========================================================================
 
     private ItemStack buildKitDisplayItem(Kit kit, Player p) {
-        boolean hasPerm     = hasKitPermission(p, kit);
-        boolean locked      = !hasPerm;
-        boolean onCd        = !locked && isKitOnCooldown(p, kit.getId());
-        boolean usedThisLife = !locked && !onCd
-                && isAlwaysOnKit(kit.getId())
-                && claimedDefaultThisLife.contains(p.getUniqueId());
+        boolean hasPerm  = hasKitPermission(p, kit);
+        boolean levelOk  = kit.getLevelReq() == 0 || canUseLevelKit(p, kit.getId());
+        boolean locked   = !hasPerm || !levelOk;
+        boolean onCd     = !locked && isKitOnCooldown(p, kit.getId());
 
         ItemStack item = new ItemStack(kit.getIcon());
         ItemMeta meta = item.getItemMeta();
         if (meta == null) return item;
 
         String cleanName = ChatColor.stripColor(kit.getDisplayName());
-        if (locked)         meta.setDisplayName(ChatUtil.color("&c" + cleanName + " &8[Locked]"));
-        else if (onCd || usedThisLife) meta.setDisplayName(ChatUtil.color("&e" + cleanName));
-        else                meta.setDisplayName(ChatUtil.color("&a" + cleanName));
+        if (locked)    meta.setDisplayName(ChatUtil.color("&c" + cleanName + " &8[LOCKED]"));
+        else if (onCd) meta.setDisplayName(ChatUtil.color("&e" + cleanName));
+        else           meta.setDisplayName(ChatUtil.color("&a" + cleanName));
 
         List<String> lore = new ArrayList<>();
+        lore.add(ChatUtil.color("&8▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬"));
+
         if (kit.getDescription() != null) {
             for (String line : kit.getDescription().split("\n")) {
                 lore.add(ChatUtil.color(line));
@@ -1050,18 +808,23 @@ public class KitManager {
         }
 
         if (locked) {
-            lore.add(ChatUtil.color("&cNeeds rank &8— &fstore.theapex.gg"));
-        } else if (usedThisLife) {
-            lore.add(ChatUtil.color("&eClaimed &8— &7refreshes on respawn"));
+            if (!hasPerm) {
+                lore.add(ChatUtil.color("&c✗ &7Requires a rank"));
+                lore.add(ChatUtil.color("  &8» &fstore.theapex.gg"));
+            } else {
+                lore.add(ChatUtil.color("&c✗ &7Requires &eLevel " + kit.getLevelReq()));
+            }
         } else if (onCd) {
             long left = getCooldownSecondsLeft(p, kit.getId());
-            lore.add(ChatUtil.color("&eReady in &f" + formatTime(left)));
+            lore.add(ChatUtil.color("&e⏳ &7Cooldown: &f" + formatTime(left)));
         } else {
-            lore.add(ChatUtil.color("&aReady to equip"));
+            lore.add(ChatUtil.color("&a✔ &7Ready to equip"));
         }
 
-        if (!locked && !onCd && !usedThisLife) lore.add(ChatUtil.color("&eLeft-click &7to equip"));
-        if (kit.hasPreview()) lore.add(ChatUtil.color("&7Right-click &7to preview"));
+        lore.add("");
+        lore.add(ChatUtil.color("&8▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬"));
+        if (!locked && !onCd) lore.add(ChatUtil.color("&eLeft-click &7to equip"));
+        if (kit.hasPreview())  lore.add(ChatUtil.color("&7Right-click &7to preview"));
 
         meta.setLore(lore);
         meta.addItemFlags(ItemFlag.HIDE_ATTRIBUTES, ItemFlag.HIDE_ENCHANTS, ItemFlag.HIDE_POTION_EFFECTS);
@@ -1111,9 +874,10 @@ public class KitManager {
             if (lo.weapon != null) inv.setItem(21, lo.weapon.clone());
             if (lo.bow    != null) inv.setItem(30, lo.bow.clone());
         }
+        // Label for weapon column
         inv.setItem(12, new ItemBuilder(Material.WOOD_SWORD)
-                .setName("&e&lGear")
-                .setLore(ChatUtil.color("&7Weapon and bow"))
+                .setName("&e&lWEAPONS")
+                .setLore(ChatUtil.color("&7Melee & ranged loadout"))
                 .build());
 
         // ── Extras grid (right side, cols 4-7) ────────────────────────────────
@@ -1125,15 +889,15 @@ public class KitManager {
             }
         }
         inv.setItem(14, new ItemBuilder(Material.CHEST)
-                .setName("&e&lExtras")
-                .setLore(ChatUtil.color("&7Potions, food, arrows, and more"))
+                .setName("&e&lCONSUMABLES")
+                .setLore(ChatUtil.color("&7Potions, food, arrows, etc."))
                 .build());
 
         // ── Status / claim footer ─────────────────────────────────────────────
         inv.setItem(49, buildClaimButton(p, kit));
         inv.setItem(45, new ItemBuilder(Material.ARROW)
-                .setName("&c&l« Back to list")
-                .setLore(ChatUtil.color("&7Return to the kit category"))
+                .setName("&c&l« Back")
+                .setLore(ChatUtil.color("&7Return to kit list"))
                 .build());
 
         p.openInventory(inv);
@@ -1141,67 +905,72 @@ public class KitManager {
     }
 
     private List<String> buildHeaderLore(Player p, Kit kit) {
-        List<String> lore = new ArrayList<>();
-        lore.add(GUI_DIVIDER);
+        List<String> lore = new ArrayList<String>();
+        lore.add("");
+        if (kit.getDescription() != null && !kit.getDescription().isEmpty()) {
+            for (String line : kit.getDescription().split("\\n")) {
+                lore.add(ChatUtil.color("&7" + line));
+            }
+            lore.add("");
+        }
+
+        lore.add(ChatUtil.color("&8&m                                   "));
+        // Cooldown
         long cd = kit.getCooldownSeconds();
         if (cd <= 0) {
-            lore.add(ChatUtil.color("&7Cooldown: &aNone"));
+            lore.add(ChatUtil.color(" &7Cooldown: &aNone"));
         } else {
-            lore.add(ChatUtil.color("&7Cooldown: &e" + formatCooldown(cd)));
+            lore.add(ChatUtil.color(" &7Cooldown: &e" + formatCooldown(cd)));
         }
+        // Rank / level
         if (kit.getPermission() != null) {
             boolean has = hasKitPermission(p, kit);
-            lore.add(ChatUtil.color("&7Access: " + (has ? "&aUnlocked" : "&cRank required")));
+            lore.add(ChatUtil.color(" &7Rank: " + (has ? "&a\u2714 Unlocked" : "&cRank required")));
         }
+        if (kit.getLevelReq() > 0) {
+            boolean ok = canUseLevelKit(p, kit.getId());
+            lore.add(ChatUtil.color(" &7Level: " + (ok ? "&a\u2714 " + kit.getLevelReq() : "&cRequires " + kit.getLevelReq())));
+        }
+        // Current cooldown state
         long left = getCooldownSecondsLeft(p, kit.getId());
-        boolean usedThisLife = hasKitPermission(p, kit) && left <= 0
-                && isAlwaysOnKit(kit.getId())
-                && claimedDefaultThisLife.contains(p.getUniqueId());
-        if (usedThisLife) {
-            lore.add(ChatUtil.color("&7Status: &eClaimed &8— &7refreshes on respawn"));
-        } else if (left > 0) {
-            lore.add(ChatUtil.color("&7Status: &eReady in " + formatCooldown(left)));
-        } else if (hasKitPermission(p, kit)) {
-            lore.add(ChatUtil.color("&7Status: &aReady to equip"));
+        if (left > 0) {
+            lore.add(ChatUtil.color(" &7Ready in: &c" + formatCooldown(left)));
         } else {
-            lore.add(ChatUtil.color("&7Status: &cLocked"));
+            lore.add(ChatUtil.color(" &7Status: &aReady"));
         }
-        lore.add(GUI_DIVIDER);
+        lore.add(ChatUtil.color("&8&m                                   "));
         return lore;
     }
 
     private ItemStack buildClaimButton(Player p, Kit kit) {
-        boolean permOk       = hasKitPermission(p, kit);
-        boolean cdOk         = !isKitOnCooldown(p, kit.getId());
-        boolean usedThisLife = permOk && cdOk
-                && isAlwaysOnKit(kit.getId())
-                && claimedDefaultThisLife.contains(p.getUniqueId());
+        boolean permOk  = hasKitPermission(p, kit);
+        boolean levelOk = kit.getLevelReq() == 0 || canUseLevelKit(p, kit.getId());
+        boolean cdOk    = !isKitOnCooldown(p, kit.getId());
 
-        if (permOk && cdOk && !usedThisLife) {
+        if (permOk && levelOk && cdOk) {
             return new ItemBuilder(Material.EMERALD_BLOCK).addGlow()
-                    .setName("&a&lEquip Kit")
-                    .setLore(ChatUtil.color("&7Replaces your inventory loadout."),
+                    .setName("&a&l\u2714 CLAIM KIT")
+                    .setLore(ChatUtil.color("&7Equip this kit now."),
                              "",
-                             ChatUtil.color("&eClick to equip!"))
+                             ChatUtil.color("&eClick to claim!"))
                     .build();
         }
         if (!permOk) {
             return new ItemBuilder(Material.REDSTONE_BLOCK)
-                    .setName("&c&lRank Locked")
-                    .setLore(ChatUtil.color("&7Purchase a rank at"),
+                    .setName("&c&l\u2716 RANK LOCKED")
+                    .setLore(ChatUtil.color("&7Purchase this rank at"),
                              ChatUtil.color("&fstore.theapex.gg"))
                     .build();
         }
-        if (usedThisLife) {
-            return new ItemBuilder(Material.GOLD_BLOCK)
-                    .setName("&e&lAlready Claimed")
-                    .setLore(ChatUtil.color("&7You've used this kit this life."),
-                             ChatUtil.color("&7It refreshes when you respawn."))
+        if (!levelOk) {
+            return new ItemBuilder(Material.REDSTONE_BLOCK)
+                    .setName("&c&l\u2716 LEVEL " + kit.getLevelReq() + " REQUIRED")
+                    .setLore(ChatUtil.color("&7Earn XP by playing."))
                     .build();
         }
         long left = getCooldownSecondsLeft(p, kit.getId());
         return new ItemBuilder(Material.REDSTONE_BLOCK)
-                .setName("&c&lOn Cooldown")
+                .setName("&c&l\u2716 ON COOLDOWN")
                 .setLore(ChatUtil.color("&7Ready in &f" + formatCooldown(left)))
                 .build();
     }
@@ -1521,10 +1290,6 @@ public class KitManager {
                 if (type.endsWith("LEGGINGS"))                            { inv.setLeggings(copy);   return; }
                 if (type.endsWith("BOOTS"))                               { inv.setBoots(copy);      return; }
             }
-            if (copy.getType() == Material.POTION) {
-                StackableItemUtil.giveItem(p, copy);
-                return;
-            }
             Map<Integer, ItemStack> leftover = inv.addItem(copy);
             leftover.values().forEach(drop -> p.getWorld().dropItemNaturally(p.getLocation(), drop));
         }
@@ -1618,6 +1383,7 @@ public class KitManager {
             Kit kit = getKit(kitId);
             if (kit == null) continue;
             if (!hasKitPermission(p, kit)) continue;
+            if (kit.getLevelReq() != 0 && !canUseLevelKit(p, kit.getId())) continue;
             if (isKitOnCooldown(p, kit.getId())) continue;
             names.add(ChatColor.stripColor(kit.getDisplayName()));
         }
@@ -1663,7 +1429,7 @@ public class KitManager {
         sound(p, Sound.NOTE_PLING);
     }
 
-    /** APEX crate / weekly-kit god bow — Power V, Punch II, Flame, Infinity, Unbreaking V. */
+    /** APEX crate / weekly-kit god bow — Punch II, Power V, Unbreaking V, Infinity. */
     public ItemStack createApexGodBow() {
         return apexGodBow();
     }
@@ -1678,6 +1444,26 @@ public class KitManager {
     private long getCooldownSecondsLeft(Player p, String kitId) {
         long end = plugin.getPlayerDataManager().getKitCooldown(p.getUniqueId(), kitId);
         return Math.max(0L, (end - System.currentTimeMillis()) / 1000L);
+    }
+
+    // ==========================================================================
+    // LEVEL CHECKS
+    // ==========================================================================
+
+    private static final Map<String, Integer> LEVEL_REQS = new HashMap<>();
+    static {
+        LEVEL_REQS.put("bronze",   10);
+        LEVEL_REQS.put("silver",   25);
+        LEVEL_REQS.put("gold",     50);
+        LEVEL_REQS.put("platinum", 75);
+        LEVEL_REQS.put("legend",   100);
+    }
+
+    private boolean canUseLevelKit(Player p, String id) {
+        Integer req = LEVEL_REQS.get(id);
+        if (req == null) return true;
+        PlayerData d = plugin.getPlayerDataManager().getData(p.getUniqueId());
+        return d != null && d.getProfileLevel() >= req;
     }
 
     // ==========================================================================
@@ -1701,6 +1487,27 @@ public class KitManager {
                 inv.setItem(i, dark);
             }
         }
+    }
+
+    private ItemStack catItem(Material mat, String name, String... loreLines) {
+        ItemBuilder b = new ItemBuilder(mat).setName(name).addGlow();
+        List<String> lore = new ArrayList<>();
+        lore.add("");
+        for (String l : loreLines) {
+            if (l != null && !l.isEmpty()) lore.add(ChatUtil.color("&7" + l));
+        }
+        lore.add("");
+        lore.add(ChatUtil.color("&eClick to browse!"));
+        b.setLore(lore);
+        return b.build();
+    }
+
+    private ItemStack lockedCatItem(Material mat, String name, String... loreLines) {
+        List<String> lore = new ArrayList<>();
+        lore.add("");
+        for (String l : loreLines) lore.add(ChatUtil.color(l));
+        lore.add("");
+        return new ItemBuilder(mat).setName("&8" + name).setLore(lore).build();
     }
 
     private ItemStack glass(short data, String name) {
@@ -1782,50 +1589,11 @@ public class KitManager {
         ItemMeta meta = item.getItemMeta();
         if (meta == null) return item;
         meta.setDisplayName(ChatUtil.color("&5&lAPEX God Bow"));
-        meta.addEnchant(Enchantment.ARROW_DAMAGE, 5, true);
         meta.addEnchant(Enchantment.ARROW_KNOCKBACK, 2, true);
-        meta.addEnchant(Enchantment.ARROW_FIRE, 1, true);
-        meta.addEnchant(Enchantment.ARROW_INFINITE, 1, true);
+        meta.addEnchant(Enchantment.ARROW_DAMAGE, 5, true);
         meta.addEnchant(Enchantment.DURABILITY, 5, true);
-        List<String> lore = new ArrayList<>();
-        lore.add(ChatColor.DARK_GRAY + "" + ChatColor.STRIKETHROUGH + "------------------------");
-        lore.add(ChatColor.LIGHT_PURPLE + "" + ChatColor.BOLD + "APEX Crate Exclusive");
-        lore.add(ChatColor.GRAY + "Power V · Punch II · Flame · Infinity · Unbreaking V");
-        lore.add(ChatColor.DARK_GRAY + "" + ChatColor.STRIKETHROUGH + "------------------------");
-        meta.setLore(lore);
+        meta.addEnchant(Enchantment.ARROW_INFINITE, 1, true);
         meta.addItemFlags(ItemFlag.HIDE_ENCHANTS, ItemFlag.HIDE_ATTRIBUTES);
-        item.setItemMeta(meta);
-        return item;
-    }
-
-    private ItemStack specialArmor(Material mat, int prot, int unb, String pieceLabel) {
-        ItemStack item = armor(mat, prot, unb);
-        ItemMeta meta = item.getItemMeta();
-        if (meta == null) return item;
-        meta.setDisplayName(ChatUtil.color("&6&lSpecial &e" + pieceLabel));
-        meta.setLore(Collections.singletonList(ChatUtil.color(
-                "&7Voucher loadout &8— &eP" + prot + " &7Unb &e" + unb + " &8(&6below Spring&8)")));
-        item.setItemMeta(meta);
-        return item;
-    }
-
-    private ItemStack specialWeapon(Material mat, int sharp, int unb) {
-        ItemStack item = weapon(mat, sharp, 0, unb);
-        ItemMeta meta = item.getItemMeta();
-        if (meta == null) return item;
-        meta.setDisplayName(ChatUtil.color("&6&lSpecial &eBlade"));
-        meta.setLore(Collections.singletonList(ChatUtil.color("&7Sharpness " + sharp + " — voucher reward")));
-        item.setItemMeta(meta);
-        return item;
-    }
-
-    private ItemStack specialBow(int power, int punch, int unb) {
-        ItemStack item = bow(power, punch, unb);
-        ItemMeta meta = item.getItemMeta();
-        if (meta == null) return item;
-        meta.setDisplayName(ChatUtil.color("&6&lSpecial &eBow"));
-        meta.setLore(Collections.singletonList(ChatUtil.color(
-                "&7Power " + power + ", Punch " + punch + " &8— &6below Spring god bow&8")));
         item.setItemMeta(meta);
         return item;
     }
@@ -1847,21 +1615,11 @@ public class KitManager {
     private ItemStack arrows(int n)  { return new ItemStack(Material.ARROW, n); }
     private ItemStack fishrod()      { return new ItemStack(Material.FISHING_ROD); }
 
-    /** Single speed pot; {@code count} is how many slots to fill when equipping. */
-    private ItemStack speed(int level, int count) {
+    private ItemStack speed(int level, int amount) {
         Potion p = new Potion(PotionType.SPEED);
         p.setLevel(level);
         p.setHasExtendedDuration(false);
-        ItemStack stack = p.toItemStack(1);
-        stack.setAmount(Math.max(1, count));
-        return stack;
-    }
-
-    /** Single heal splash; {@code count} is how many slots to fill when equipping. */
-    private ItemStack instantHeal(int count) {
-        ItemStack stack = plugin.getItemManager().createInstantHealthSplash(1);
-        stack.setAmount(Math.max(1, count));
-        return stack;
+        return p.toItemStack(amount);
     }
 
     // ==========================================================================

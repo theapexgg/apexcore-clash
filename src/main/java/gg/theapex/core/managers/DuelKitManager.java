@@ -19,8 +19,6 @@ import java.util.regex.Pattern;
 public class DuelKitManager {
 
     public static final String OWN_ITEMS_ID = "own_items";
-    /** Default kit for player duels (own-items duels are disabled). */
-    public static final String DEFAULT_DUEL_KIT_ID = "nodebuff";
     public static final String DEFAULT_TOURNAMENT_KIT = "gapple";
 
     private static final Pattern KIT_ID_PATTERN = Pattern.compile("[a-z0-9_]+");
@@ -111,16 +109,10 @@ public class DuelKitManager {
     }
 
     public List<String> getSelectableKitIds() {
-        return getTournamentKitIds();
-    }
-
-    /** Maps legacy {@link #OWN_ITEMS_ID} to {@link #DEFAULT_DUEL_KIT_ID} for invites/rematches. */
-    public String normalizeDuelKitId(String kitId) {
-        String id = normalizeId(kitId);
-        if (isOwnItems(id) || !isValidTournamentKit(id)) {
-            return DEFAULT_DUEL_KIT_ID;
-        }
-        return id;
+        List<String> ids = new ArrayList<>();
+        ids.add(OWN_ITEMS_ID);
+        ids.addAll(getTournamentKitIds());
+        return ids;
     }
 
     public List<String> getEditableKitIds() {
@@ -155,6 +147,9 @@ public class DuelKitManager {
             return fallback;
         }
         String id = normalizeId(kitName);
+        if ("apex".equals(id) || "gkit".equals(id) || "apexgkit".equals(id) || "apex_g_kit".equals(id)) {
+            id = "apex_gkit";
+        }
         if (!isOwnItems(id) && (enumFromId(id) != null || customMeta.containsKey(id))) {
             return id;
         }

@@ -17,22 +17,22 @@ public final class StatTrakKillMessages {
     private static final String PREFIX = "&6&l» ";
 
     private static final List<String> TEMPLATES = Arrays.asList(
-            "&e%victim% &7was turned into statistic &b#%kills% &7by &6%killer%&7's &6%weapon%",
-            "&e%victim% &7was completely outclassed by &6%killer%&7's &6%weapon% ",
-            "&e%victim% &7was added to the collection of &6%killer%&7's &6%weapon% ",
-            "&e%victim% &7met their end at &6%killer%&7's &6%weapon% ",
-            "&e%victim% &7couldn't keep up with &6%killer%&7's &6%weapon% ",
-            "&e%victim% &7was deleted by &6%killer%&7's &6%weapon% ",
-            "&e%victim% &7just became kill &b#%kills% &7on &6%killer%&7's &6%weapon%",
-            "&e%victim% &7was sent back to spawn by &6%killer%&7's &6%weapon% ",
-            "&e%victim% &7got clipped by &6%killer%&7's &6%weapon% ",
-            "&e%victim% &7was no match for &6%killer%&7's &6%weapon% ",
-            "&e%victim% &7fed &6%killer%&7's &6%weapon% ",
-            "&e%victim% &7was shut down by &6%killer%&7's &6%weapon% ",
-            "&e%victim% &7was vaporized by &6%killer%&7's &6%weapon% ",
-            "&e%victim% &7was outplayed by &6%killer%&7's &6%weapon% ",
-            "&e%victim% &7was folded by &6%killer%&7's &6%weapon% ",
-            "&e%victim% &7was erased by &6%killer%&7's &6%weapon% "
+            "&b%victim% &7was turned into statistic &b#%kills% &7by &e%killer%&7's &6%weapon%&7.",
+            "&b%victim% &7was completely outclassed by &e%killer%&7's &6%weapon% &a(%kills% Kills)&7.",
+            "&b%victim% &7was added to the collection of &e%killer%&7's &6%weapon% &a(%kills% Kills)&7.",
+            "&b%victim% &7met their end at &e%killer%&7's &6%weapon% &a(%kills% Kills)&7.",
+            "&b%victim% &7couldn't keep up with &e%killer%&7's &6%weapon% &a(%kills% Kills)&7.",
+            "&b%victim% &7was deleted by &e%killer%&7's &6%weapon% &a(%kills% Kills)&7.",
+            "&b%victim% &7just became kill &b#%kills% &7on &e%killer%&7's &6%weapon%&7.",
+            "&b%victim% &7was sent back to spawn by &e%killer%&7's &6%weapon% &a(%kills% Kills)&7.",
+            "&b%victim% &7got clipped by &e%killer%&7's &6%weapon% &a(%kills% Kills)&7.",
+            "&b%victim% &7was no match for &e%killer%&7's &6%weapon% &a(%kills% Kills)&7.",
+            "&b%victim% &7fed &e%killer%&7's &6%weapon% &a(%kills% Kills)&7.",
+            "&b%victim% &7was shut down by &e%killer%&7's &6%weapon% &a(%kills% Kills)&7.",
+            "&b%victim% &7was vaporized by &e%killer%&7's &6%weapon% &a(%kills% Kills)&7.",
+            "&b%victim% &7was outplayed by &e%killer%&7's &6%weapon% &a(%kills% Kills)&7.",
+            "&b%victim% &7was folded by &e%killer%&7's &6%weapon% &a(%kills% Kills)&7.",
+            "&b%victim% &7was erased by &e%killer%&7's &6%weapon% &a(%kills% Kills)&7."
     );
 
     private StatTrakKillMessages() {}

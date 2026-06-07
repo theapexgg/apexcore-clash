@@ -2,8 +2,6 @@ package gg.theapex.core.events;
 
 import gg.theapex.core.ApexCore;
 import gg.theapex.core.managers.EventManager;
-import gg.theapex.core.utils.ApexTheme;
-import gg.theapex.core.utils.BroadcastUtil;
 import gg.theapex.core.utils.ChatUtil;
 import gg.theapex.core.utils.TitleUtils;
 import org.bukkit.Bukkit;
@@ -20,7 +18,8 @@ import java.util.stream.Collectors;
 public class FishingContest {
 
     // ── Constants ─────────────────────────────────────────────────────────────
-    private static final String TAG   = "&a&lFISHING &8»";
+    private static final String PREFIX       = ChatUtil.color("&a&lFISHING CONTEST &8» &f");
+    private static final String SEPARATOR    = ChatUtil.color("&8&m━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━");
     private static final DecimalFormat MONEY = new DecimalFormat("#,##0");
 
     /** Announce remaining time at these second marks. */
@@ -106,7 +105,7 @@ public class FishingContest {
             announceResults(top);
             rewardTop(top);
         } else {
-            ApexTheme.line(TAG + " &7No fish were caught this time.");
+            broadcast(PREFIX + ChatUtil.color("&cContest ended with no catches."));
         }
         leaderboard.clear();
     }
@@ -118,7 +117,7 @@ public class FishingContest {
 
         for (int mark : ANNOUNCE_AT) {
             if (timer == mark) {
-                ApexTheme.line(TAG + " &7Ending in &f" + formatTime(timer) + "&7.");
+                broadcast(PREFIX + ChatUtil.color("&fEnding in &a" + formatTime(timer) + "&f!"));
                 if (timer <= 30) playGlobalSound(Sound.CLICK, 1.0f, timer <= 10 ? 2.0f : 1.5f);
                 break;
             }
@@ -141,14 +140,17 @@ public class FishingContest {
                 k -> new PlayerScore(uuid, player.getName(), 0));
         score.addScore(1);
 
-        player.sendMessage(ChatUtil.color("  &8» &a+1 fish &7(" + score.getScore() + " total)"));
+        player.sendMessage(PREFIX + ChatUtil.color(
+                "&a+1 Fish &8(&7Total: &a" + score.getScore() + " &7fish&8)"));
 
         // Only broadcast a leader change when the player actually takes the lead.
         if (score.getScore() > leaderScore) {
             leaderScore = score.getScore();
             if (!uuid.equals(leaderUUID)) {
                 leaderUUID = uuid;
-                ApexTheme.line(TAG + " &e" + player.getName() + " &7leads &8— &a" + leaderScore + " fish");
+                broadcast(PREFIX + ChatUtil.color(
+                        "&e" + player.getName() + " &ftook the lead with &a"
+                                + leaderScore + " &ffish!"));
                 playGlobalSound(Sound.NOTE_PLING, 1.0f, 1.8f);
             }
         }
@@ -170,70 +172,83 @@ public class FishingContest {
     // ── Broadcast Helpers ─────────────────────────────────────────────────────
 
     private void broadcastStart() {
-        BroadcastUtil.frame(
-                "&a&l✦ Fishing Contest ✦",
-                "&7Catch the most fish before time runs out.",
-                "&7Time limit &8» &a" + formatTime(maxTime) + "  &8│  &7Location: &fFishing Pond",
-                "&7Winner takes all &8» &a$" + MONEY.format(rewards.length > 0 ? rewards[0] : 0) + " &8+ &6Event Key&7."
-        );
+        broadcast(SEPARATOR);
+        broadcast(ChatUtil.color("           &a&lFISHING CONTEST STARTED"));
+        broadcast(SEPARATOR);
+        broadcast(PREFIX + ChatUtil.color("&fCast your rod to compete!"));
+        broadcast(PREFIX + ChatUtil.color("&fTime limit: &a" + formatTime(maxTime)));
+        broadcast(PREFIX + ChatUtil.color("&fHead to the &afishing pond &fto participate."));
+        broadcast(SEPARATOR);
 
+        // Title to all online players so it pops even for those not at the pond
         for (Player p : Bukkit.getOnlinePlayers()) {
             TitleUtils.sendTitle(p,
                     "&a&lFISHING CONTEST",
-                    "&7Head to the fishing pond!",
+                    "&fCatch the most fish to win prizes!",
                     TITLE_FADE_IN, TITLE_STAY, TITLE_FADE_OUT);
         }
     }
 
     private void announceResults(List<PlayerScore> top) {
-        // Winner takes all — only #1 earns a prize; lower placements are shown for bragging rights only.
+        broadcast(SEPARATOR);
+        broadcast(ChatUtil.color("           &a&lFISHING CONTEST &8» &f&lRESULTS"));
+        broadcast(SEPARATOR);
+
         String[] rankFormats = {"&6&l#1", "&e&l#2", "&7&l#3", "&8#4", "&8#5"};
-        List<String> body = new ArrayList<>();
         for (int i = 0; i < top.size(); i++) {
             PlayerScore s = top.get(i);
             String rank  = rankFormats[Math.min(i, rankFormats.length - 1)];
-            String reward = (i == 0 && rewards.length > 0)
-                    ? " &8(&a+$" + MONEY.format(rewards[0]) + "&8)"
+            String reward = (i < rewards.length)
+                    ? ChatUtil.color(" &8(&a+$" + MONEY.format(rewards[i]) + "&8)")
                     : "";
-            body.add(rank + " &f" + s.getName() + " &8» &a" + s.getScore() + " fish" + reward);
+            broadcast(ChatUtil.color(
+                    "  " + rank + " &f" + s.getName()
+                            + " &8- &a" + s.getScore() + " fish" + reward));
         }
-        BroadcastUtil.frame("&a&l✦ FISHING CONTEST RESULTS ✦", body.toArray(new String[0]));
+        broadcast(SEPARATOR);
     }
 
     private void rewardTop(List<PlayerScore> top) {
-        // Winner takes all — no rewards for 2nd/3rd place.
-        if (top.isEmpty() || rewards.length == 0) return;
+        for (int i = 0; i < top.size() && i < rewards.length; i++) {
+            PlayerScore s   = top.get(i);
+            double cashReward = rewards[i];
+            int placement   = i + 1;
 
-        PlayerScore s   = top.get(0);
-        double cashReward = rewards[0];
+            plugin.getEconomyManager().deposit(
+                    Bukkit.getOfflinePlayer(s.getUuid()), cashReward);
+            plugin.getStatsManager().addStat(s.getUuid(), "fishing_wins", placement == 1 ? 1 : 0);
 
-        plugin.getEconomyManager().deposit(
-                Bukkit.getOfflinePlayer(s.getUuid()), cashReward);
-        plugin.getStatsManager().addStat(s.getUuid(), "fishing_wins", 1);
+            Player online = Bukkit.getPlayer(s.getUuid());
+            if (online != null && online.isOnline()) {
+                online.playSound(online.getLocation(), Sound.LEVEL_UP, 1f, 1.0f);
+                online.sendMessage(PREFIX + ChatUtil.color(
+                        "You placed &a#" + placement + " &fand won &a$"
+                                + MONEY.format(cashReward) + "&f! &8(Deposited to balance)"));
 
-        Player online = Bukkit.getPlayer(s.getUuid());
-        if (online != null && online.isOnline()) {
-            online.playSound(online.getLocation(), Sound.LEVEL_UP, 1f, 1.0f);
-            online.sendMessage(ChatUtil.color(
-                    "  &8» &7You won and earned &a$"
-                    + MONEY.format(cashReward) + " &8(added to balance)"));
-
-            TitleUtils.sendTitle(online,
-                    "&a&l✦ WINNER ✦",
-                    "&7Fishing Contest champion!",
-                    TITLE_FADE_IN, TITLE_STAY * 2, TITLE_FADE_OUT);
-            playGlobalSound(Sound.LEVEL_UP, 1.0f, 1.2f);
-            EventManager.MinigameWinReward winReward = plugin.getEventManager().giveToken(online, 1);
-            plugin.getEventManager().announceMinigameWinner(
-                    "&a&l✦ FISHING CONTEST &8— &6&l" + online.getName() + " &a&lWINS! ✦",
-                    "&7Caught the most fish in the time limit.",
-                    1, winReward,
-                    "&a$" + MONEY.format(cashReward));
-            online.sendMessage(ChatUtil.color(plugin.getEventManager().formatWinRewardLine(1, winReward)));
+                // Fancy title for winner only
+                if (placement == 1) {
+                    TitleUtils.sendTitle(online,
+                            "&6&l⭐ WINNER!",
+                            "&fYou won the Fishing Contest!",
+                            TITLE_FADE_IN, TITLE_STAY * 2, TITLE_FADE_OUT);
+                    playGlobalSound(Sound.LEVEL_UP, 1.0f, 1.2f);
+                    EventManager.MinigameWinReward winReward = plugin.getEventManager().giveToken(online, 1);
+                    plugin.getEventManager().announceMinigameWinner(
+                            "&a&lFISHING CONTEST &8— &6&l" + online.getName() + " &e&lWINS!",
+                            "&7Caught the most fish in the time limit.",
+                            1, winReward,
+                            "&a$" + MONEY.format(cashReward));
+                    online.sendMessage(ChatUtil.color(plugin.getEventManager().formatWinRewardLine(1, winReward)));
+                }
+            }
         }
     }
 
     // ── Utility ───────────────────────────────────────────────────────────────
+
+    private void broadcast(String msg) {
+        Bukkit.broadcastMessage(msg);
+    }
 
     private void playGlobalSound(Sound sound, float volume, float pitch) {
         for (Player p : Bukkit.getOnlinePlayers())

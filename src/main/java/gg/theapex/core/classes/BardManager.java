@@ -42,10 +42,6 @@ public class BardManager {
 
     private static final int PASSIVE_RESISTANCE_AMPLIFIER = 0; // Resistance I
     private static final int PASSIVE_SPEED_AMPLIFIER = 1;      // Speed II
-    // Refreshed by the energy task (every 20 ticks). We use a short, finite duration instead of
-    // Integer.MAX_VALUE: near-infinite Speed potions cause movement anticheats (Karhu Speed(A))
-    // to false-flag legit Bard speed. A regularly-refreshed finite effect reads as a normal potion.
-    private static final int PASSIVE_DURATION_TICKS = 60; // 3s, topped up every 1s
     private static final String PREBUILT_ENERGY_PREFIX = ChatColor.translateAlternateColorCodes('&', "&e&lBARD &8» &f");
 
     public BardManager(ApexCore plugin) {
@@ -223,34 +219,8 @@ public class BardManager {
     // --- PASSIVES ---
 
     private void applyPassiveEffects(Player p) {
-        applyPassiveEffect(p, PotionEffectType.DAMAGE_RESISTANCE, PASSIVE_RESISTANCE_AMPLIFIER);
-        applyPassiveEffect(p, PotionEffectType.SPEED, PASSIVE_SPEED_AMPLIFIER);
-    }
-
-    /**
-     * Re-applies Bard passives (anticheat-safe finite durations) if the player is an active Bard.
-     * Used by external systems (e.g. pets) to restore the passive after a temporary effect ends,
-     * without resorting to Integer.MAX_VALUE potions.
-     */
-    public void refreshPassives(Player p) {
-        if (p != null && isActiveBard(p)) {
-            applyPassiveEffects(p);
-        }
-    }
-
-    /**
-     * Tops up a Bard passive using a short finite duration (anticheat-safe). Won't clobber a
-     * stronger effect, and skips the re-apply while plenty of time remains so we don't spam
-     * potion packets each tick.
-     */
-    private void applyPassiveEffect(Player p, PotionEffectType type, int amplifier) {
-        for (PotionEffect pe : p.getActivePotionEffects()) {
-            if (!pe.getType().equals(type)) continue;
-            if (pe.getAmplifier() > amplifier) return; // stronger effect active — leave it
-            if (pe.getAmplifier() == amplifier && pe.getDuration() > PASSIVE_DURATION_TICKS / 2) return;
-            break;
-        }
-        p.addPotionEffect(new PotionEffect(type, PASSIVE_DURATION_TICKS, amplifier, true, false), true);
+        p.addPotionEffect(new PotionEffect(PotionEffectType.DAMAGE_RESISTANCE, Integer.MAX_VALUE, PASSIVE_RESISTANCE_AMPLIFIER, true, false), true);
+        p.addPotionEffect(new PotionEffect(PotionEffectType.SPEED, Integer.MAX_VALUE, PASSIVE_SPEED_AMPLIFIER, true, false), true);
     }
 
     private void removePassiveEffects(Player p) {
@@ -471,7 +441,6 @@ public class BardManager {
                     Player p = Bukkit.getPlayer(uuid);
 
                     if (p != null && p.isOnline() && isBard(p)) {
-                        applyPassiveEffects(p); // top up finite passive durations (anticheat-safe)
                         updateBardEnergy(p, now);
                     } else {
                         // Cleanup invalid bards (desync/offline/armor removed)

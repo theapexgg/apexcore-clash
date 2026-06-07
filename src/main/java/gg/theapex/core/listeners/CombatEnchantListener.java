@@ -42,8 +42,6 @@ public class CombatEnchantListener implements Listener {
 
     // Combo tracker per attacker
     private final Map<UUID, ComboTracker> combos = new ConcurrentHashMap<>();
-    // Berserker streak per attacker (consecutive hits on same victim)
-    private final Map<UUID, BerserkerTracker> berserkerStreaks = new ConcurrentHashMap<>();
 
     private int comboWindowMs = 2500;
     private int comboStartHits = 3;
@@ -53,19 +51,6 @@ public class CombatEnchantListener implements Listener {
     // even if shooter swaps hotbar item before arrow lands.
     private final Map<UUID, ItemStack> projectileBowSnapshot = new ConcurrentHashMap<>();
 
-    // Passive enchant effects we apply (Speed/Jump/Fire Resistance). We deliberately use a
-    // SHORT, finite duration that EnchantTask tops back up every 4 ticks instead of an
-    // Integer.MAX_VALUE "infinite" potion. Movement anticheats (e.g. Karhu Speed(A)) misread
-    // near-infinite potion durations and false-flag legit Speed — a finite, regularly refreshed
-    // effect looks like a normal potion to the anticheat. Tracked per player so we only ever
-    // strip an effect WE granted, never a real potion the player drank.
-    private static final int MANAGED_EFFECT_TICKS = 100; // 5s, refreshed every 0.2s by EnchantTask
-    /** Slack so refresh timing does not spam potion packets every EnchantTask tick. */
-    private static final int MANAGED_EFFECT_REFRESH_SLACK_TICKS = 40;
-    /** Pre–Season 2 passives used near-infinite duration; still saved on player files after relog. */
-    private static final int LEGACY_INFINITE_THRESHOLD_TICKS = 100_000;
-    private final Map<UUID, Set<PotionEffectType>> managedEffects = new ConcurrentHashMap<>();
-
     private static class ComboTracker {
         UUID target;
         int hits;
@@ -74,18 +59,6 @@ public class CombatEnchantListener implements Listener {
             this.target  = target;
             this.hits    = 1;
             this.lastHit = time;
-        }
-    }
-
-    private static class BerserkerTracker {
-        UUID target;
-        int hits;
-        /** Last outgoing hit or counter-hit from {@link #target} — victim hits back do not break the streak. */
-        long lastEngaged;
-        BerserkerTracker(UUID target, long time) {
-            this.target      = target;
-            this.hits        = 1;
-            this.lastEngaged = time;
         }
     }
 
@@ -127,10 +100,6 @@ public class CombatEnchantListener implements Listener {
         }
 
         if (attacker == null || attacker.equals(victim)) return;
-
-        // Berserker: counter-hits from your streak target keep the engagement window alive (no hit-count change).
-        preserveBerserkerStreakOnCounterHit(victim, attacker);
-
         if (onCooldown(victim, "plasmaprocessing")) return;
         if (plugin.getEventManager() != null
                 && plugin.getEventManager().isEventRunning()
@@ -349,44 +318,6 @@ public class CombatEnchantListener implements Listener {
             }
         }
 
-        // ── BERSERKER (full armor set on attacker) ──────────────────────────
-        // After 5/4/4 consecutive hits on same victim (combo.window-ms), roll 4%/5%/6%
-        // Attacker gains Strength II: 1s/2.5s/5s | Cooldown: 15000ms
-        if (!onCooldown(attacker, "berserker") && hasFullSet(attacker, ApexEnchant.BERSERKER)) {
-            int berserk = getArmorEnchantMax(attacker, ApexEnchant.BERSERKER);
-            if (berserk > 0) {
-                UUID attackerUuid = attacker.getUniqueId();
-                UUID victimUuid = victim.getUniqueId();
-                long now = System.currentTimeMillis();
-                final boolean[] procOut = {false};
-
-                berserkerStreaks.compute(attackerUuid, (id, existing) -> {
-                    BerserkerTracker tracker;
-                    if (existing == null || !existing.target.equals(victimUuid)
-                            || now - existing.lastEngaged > comboWindowMs) {
-                        tracker = new BerserkerTracker(victimUuid, now);
-                    } else {
-                        existing.hits++;
-                        existing.lastEngaged = now;
-                        tracker = existing;
-                    }
-                    if (tracker.hits >= getBerserkerHitThreshold(berserk)
-                            && roll(getBerserkerProcChance(berserk))) {
-                        procOut[0] = true;
-                        return null;
-                    }
-                    return tracker;
-                });
-
-                if (procOut[0]) {
-                    int ticks = berserk == 1 ? 20 : berserk == 2 ? 50 : 100;
-                    attacker.addPotionEffect(new PotionEffect(PotionEffectType.INCREASE_DAMAGE, ticks, 1, true));
-                    attacker.getWorld().playSound(attacker.getLocation(), Sound.ZOMBIE_PIG_ANGRY, 0.8f, 0.5f);
-                    setCooldown(attacker, "berserker", 15000);
-                }
-            }
-        }
-
         // ═══════════════════════════════════════════════════════════════════
         // ARMOR / DEFENSIVE ENCHANTS — checked on VICTIM
         // ═══════════════════════════════════════════════════════════════════
@@ -409,6 +340,20 @@ public class CombatEnchantListener implements Listener {
                     double m = Math.min(plugin.getSetBonusManager().getEffectiveMultiplier(victim), 0.45);
                     finalDamage *= (1.0 - m);
                 }
+            }
+        }
+
+        // ── BERSERKER (full set required) ───────────────────────────────────
+        // Strength II on receiving a hit. Chance: 7%/9%/11%
+        // Duration: 1s/2.5s/5s | Cooldown: 15000ms
+        if (!onCooldown(victim, "berserker") && hasFullSet(victim, ApexEnchant.BERSERKER)) {
+            int berserk = getArmorEnchantMax(victim, ApexEnchant.BERSERKER);
+            double chance = 0.05 + berserk * 0.02;
+            if (roll(chance)) {
+                int ticks = berserk == 1 ? 20 : berserk == 2 ? 50 : 100;
+                victim.addPotionEffect(new PotionEffect(PotionEffectType.INCREASE_DAMAGE, ticks, 1, true));
+                victim.getWorld().playSound(victim.getLocation(), Sound.ZOMBIE_PIG_ANGRY, 0.8f, 0.5f);
+                setCooldown(victim, "berserker", 15000);
             }
         }
 
@@ -539,7 +484,6 @@ public class CombatEnchantListener implements Listener {
             applyPermanentEffect(p, PotionEffectType.SPEED, amp);
         } else {
             removePermanentEffect(p, PotionEffectType.SPEED);
-            stripLegacyInfiniteEnchantPassive(p, PotionEffectType.SPEED);
         }
 
         // ── JUMPBOOST ──────────────────────────────────────────────────────
@@ -550,7 +494,6 @@ public class CombatEnchantListener implements Listener {
             applyPermanentEffect(p, PotionEffectType.JUMP, amp);
         } else {
             removePermanentEffect(p, PotionEffectType.JUMP);
-            stripLegacyInfiniteEnchantPassive(p, PotionEffectType.JUMP);
         }
 
         // ── BLAZE ──────────────────────────────────────────────────────────
@@ -559,7 +502,6 @@ public class CombatEnchantListener implements Listener {
             applyPermanentEffect(p, PotionEffectType.FIRE_RESISTANCE, 0);
         } else {
             removePermanentEffect(p, PotionEffectType.FIRE_RESISTANCE);
-            stripLegacyInfiniteEnchantPassive(p, PotionEffectType.FIRE_RESISTANCE);
         }
 
         // Regrowth enchant removed in Season 2.
@@ -578,73 +520,22 @@ public class CombatEnchantListener implements Listener {
         for (PotionEffect pe : p.getActivePotionEffects()) {
             if (pe.getType().equals(type)) { current = pe; break; }
         }
-        // Never downgrade or clobber a stronger effect (e.g. a real potion the player drank).
-        if (current != null && current.getAmplifier() > amplifier) {
-            return;
+        if (current != null) {
+            if (current.getAmplifier() > amplifier) return;
+            if (current.getAmplifier() == amplifier && current.getDuration() < Integer.MAX_VALUE - 1000) return;
+            if (current.getAmplifier() == amplifier && current.getDuration() > 100_000) return;
         }
-        if (current != null && current.getAmplifier() == amplifier) {
-            int duration = current.getDuration();
-            // Real potion — leave it alone and do not mark as enchant-managed.
-            if (duration > MANAGED_EFFECT_TICKS + MANAGED_EFFECT_REFRESH_SLACK_TICKS
-                    && duration <= LEGACY_INFINITE_THRESHOLD_TICKS) {
-                return;
-            }
-            // Our short, regularly refreshed effect — keep flag, skip packet spam.
-            if (duration > MANAGED_EFFECT_TICKS / 2
-                    && duration <= MANAGED_EFFECT_TICKS + MANAGED_EFFECT_REFRESH_SLACK_TICKS) {
-                markManaged(p, type);
-                return;
-            }
-            // Legacy near-infinite enchant passive — fall through and replace with finite.
-        }
-        p.addPotionEffect(new PotionEffect(type, MANAGED_EFFECT_TICKS, amplifier, false, false), true);
-        markManaged(p, type);
+        p.addPotionEffect(new PotionEffect(type, Integer.MAX_VALUE, amplifier, false, false), true);
     }
 
     private void removePermanentEffect(Player p, PotionEffectType type) {
-        if (!isManaged(p, type)) return;
-        unmarkManaged(p, type);
-        p.removePotionEffect(type);
-    }
-
-    /** Removes old Integer.MAX_VALUE passives that survive relog after managedEffects is cleared. */
-    private void stripLegacyInfiniteEnchantPassive(Player p, PotionEffectType type) {
         for (PotionEffect pe : p.getActivePotionEffects()) {
             if (!pe.getType().equals(type)) continue;
-            if (pe.getDuration() > LEGACY_INFINITE_THRESHOLD_TICKS) {
+            if (pe.getDuration() > 100_000) {
                 p.removePotionEffect(type);
             }
             return;
         }
-    }
-
-    private void clearEnchantPassivesOnDisconnect(Player p) {
-        UUID uuid = p.getUniqueId();
-        Set<PotionEffectType> tracked = managedEffects.remove(uuid);
-        if (tracked != null) {
-            for (PotionEffectType type : tracked) {
-                p.removePotionEffect(type);
-            }
-        }
-        stripLegacyInfiniteEnchantPassive(p, PotionEffectType.SPEED);
-        stripLegacyInfiniteEnchantPassive(p, PotionEffectType.JUMP);
-        stripLegacyInfiniteEnchantPassive(p, PotionEffectType.FIRE_RESISTANCE);
-    }
-
-    private boolean isManaged(Player p, PotionEffectType type) {
-        Set<PotionEffectType> set = managedEffects.get(p.getUniqueId());
-        return set != null && set.contains(type);
-    }
-
-    private void markManaged(Player p, PotionEffectType type) {
-        managedEffects.computeIfAbsent(p.getUniqueId(), k -> new HashSet<>()).add(type);
-    }
-
-    private void unmarkManaged(Player p, PotionEffectType type) {
-        Set<PotionEffectType> set = managedEffects.get(p.getUniqueId());
-        if (set == null) return;
-        set.remove(type);
-        if (set.isEmpty()) managedEffects.remove(p.getUniqueId());
     }
 
     private void healSafe(Player p, double halfHearts) {
@@ -742,37 +633,10 @@ public class CombatEnchantListener implements Listener {
 
     @EventHandler
     public void onPlayerQuit(PlayerQuitEvent e) {
-        Player player = e.getPlayer();
-        UUID uuid = player.getUniqueId();
-        clearEnchantPassivesOnDisconnect(player);
+        UUID uuid = e.getPlayer().getUniqueId();
         combos.remove(uuid);
         combos.entrySet().removeIf(entry -> uuid.equals(entry.getValue().target));
-        berserkerStreaks.remove(uuid);
-        berserkerStreaks.entrySet().removeIf(entry -> uuid.equals(entry.getValue().target));
         cooldowns.keySet().removeIf(key -> key.startsWith(uuid.toString()));
-    }
-
-    /** Victim hitting back does not reset hit count — only refreshes the engagement window. */
-    private void preserveBerserkerStreakOnCounterHit(Player defender, Player damager) {
-        long now = System.currentTimeMillis();
-        UUID damagerUuid = damager.getUniqueId();
-        berserkerStreaks.compute(defender.getUniqueId(), (id, existing) -> {
-            if (existing != null && existing.target.equals(damagerUuid)) {
-                existing.lastEngaged = now;
-                return existing;
-            }
-            return existing;
-        });
-    }
-
-    private static int getBerserkerHitThreshold(int level) {
-        return level <= 1 ? 5 : 4;
-    }
-
-    private static double getBerserkerProcChance(int level) {
-        if (level <= 1) return 0.04;
-        if (level == 2) return 0.05;
-        return 0.06;
     }
 
     public void reloadComboSettings() {
@@ -787,7 +651,6 @@ public class CombatEnchantListener implements Listener {
     public void shutdown() {
         cooldowns.clear();
         combos.clear();
-        berserkerStreaks.clear();
         projectileBowSnapshot.clear();
     }
 }
