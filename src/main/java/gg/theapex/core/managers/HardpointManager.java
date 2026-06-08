@@ -2,6 +2,7 @@ package gg.theapex.core.managers;
 
 import gg.theapex.core.ApexCore;
 import gg.theapex.core.hardpoint.HardpointEvent;
+import gg.theapex.core.utils.ApexTheme;
 import org.bukkit.Bukkit;
 import org.bukkit.command.CommandSender;
 import org.bukkit.scheduler.BukkitRunnable;
@@ -35,8 +36,8 @@ import java.util.Locale;
 public class HardpointManager {
 
     private static final String CFG = "hardpoint.";
-    /** Inline broadcasts — matches KoTH / Outpost (&6 gold, &8 chevron). */
-    public static final String PREFIX = "&6&l✦ HARDPOINT &8» &r";
+    /** Inline broadcasts — ASCII separators only (1.8.9 chat safe). */
+    public static final String PREFIX = "&6&lHARDPOINT &8| &r";
 
     private final ApexCore plugin;
     private HardpointEvent activeEvent = null;
@@ -85,13 +86,7 @@ public class HardpointManager {
                     lastMinute = hhmm;
                     if (activeEvent == null || !activeEvent.isActive()) {
                         int warnMin = Math.max(1, warningSeconds / 60);
-                        broadcast(PREFIX + "&7Clan &6Hardpoint &7starts in &e" + warnMin + " minute"
-                                + (warnMin == 1 ? "" : "s") + "&7!");
-                        broadcast("&8» &7Top &63 &7clans earn &6Clan Points&7, balance, keys & MobCoins:");
-                        broadcast("&8▸ &6#1 &7" + formatTierRewardSummary("first"));
-                        broadcast("&8▸ &e#2 &7" + formatTierRewardSummary("second"));
-                        broadcast("&8▸ &f#3 &7" + formatTierRewardSummary("third"));
-                        broadcast("&8▸ &eSolo MVP &7" + formatTierRewardSummary("mvp"));
+                        announceUpcoming(warnMin);
                         Bukkit.getScheduler().runTaskLater(plugin, new Runnable() {
                             @Override public void run() { startEvent(Bukkit.getConsoleSender()); }
                         }, 20L * warningSeconds);
@@ -129,7 +124,7 @@ public class HardpointManager {
             return;
         }
         activeEvent.forceEnd(reason);
-        caller.sendMessage(color(PREFIX + "&7Stopped &8— &f" + reason));
+        caller.sendMessage(color(PREFIX + "&7Stopped &8| &f" + reason));
     }
 
     /**
@@ -191,28 +186,77 @@ public class HardpointManager {
      * Colored one-line summary of configured rewards for a placement tier (reads config).
      */
     public String formatTierRewardSummary(String tier) {
-        List<String> parts = new ArrayList<>();
+        List<String> bullets = formatTierRewardBullets(tier);
+        if (bullets.size() == 1 && bullets.get(0).contains("No configured rewards")) {
+            return "&7No configured rewards";
+        }
+        List<String> inline = new ArrayList<>();
+        for (String bullet : bullets) {
+            inline.add(bullet.replaceFirst("^&8- ", ""));
+        }
+        return String.join(" &8| ", inline);
+    }
+
+    /** Indented bullet lines for chat announcements (ASCII-safe). */
+    public List<String> formatTierRewardBullets(String tier) {
+        List<String> lines = new ArrayList<>();
         int clanPts = getRewardClanPoints(tier);
         if (clanPts > 0) {
-            parts.add("&6" + clanPts + " Clan Points");
+            lines.add("&8- &6" + clanPts + " &7Clan Points");
         }
         double money = getRewardMoney(tier);
         if (money > 0) {
-            parts.add("&a$" + formatMoney(money));
+            lines.add("&8- &a$" + formatMoney(money));
         }
         String key = getRewardKey(tier);
         int keyCount = getRewardKeyCount(tier);
         if (key != null && !key.isEmpty() && keyCount > 0) {
-            parts.add("&e" + formatKeyLabel(key, keyCount));
+            lines.add("&8- &e" + formatKeyLabel(key, keyCount));
         }
         int tokens = getRewardTokens(tier);
         if (tokens > 0) {
-            parts.add("&6" + tokens + " MobCoins");
+            lines.add("&8- &6" + tokens + " &7MobCoins");
         }
-        if (parts.isEmpty()) {
-            return "&7No configured rewards";
+        if (lines.isEmpty()) {
+            lines.add("&8- &7No configured rewards");
         }
-        return String.join(" &8| ", parts);
+        return lines;
+    }
+
+    /** Pre-start broadcast with section headers, spacing, and reward bullets. */
+    public void announceUpcoming(int warnMinutes) {
+        List<String> body = new ArrayList<>();
+        body.add("&7Hold rotating zones to score points for your clan.");
+        body.add(null);
+        body.add("&7Format &8| &fWinner takes all &7- only &6#1 &7and &eSolo MVP &7get paid");
+        body.add(null);
+        body.add("&6&l#1 &7Winning Clan");
+        body.addAll(formatTierRewardBullets("first"));
+        body.add(null);
+        body.add("&e&lSolo MVP &7(top individual scorer)");
+        body.addAll(formatTierRewardBullets("mvp"));
+
+        String title = "&6&lHARDPOINT &8| &eStarts in " + warnMinutes + " minute"
+                + (warnMinutes == 1 ? "" : "s");
+        ApexTheme.announce(title, body.toArray(new String[0]));
+    }
+
+    /** Live-start broadcast — same reward layout as the pre-start warning. */
+    public void announceLive() {
+        List<String> body = new ArrayList<>();
+        body.add("&aEvent is live &8- &7get to a zone now.");
+        body.add(null);
+        body.add("&7Zones rotate every &e" + zoneDuration + "s &8| &e" + pointsPerSecond + " &7pt/s while held");
+        body.add(null);
+        body.add("&7Format &8| &fWinner takes all &7- only &6#1 &7and &eSolo MVP &7get paid");
+        body.add(null);
+        body.add("&6&l#1 &7Winning Clan");
+        body.addAll(formatTierRewardBullets("first"));
+        body.add(null);
+        body.add("&e&lSolo MVP &7(top individual scorer)");
+        body.addAll(formatTierRewardBullets("mvp"));
+
+        ApexTheme.announce("&6&lHARDPOINT &8| &aNOW LIVE", body.toArray(new String[0]));
     }
 
     public String formatPlacementTag(int rank) {

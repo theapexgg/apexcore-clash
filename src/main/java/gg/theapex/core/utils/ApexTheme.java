@@ -19,7 +19,9 @@ public final class ApexTheme {
         Bukkit.broadcastMessage(ChatUtil.color("  " + titleLine));
         if (body != null) {
             for (String line : body) {
-                if (line != null && !line.isEmpty()) {
+                if (line == null) {
+                    Bukkit.broadcastMessage("");
+                } else if (!line.isEmpty()) {
                     Bukkit.broadcastMessage(ChatUtil.color("  " + line));
                 }
             }
@@ -65,14 +67,66 @@ public final class ApexTheme {
         return ChatUtil.color("&6&l" + tierName.toUpperCase() + " &8| " + detail);
     }
 
-    /** Outpost capture bar segment. */
-    public static String barOutpost(String outpostName, String capturer, int pct) {
-        return ChatUtil.color("&6&lOUTPOST &8| &e" + outpostName + " &8| &7" + capturer + " &8| &c" + pct + "%");
+    /** Outpost capture / contest HUD — {@code OUTPOST »} channel style. */
+    public static String barOutpost(String outpostName, String verb, int pct) {
+        int clamped = Math.max(0, Math.min(100, pct));
+        return ChatUtil.channel("OUTPOST") + ChatUtil.color(outpostVerbColor(verb) + verb
+                + " &f" + outpostName + " &8· &e" + clamped + "%");
+    }
+
+    /** Post-capture lock bar — {@code OUTPOST »} channel style. */
+    public static String barOutpostLock(String outpostName, boolean owner, String timeLeft) {
+        if (owner) {
+            return ChatUtil.channel("OUTPOST") + ChatUtil.color("&aHold &f" + outpostName + " &8· &a" + timeLeft);
+        }
+        return ChatUtil.channel("OUTPOST") + ChatUtil.color("&f" + outpostName + " &8· &c&lLocked &7" + timeLeft);
+    }
+
+    /** Solo player in a capture zone without a clan. */
+    public static String barOutpostSolo(String outpostName) {
+        return ChatUtil.channel("OUTPOST") + ChatUtil.color("&7Need a clan to cap &e" + outpostName);
+    }
+
+    private static String outpostVerbColor(String verb) {
+        if (verb == null) return "&7";
+        switch (verb) {
+            case "Defending":
+            case "Securing":
+                return "&a";
+            case "Capturing":
+                return "&e";
+            case "Contesting":
+            case "Attacking":
+            case "Fighting for":
+                return "&c";
+            default:
+                return "&7";
+        }
     }
 
     /** KoTH capture bar segment. */
     public static String barKoth(String hillName, String capturer, String progress) {
         return ChatUtil.color("&6&lKOTH &8| &e" + hillName + " &8| &7" + capturer + " &8| &c" + progress);
+    }
+
+    /** Warzone Target — marked player HUD. {@code timeColored} should include its own color codes. */
+    public static String barTargetMarked(String timeColored, String bountyFormatted, int clanPoints) {
+        return ChatUtil.color("&6&lTARGET &8| &c&lMARKED &8| " + timeColored
+                + " &8| &a$" + bountyFormatted + " &8+ &6" + clanPoints + " CP");
+    }
+
+    /** Warzone Target — hunters in the same world. {@code timeColored} should include its own color codes. */
+    public static String barTargetTrack(String targetName, int distanceMeters, String timeColored, String bountyFormatted) {
+        String distColor = distanceMeters <= 30 ? "&c" : (distanceMeters <= 80 ? "&e" : "&f");
+        return ChatUtil.color("&6&lTARGET &8| &c" + targetName
+                + " &8| " + distColor + distanceMeters + "m"
+                + " &8| &a$" + bountyFormatted + " &8| " + timeColored);
+    }
+
+    /** Warzone Target — hunters in another world. {@code timeColored} should include its own color codes. */
+    public static String barTargetRemote(String targetName, String timeColored, String bountyFormatted) {
+        return ChatUtil.color("&6&lTARGET &8| &c" + targetName
+                + " &8| &7Warzone &8| &a$" + bountyFormatted + " &8| " + timeColored);
     }
 
     /** Lottery ticket buy / draw segment. */

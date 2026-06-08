@@ -118,6 +118,7 @@ public class MongoPunishmentStorage implements PunishmentStorage {
                 .append("reason", p.getReason())
                 .append("addedAt", p.getAddedAt())
                 .append("expiry", p.getExpiry())
+                .append("originalDurationMs", p.getOriginalDurationMs())
                 .append("active", p.isActive())
                 .append("countsTowardLadder", p.isCountsTowardLadder());
         if (p.getRemovedBy() != null) doc.append("removedBy", p.getRemovedBy());
@@ -144,6 +145,10 @@ public class MongoPunishmentStorage implements PunishmentStorage {
             if (doc.containsKey("removeReason")) p.setRemoveReason(doc.getString("removeReason"));
             if (doc.containsKey("countsTowardLadder")) {
                 p.setCountsTowardLadder(doc.getBoolean("countsTowardLadder"));
+            }
+            if (doc.containsKey("originalDurationMs")) {
+                Object od = doc.get("originalDurationMs");
+                if (od instanceof Number) p.setOriginalDurationMs(((Number) od).longValue());
             }
             return p;
         } catch (Exception e) {

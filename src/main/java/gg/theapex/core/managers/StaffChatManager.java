@@ -27,24 +27,37 @@ public class StaffChatManager {
 
     public void toggle(Player player) {
         if (toggledPlayers.remove(player.getUniqueId())) {
-            player.sendMessage(ChatUtil.color("&8[&6SC&8] &7Staff chat &cdisabled&7."));
+            player.sendMessage(ChatUtil.channel("STAFF") + ChatUtil.color("&7Staff chat &cdisabled&7."));
         } else {
             toggledPlayers.add(player.getUniqueId());
-            player.sendMessage(ChatUtil.color("&8[&6SC&8] &7Staff chat &aenabled&7. Messages go to staff only."));
+            player.sendMessage(ChatUtil.channel("STAFF") + ChatUtil.color("&7Staff chat &aenabled&7. Messages go to staff only."));
         }
     }
 
     public void sendStaffMessage(Player sender, String message) {
-        String formatted = ChatUtil.color("&8[&6SC&8] &f" + sender.getName() + " &8» &7" + message);
+        String senderName = getStaffDisplayName(sender);
+        String body = sender.hasPermission("apex.chat.color")
+                ? ChatUtil.color(message)
+                : ChatUtil.color("&f" + message);
+
+        String formatted = ChatUtil.channel("STAFF") + senderName + ChatUtil.color("&8: ") + body;
 
         for (Player p : Bukkit.getOnlinePlayers()) {
             if (p.hasPermission(PERMISSION)) {
+                p.sendMessage("");
                 p.sendMessage(formatted);
                 if (!p.equals(sender)) {
-                    p.playSound(p.getLocation(), Sound.NOTE_STICKS, 1f, 1.5f);
+                    p.playSound(p.getLocation(), Sound.NOTE_PLING, 1f, 1.8f);
                 }
             }
         }
         Bukkit.getConsoleSender().sendMessage(formatted);
+    }
+
+    private String getStaffDisplayName(Player player) {
+        if (plugin.getChatTagManager() != null) {
+            return plugin.getChatTagManager().getRankColoredName(player);
+        }
+        return ChatUtil.color("&f" + player.getName());
     }
 }

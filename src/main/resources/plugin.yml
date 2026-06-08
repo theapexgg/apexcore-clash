@@ -243,6 +243,10 @@ commands:
     description: NPC/console sell hook for grind stars
     usage: /starmerchant
 
+  emeraldmerchant:
+    description: NPC/console sell hook for grind emeralds
+    usage: /emeraldmerchant
+
   event:
     description: Mini game management system
     usage: /<command>
@@ -393,6 +397,14 @@ commands:
     description: Toggle staff chat
     aliases: [sc]
     permission: apex.staff
+  punish:
+    description: Open punishment menu for a player
+    usage: /punish <player>
+    permission: apex.staff
+  alts:
+    description: View IP history and linked accounts for a player
+    usage: /alts <player>
+    permission: apex.staff
   ban:
     description: Ban a player
     usage: /ban <player> <reason>
@@ -421,6 +433,34 @@ commands:
     description: View staff punishment history
     usage: /staffhistory <player>
     permission: apex.admin
+  warn:
+    description: Warn a player
+    usage: /warn <player> [reason]
+    permission: apex.staff
+  acban:
+    description: Anticheat ladder ban (console/Karhu)
+    usage: /acban <player> [category]
+  punishments:
+    description: List and manage active punishments
+    usage: /punishments [BAN|MUTE|BLACKLIST|KICK|WARN]
+    aliases: [banlist, punishlist]
+    permission: apex.staff
+  blacklist:
+    description: Blacklist a player (login deny)
+    usage: /blacklist <player> [reason]
+    permission: apex.staff
+  unblacklist:
+    description: Remove a blacklist
+    usage: /unblacklist <player> [-f]
+    permission: apex.staff
+  ipreport:
+    description: Scan online players for known linked accounts (alts)
+    usage: /ipreport
+    permission: apex.staff
+  jailcredits:
+    description: View balance or redeem your sentence with Jail Credits
+    usage: /jailcredits [redeem <amount|all>|give|take|set|balance <player> <amount>]
+    aliases: [jc]
 
   apexlog:
     description: View the recent command history of a player
@@ -511,3 +551,6 @@ permissions:
   apex.cooldownbypass.all:
     description: Always bypasses pet and enchanted golden apple cooldowns
     default: false
+  apex.killfarm.bypass:
+    description: Bypass kill anti-farm checks (stats, streaks, rewards)
+    default: op

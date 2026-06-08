@@ -22,10 +22,8 @@ import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
-import org.bukkit.event.block.Action;
 import org.bukkit.event.block.BlockBreakEvent;
 import org.bukkit.event.entity.EntityChangeBlockEvent;
-import org.bukkit.event.player.PlayerInteractEvent;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.plugin.Plugin;
 import org.bukkit.scheduler.BukkitRunnable;
@@ -64,6 +62,7 @@ public class ApexEnvoy implements Listener, CommandExecutor {
     private static final long ENVOY_DURATION_MS = 5 * 60 * 1_000L;
     private static final long PUNCH_COOLDOWN_MS = 400L;
     private static final String REGION_NAME    = "arena_envoy";
+    private static final int MAX_SPAWN_Y       = 20;
 
     /** Top hologram line (index 0): cycles for supply-drop preview. */
     private static final Material[] ENVOY_HOLO_ICONS = {
@@ -111,6 +110,70 @@ public class ApexEnvoy implements Listener, CommandExecutor {
 
     private boolean isActiveChest(Location loc) {
         return activeChestKeys.contains(locKey(loc));
+    }
+
+    /** Whether this block is an active timed warzone supply cache. */
+    public boolean isEnvoyCacheChest(Location loc) {
+        return isActiveChest(loc);
+    }
+
+    /**
+     * Punch (or blocked right-click) claim — drops loot naturally, no GUI.
+     * @return true if this was an envoy cache (handled or rejected)
+     */
+    public boolean tryClaimCache(Player player, Block block) {
+        if (player == null || block == null || block.getType() != Material.CHEST) return false;
+        if (!isActiveChest(block.getLocation())) return false;
+
+        long now = System.currentTimeMillis();
+        Long last = punchCooldown.get(player.getUniqueId());
+        if (last != null && now - last < PUNCH_COOLDOWN_MS) return true;
+        punchCooldown.put(player.getUniqueId(), now);
+
+        Location loc = block.getLocation();
+
+        Chest chest = (Chest) block.getState();
+        List<ItemStack> loot = new ArrayList<>();
+        for (ItemStack item : chest.getInventory().getContents()) {
+            if (item != null && item.getType() != Material.AIR) loot.add(item);
+        }
+        chest.getInventory().clear();
+        chest.update(true);
+
+        block.setType(Material.AIR);
+        cleanupChest(loc);
+
+        for (ItemStack item : loot) {
+            loc.getWorld().dropItemNaturally(loc.clone().add(0.5, 0.5, 0.5), item);
+        }
+
+        loc.getWorld().spigot().playEffect(loc.clone().add(0.5, 0.5, 0.5), Effect.EXPLOSION_HUGE, 0, 0, 0, 0, 0, 0.1f, 1, 30);
+        loc.getWorld().spigot().playEffect(loc.clone().add(0.5, 0.5, 0.5), Effect.FIREWORKS_SPARK, 0, 0, 0.5f, 0.5f, 0.5f, 0.1f, 30, 30);
+        loc.getWorld().playSound(loc, Sound.EXPLODE, 0.8f, 1.2f);
+        loc.getWorld().playSound(loc, Sound.CHEST_OPEN, 1f, 0.5f);
+
+        player.playSound(player.getLocation(), Sound.LEVEL_UP, 1f, 1.5f);
+        player.sendMessage(ChatUtil.color("&6&lAPEX &8» &7Cache opened. Loot at your feet."));
+
+        chestsLooted++;
+        int remaining = totalChestsSpawned - chestsLooted;
+
+        String noticeBar = ChatUtil.color("&6&lAPEX &8» &a" + player.getName()
+                + " &7claimed a cache &8| &f" + remaining + " &7left");
+        broadcastActionBarNotice(noticeBar);
+
+        for (Player p : Bukkit.getOnlinePlayers()) {
+            p.playSound(p.getLocation(), Sound.NOTE_PLING, 0.5f, 1.4f);
+        }
+
+        if (remaining <= 0) {
+            Bukkit.getScheduler().runTaskLater(plugin, () -> {
+                ApexTheme.announce("&6&lSupply Caches", "&7All caches were claimed.");
+                stopActionBarTask();
+                envoyRunning.set(false);
+            }, 20L);
+        }
+        return true;
     }
 
     private void registerChest(Location loc) {
@@ -235,8 +298,6 @@ public class ApexEnvoy implements Listener, CommandExecutor {
 
     /**
      * Broadcasts a live envoy status bar every second.
-     * Players in combat tag get the envoy line merged into their bar by {@link CombatManager} every 2 ticks,
-     * so we skip them here to avoid flicker/overlap.
      */
     private void startActionBarBroadcast() {
         stopActionBarTask();
@@ -245,10 +306,7 @@ public class ApexEnvoy implements Listener, CommandExecutor {
             public void run() {
                 if (!envoyRunning.get()) {
                     stopActionBarTask();
-                    // Send a final cleared bar to non-combat players only.
-                    // Combat players own their bar via CombatManager ticker.
                     for (Player p : Bukkit.getOnlinePlayers()) {
-                        if (plugin.getCombatManager() != null && plugin.getCombatManager().isTagged(p)) continue;
                         TitleUtils.sendActionBar(p, "");
                     }
                     cancel();
@@ -258,9 +316,6 @@ public class ApexEnvoy implements Listener, CommandExecutor {
                 String bar = buildEnvoyActionBarColored();
 
                 for (Player p : Bukkit.getOnlinePlayers()) {
-                    if (plugin.getCombatManager() != null && plugin.getCombatManager().isTagged(p)) {
-                        continue;
-                    }
                     TitleUtils.sendActionBar(p, bar);
                 }
             }
@@ -324,29 +379,19 @@ public class ApexEnvoy implements Listener, CommandExecutor {
             chestCount = cMin + random.nextInt(cMax - cMin + 1);
         }
 
-        List<Location> candidates = new ArrayList<>();
-        for (int x = min.getBlockX(); x <= max.getBlockX(); x += 2) {
-            for (int z = min.getBlockZ(); z <= max.getBlockZ(); z += 2) {
-                for (int y = Math.min(255, max.getBlockY()); y >= Math.max(1, min.getBlockY()); y--) {
-                    Block candidate = world.getBlockAt(x, y, z);
-                    Block below     = world.getBlockAt(x, y - 1, z);
-                    if (candidate.getType() == Material.AIR
-                            && below.getType() != Material.AIR
-                            && below.getType() != Material.WATER
-                            && below.getType() != Material.STATIONARY_WATER
-                            && below.getType() != Material.LEAVES
-                            && below.getType() != Material.LEAVES_2) {
-                        candidates.add(candidate.getLocation());
-                        break;
-                    }
-                }
-            }
+        List<Location> candidates = collectSpawnCandidates(world, min, max, 2);
+        if (candidates.size() < chestCount) {
+            candidates.addAll(collectSpawnCandidates(world, min, max, 1));
         }
 
         Collections.shuffle(candidates, random);
         int spawned = 0;
+        Set<String> used = new HashSet<>();
         for (Location loc : candidates) {
             if (spawned >= chestCount) break;
+            if (loc.getBlockY() > MAX_SPAWN_Y) continue;
+            String key = locKey(loc);
+            if (!used.add(key)) continue;
             triggerEnvoyDrop(loc);
             spawned++;
         }
@@ -361,6 +406,30 @@ public class ApexEnvoy implements Listener, CommandExecutor {
             plugin.getLogger().warning("[ENVOY] No valid spawn locations found!");
             envoyRunning.set(false);
         }
+    }
+
+    private List<Location> collectSpawnCandidates(World world, BlockVector min, BlockVector max, int step) {
+        List<Location> candidates = new ArrayList<>();
+        int maxY = Math.min(MAX_SPAWN_Y, max.getBlockY());
+        int minY = Math.max(1, min.getBlockY());
+        for (int x = min.getBlockX(); x <= max.getBlockX(); x += step) {
+            for (int z = min.getBlockZ(); z <= max.getBlockZ(); z += step) {
+                for (int y = maxY; y >= minY; y--) {
+                    Block candidate = world.getBlockAt(x, y, z);
+                    Block below     = world.getBlockAt(x, y - 1, z);
+                    if (candidate.getType() == Material.AIR
+                            && below.getType() != Material.AIR
+                            && below.getType() != Material.WATER
+                            && below.getType() != Material.STATIONARY_WATER
+                            && below.getType() != Material.LEAVES
+                            && below.getType() != Material.LEAVES_2) {
+                        candidates.add(candidate.getLocation());
+                        break;
+                    }
+                }
+            }
+        }
+        return candidates;
     }
 
     private void broadcastEnvoyStart(int count) {
@@ -380,7 +449,7 @@ public class ApexEnvoy implements Listener, CommandExecutor {
         scheduledTasks.add(new BukkitRunnable() {
             @Override public void run() {
                 if (envoyRunning.get())
-                    ApexTheme.line("&6&lAPEX &8» &7Supply caches expire in &c3 minutes&7.");
+                    ApexTheme.line("&6&lSUPPLY DROPS &8» &7Supply caches expire in &c3 minutes&7.");
             }
         }.runTaskLater(plugin, (ENVOY_DURATION_MS - 180_000L) / 50L));
 
@@ -472,6 +541,10 @@ public class ApexEnvoy implements Listener, CommandExecutor {
     // =========================================================================
 
     private void spawnChestAt(Location loc) {
+        if (loc.getBlockY() > MAX_SPAWN_Y) {
+            plugin.getLogger().warning("[ENVOY] Rejected chest spawn above Y" + MAX_SPAWN_Y + " at " + locKey(loc));
+            return;
+        }
         Block block = loc.getBlock();
         block.setType(Material.CHEST);
         registerChest(loc);
@@ -569,77 +642,8 @@ public class ApexEnvoy implements Listener, CommandExecutor {
     }
 
     // =========================================================================
-    // PUNCH TO EXPLODE — no inventory, loot drops naturally
+    // PUNCH TO EXPLODE — no inventory, loot drops naturally (handled via SupplyChestListener)
     // =========================================================================
-
-    @EventHandler(priority = EventPriority.HIGHEST)
-    public void onPlayerPunchChest(PlayerInteractEvent e) {
-        if (e.getAction() != Action.LEFT_CLICK_BLOCK) return;
-        Block block = e.getClickedBlock();
-        if (block == null || block.getType() != Material.CHEST) return;
-        if (!isActiveChest(block.getLocation())) return;
-
-        e.setCancelled(true);
-        Player player = e.getPlayer();
-
-        // Punch cooldown
-        long now = System.currentTimeMillis();
-        Long last = punchCooldown.get(player.getUniqueId());
-        if (last != null && now - last < PUNCH_COOLDOWN_MS) return;
-        punchCooldown.put(player.getUniqueId(), now);
-
-        // ── Explode the crate ──────────────────────────────────────────────
-        Location loc = block.getLocation();
-
-        // Grab loot BEFORE clearing the block
-        Chest chest = (Chest) block.getState();
-        List<ItemStack> loot = new ArrayList<>();
-        for (ItemStack item : chest.getInventory().getContents()) {
-            if (item != null && item.getType() != Material.AIR) loot.add(item);
-        }
-        chest.getInventory().clear();
-        chest.update(true);
-
-        // Remove chest block immediately
-        block.setType(Material.AIR);
-        cleanupChest(loc);
-
-        // Drop loot naturally at chest location
-        for (ItemStack item : loot) {
-            loc.getWorld().dropItemNaturally(loc.clone().add(0.5, 0.5, 0.5), item);
-        }
-
-        // Visual explosion burst (no damage)
-        loc.getWorld().spigot().playEffect(loc.clone().add(0.5, 0.5, 0.5), Effect.EXPLOSION_HUGE, 0, 0, 0, 0, 0, 0.1f, 1, 30);
-        loc.getWorld().spigot().playEffect(loc.clone().add(0.5, 0.5, 0.5), Effect.FIREWORKS_SPARK, 0, 0, 0.5f, 0.5f, 0.5f, 0.1f, 30, 30);
-        loc.getWorld().playSound(loc, Sound.EXPLODE, 0.8f, 1.2f);
-        loc.getWorld().playSound(loc, Sound.CHEST_OPEN, 1f, 0.5f);
-
-        // Personal feedback
-        player.playSound(player.getLocation(), Sound.LEVEL_UP, 1f, 1.5f);
-        player.sendMessage(ChatUtil.color("&6&lAPEX &8» &7Cache opened. Loot at your feet."));
-
-        // Tally & broadcast
-        chestsLooted++;
-        int remaining = totalChestsSpawned - chestsLooted;
-
-        // ActionBar notice to ALL players for 3 seconds, then resumes ticker
-        String noticeBar = ChatUtil.color("&6&lAPEX &8» &a" + player.getName()
-                + " &7claimed a cache &8| &f" + remaining + " &7left");
-        broadcastActionBarNotice(noticeBar);
-
-        for (Player p : Bukkit.getOnlinePlayers())
-            p.playSound(p.getLocation(), Sound.NOTE_PLING, 0.5f, 1.4f);
-
-        // All looted?
-        if (remaining <= 0) {
-            Bukkit.getScheduler().runTaskLater(plugin, () -> {
-                ApexTheme.announce("&6&lSupply Caches", "&7All caches were claimed.");
-                stopActionBarTask();
-                envoyRunning.set(false);
-            }, 20L);
-        }
-    }
 
     // =========================================================================
     // BLOCK BREAK PROTECTION

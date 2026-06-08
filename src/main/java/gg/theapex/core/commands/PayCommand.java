@@ -150,7 +150,7 @@ public class PayCommand implements CommandExecutor, Listener {
             }
 
             plugin.getEconomyManager().withdraw(p, amount);
-            plugin.getEconomyManager().deposit(target, amount);
+            plugin.getEconomyManager().deposit(target, amount, false);
             lastPayTime.put(p.getUniqueId(), System.currentTimeMillis());
 
             String fmt = String.format("%,.2f", amount);

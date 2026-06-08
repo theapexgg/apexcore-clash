@@ -24,12 +24,16 @@ import org.bukkit.inventory.meta.FireworkMeta;
 import org.bukkit.scheduler.BukkitRunnable;
 
 import java.util.*;
+import java.util.concurrent.ConcurrentHashMap;
 
 public class SupplySignalManager {
 
     private final ApexCore plugin;
     private final Random random = new Random();
     private final Map<Location, UUID> lockedChests = new HashMap<>();
+    private final Set<String> activeSupplyChestKeys = Collections.newSetFromMap(new ConcurrentHashMap<String, Boolean>());
+    private final Map<UUID, Long> punchCooldown = new ConcurrentHashMap<>();
+    private static final long PUNCH_COOLDOWN_MS = 400L;
 
     public SupplySignalManager(ApexCore plugin) {
         this.plugin = plugin;
@@ -78,6 +82,7 @@ public class SupplySignalManager {
         chest.update();
 
         lockedChests.put(chestLoc, owner.getUniqueId());
+        registerSupplyChest(chestLoc);
         createSupplyHologram(chestLoc, owner.getName());
 
         chestLoc.getWorld().strikeLightningEffect(chestLoc);
@@ -102,6 +107,7 @@ public class SupplySignalManager {
                     chestLoc.getBlock().setType(Material.AIR);
                     chestLoc.getWorld().playEffect(chestLoc, Effect.SMOKE, 0);
                 }
+                unregisterSupplyChest(chestLoc);
                 removeSupplyHologram(chestLoc);
             }
         }.runTaskLater(plugin, 20L * 120);
@@ -133,9 +139,72 @@ public class SupplySignalManager {
 
         List<String> lines = Arrays.asList(
                 "&6&lSupply Cache",
-                "&aOpen"
+                "&aPunch to claim"
         );
         DHAPI.setHologramLines(holo, lines);
+    }
+
+    public boolean isSupplyCacheChest(Location loc) {
+        return activeSupplyChestKeys.contains(locKey(toBlockLocation(loc)));
+    }
+
+    /**
+     * Punch (or blocked right-click) claim for player-placed supply caches.
+     * @return true if this block was an active supply cache
+     */
+    public boolean tryClaimCache(Player player, Block block) {
+        if (player == null || block == null || block.getType() != Material.CHEST) return false;
+        Location loc = toBlockLocation(block.getLocation());
+        if (!isSupplyCacheChest(loc)) return false;
+
+        if (isChestLocked(loc, player)) {
+            player.sendMessage(ChatUtil.color("&6&lAPEX &8» &cLocked &7— &f"
+                    + getOwnerName(loc) + " &7has first claim."));
+            return true;
+        }
+
+        long now = System.currentTimeMillis();
+        Long last = punchCooldown.get(player.getUniqueId());
+        if (last != null && now - last < PUNCH_COOLDOWN_MS) return true;
+        punchCooldown.put(player.getUniqueId(), now);
+
+        Chest chest = (Chest) block.getState();
+        List<ItemStack> loot = new ArrayList<>();
+        for (ItemStack item : chest.getInventory().getContents()) {
+            if (item != null && item.getType() != Material.AIR) loot.add(item);
+        }
+        chest.getInventory().clear();
+        chest.update(true);
+
+        block.setType(Material.AIR);
+        lockedChests.remove(loc);
+        unregisterSupplyChest(loc);
+        removeSupplyHologram(loc);
+
+        for (ItemStack item : loot) {
+            loc.getWorld().dropItemNaturally(loc.clone().add(0.5, 0.5, 0.5), item);
+        }
+
+        loc.getWorld().spigot().playEffect(loc.clone().add(0.5, 0.5, 0.5), Effect.EXPLOSION_HUGE, 0, 0, 0, 0, 0, 0.1f, 1, 30);
+        loc.getWorld().spigot().playEffect(loc.clone().add(0.5, 0.5, 0.5), Effect.FIREWORKS_SPARK, 0, 0, 0.5f, 0.5f, 0.5f, 0.1f, 30, 30);
+        loc.getWorld().playSound(loc, Sound.EXPLODE, 0.8f, 1.2f);
+        loc.getWorld().playSound(loc, Sound.CHEST_OPEN, 1f, 0.5f);
+
+        player.playSound(player.getLocation(), Sound.LEVEL_UP, 1f, 1.5f);
+        player.sendMessage(ChatUtil.color("&6&lAPEX &8» &7Supply cache opened. Loot at your feet."));
+        return true;
+    }
+
+    private void registerSupplyChest(Location loc) {
+        activeSupplyChestKeys.add(locKey(toBlockLocation(loc)));
+    }
+
+    private void unregisterSupplyChest(Location loc) {
+        activeSupplyChestKeys.remove(locKey(toBlockLocation(loc)));
+    }
+
+    private String locKey(Location loc) {
+        return loc.getWorld().getName() + "_" + loc.getBlockX() + "_" + loc.getBlockY() + "_" + loc.getBlockZ();
     }
 
     private void removeSupplyHologram(Location loc) {

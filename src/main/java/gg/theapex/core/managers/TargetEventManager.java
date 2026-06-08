@@ -8,6 +8,8 @@ import gg.theapex.core.ApexCore;
 import gg.theapex.core.data.Clan;
 import gg.theapex.core.data.PlayerData;
 import gg.theapex.core.hooks.NametagHook;
+import gg.theapex.core.utils.ApexTheme;
+import gg.theapex.core.utils.ChatUtil;
 import gg.theapex.core.utils.TitleUtils;
 import me.neznamy.tab.api.TabAPI;
 import me.neznamy.tab.api.TabPlayer;
@@ -41,7 +43,9 @@ public class TargetEventManager implements Listener {
     private long lastEventEndTime = 0;
 
     // Configuration
-    private static final String WARZONE_REGION_NAME = "arena";
+    private static final Set<String> WARZONE_REGIONS = new HashSet<>(Arrays.asList(
+            "arena", "end_area"
+    ));
     private static final Set<String> PROTECTED_REGIONS = new HashSet<>(Arrays.asList(
             "spawn", "safezone", "lobby", "shop", "koth", "warp"
     ));
@@ -211,13 +215,9 @@ public class TargetEventManager implements Listener {
     }
 
     private void updateActionBars(Player target) {
-        String timeStr = formatMMSS(timeRemainingSeconds);
+        String timeColored = formatTargetTimeColored(timeRemainingSeconds);
         String bountyStr = moneyFormat.format(currentBounty);
-        String targetMsg = ChatColor.translateAlternateColorCodes('&',
-                "&c&lSURVIVE &8» &f" + timeStr + " &8| &eBounty: &6$" + bountyStr);
-        String otherMsgPrefix = ChatColor.translateAlternateColorCodes('&',
-                "&4&lTARGET &8» &c" + target.getName());
-        String otherMsgSuffix = ChatColor.translateAlternateColorCodes('&', "&7(" + timeStr + ")");
+        String markedBar = ApexTheme.barTargetMarked(timeColored, bountyStr, currentClanPoints);
 
         Location targetLoc = target.getLocation();
         String targetWorld = targetLoc.getWorld().getName();
@@ -225,7 +225,7 @@ public class TargetEventManager implements Listener {
 
         for (Player p : Bukkit.getOnlinePlayers()) {
             if (p.getUniqueId().equals(targetUUID)) {
-                TitleUtils.sendActionBar(p, targetMsg);
+                TitleUtils.sendActionBar(p, markedBar);
                 continue;
             }
 
@@ -234,14 +234,23 @@ public class TargetEventManager implements Listener {
                 try {
                     int dist = (int) p.getLocation().distance(targetLoc);
                     p.setCompassTarget(targetLoc);
-                    TitleUtils.sendActionBar(p, otherMsgPrefix + " &8[&c" + dist + "m&8] " + otherMsgSuffix);
+                    TitleUtils.sendActionBar(p, ApexTheme.barTargetTrack(target.getName(), dist, timeColored, bountyStr));
                 } catch (Exception e) {
-                    TitleUtils.sendActionBar(p, otherMsgPrefix + " " + otherMsgSuffix);
+                    TitleUtils.sendActionBar(p, ApexTheme.barTargetRemote(target.getName(), timeColored, bountyStr));
                 }
             } else {
-                TitleUtils.sendActionBar(p, otherMsgPrefix + " " + otherMsgSuffix);
+                TitleUtils.sendActionBar(p, ApexTheme.barTargetRemote(target.getName(), timeColored, bountyStr));
             }
         }
+    }
+
+    /** Timer segment for action bars — turns red in the final minute. */
+    private String formatTargetTimeColored(int seconds) {
+        String time = formatMMSS(seconds);
+        if (seconds <= 60) {
+            return ChatUtil.color("&c&l" + time);
+        }
+        return ChatUtil.color("&f" + time);
     }
 
     // ==================== WORLDGUARD CHECK ====================
@@ -277,7 +286,7 @@ public class TargetEventManager implements Listener {
                     isSafe = true;
                     break;
                 }
-                if (id.equals(WARZONE_REGION_NAME)) isWarzone = true;
+                if (WARZONE_REGIONS.contains(id)) isWarzone = true;
             }
 
             return !isSafe && isWarzone;

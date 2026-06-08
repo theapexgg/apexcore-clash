@@ -75,7 +75,11 @@ public class KillListener implements Listener {
 
     @EventHandler
     public void onQuit(PlayerQuitEvent event) {
-        assistMap.remove(event.getPlayer().getUniqueId());
+        UUID uuid = event.getPlayer().getUniqueId();
+        assistMap.remove(uuid);
+        if (plugin.getKillFarmGuard() != null) {
+            plugin.getKillFarmGuard().onPlayerQuit(uuid);
+        }
     }
 
     // ─────────────────────────────────────────────
@@ -94,6 +98,7 @@ public class KillListener implements Listener {
 
         event.setDeathMessage(null);
         event.setDroppedExp(0);
+        event.setKeepLevel(true);
 
         // ── TARGET EVENT HOOK ────────────────────────────────
         // Must run before the event guard so handleTargetDeath clears currentTarget
@@ -143,18 +148,21 @@ public class KillListener implements Listener {
         }
 
         int statTrakKills = -1;
+        boolean countKill = false;
         if (killer != null && !killer.equals(victim)) {
             if (!inDuel && !inTournament) {
-                // Always track kills, level XP, and battle pass XP regardless of farm checks.
-                // isValidKillForRewards only gates economic rewards (coins, drops, keys) —
-                // players from the same LAN or admins testing should still gain progression.
-                handleKillerStats(killer);
+                countKill = plugin.getKillFarmGuard() == null
+                        || plugin.getKillFarmGuard().shouldCountKill(killer, victim);
 
-                if (isValidKillForRewards(killer, victim)) {
+                if (countKill) {
+                    handleKillerStats(killer);
                     handleCustomDrops(killer, victim, event);
                     double killerMoney = handleImmediateRewards(killer, victim);
                     handleAssistPayout(killer, victim, killerMoney);
                     statTrakKills = handleStatTrakAndSetBonuses(killer, victim, killerMoney, true);
+                    if (plugin.getKillFarmGuard() != null) {
+                        plugin.getKillFarmGuard().recordCountedKill(killer.getUniqueId(), victim.getUniqueId());
+                    }
                 } else {
                     statTrakKills = handleStatTrakAndSetBonuses(killer, victim, 0, false);
                 }
@@ -166,7 +174,7 @@ public class KillListener implements Listener {
         broadcastKillMessage(victim, killer, statTrakKills);
         event.setDeathMessage(null);
 
-        if (!inDuel && killer != null && !killer.equals(victim) && victimStreakBeforeDeath >= 5) {
+        if (countKill && !inDuel && killer != null && !killer.equals(victim) && victimStreakBeforeDeath >= 5) {
             String streakFormatted = victimStreakBeforeDeath >= 1000
                     ? ChatColor.RED + "" + ChatColor.BOLD + victimStreakBeforeDeath
                     : ChatColor.YELLOW + "" + victimStreakBeforeDeath;
@@ -175,7 +183,7 @@ public class KillListener implements Listener {
                             + "&7's " + streakFormatted + ChatColor.GRAY + " killstreak."));
         }
 
-        if (!inDuel && killer != null && !killer.equals(victim) && plugin.getCompetitiveQuestManager() != null) {
+        if (countKill && !inDuel && killer != null && !killer.equals(victim) && plugin.getCompetitiveQuestManager() != null) {
             if (victimStreakBeforeDeath >= 5) {
                 plugin.getCompetitiveQuestManager().addProgress(killer, QuestType.END_KILLSTREAK, 1);
             }
@@ -338,23 +346,6 @@ public class KillListener implements Listener {
         }
 
         plugin.getPlayerDataManager().addApexXp(killer, passXp);
-    }
-
-    // ─────────────────────────────────────────────
-    // REWARD VALIDITY CHECK
-    // ─────────────────────────────────────────────
-
-    private boolean isValidKillForRewards(Player killer, Player victim) {
-        // No clan-vs-clan kills
-        if (plugin.getClanManager() != null) {
-            Clan kClan = plugin.getClanManager().getClanByPlayer(killer);
-            Clan vClan = plugin.getClanManager().getClanByPlayer(victim);
-            if (kClan != null && vClan != null && kClan.getId().equals(vClan.getId())) return false;
-        }
-        // No same-IP farming
-        if (killer.getAddress() != null && victim.getAddress() != null &&
-                killer.getAddress().getAddress().equals(victim.getAddress().getAddress())) return false;
-        return true;
     }
 
     // ─────────────────────────────────────────────

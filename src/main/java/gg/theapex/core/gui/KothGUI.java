@@ -130,7 +130,7 @@ public class KothGUI implements Listener {
         lore.add("");
         lore.add("&6&lTips");
         lore.add("&8\u2503 &7Standings stay live in the action bar.");
-        lore.add("&8\u2503 &7Rewards split to top &63 &7clans / solo cappers.");
+        lore.add("&8\u2503 &7Standard KoTH pays &6#1&7; Conquest pays top &63&7.");
         lore.add("&8\u2503 &7All times in &fCET&7.");
         lore.add("");
         if (running) {
@@ -180,10 +180,8 @@ public class KothGUI implements Listener {
             lore.add(" &fNext End    &8\u00BB &f" + nextLabel(KothEvent.KothType.STANDARD, KothHill.END));
         }
         lore.add("");
-        lore.add("&6&lRewards &8(&7by time held&8)");
+        lore.add("&6&lRewards &8(&7#1 only&8)");
         lore.add(" &8\u2503 &e#1 &7$6,500 + 3-5 Keys + 500 Pts");
-        lore.add(" &8\u2503 &e#2 &7$2,500 + 2 Keys");
-        lore.add(" &8\u2503 &e#3 &7$1,000 + 1-2 Keys");
         lore.add("");
         lore.add(active
                 ? "&eClick &7for directions (&8no teleport&7)."

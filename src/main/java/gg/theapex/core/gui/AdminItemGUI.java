@@ -188,7 +188,7 @@ public class AdminItemGUI implements Listener {
             if (itemIndex >= filtered.size()) {
                 break;
             }
-            inv.setItem(ITEM_SLOTS[i], filtered.get(itemIndex).getDisplayItem());
+            inv.setItem(ITEM_SLOTS[i], resolveDisplayItem(filtered.get(itemIndex)));
         }
 
         if (page > 1) {
@@ -413,9 +413,51 @@ public class AdminItemGUI implements Listener {
 
     public ItemStack createItemFromId(String commandId) {
         if (commandId == null) return null;
+        ItemStack dynamic = resolveDynamicItem(commandId);
+        if (dynamic != null) {
+            return dynamic;
+        }
         AdminItem adminItem = byCommandId.get(commandId.toLowerCase());
         if (adminItem == null) return null;
         return adminItem.getDisplayItem().clone();
+    }
+
+    private ItemStack resolveDisplayItem(AdminItem adminItem) {
+        ItemStack dynamic = resolveDynamicItem(adminItem.getCommandId());
+        if (dynamic != null) {
+            return dynamic;
+        }
+        return adminItem.getDisplayItem();
+    }
+
+    private ItemStack resolveDynamicItem(String commandId) {
+        if (commandId == null || !commandId.startsWith("money_pouch_")) {
+            return null;
+        }
+        if (plugin.getMoneyPouchManager() == null) {
+            return null;
+        }
+        ItemStack pouch = plugin.getMoneyPouchManager().createPouch(commandId.substring("money_pouch_".length()));
+        if (pouch == null) {
+            return null;
+        }
+        return decorateWithAdminGuiLore(pouch, commandId);
+    }
+
+    private ItemStack decorateWithAdminGuiLore(ItemStack item, String giveCommandId) {
+        ItemStack clone = item.clone();
+        ItemMeta meta = clone.getItemMeta();
+        if (meta == null) {
+            return clone;
+        }
+
+        List<String> lore = meta.hasLore() ? new ArrayList<>(meta.getLore()) : new ArrayList<String>();
+        lore.add("");
+        lore.add(ChatColor.DARK_GRAY + "ID: " + giveCommandId.toLowerCase());
+        lore.add(ChatColor.YELLOW + "Left-Click to receive item.");
+        meta.setLore(lore);
+        clone.setItemMeta(meta);
+        return clone;
     }
 
     public List<String> getCategoryIds() {

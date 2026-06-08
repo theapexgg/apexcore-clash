@@ -284,7 +284,8 @@ public class CoinflipRollGUI {
                 creatorWins
                         ? Bukkit.getOfflinePlayer(game.getCreator())
                         : Bukkit.getOfflinePlayer(challenger.getUniqueId()),
-                payoutAmt
+                payoutAmt,
+                false
         );
 
         // ── Winner message ─────────────────────────────────────────────────

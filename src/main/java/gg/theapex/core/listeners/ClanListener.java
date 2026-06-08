@@ -13,7 +13,7 @@ import org.bukkit.event.player.PlayerQuitEvent;
 
 /**
  * Handles:
- *  - Kill / Death tracking (clan stats + points)
+ *  - Victim clan death tracking (clan stats + point penalty)
  *  - Clan join announcement (MOTD / announcement shown to logging-in player)
  *  - Clan member join/leave broadcast to online members
  */
@@ -44,15 +44,7 @@ public class ClanListener implements Listener {
             plugin.getClanManager().saveClan(victimClan);
         }
 
-        // Credit kill to killer's clan
-        if (killer != null) {
-            Clan killerClan = plugin.getClanManager().getClanByPlayer(killer);
-            if (killerClan != null && killerClan != victimClan) {
-                killerClan.addKill();
-                plugin.getClanManager().addCompetitivePoints(killerClan, 5, false);
-                plugin.getClanManager().saveClan(killerClan);
-            }
-        }
+        // Killer clan kill credit is handled in KillListener.handleImmediateRewards (with farm guard).
     }
 
     // ─── Join: show MOTD + notify members ────────────────────────────────

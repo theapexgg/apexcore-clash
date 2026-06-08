@@ -331,9 +331,9 @@ public class ChatGameManager implements Listener {
 
         // Streak line — only shown if streak >= 2
         String streakLine = "";
-        if (streak == 2) streakLine = cc(INDENT + "&7Streak: &e" + streak + "x  &8(Reward upgraded!)");
-        else if (streak == 3) streakLine = cc(INDENT + "&7Streak: &6" + streak + "x  &8(Reward upgraded!)");
-        else if (streak >= 4) streakLine = cc(INDENT + "&7Streak: &c" + streak + "x  &8(Reward upgraded!)");
+        if (streak == 2) streakLine = cc(INDENT + "&7Streak: &e" + streak + "x");
+        else if (streak == 3) streakLine = cc(INDENT + "&7Streak: &6" + streak + "x");
+        else if (streak >= 4) streakLine = cc(INDENT + "&7Streak: &c" + streak + "x");
 
         //  (blank)
         //    ✦ WINNER » Steve    answered in 2.34s

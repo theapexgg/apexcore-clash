@@ -3,6 +3,7 @@ package gg.theapex.core.gui;
 import gg.theapex.core.ApexCore;
 import gg.theapex.core.crates.Crate;
 import gg.theapex.core.crates.CrateReward;
+import gg.theapex.core.managers.CrateManager;
 import org.bukkit.Bukkit;
 import org.bukkit.ChatColor;
 import org.bukkit.Material;
@@ -80,16 +81,22 @@ public class CratePreviewGUI {
             return barrier;
         }
 
+        boolean randomSetPiece = isRandomSetPieceReward(reward);
         ItemStack item;
 
         if (reward.getPreviewItem() != null) {
             // Rich override — e.g. a real pet skull set by CrateManager
             item = reward.getPreviewItem().clone();
         } else if (reward.getDisplayMaterial() != null) {
-            // FIXED: Simple Material → no parseItem needed
             item = new ItemStack(reward.getDisplayMaterial());
         } else if (!reward.getItems().isEmpty()) {
-            item = parseConfigItemMaterial(reward.getItems().get(0));
+            CrateManager crateManager = ApexCore.getInstance().getCrateManager();
+            ItemStack parsed = crateManager != null
+                    ? crateManager.parseItem(reward.getItems().get(0))
+                    : null;
+            item = (parsed != null && parsed.getType() != Material.BEDROCK)
+                    ? parsed.clone()
+                    : parseConfigItemMaterial(reward.getItems().get(0));
         } else if (!reward.getCommands().isEmpty()) {
             item = generateCommandIcon(reward);
         } else {
@@ -130,8 +137,9 @@ public class CratePreviewGUI {
             meta.setDisplayName(color("&r&l" + (reward.getName() != null ? reward.getName() : "&fUnknown Reward")));
             List<String> lore = new ArrayList<>();
 
-            // Show the real item lore (e.g. set bonus stats) when a rich preview is available
-            if (reward.getPreviewItem() != null) {
+            // Rich preview — keep real item name + lore (legendary swords, pets, etc.)
+            // Random set pieces always use the configured reward name, not "Helmet/Chestplate/...".
+            if (reward.getPreviewItem() != null && !randomSetPiece) {
                 ItemMeta richMeta = reward.getPreviewItem().getItemMeta();
                 if (richMeta != null && richMeta.hasLore()) {
                     lore.addAll(richMeta.getLore());
@@ -140,9 +148,8 @@ public class CratePreviewGUI {
             }
 
             if (reward.getItems().isEmpty() && lore.isEmpty()) lore.add(color("&7Spin to win this reward!"));
-            String cmdStr = reward.getCommands().toString().toLowerCase();
-            if (cmdStr.contains("set_") && cmdStr.contains("_random")) {
-                lore.add(color("&r&6Random Set Piece"));
+            if (randomSetPiece) {
+                lore.add(color("&r&6Random Armor Piece &7(/sets)"));
             }
             lore.add("");
             // FIXED: Force NON-ITALIC lore lines with &r reset
@@ -221,6 +228,17 @@ public class CratePreviewGUI {
         meta.setDisplayName(" ");
         item.setItemMeta(meta);
         return item;
+    }
+
+    private static boolean isRandomSetPieceReward(CrateReward reward) {
+        if (reward == null || reward.getCommands() == null) return false;
+        for (String cmd : reward.getCommands()) {
+            String lower = cmd.trim().toLowerCase();
+            if (lower.startsWith("giveitem set_") && lower.contains("_random")) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private static Enchantment getEnchantment(String name) {

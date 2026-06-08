@@ -189,6 +189,8 @@ public class DuelArena {
     // ── Loot phase ────────────────────────────────────────────────────────────
 
     public void letsLoot() {
+        if (state == DuelState.LOOTING || state == DuelState.AVAILABLE) return;
+
         DuelBase winnerBase = getWinner();
         DuelBase loserBase  = getLoser();
         boolean isOwnItems  = ApexCore.getInstance().getDuelKitManager().isOwnItems(firstBase.getKitId());
@@ -201,7 +203,7 @@ public class DuelArena {
                 if (available > 0) eco.withdraw(loser, available);
             }
             for (Player winner : winnerBase.getPlayers()) {
-                eco.deposit(winner, wager);
+                eco.deposit(winner, wager, false);
                 winner.sendMessage(ChatUtil.color("&6&l✦ WAGER WIN &8» &a+$" + String.format("%.0f", wager) + " &7added to your balance!"));
             }
             for (Player loser : loserBase.getPlayers()) {
@@ -441,6 +443,21 @@ public class DuelArena {
         }
     }
 
+    public void unbindPlayer(Player player) {
+        if (player == null) return;
+        spectators.remove(player);
+        firstBase.removePlayer(player);
+        secondBase.removePlayer(player);
+        DuelManager duelManager = ApexCore.getInstance().getDuelManager();
+        if (duelManager != null) {
+            duelManager.unbindPlayerFromArena(player, this);
+        }
+        for (Player other : Bukkit.getOnlinePlayers()) {
+            other.showPlayer(player);
+            player.showPlayer(other);
+        }
+    }
+
     private void clearCraftingGrid(Player player) {
         if (player == null || player.getOpenInventory() == null) return;
         if (player.getOpenInventory().getTopInventory() instanceof CraftingInventory) {
@@ -453,6 +470,19 @@ public class DuelArena {
 
     public void release() {
         DuelManager duelManager = ApexCore.getInstance().getDuelManager();
+        List<Player> lingeringPlayers = new ArrayList<>(allPlayers());
+        List<Player> lingeringSpectators = new ArrayList<>(spectators);
+        spectators.clear();
+        if (duelManager != null) {
+            duelManager.clearArenaBindings(this);
+        }
+
+        for (Player p : lingeringPlayers) {
+            unbindPlayer(p);
+        }
+        for (Player s : lingeringSpectators) {
+            unbindPlayer(s);
+        }
 
         if (waitingTask  != null) { waitingTask.cancel();  waitingTask  = null; }
         if (startingTask != null) { startingTask.cancel(); startingTask = null; }
@@ -599,6 +629,7 @@ public class DuelArena {
             DuelArena arena = new DuelArena(first, second, arenaName);
             dm.getActiveArenas().add(arena);
             dm.getAvailableArenas().remove(this);
+            dm.bindPlayersToArena(arena, sender, receiver);
             return arena;
         }
 

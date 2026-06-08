@@ -58,6 +58,13 @@ public class PlayerAdminCommand implements CommandExecutor {
                 case "gifts":
                 case "giftinbox":
                     return handleInspectGifts(sender, resolved);
+                case "cleargifts":
+                case "cleargiftinbox":
+                case "cleargift":
+                    return handleClearGifts(sender, resolved);
+                case "removegift":
+                case "deletegift":
+                    return handleRemoveGift(sender, resolved, args);
                 case "ahbin":
                 case "collectionbin":
                 case "bin":
@@ -147,7 +154,7 @@ public class PlayerAdminCommand implements CommandExecutor {
         sender.sendMessage(ChatUtil.color("&e/player <target> kill &7- Instantly kill"));
         sender.sendMessage(ChatUtil.color("&e/player <target> info &7- Show player stats"));
         sender.sendMessage(ChatUtil.color("&e/player <target> pending &7- Gifts + AH bin summary (offline OK)"));
-        sender.sendMessage(ChatUtil.color("&e/player <target> gifts &7- View gift inbox (offline OK)"));
+        sender.sendMessage(ChatUtil.color("&e/player <target> gifts &7- Open gift inbox GUI (click to remove)"));
         sender.sendMessage(ChatUtil.color("&e/player <target> ahbin &7- View AH collection bin (offline OK)"));
         sender.sendMessage(ChatUtil.color("&8&m━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"));
     }
@@ -156,6 +163,11 @@ public class PlayerAdminCommand implements CommandExecutor {
         switch (action) {
             case "gifts":
             case "giftinbox":
+            case "cleargifts":
+            case "cleargiftinbox":
+            case "cleargift":
+            case "removegift":
+            case "deletegift":
             case "ahbin":
             case "collectionbin":
             case "bin":
@@ -191,10 +203,59 @@ public class PlayerAdminCommand implements CommandExecutor {
         return new ResolvedTarget(stored, name);
     }
 
+    private boolean handleClearGifts(CommandSender sender, ResolvedTarget target) {
+        int removed = plugin.getGiftManager().clearGiftsForReceiver(target.uuid);
+        if (removed == 0) {
+            sender.sendMessage(ChatUtil.color("&7&f" + target.name + " &7has no pending gifts."));
+            return true;
+        }
+
+        sender.sendMessage(ChatUtil.color("&cCleared &f" + removed + " &cpending gift(s) from &f" + target.name + "&c."));
+        LogUtil.logAdminAction(sender.getName(), "GiftInboxClear", target.name + " count=" + removed);
+        return true;
+    }
+
+    private boolean handleRemoveGift(CommandSender sender, ResolvedTarget target, String[] args) {
+        if (args.length < 3) {
+            sender.sendMessage(ChatUtil.color("&cUsage: /player <target> removegift <#>"));
+            return true;
+        }
+
+        int displayIndex;
+        try {
+            displayIndex = Integer.parseInt(args[2]);
+        } catch (NumberFormatException e) {
+            sender.sendMessage(ChatUtil.color("&cInvalid gift number. Use &f/player " + target.name + " gifts &cto list entries."));
+            return true;
+        }
+
+        List<GiftEntry> gifts = plugin.getGiftManager().listGifts(target.uuid);
+        if (gifts.isEmpty()) {
+            sender.sendMessage(ChatUtil.color("&7&f" + target.name + " &7has no pending gifts."));
+            return true;
+        }
+        if (displayIndex < 1 || displayIndex > gifts.size()) {
+            sender.sendMessage(ChatUtil.color("&cInvalid gift #&f" + displayIndex + "&c. &f" + target.name
+                    + " &chas &f" + gifts.size() + " &cpending gift(s)."));
+            return true;
+        }
+
+        GiftEntry entry = gifts.get(displayIndex - 1);
+        String summary = describeGiftBundle(entry);
+        plugin.getGiftManager().removeGiftAtYamlIndex(target.uuid, entry.getYamlLineIndex());
+        sender.sendMessage(ChatUtil.color("&cRemoved gift &8#" + displayIndex + " &cfrom &f" + target.name
+                + "&c: &7" + summary));
+        LogUtil.logAdminAction(sender.getName(), "GiftInboxRemove", target.name + " #" + displayIndex);
+        return true;
+    }
+
     private boolean handleInspectGifts(CommandSender sender, ResolvedTarget target) {
         List<GiftEntry> gifts = plugin.getGiftManager().listGifts(target.uuid);
         if (gifts.isEmpty()) {
             sender.sendMessage(ChatUtil.color("&7&f" + target.name + " &7has no pending gifts."));
+            if (sender instanceof Player) {
+                GiftGUI.openStaffInbox((Player) sender, plugin, target.uuid, target.name);
+            }
             return true;
         }
 
@@ -205,9 +266,10 @@ public class PlayerAdminCommand implements CommandExecutor {
 
         if (sender instanceof Player) {
             GiftGUI.openStaffInbox((Player) sender, plugin, target.uuid, target.name);
+            sender.sendMessage(ChatUtil.color("&7Click gifts in the menu to &cremove &7them."));
             LogUtil.logAdminAction(sender.getName(), "GiftInboxInspect", target.name);
         } else {
-            sender.sendMessage(ChatUtil.color("&8(Join in-game to open the read-only GUI.)"));
+            sender.sendMessage(ChatUtil.color("&8(An admin must be in-game to open the removal GUI.)"));
         }
         return true;
     }
@@ -260,7 +322,7 @@ public class PlayerAdminCommand implements CommandExecutor {
         }
 
         sender.sendMessage(ChatUtil.color("&8&m━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"));
-        sender.sendMessage(ChatUtil.color("&7GUI: &e/player " + target.name + " gifts &7| &e/player " + target.name + " ahbin"));
+        sender.sendMessage(ChatUtil.color("&7GUI: &e/player " + target.name + " gifts &7— click entries to remove"));
         sender.sendMessage(ChatUtil.color("&8&m━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"));
 
         if (sender instanceof Player) {
@@ -275,10 +337,13 @@ public class PlayerAdminCommand implements CommandExecutor {
             if (stack == null || stack.getType() == org.bukkit.Material.AIR) continue;
             parts.add(describeItem(stack));
         }
+        String items;
         if (parts.isEmpty()) {
-            return "(empty bundle)";
+            items = "(empty bundle)";
+        } else {
+            items = String.join(", ", parts);
         }
-        return String.join(", ", parts);
+        return "from " + entry.getSenderDisplayName() + " — " + items;
     }
 
     private static String describeItem(ItemStack stack) {

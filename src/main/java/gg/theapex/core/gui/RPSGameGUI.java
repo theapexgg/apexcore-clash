@@ -66,9 +66,12 @@ public class RPSGameGUI implements Listener {
 
     public void startGame() {
         if (inv == null) {
-            // Corrupted start, refund challenger
-            plugin.getEconomyManager().deposit(challenger, game.getAmount());
-            challenger.sendMessage(ChatColor.RED + "Game error: Creator is offline. Refunded.");
+            plugin.getEconomyManager().deposit(challenger, game.getAmount(), false);
+            plugin.getEconomyManager().deposit(Bukkit.getOfflinePlayer(game.getCreator()), game.getAmount(), false);
+            if (challenger.isOnline()) {
+                challenger.sendMessage(ChatColor.RED + "Game error: Creator is offline. Refunded.");
+            }
+            shutdown();
             return;
         }
 
@@ -270,7 +273,7 @@ public class RPSGameGUI implements Listener {
         String payoutFmt = String.format("%,.0f", payoutAmt);
         String betFmt = String.format("%,.0f", game.getAmount());
 
-        plugin.getEconomyManager().deposit(winner, payoutAmt);
+        plugin.getEconomyManager().deposit(winner, payoutAmt, false);
 
         if (winner.isOnline()) {
             winner.playSound(winner.getLocation(), Sound.LEVEL_UP, 1f, 1f);
@@ -308,8 +311,8 @@ public class RPSGameGUI implements Listener {
 
     private void refund(String reason) {
         state = GameState.FINISHED;
-        plugin.getEconomyManager().deposit(creator, game.getAmount());
-        plugin.getEconomyManager().deposit(challenger, game.getAmount());
+        plugin.getEconomyManager().deposit(creator, game.getAmount(), false);
+        plugin.getEconomyManager().deposit(challenger, game.getAmount(), false);
 
         if (creator.isOnline()) creator.sendMessage(ChatColor.YELLOW + reason + " Refunded.");
         if (challenger.isOnline()) challenger.sendMessage(ChatColor.YELLOW + reason + " Refunded.");
@@ -329,8 +332,8 @@ public class RPSGameGUI implements Listener {
         if (challenger != null && challenger.isOnline()) challenger.closeInventory();
 
         // Refund
-        plugin.getEconomyManager().deposit(creator, game.getAmount());
-        plugin.getEconomyManager().deposit(challenger, game.getAmount());
+        plugin.getEconomyManager().deposit(creator, game.getAmount(), false);
+        plugin.getEconomyManager().deposit(challenger, game.getAmount(), false);
 
         shutdown();
     }

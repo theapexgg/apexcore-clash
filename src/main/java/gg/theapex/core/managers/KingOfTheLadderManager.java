@@ -15,7 +15,9 @@ import org.bukkit.block.BlockFace;
 import org.bukkit.entity.ArmorStand;
 import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
+import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
+import org.bukkit.event.block.BlockBreakEvent;
 import org.bukkit.material.Ladder;
 import org.bukkit.plugin.Plugin;
 import org.bukkit.scheduler.BukkitTask;
@@ -405,12 +407,39 @@ public class KingOfTheLadderManager implements Listener {
         }
         Location base = ladderBase.getBlock().getLocation();
         BlockFace side = ladderSide != null ? ladderSide : BlockFace.EAST;
+        // Ladder rungs first — clearing pillar blocks while rungs remain causes vanilla ladder drops.
+        base.clone().add(side.getModX(), 1, side.getModZ()).getBlock().setType(Material.AIR);
+        base.clone().add(side.getModX(), 2, side.getModZ()).getBlock().setType(Material.AIR);
         for (int dy = 0; dy < 4; dy++) {
             base.clone().add(0, dy, 0).getBlock().setType(Material.AIR);
         }
-        base.clone().add(side.getModX(), 1, side.getModZ()).getBlock().setType(Material.AIR);
-        base.clone().add(side.getModX(), 2, side.getModZ()).getBlock().setType(Material.AIR);
         topBlock = null;
+    }
+
+    private boolean isKotlBlock(Block block) {
+        if (!active || ladderBase == null || block == null) return false;
+        Location loc = block.getLocation();
+        if (!loc.getWorld().equals(ladderBase.getWorld())) return false;
+
+        int bx = ladderBase.getBlockX();
+        int by = ladderBase.getBlockY();
+        int bz = ladderBase.getBlockZ();
+        int x = loc.getBlockX();
+        int y = loc.getBlockY();
+        int z = loc.getBlockZ();
+        BlockFace side = ladderSide != null ? ladderSide : BlockFace.EAST;
+
+        if (x == bx && z == bz && y >= by && y < by + 4) return true;
+        return (y == by + 1 || y == by + 2)
+                && x == bx + side.getModX()
+                && z == bz + side.getModZ();
+    }
+
+    @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
+    public void onKotlBlockBreak(BlockBreakEvent event) {
+        if (isKotlBlock(event.getBlock())) {
+            event.setCancelled(true);
+        }
     }
 
     private void startScheduler() {

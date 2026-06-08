@@ -69,6 +69,7 @@ public class ApexCore extends JavaPlugin {
     private FilterManager filterManager;
     private PunishmentManager punishmentManager;
     private CommandLogManager commandLogManager;
+    private AltManager altManager;
     private GiftManager giftManager;
     private NPCManager npcManager;
     private ClanTopNPCManager clanTopNPCManager;
@@ -79,6 +80,7 @@ public class ApexCore extends JavaPlugin {
     private WarpManager warpManager;
     private ClanManager clanManager;
     private CombatManager combatManager;
+    private KillFarmGuard killFarmGuard;
     private CooldownManager cooldownManager;
     private DuelManager duelManager;
     private DuelKitManager duelKitManager;
@@ -155,7 +157,9 @@ public class ApexCore extends JavaPlugin {
     private JailGUI jailGUI;
     private GiftGUI giftGUI;
     private CommandLogGUI commandLogGUI;
+    private gg.theapex.core.gui.AltsGUI altsGUI;
     private gg.theapex.core.gui.StarMerchantGUI starMerchantGUI;
+    private gg.theapex.core.gui.EmeraldMerchantGUI emeraldMerchantGUI;
     private OutpostGUI outpostGUI;
     private ClanTopCache clanTopCache;
     private RegionPortalTask regionPortalTask;
@@ -226,6 +230,7 @@ public class ApexCore extends JavaPlugin {
         if (fishingManager != null) fishingManager.shutdown();
         if (petManager != null) petManager.cleanupAllCages();
         if (itemCoinflipManager != null) itemCoinflipManager.shutdown();
+        if (rpsManager != null) rpsManager.shutdown();
         gg.theapex.core.crates.cosmetics.Crate3DViewCosmetic.cleanupAll();
 
         if (discordLinkHttpServer != null) {
@@ -236,6 +241,7 @@ public class ApexCore extends JavaPlugin {
             discordLinkManager.shutdown();
         }
         if (afkPoolManager != null) afkPoolManager.shutdown();
+        if (killFarmGuard != null) killFarmGuard.shutdown();
     }
 
     private void setupDatabases() {
@@ -259,6 +265,7 @@ public class ApexCore extends JavaPlugin {
         this.bardManager = new BardManager(this);
         this.cooldownManager = new CooldownManager(this);
         this.combatManager = new CombatManager(this);
+        this.killFarmGuard = new KillFarmGuard(this);
         this.duelKitManager = new DuelKitManager(this);
         this.nicknameManager = new NicknameManager();
         this.duelManager = new DuelManager(this);
@@ -329,6 +336,7 @@ public class ApexCore extends JavaPlugin {
         this.rollbackManager = new RollbackManager(this);
         this.staffChatManager = new StaffChatManager(this);
         this.commandLogManager = new CommandLogManager(this);
+        this.altManager = new AltManager(this);
         this.messageManager = new MessageManager(this);
         this.backManager = new BackManager();
         this.giftManager = new GiftManager(this);
@@ -355,7 +363,9 @@ public class ApexCore extends JavaPlugin {
         this.jailGUI        = new JailGUI(this);
         this.giftGUI        = new GiftGUI(this);
         this.commandLogGUI  = new CommandLogGUI();
+        this.altsGUI        = new gg.theapex.core.gui.AltsGUI(this);
         this.starMerchantGUI = new gg.theapex.core.gui.StarMerchantGUI(this);
+        this.emeraldMerchantGUI = new gg.theapex.core.gui.EmeraldMerchantGUI(this);
         this.petUpgradeGUI  = new PetUpgradeGUI(this);
         this.setUpgradeGUI  = new SetUpgradeGUI(this);
         this.swordUpgradeGUI = new SwordUpgradeGUI(this);
@@ -483,6 +493,7 @@ public class ApexCore extends JavaPlugin {
                 giftGUI,
                 commandLogGUI,
                 starMerchantGUI,
+                emeraldMerchantGUI,
                 new JoinListener(this),
                 new ChatListener(this),
                 new KillListener(this),
@@ -593,6 +604,7 @@ public class ApexCore extends JavaPlugin {
         reg("duel", new DuelCommand(this));
         reg("sellfish", new FishCommand(this));
         reg("starmerchant", new StarMerchantCommand(this));
+        reg("emeraldmerchant", new EmeraldMerchantCommand(this));
         reg("giveflare", new SupplySignalCommand(this));
         reg("quests", new QuestCommand(this));
         reg("invsee", new InventoryAdminCommand(this));
@@ -647,6 +659,7 @@ public class ApexCore extends JavaPlugin {
         reg("staffchat", new StaffChatCommand(this));
 
         reg("apexlog", new ApexLogCommand(this));
+        reg("alts", new gg.theapex.core.commands.AltsCommand(this, altsGUI));
         ApexCoinsCommand acCmd = new ApexCoinsCommand(this);
         reg("ac", acCmd);
         reg("apexcoins", acCmd);
@@ -662,6 +675,7 @@ public class ApexCore extends JavaPlugin {
         reg("chatcolor", new ChatColorCommand(this));
 
         PunishmentCommand pc = new PunishmentCommand(this);
+        reg("punish", pc);
         reg("ban", pc);
         reg("mute", pc);
         reg("kick", pc);
@@ -669,6 +683,17 @@ public class ApexCore extends JavaPlugin {
         reg("unmute", pc);
         reg("history", pc);
         reg("staffhistory", pc);
+        reg("punishments", pc);
+        reg("blacklist", pc);
+        reg("unblacklist", pc);
+        reg("warn", pc);
+        reg("acban", new gg.theapex.core.commands.AcBanCommand(this));
+
+        gg.theapex.core.commands.JailCreditsCommand jailCreditsCmd = new gg.theapex.core.commands.JailCreditsCommand(this);
+        reg("jailcredits", jailCreditsCmd);
+        reg("jc", jailCreditsCmd);
+
+        reg("ipreport", new gg.theapex.core.commands.IpReportCommand(this));
 
         StaffModeCommand staffCmd = new StaffModeCommand(this);
         getCommand("staffmode").setExecutor(staffCmd);
@@ -831,6 +856,7 @@ public class ApexCore extends JavaPlugin {
     public Economy getEconomy() { return vaultEconomy; }
     public SpawnManager getSpawnManager() { return spawnManager; }
     public CombatManager getCombatManager() { return combatManager; }
+    public KillFarmGuard getKillFarmGuard() { return killFarmGuard; }
     public WarpManager getWarpManager() { return warpManager; }
     public EventManager getEventManager() { return eventManager; }
     public QueueManager getQueueManager() { return queueManager; }
@@ -908,7 +934,10 @@ public class ApexCore extends JavaPlugin {
     public StaffChatManager getStaffChatManager() { return staffChatManager; }
     public PunishmentManager getPunishmentManager() { return punishmentManager; }
     public CommandLogManager getCommandLogManager() { return commandLogManager; }
+    public AltManager getAltManager() { return altManager; }
+    public gg.theapex.core.gui.AltsGUI getAltsGUI() { return altsGUI; }
     public gg.theapex.core.gui.StarMerchantGUI getStarMerchantGUI() { return starMerchantGUI; }
+    public gg.theapex.core.gui.EmeraldMerchantGUI getEmeraldMerchantGUI() { return emeraldMerchantGUI; }
     public GiftManager getGiftManager() { return giftManager; }
     public NPCManager getNPCManager() { return npcManager; }
     public ClanTopNPCManager getClanTopNPCManager() { return clanTopNPCManager; }
@@ -960,8 +989,17 @@ public class ApexCore extends JavaPlugin {
 
     @Override
     public void reloadConfig() {
-        super.reloadConfig();  // ← Restores Bukkit's config.yml loading
-        loadWarpsConfig();     // ← Then load your warps on top
+        super.reloadConfig();
+        loadWarpsConfig();
+        if (moneyPouchManager != null) {
+            moneyPouchManager.reload();
+        }
+        if (playerDataManager != null) {
+            playerDataManager.applyProgressionXpConfig();
+        }
+        if (killFarmGuard != null) {
+            killFarmGuard.reload();
+        }
     }
 
 }

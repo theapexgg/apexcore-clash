@@ -267,7 +267,7 @@ public class VoteManager {
         fallback.add("https://minecraftservers.org/server/682214");
         fallback.add("https://minecraft.buzz/server/18480");
         fallback.add("https://minecraft-mp.com/server-s352777");
-        fallback.add("https://mclist.io/server/67781");
+        fallback.add("https://minecraft-server-list.com/server/520717/vote/");
         return fallback;
     }
 

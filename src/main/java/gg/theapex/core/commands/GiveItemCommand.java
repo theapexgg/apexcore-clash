@@ -184,6 +184,12 @@ public class GiveItemCommand implements CommandExecutor {
      * 4. Pet items (pet_*)
      */
     private ItemStack resolveItem(String type) {
+        // Money pouches are always created fresh (rolled amount, ender chest item).
+        ItemStack moneyPouch = resolveMoneyPouch(type);
+        if (moneyPouch != null) {
+            return moneyPouch;
+        }
+
         // ─── Priority 1: GUI Items ───────────────────────────────────────────
         ItemStack guiItem = gui.createItemFromId(type);
         if (guiItem != null) {
@@ -343,6 +349,16 @@ public class GiveItemCommand implements CommandExecutor {
                 }
                 return null;
         }
+    }
+
+    private ItemStack resolveMoneyPouch(String type) {
+        if (type == null || !type.startsWith("money_pouch_")) {
+            return null;
+        }
+        if (plugin.getMoneyPouchManager() == null) {
+            return null;
+        }
+        return plugin.getMoneyPouchManager().createPouch(type.substring("money_pouch_".length()));
     }
 
     private void stripAdminGuiLore(ItemStack item) {

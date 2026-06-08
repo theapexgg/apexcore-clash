@@ -1,7 +1,6 @@
 package gg.theapex.core.managers;
 
 import gg.theapex.core.ApexCore;
-import gg.theapex.core.envoy.ApexEnvoy;
 import gg.theapex.core.utils.TitleUtils;
 import org.bukkit.Bukkit;
 import org.bukkit.ChatColor;
@@ -204,7 +203,7 @@ public class CombatManager implements Listener {
             return;
         }
 
-        boolean inProtectedMatch = plugin.getDuelManager() != null && plugin.getDuelManager().isInDuel(p);
+        boolean inProtectedMatch = plugin.getDuelManager() != null && plugin.getDuelManager().isDuelBusy(p);
         inProtectedMatch = inProtectedMatch || (plugin.getTournamentManager() != null && plugin.getTournamentManager().isFighting(p));
 
         if (isTagged(p) && !inProtectedMatch) {
@@ -247,27 +246,12 @@ public class CombatManager implements Listener {
                 lastAttackerMap.remove(uuid);
                 p.sendMessage(ChatColor.translateAlternateColorCodes('&', "&a&lCOMBAT &8» &aYou are no longer in combat"));
                 p.playSound(p.getLocation(), Sound.LEVEL_UP, 1f, 2f);
-                TitleUtils.sendActionBar(p, "");
                 // Deliver any vote rewards that were deferred while in combat
                 if (plugin.getVoteManager() != null) {
                     plugin.getVoteManager().deliverDeferredVoteRewards(p);
                 }
-            } else {
-                long remainingMillis = expiry - now;
-                double seconds = remainingMillis / 1000.0;
-                String color = (seconds > 10.0) ? "&c" : (seconds > 5.0) ? "&6" : "&e";
-                StringBuilder line = new StringBuilder();
-                line.append("&c&lCOMBAT &8» ").append(color).append(String.format("%.1f", seconds)).append("s");
-                // Envoy broadcasts every 20t; combat every 2t — merge so one bar updates (no flicker).
-                ApexEnvoy envoy = plugin.getEnvoyManager();
-                if (envoy != null && envoy.isEnvoyActive()) {
-                    String envoyBit = envoy.getEnvoyMergeSuffixRaw();
-                    if (envoyBit != null) {
-                        line.append(" &8┃ ").append(envoyBit);
-                    }
-                }
-                TitleUtils.sendActionBar(p, ChatColor.translateAlternateColorCodes('&', line.toString()));
             }
+            // Combat tag is shown on scoreboard — do not overwrite action bar here.
         }
     }
 
@@ -325,9 +309,7 @@ public class CombatManager implements Listener {
         combatTags.remove(p.getUniqueId());
         lastAttackerMap.remove(p.getUniqueId());
         actionBarPauseUntil.remove(p.getUniqueId());
-        if (p.isOnline()) {
-            TitleUtils.sendActionBar(p, "");
-        }
+        actionBarOverrideMsg.remove(p.getUniqueId());
     }
 
     private void loadBlockedCommands() {

@@ -150,21 +150,7 @@ public class JailListener implements Listener {
 
     @EventHandler
     public void onJoin(PlayerJoinEvent e) {
-        Player player = e.getPlayer();
-
-        if (manager.isJailed(player)) {
-            manager.checkAndUnjail(player);
-        }
-
-        if (manager.isJailed(player)) {
-            if (manager.getJailLocation() != null) {
-                player.teleport(manager.getJailLocation());
-                player.sendMessage("§c§lJAIL §8» §7Complete your labor to reduce your ban.");
-                player.sendMessage("§7Type §f/labor §7to check remaining credits.");
-            }
-        } else {
-            manager.restoreInventory(player);
-        }
+        manager.handlePlayerJoin(e.getPlayer());
     }
 
     @EventHandler
@@ -211,7 +197,7 @@ public class JailListener implements Listener {
         }
     }
 
-    /** Backup if jail pickaxe ever loses Unbreakable (NMS failure). */
+    /** Prevent jail pickaxe durability loss while mining. */
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
     public void onJailPickDamage(PlayerItemDamageEvent e) {
         if (!manager.isJailed(e.getPlayer())) return;

@@ -1,28 +1,1094 @@
+# Merged live-server config: world/arena data from production, balance from plugin defaults.
+# Omitted on purpose: data.* (vote party, monthly votes), quests.*, outpost owners, legacy locations.* block.
+
 events:
   settings:
-    win-mobcoins: 75
-  lms:
-    min_players: 2
+    win-mobcoins: 125
+    winning-team-reward-tokens: 1
+  bonus-loot:
+    koth:
+      p5u5-piece-chance-percent: 3.0
+      special-set-piece-chance-percent: 2.0
+    minigame:
+      p5u5-piece-chance-percent: 2.5
+      special-set-piece-chance-percent: 1.5
+  tdm:
+    min_players: 3
     max_players: 100
-    time-limit-seconds: 900
-    start-radius: 150
-    final-radius: 15
-    shrink:
-      delay-seconds: 60
-      interval-seconds: 30
-      radius-step: 10
-    outside-border:
-      damage: 2.0
-
+    map_list: []
+  sumo:
+    min_players: 3
+    max_players: 64
+    map_list: []
+    regions:
+      sand: event_sumo
+  ffa:
+    min_players: 3
+    max_players: 100
+    map_list: []
+  oitc:
+    min_players: 3
+    target_kills: 10
+  fishingcontest:
+    enabled: true
+    duration: 600
+    timezone: Europe/Berlin
+    daily-times:
+    - '12:00'
+    - '16:00'
+    - '20:00'
+    - 00:00
+    placement-rewards:
+    - 750
+    - 400
+    - 200
+    - 100
+    - 50
+  silverfishcontest:
+    enabled: true
+    duration: 600
+    timezone: Europe/Berlin
+    daily-times:
+    - '10:00'
+    - '16:00'
+    - '18:00'
+    - '20:00'
+    placement-rewards:
+    - 2400
+    - 500
+    - 400
+    - 300
+    - 200
+  kotl:
+    random-region: ''
+    random-world: ''
+    rewards:
+      mobcoins: 500
+    spawn:
+      world: world
+      x: 2017.8734704627038
+      y: 8.0
+      z: 2003.2875460671519
+  koth:
+    duration: 300
+    region: koth
+  blockparty:
+    min_players: 3
+    regions:
+      default: block_party_event
+    base-seconds: 10
+    min-seconds: 2
+    reduction-per-round: 1
+  spleef:
+    min_players: 3
+    regions:
+      sand: spleef_sand_map
+      ice: spleef_arena_play
+    floor-y:
+      ice: 114
+mobcoins:
+  booster-item-seconds: 600
 clan-points:
-  minigame-win: 50
+  minigame-win: 100
   target-event-win: 150
-
-
-rollback:
-  auto-rollback: false
-  prevent-drops: false
-  hourly-snapshots-enabled: true
-  hourly-snapshot-start-delay-ticks: 6000
-  keep-snapshots-hours: 72
-  max-player-backups: 150
+  fishing-catch: 0.5
+  silvermite-kill: 0.5
+  kotl-win: 200
+  chat-game-win: 50
+filter:
+  blacklist:
+  - hitler
+  - suicide
+  - kys
+  whitelist-domains:
+  - discord.gg
+  - youtube.com
+  - imgur.com
+  - prnt.sc
+  - theapex.gg
+  advertising-mute-duration: 1h
+  block-caps: true
+  max-caps-percent: 50
+  burst-window-ms: 2500
+  burst-limit: 3
+  break-ms: 3000
+  spam-strike-threshold: 3
+  mute-default-minutes: 1
+  chat-locked: false
+  message-cooldown-ms: 500
+  duplicate-window-ms: 20000
+  block-notify-cooldown-ms: 3000
+  min-duplicate-length: 5
+  spam-threshold: 5
+messages:
+  join-broadcast: '&8[&a+&8] &a%player%'
+  quit-broadcast: '&8[&c-&8] &c%player%'
+  welcome:
+  - '&8&m                                                '
+  - '         &6&lTHE APEX &7// &e&lSEASON II'
+  - ''
+  - '      &6» &7Discord &8- &ftheapex.gg/discord'
+  - '      &6» &7Website &8- &ftheapex.gg'
+  - '      &6» &7Vote    &8- &ftheapex.gg/vote'
+  - ''
+  - '         &7&oMake your way to the top'
+  - '&8&m                                                '
+join-sound: LEVEL_UP
+discord-link-api:
+  enabled: false
+  bind-host: 127.0.0.1
+  bind-port: 9847
+  api-secret: change-me
+  code-expiry-seconds: 600
+discord-link:
+  verify-reward:
+    kit: ''
+    keys: 1
+    crate: vote
+settings:
+  data-save-interval: 1h
+  double-vote-rewards: false
+  token_material: NETHER_STAR
+  token_name: '&6&lEvent Token'
+  token_lore:
+  - '&7Right-click to start a'
+  - '&7random event!'
+death:
+  forced-respawn-delay-ticks: 40
+afk-pool:
+  regions:
+  - afkpool
+  reward-minutes: 120
+  hourly-progression-xp: 0
+  max-daily-claims: 2
+  rewards:
+    money-min: 100
+    money-max: 200
+    extras:
+    - type: item
+      material: GOLDEN_APPLE
+      amount: 5
+      chance: 0.5
+    - type: crate-key
+      crate: vote
+      amount: 1
+      chance: 0.3
+    - type: crate-key
+      crate: kill
+      amount: 1
+      chance: 0.15
+progression-xp:
+  global-grant-multiplier: 1.0
+  curve:
+    level-1: 400
+    level-25: 1500
+    level-50: 3500
+    level-75: 7500
+    level-99: 12000
+  xp-per-level-100-plus: 12000
+  xp-per-level-100-plus-growth-every: 10
+  xp-per-level-100-plus-growth: 3000
+  xp-per-level-century-bonus: 8000
+  prestige-max-steps: 3
+  prestige-hearts-per-step: 1.0
+  prestige-damage-percent-per-step: 1.0
+  profile-xp-scale-tiers:
+    level-25: 0.8
+    level-50: 0.6
+    level-75: 0.4
+    level-100: 0.2
+  profile-xp-passive-disabled-at-100-plus: true
+  kill-min: 8
+  kill-max: 16
+  streak-bonus-every: 10
+  streak-bonus-amount: 15
+  kill-exp-bottle-chance: 0.20
+  kill-exp-bottle-min: 2
+  kill-exp-bottle-max: 4
+  koth-capture: 60
+  outpost-capture: 40
+  chat-game-win: 15
+  crate-open: 10
+  fishing-catch: 2
+  silvermite-kill: 3
+  duel-win: 10
+  playtime-hour: 5
+economy:
+  season-reset-starting-balance: 150.0
+  min-reward: 9.45
+  max-reward: 18.05
+  kill-message: '&8[&6&l$&8] &a$%amount% &7for killing &c%victim%'
+  nether-star-sell-price: 19
+  fishing-sell-multiplier: 1.21
+  auction-listing-fee-percent: 2.0
+  gambling-house-percent: 3.0
+  koth-win-payout: 6500.0
+  hardpoint-win-payout: 4000.0
+  lottery-ticket-price: 500.0
+set-upgrades:
+  level2: 50000.0
+  level3: 85000.0
+  costs:
+    level2: 35000.0
+    level3: 45000.0
+sword-upgrades:
+  costs:
+    plus5-to-plus10: 35000.0
+    per-level: 35000.0
+pets:
+  activation-particles: true
+  block-use-in-regions:
+  - spawn
+  - safezone
+  - lobby
+  - shop
+  - box
+  - warp
+  respect-worldguard-pvp-deny: true
+xp-withdraw:
+  enabled: true
+  min-levels: 1
+  max-levels-per-bottle: 64
+  max-levels-per-command: 50000
+  block-in-combat: true
+combo:
+  window-ms: 2500
+  start-hits: 3
+  bonus-per-level: 0.25
+  max-bonus-per-level: 1.5
+exp-bottles:
+  right-click-redeem: true
+  xp-min-per-bottle: 3
+  xp-max-per-bottle: 11
+money-pouches:
+  enabled: true
+  block-in-combat: true
+  strip-from-duels: true
+  animation:
+    tick-delay: 4
+    title-stay-ticks: 22
+  sound: LEVEL_UP
+  sound-volume: 1.0
+  sound-pitch: 0.8
+  chat-message: '&aYou received &l$%amount%&a!'
+  tiers:
+    small:
+      display-name: '&a&lSmall Money Pouch'
+      material: GOLD_NUGGET
+      min: 250
+      max: 1000
+      broadcast: true
+      broadcast-message: '&a&lMONEY POUCH &8» &f%player% &7received &a$%amount% &7from a &aSmall Money Pouch&7!'
+    medium:
+      display-name: '&e&lMedium Money Pouch'
+      material: GOLD_INGOT
+      min: 1000
+      max: 5000
+      broadcast: true
+      broadcast-message: '&e&lMONEY POUCH &8» &f%player% &7received &a$%amount% &7from a &eMedium Money Pouch&7!'
+    large:
+      display-name: '&6&lLarge Money Pouch'
+      material: EMERALD
+      min: 5000
+      max: 50000
+      broadcast: true
+      broadcast-framed: true
+      broadcast-message: '&f%player% &7received &a&l$%amount% &7from a &6&lLarge Money Pouch&7!'
+silvermite:
+  nether-star-drop-chance-percent: 60.0
+  mobcoins:
+    amount-min: 2
+    amount-max: 4
+chat-game-win-streak: 100
+fishing:
+  region: arena
+  time-range:
+    min-ticks: 40
+    max-ticks: 160
+  vanilla-xp:
+    enabled: true
+    min: 1
+    max: 3
+  special-loot:
+    chance-percent: 4.0
+  quickbite:
+    nms-wait-override-enabled: false
+  lure:
+    force-wait-override-enabled: true
+  mobcoins:
+    enabled: true
+    amount-min: 1
+    amount-max: 2
+spawn:
+  world: world
+  x: -1026.5
+  y: 176.0
+  z: 2393.5
+  yaw: -180.08205
+  pitch: -0.8999666
+parkour:
+  start:
+    world: world
+    x: -848.5225294458469
+    y: 211.0
+    z: 1780.6332729464561
+    yaw: 318.63348
+    pitch: -0.44514367
+  end-block: world,-833,229,1817
+koth:
+  region: koth1_cap
+  display-name: Snow KoTH
+  end-region: koth_end_cap
+  end-display-name: End KoTH
+  conquest-display-name: Silverfish Arena KoTH
+  conquest-region: end_koth_zone
+  conquest-win-points: 250
+  conquest-capture-seconds: 30
+  conquest-death-penalty: 5
+  conquest-idle-grace-minutes: 5
+  conquest-idle-deduct-per-minute: 1
+  capture-time: 300
+  rewards:
+    snow:
+      first:
+        money: 6500
+        min-keys: 3
+        max-keys: 5
+        clan-points: 1500
+        key-type: koth
+      second:
+        money: 3250
+        min-keys: 2
+        max-keys: 2
+        clan-points: 0
+        key-type: koth
+      third:
+        money: 1625
+        min-keys: 1
+        max-keys: 2
+        clan-points: 0
+        key-type: koth
+    end:
+      first:
+        money: 6500
+        min-keys: 3
+        max-keys: 5
+        clan-points: 2250
+        key-type: koth
+      second:
+        money: 3250
+        min-keys: 2
+        max-keys: 2
+        clan-points: 0
+        key-type: koth
+      third:
+        money: 1625
+        min-keys: 1
+        max-keys: 2
+        clan-points: 0
+        key-type: koth
+    conquest:
+      first:
+        money: 20000
+        min-keys: 8
+        max-keys: 8
+        clan-points: 5000
+        key-type: conquest
+      second:
+        money: 10000
+        min-keys: 4
+        max-keys: 4
+        clan-points: 1000
+        key-type: conquest
+      third:
+        money: 5000
+        min-keys: 2
+        max-keys: 2
+        clan-points: 500
+        key-type: conquest
+  schedules:
+  - time: '14:00'
+    type: STANDARD
+    hill: snow
+    days:
+    - MONDAY
+    - TUESDAY
+    - WEDNESDAY
+    - THURSDAY
+    - FRIDAY
+    - SATURDAY
+    - SUNDAY
+  - time: '17:00'
+    type: STANDARD
+    hill: end
+    days:
+    - MONDAY
+    - TUESDAY
+    - WEDNESDAY
+    - THURSDAY
+    - FRIDAY
+    - SATURDAY
+    - SUNDAY
+  - time: '20:00'
+    type: STANDARD
+    hill: snow
+    days:
+    - MONDAY
+    - TUESDAY
+    - WEDNESDAY
+    - THURSDAY
+    - FRIDAY
+    - SATURDAY
+    - SUNDAY
+  - time: '23:00'
+    type: STANDARD
+    hill: end
+    days:
+    - MONDAY
+    - TUESDAY
+    - WEDNESDAY
+    - THURSDAY
+    - FRIDAY
+    - SATURDAY
+    - SUNDAY
+  - time: '21:00'
+    type: CONQUEST
+    days:
+    - SATURDAY
+    - SUNDAY
+  conquest-caps:
+  - conquest_zone
+  auto-start: false
+  auto-interval-minutes: 45
+hardpoint:
+  schedule:
+  - '13:00'
+  - '14:30'
+  - '16:00'
+  - '19:00'
+  - '20:30'
+  zones:
+  - hp_big_tree
+  - hp_ice
+  - hp_grass
+  - hp_stones
+  zone-display-names:
+    hp_big_tree: Big Tree
+    hp_ice: Ice
+    hp_grass: Grass
+    hp_stones: Stones
+  event-duration-seconds: 300
+  zone-duration-seconds: 45
+  points-per-second: 1
+  max-points-per-zone: 60
+  warning-seconds: 180
+  rewards:
+    first:
+      clan-points: 1000
+      money: 7500
+      key: event
+      key-count: 3
+      tokens: 600
+    second:
+      clan-points: 325
+      money: 4500
+      key: kill
+      key-count: 2
+      tokens: 300
+    third:
+      clan-points: 125
+      money: 2250
+      key: kill
+      key-count: 2
+      tokens: 250
+    mvp:
+      clan-points: 300
+      money: 3000
+      key: event
+      key-count: 1
+      tokens: 400
+outposts:
+  lock-duration-ms: 900000
+  reward-lock-skip-within-ms: 900000
+  contested-broadcast-cooldown-ms: 30000
+  solo-hint-interval-ms: 10000
+  lock-actionbar-interval-ms: 4000
+  idle-neutralize-ms: 7200000
+  reward-upcoming-warn-ms: 300000
+  arsenal:
+    name: The Arsenal
+    region: thearsenal_cap
+    capture-time: 45
+    coords:
+      x: -1000
+      y: 50
+      z: -1000
+    hidden: false
+    post-capture-lock-mode: reward-aware
+    owner: None
+    buffs:
+      damage_boost:
+        percent: 5.0
+    rewards:
+      loot_drop:
+        interval: 300
+        picks: 3
+        items:
+        - DIAMOND:4:8
+        - GOLDEN_APPLE:2:4
+        - ENDER_PEARL:4:8
+        interval-min-seconds: 3600
+        interval-max-seconds: 10800
+        first-interval: 1800
+  forge:
+    name: The Forge
+    region: theforge_cap
+    capture-time: 45
+    coords:
+      x: 2097
+      y: 11
+      z: 1867
+    hidden: false
+    post-capture-lock-mode: reward-aware
+    owner: None
+    buffs:
+      points_boost:
+        percent: 25.0
+      damage_reduction:
+        percent: 15.0
+    rewards:
+      crate_keys:
+        interval: 180
+        use-weighted-keys: true
+        base-keys: 2
+        bonus-third-chance: 0.15
+        crate: vote
+        weighted-pool:
+        - crate: vote
+          weight: 45
+        interval-min-seconds: 1800
+        interval-max-seconds: 3600
+        first-interval: 2100
+        amount: 2
+        crates:
+        - vote
+        - event
+        - parkour
+        - kill
+        - null
+  shrine:
+    name: The Shrine
+    region: outpostshrine_cap
+    capture-time: 45
+    coords:
+      x: 1898
+      y: 9
+      z: 1826
+    hidden: false
+    lock-duration-ms: 600000
+    post-capture-lock-mode: none
+    owner: e287ef81-a188-4f2a-8a15-20fed58c3268
+    buffs:
+      xp_boost:
+        percent: 25.0
+      damage_reduction:
+        percent: 5.0
+      points_boost:
+        percent: 10.0
+    rewards:
+      clan_points_drip:
+        interval-min-seconds: 600
+        interval-max-seconds: 1280
+        amount-min: 5.0
+        amount-max: 50.0
+        first-interval: 2400
+        interval: 599
+        amount: 32.0
+  mint:
+    name: The Mint
+    region: outpost_mint
+    capture-time: 45
+    coords:
+      x: 2178
+      y: 13
+      z: 2101
+    hidden: false
+    post-capture-lock-mode: reward-aware
+    owner: None
+    buffs:
+      coin_boost:
+        percent: 15.0
+    rewards:
+      money_periodic:
+        interval: 60
+        amount: 2400
+        interval-min-seconds: 7200
+        interval-max-seconds: 14400
+        first-interval: 1800
+      clan_points_drip:
+        interval: 600
+        amount: 32.0
+    center:
+      world: world
+      x: 1884.3513919167165
+      y: 20.0
+      z: 1961.0272336971066
+  drip:
+    name: The Drip
+    max-hold-minutes: 35
+    region: outpost_drip
+    capture-time: 45
+    coords:
+      x: 1883
+      y: 20
+      z: 1961
+    hidden: false
+    post-capture-lock-mode: none
+    owner: None
+    buffs:
+      coin_boost:
+        percent: 15.0
+    rewards:
+      clan_points_drip:
+        interval: 599
+        interval-min-seconds: 599
+        interval-max-seconds: 1400
+        amount-min: 16.0
+        amount-max: 96.0
+      money_periodic:
+        interval: 3600
+        amount: 2400
+    center:
+      world: world
+      x: 1884.3513919167165
+      y: 20.0
+      z: 1961.0272336971066
+duels:
+  arenas:
+    pokemon:
+      pos1: world:8875.503250686483:70.0:8560.527862140238:-92.810875:3.829379
+      pos2: world:8963.537630894009:70.0:8560.4297589212:90.20615:-1.5435942
+    rocky:
+      pos1: world:8984.453798901532:77.0:8245.486357163816:2.5596008:2.8432212
+      pos2: world:8984.538179497742:77.0:8331.500711625715:179.09454:-4.5446506
+gorlock:
+  times:
+  - '15:30'
+  - '16:30'
+  - '17:25'
+  - '19:15'
+  spawn:
+    world: world
+    x: -1026.5
+    y: 12
+    z: 2393.5
+  duration: 1500
+  announce-before:
+  - 5
+  - 1
+envoy:
+  enabled: true
+  interval: 37
+  times: []
+  chest-count: 0
+  chest-count-min: 7
+  chest-count-max: 12
+  loot-rolls-min: 7
+  loot-rolls-max: 12
+tournament:
+  max-teams: 64
+  team-size: 2
+  registration-time: 1800
+  match-time: 300
+  broadcast-interval: 300
+  lobby: ''
+  prizes:
+    default:
+      lines:
+      - '§61st Place: §a$50 PayPal'
+    storecredit:
+      lines:
+      - '§61st Place: §a$50 Store Credit'
+    cratekeys:
+      lines:
+      - '§61st Place: §eAPEX Keys'
+  arenas:
+    jungle:
+      pos1: world:4974.483845048026:66.0:5007.623785068233:-0.2635102:0.5216365
+      pos2: world:4975.8026098340915:65.0:5073.36678283008:179.84319:0.22651912
+    grass:
+      pos1: world:2005.4030087997248:94.875:2025.1887605699824:101.85248:32.912014
+      pos2: world:2005.4030087997248:94.875:2025.1887605699824:101.85248:32.912014
+    farm:
+      pos1: world:7693.6265796213775:115.0:7671.460399978939:0.10140898:-1.0801495
+      pos2: world:7693.416044072809:115.0:7747.137541660992:179.76064:-0.74437135
+    sakura:
+      pos1: world:7994.450944972055:29.0:7881.76504353989:180.18318:0.11456636
+      pos2: world:7994.4776064345915:29.0:7793.409202778198:-0.14739367:-1.5644635
+    citadel:
+      pos1: world:7311.55835254233:9.0:7277.3823357480915:0.2901001:-0.7809381
+      pos2: world:7311.546365887863:9.0:7365.399713174662:178.50403:-1.9003136
+lottery:
+  enabled: true
+  ticket-price: 500.0
+  max-tickets-per-player: 50
+  interval-minutes: 45
+  starting-pot: 1000.0
+  draws-per-day-min: 4
+  draws-per-day-max: 8
+  active-hours:
+    start-hour: 12
+    end-hour: 23
+  ticket-contribution-rate: 0.7
+  payout-percent: 80.0
+  max-pot: 1500000.0
+  messages:
+    prefix: '&e&lLottery &8» &r'
+vote:
+  enabled: true
+  rewards:
+    money: 100
+    vote-key: 1
+    mobcoins-min: 50
+    mobcoins-max: 100
+autobroadcast:
+  enabled: true
+  interval: 500
+  messages:
+  - '&6&lVOTE REWARDS &8» &7Support the server and get paid! Receive &a$100 &7plus
+    a &aVote Key &7for every link clicked. &e/vote'
+  - '&6&lAPEX PASS &8» &7Unlock exclusive cosmetics and currency by completing daily
+    challenges. &7View your progress: &e/pass &7or &e/quests'
+  - '&6&lPLAYER REPORTS &8» &7Witnessing rule-breakers? File a report. &e/report &7or
+    &b/discord'
+  - '&9&lDISCORD &8» &7Join other members for giveaways, changelogs, and support tickets.
+    &bdiscord.gg/theapex'
+  - '&a&lNAMEMC &8» &7Like us on NameMC to receive an instant &a$500 &7bonus! You
+    might also win a &fVote&7, &6Event&7, or &eSpring Key&7! &e/namemc'
+  - '&d&lGAMBLING &8» &7Feeling lucky? Wager your balance against others in high-stakes
+    duels. &d/cf &7or &d/rps'
+  - '&e&lAUCTION HOUSE &8» &7Looking for cheap gear or selling rare loot? Browse the
+    player market today. &e/ah'
+  - '&f&lSILVERFISH &8» &7Grind netherstars in &fSilverfish Arena&7 and sell at &fStar
+    Merchant&7 in the arena'
+  - '&b&lDAILY PARKOUR &8» &7Test your skills in the daily parkour! Complete it for
+    a chance to win a &bPARKOUR&7, &beSpring&7, or &6&lAPEX Key&7! &e/parkour'
+  - '&6&lMOB SHOP &8» &7Need to upgrade your gear? Earn &6MobCoins &7from &fSilverfish
+    &7and &fFishing&7 and spend them on sets, weapons, pets & keys. &e/mobshop'
+motd:
+  enabled: true
+  header: '&r               &6&lTHE APEX &8» &6&lSEASON 1 &7[1.8]'
+  lines:
+  - '&r       &f&lCOMPETITIVE KITPVP &7- &6&lLAUNCHING 26th DEC'
+  - '&r             &e&lJOIN &fdiscord.theapex.gg &e&lNOW!'
+jail:
+  command-whitelist:
+  - msg
+  - r
+  - reply
+  - tell
+  - help
+  - labor
+  - jailinfo
+  - jailcredits
+  - jc
+  - credits
+  # Jail Credits: a purchasable currency (sold in the store) used to buy off a sentence.
+  credits:
+    enabled: true
+    # How much remaining ban time each credit removes (timed bans).
+    reduce-per-credit: 1d
+    # Credits required to fully clear a PERMANENT ban (all-or-nothing). 0 = not redeemable.
+    permanent-cost: 30
+jail-scaling:
+  tiers:
+  - days: 3
+    credits: 750
+  - days: 7
+    credits: 1500
+  - days: 14
+    credits: 3000
+  - days: 30
+    credits: 6000
+  default-credits: 8000
+  permanent-credits: 25000
+mongodb:
+  uri: mongodb://172.18.0.1:27017
+  database: apexcore
+  backup-interval: 12h
+punishments:
+  storage: mongo
+  anticheat-issuer: AntiCheat
+boss:
+  tiers:
+    tier1:
+      display-name: '&e&lWarden Scout'
+      health: 1000
+      zone-radius: 40
+      timeout-seconds: 900
+      min-contribution: 30.0
+      announce-warning-seconds: 0
+      schedule:
+      - 09:00
+      - '13:00'
+      - '17:00'
+      - '21:00'
+      spawn: {}
+      rewards:
+        first:
+          money: 1500
+          key: kill
+          key-count: 1
+        second:
+          money: 800
+          key: vote
+          key-count: 1
+        third:
+          money: 400
+          key: ''
+          key-count: 0
+        participation:
+          money: 150
+          key: ''
+          key-count: 0
+    tier2:
+      display-name: '&6&lIron Sovereign'
+      health: 4000
+      zone-radius: 50
+      timeout-seconds: 1200
+      min-contribution: 50.0
+      announce-warning-seconds: 300
+      schedule:
+      - '12:00'
+      - '20:00'
+      spawn: {}
+      rewards:
+        first:
+          money: 4000
+          key: event
+          key-count: 1
+        second:
+          money: 2500
+          key: kill
+          key-count: 1
+        third:
+          money: 1500
+          key: kill
+          key-count: 1
+        fourth:
+          money: 800
+          key: vote
+          key-count: 1
+        fifth:
+          money: 800
+          key: vote
+          key-count: 1
+        participation:
+          money: 300
+          key: ''
+          key-count: 0
+    tier3:
+      display-name: '&5&lThe APEX Overlord'
+      health: 15000
+      zone-radius: 60
+      timeout-seconds: 1800
+      min-contribution: 100.0
+      announce-warning-seconds: 300
+      koth-cooldown-minutes: 30
+      schedule:
+      - '21:00'
+      spawn: {}
+      rewards:
+        first:
+          money: 12000
+          key: apex
+          key-count: 1
+          key2: event
+          key2-count: 1
+        second:
+          money: 7500
+          key: apex
+          key-count: 1
+          key2: ''
+          key2-count: 0
+        third:
+          money: 4500
+          key: event
+          key-count: 1
+          key2: ''
+          key2-count: 0
+        fourth:
+          money: 2500
+          key: kill
+          key-count: 1
+          key2: ''
+          key2-count: 0
+        fifth:
+          money: 1500
+          key: vote
+          key-count: 1
+          key2: ''
+          key2-count: 0
+        participation:
+          money: 500
+          key: ''
+          key-count: 0
+        death-chest:
+          money: 5000
+          key: apex
+          key-count: 1
+    mini:
+      display-name: '&e&lMini-Boss'
+      health-multiplier: 0.5
+      schedule:
+      - '12:00'
+      - '18:00'
+      rewards:
+        first:
+          money: 3000
+          key: kill
+          key-count: 2
+          tokens: 50
+        second:
+          money: 1500
+          key: kill
+          key-count: 1
+          tokens: 25
+        third:
+          money: 750
+          key: ''
+          key-count: 0
+          tokens: 10
+        participation:
+          money: 200
+          key: ''
+          key-count: 0
+          tokens: 5
+    elite:
+      display-name: '&6&lElite Boss'
+      health-multiplier: 1.0
+      schedule:
+      - '14:00'
+      - '20:00'
+      rewards:
+        first:
+          money: 10000
+          key: rare
+          key-count: 3
+          tokens: 200
+        second:
+          money: 5000
+          key: kill
+          key-count: 2
+          tokens: 100
+        third:
+          money: 2500
+          key: kill
+          key-count: 1
+          tokens: 50
+        participation:
+          money: 500
+          key: ''
+          key-count: 0
+          tokens: 25
+    legendary:
+      display-name: '&c&lLegendary Boss'
+      health-multiplier: 2.0
+      schedule:
+      - '22:00'
+      rewards:
+        first:
+          money: 25000
+          key: rare
+          key-count: 5
+          tokens: 500
+        second:
+          money: 12500
+          key: rare
+          key-count: 3
+          tokens: 250
+        third:
+          money: 6000
+          key: kill
+          key-count: 2
+          tokens: 100
+        participation:
+          money: 1000
+          key: kill
+          key-count: 1
+          tokens: 50
+  schedule:
+  - '14:00'
+  - '20:00'
+  zone-radius: 40
+  timeout-seconds: 1200
+  min-contribution: 50.0
+  rewards:
+    first:
+      money: 10000
+      key: rare
+      key-count: 3
+      tokens: 200
+    second:
+      money: 5000
+      key: kill
+      key-count: 2
+      tokens: 100
+    third:
+      money: 2500
+      key: kill
+      key-count: 1
+      tokens: 50
+    participation:
+      money: 500
+      key: ''
+      key-count: 0
+      tokens: 25
+  spawn:
+    world: world
+    x: 2013.3090470958525
+    y: 8.0
+    z: 2002.4427821407635
+    yaw: -262.5160827636719
+    pitch: 90.0
+portals:
+  poll-interval-ticks: 5
+  cooldown-ms: 2000
+  exit-velocity: 0.45
+  definitions:
+    end-entrance:
+      display: '&5&lEND ENTRANCE'
+      subtitle: '&7Teleporting to the Silverfish Arena...'
+      sound: ENDERMAN_TELEPORT
+      effect: END
+      enter-regions:
+      - portal_to_end
+      destination:
+        world: world_the_end
+        x: -1074.5
+        y: 45.0
+        z: -1064.5
+        yaw: 0.0
+        pitch: 0.0
+    end-exit:
+      display: '&a&lRETURN TO OVERWORLD'
+      subtitle: '&7Returned...'
+      sound: CHICKEN_EGG_POP
+      effect: SPAWN
+      enter-regions:
+      - portal_to_spawn
+      destination:
+        world: world
+        x: 1802.573655881438
+        y: 8.0
+        z: 2038.772182624384
+        yaw: 258.13311767578125
+        pitch: 6.738236427307129
+  debug: true
+combat:
+  god-apple-cooldown-seconds: 105
+data:
+  monthly-votes:
+    month: 2026-06
+quests:
+  last-weekly-reset-ms: 1780445189889

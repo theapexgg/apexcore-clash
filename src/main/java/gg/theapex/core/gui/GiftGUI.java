@@ -3,6 +3,7 @@ package gg.theapex.core.gui;
 import gg.theapex.core.ApexCore;
 import gg.theapex.core.managers.GiftManager.GiftEntry;
 import gg.theapex.core.utils.ChatUtil;
+import gg.theapex.core.utils.LogUtil;
 import org.bukkit.Bukkit;
 import org.bukkit.Material;
 import org.bukkit.OfflinePlayer;
@@ -55,6 +56,8 @@ public class GiftGUI implements Listener {
     };
     private static final int SLOT_CONFIRM = 49;
     private static final int SLOT_CANCEL = 47;
+    private static final int SLOT_STAFF_CLEAR_ALL = 47;
+    private static final int SLOT_STAFF_INFO = 49;
 
     private static final int[] INTERIOR_SLOTS = {
             10, 11, 12, 13, 14, 15, 16,
@@ -178,9 +181,15 @@ public class GiftGUI implements Listener {
         int slotIdx = 0;
         for (GiftEntry entry : entries) {
             if (slotIdx >= INTERIOR_SLOTS.length) break;
-            inv.setItem(INTERIOR_SLOTS[slotIdx], entry.getDisplayIcon());
+            inv.setItem(INTERIOR_SLOTS[slotIdx], staffGiftDisplayIcon(entry, slotIdx + 1));
             slotIdx++;
         }
+
+        ItemStack clearAll = pane((short) 14, "&c&lCLEAR ALL",
+                "&7Delete every pending gift for",
+                "&f" + targetName + "&7.",
+                "&cCannot be undone.");
+        inv.setItem(SLOT_STAFF_CLEAR_ALL, clearAll);
 
         ItemStack info = new ItemStack(Material.BOOK);
         ItemMeta im = info.getItemMeta();
@@ -188,10 +197,13 @@ public class GiftGUI implements Listener {
         im.setLore(Arrays.asList(
                 ChatUtil.color("&7Player: &f" + targetName),
                 ChatUtil.color("&7Pending gifts: &d" + entries.size()),
-                ChatUtil.color("&8Read-only — player claims via &d/gifts")
+                ChatUtil.color(" "),
+                ChatUtil.color("&cClick a gift entry to remove it."),
+                ChatUtil.color("&cClick &4Clear All &cto wipe the inbox."),
+                ChatUtil.color("&8Removed items are deleted.")
         ));
         info.setItemMeta(im);
-        inv.setItem(49, info);
+        inv.setItem(SLOT_STAFF_INFO, info);
 
         staff.openInventory(inv);
         staff.playSound(staff.getLocation(), Sound.CHEST_OPEN, 1f, 1f);
@@ -207,7 +219,7 @@ public class GiftGUI implements Listener {
         int slotIdx = 0;
         for (GiftEntry entry : entries) {
             if (slotIdx >= INTERIOR_SLOTS.length) break;
-            inv.setItem(INTERIOR_SLOTS[slotIdx], entry.getDisplayIcon());
+            inv.setItem(INTERIOR_SLOTS[slotIdx], inboxGiftDisplayIcon(entry));
             slotIdx++;
         }
 
@@ -243,6 +255,43 @@ public class GiftGUI implements Listener {
             if (s == slot) return true;
         }
         return false;
+    }
+
+    private static int resolveInteriorGiftIndex(int slot) {
+        for (int i = 0; i < INTERIOR_SLOTS.length; i++) {
+            if (INTERIOR_SLOTS[i] == slot) return i;
+        }
+        return -1;
+    }
+
+    private static boolean isInboxChrome(ItemStack item) {
+        return item == null || item.getType() == Material.AIR
+                || item.getType() == Material.STAINED_GLASS_PANE || item.getType() == Material.BOOK;
+    }
+
+    private static ItemStack inboxGiftDisplayIcon(GiftEntry entry) {
+        return decorateGiftDisplayIcon(entry.getDisplayIcon().clone(), entry, false, -1);
+    }
+
+    private static ItemStack staffGiftDisplayIcon(GiftEntry entry, int displayNumber) {
+        return decorateGiftDisplayIcon(entry.getDisplayIcon().clone(), entry, true, displayNumber);
+    }
+
+    private static ItemStack decorateGiftDisplayIcon(ItemStack icon, GiftEntry entry, boolean staffView, int displayNumber) {
+        ItemMeta meta = icon.getItemMeta();
+        List<String> lore = meta.hasLore() ? new ArrayList<>(meta.getLore()) : new ArrayList<>();
+        lore.add(ChatUtil.color(" "));
+        lore.add(ChatUtil.color("&7From: &f" + entry.getSenderDisplayName()));
+        if (staffView) {
+            lore.add(ChatUtil.color("&8Gift &7#" + displayNumber));
+            lore.add(ChatUtil.color("&c&lCLICK TO REMOVE"));
+            lore.add(ChatUtil.color("&8Deleted — not added to your inventory."));
+        } else {
+            lore.add(ChatUtil.color("&aClick to claim."));
+        }
+        meta.setLore(lore);
+        icon.setItemMeta(meta);
+        return icon;
     }
 
     private static List<ItemStack> collectDeposit(Inventory top) {
@@ -346,7 +395,8 @@ public class GiftGUI implements Listener {
                             }
 
                             ItemStack[] arr = stacks.toArray(new ItemStack[0]);
-                            plugin.getGiftManager().addGiftBundle(hh.targetUuid, arr);
+                            plugin.getGiftManager().addGiftBundle(hh.targetUuid, arr,
+                                    sender.getUniqueId(), sender.getName());
                             clearDeposit(t);
                             pendingSend.add(senderUuid);
                             sender.closeInventory();
@@ -388,25 +438,51 @@ public class GiftGUI implements Listener {
 
         if (holder instanceof GiftStaffInboxHolder) {
             e.setCancelled(true);
+            if (!p.hasPermission("apex.admin")) {
+                p.sendMessage(ChatUtil.color("&cNo permission."));
+                return;
+            }
+
+            GiftStaffInboxHolder staffHolder = (GiftStaffInboxHolder) holder;
+            if (e.getClickedInventory() == null || !e.getClickedInventory().equals(top)) return;
+
+            if (e.getSlot() == SLOT_STAFF_CLEAR_ALL) {
+                int removed = plugin.getGiftManager().clearGiftsForReceiver(staffHolder.targetUuid);
+                if (removed == 0) {
+                    p.sendMessage(ChatUtil.color("&7&f" + staffHolder.targetName + " &7has no pending gifts."));
+                    p.playSound(p.getLocation(), Sound.VILLAGER_NO, 1f, 1f);
+                    return;
+                }
+                LogUtil.logAdminAction(p.getName(), "GiftInboxClear", staffHolder.targetName + " count=" + removed);
+                p.playSound(p.getLocation(), Sound.ITEM_BREAK, 1f, 0.6f);
+                p.sendMessage(ChatUtil.color("&cCleared &f" + removed + " &cpending gift(s) from &f" + staffHolder.targetName + "&c."));
+                openStaffInbox(p, plugin, staffHolder.targetUuid, staffHolder.targetName);
+                return;
+            }
+
+            if (isInboxChrome(e.getCurrentItem())) return;
+
+            int giftIndex = resolveInteriorGiftIndex(e.getSlot());
+            if (giftIndex == -1) return;
+
+            List<GiftEntry> snap = inboxSnapshots.get(p.getUniqueId());
+            if (snap == null || giftIndex >= snap.size()) return;
+
+            GiftEntry entry = snap.get(giftIndex);
+            plugin.getGiftManager().removeGiftAtYamlIndex(staffHolder.targetUuid, entry.getYamlLineIndex());
+            LogUtil.logAdminAction(p.getName(), "GiftInboxRemove", staffHolder.targetName + " #" + (giftIndex + 1));
+
+            p.playSound(p.getLocation(), Sound.ITEM_BREAK, 1f, 0.8f);
+            p.sendMessage(ChatUtil.color("&cRemoved gift &8#" + (giftIndex + 1) + " &cfrom &f" + staffHolder.targetName + "&c."));
+            openStaffInbox(p, plugin, staffHolder.targetUuid, staffHolder.targetName);
             return;
         }
 
         if (holder instanceof GiftInboxHolder && top.getTitle().equals(TITLE_INBOX)) {
             e.setCancelled(true);
-            ItemStack clickedItem = e.getCurrentItem();
-            if (clickedItem == null || clickedItem.getType() == Material.AIR
-                    || clickedItem.getType() == Material.STAINED_GLASS_PANE || clickedItem.getType() == Material.BOOK) {
-                return;
-            }
+            if (isInboxChrome(e.getCurrentItem())) return;
 
-            int giftSlot = e.getSlot();
-            int giftIndex = -1;
-            for (int i = 0; i < INTERIOR_SLOTS.length; i++) {
-                if (INTERIOR_SLOTS[i] == giftSlot) {
-                    giftIndex = i;
-                    break;
-                }
-            }
+            int giftIndex = resolveInteriorGiftIndex(e.getSlot());
             if (giftIndex == -1) return;
 
             List<GiftEntry> snap = inboxSnapshots.get(p.getUniqueId());

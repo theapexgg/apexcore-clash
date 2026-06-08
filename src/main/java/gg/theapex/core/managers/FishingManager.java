@@ -251,7 +251,7 @@ public class FishingManager {
         }
 
         if (plugin.getClanManager() != null) {
-            plugin.getClanManager().awardClanPoints(player, "fishing-catch", true);
+            plugin.getClanManager().maybeAwardClanPoints(player, "fishing-catch", true);
         }
 
         // MobCoins: silvermite kills only (see config silvermite.mobcoins).
@@ -350,6 +350,7 @@ public class FishingManager {
      * - Prot IV + Unb III leggings    1.0% (50% broken)
      * - Vote Key                      0.5%
      * - Kill Key                      0.3%
+     * - Strength I (8:00)             0.5%
      * - ItemManager special           0.2%
      *
      * Otherwise falls back to regular fish-only loot.
@@ -370,7 +371,10 @@ public class FishingManager {
             giveKeyReward(player, "kill", "&eKill Key");
             return null;
         }
-        if (roll < 11.5) {
+        if (roll < 6.8) {
+            return plugin.getItemManager().createStrengthIPotion8Min();
+        }
+        if (roll < 7.0) {
             giveItemManagerSpecial(player);
             return null;
         }

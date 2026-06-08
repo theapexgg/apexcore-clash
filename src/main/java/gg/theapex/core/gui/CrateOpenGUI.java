@@ -244,9 +244,8 @@ public class CrateOpenGUI implements Listener {
         }
 
         private void handleApexRewards() {
-            int rewardCount = 4 + ThreadLocalRandom.current().nextInt(2);
-            List<CrateReward> apexWinners = new ArrayList<>();
-            for (int i = 0; i < rewardCount; i++) apexWinners.add(getRandomReward());
+            List<CrateReward> apexWinners = rollApexWinners(crate);
+            int rewardCount = apexWinners.size();
 
             StringBuilder log = new StringBuilder("[APEX-CRATE] " + p.getName() + " won " + rewardCount + " rewards: ");
             for (CrateReward r : apexWinners) log.append(r.getName()).append(", ");
@@ -257,7 +256,7 @@ public class CrateOpenGUI implements Listener {
             p.sendMessage(ChatColor.translateAlternateColorCodes('&', "&7You received &d" + rewardCount + " rewards&7:"));
 
             for (CrateReward winner : apexWinners) {
-                giveRewardSilent(p, winner);
+                giveRewardSilent(p, winner, crate);
                 p.sendMessage(ChatColor.translateAlternateColorCodes('&', "  &8▪ &f" + winner.getName()));
             }
             p.sendMessage("");
@@ -341,6 +340,10 @@ public class CrateOpenGUI implements Listener {
     }
 
     public static void giveRewardSilent(Player p, CrateReward reward) {
+        giveRewardSilent(p, reward, null);
+    }
+
+    public static void giveRewardSilent(Player p, CrateReward reward, Crate crate) {
         if (reward == null) return;
         if (reward.getItems() != null && !reward.getItems().isEmpty()) {
             int multiplier = reward.getAmount();
@@ -353,10 +356,15 @@ public class CrateOpenGUI implements Listener {
                     continue;
                 }
                 if (isUnstackable(baseItem)) {
-                    for (int i = 0; i < multiplier; i++) safeGive(p, baseItem.clone());
+                    for (int i = 0; i < multiplier; i++) {
+                        ItemStack give = baseItem.clone();
+                        applyCrateItemInfoLore(give, crate);
+                        safeGive(p, give);
+                    }
                 } else {
                     ItemStack give = baseItem.clone();
                     give.setAmount(baseItem.getAmount() * multiplier);
+                    applyCrateItemInfoLore(give, crate);
                     safeGive(p, give);
                 }
             }
@@ -476,7 +484,7 @@ public class CrateOpenGUI implements Listener {
     }
 
     public static void giveReward(Player p, CrateReward reward, Crate crate) {
-        giveRewardSilent(p, reward);
+        giveRewardSilent(p, reward, crate);
 
         p.sendMessage("");
         p.sendMessage(ChatColor.translateAlternateColorCodes('&', "&6&lCRATE REWARD"));
@@ -497,14 +505,9 @@ public class CrateOpenGUI implements Listener {
         if (p == null || crate == null || crate.getRewards() == null || crate.getRewards().isEmpty()) return;
 
         if (crate.getId().equalsIgnoreCase("apex")) {
-            int rewardCount = 4 + ThreadLocalRandom.current().nextInt(2);
-            List<CrateReward> apexWinners = new ArrayList<>();
-            for (int i = 0; i < rewardCount; i++) {
-                CrateReward rolled = pickWeightedReward(crate);
-                if (rolled != null) apexWinners.add(rolled);
-            }
-
+            List<CrateReward> apexWinners = rollApexWinners(crate);
             if (apexWinners.isEmpty()) return;
+            int rewardCount = apexWinners.size();
 
             StringBuilder log = new StringBuilder("[APEX-CRATE-INSTANT] " + p.getName() + " won " + rewardCount + " rewards: ");
             for (CrateReward r : apexWinners) log.append(r.getName()).append(", ");
@@ -514,7 +517,7 @@ public class CrateOpenGUI implements Listener {
             p.sendMessage(ChatColor.translateAlternateColorCodes('&', "&d&l✦ APEX CRATE OPENED ✦"));
             p.sendMessage(ChatColor.translateAlternateColorCodes('&', "&7You received &d" + rewardCount + " rewards&7:"));
             for (CrateReward winner : apexWinners) {
-                giveRewardSilent(p, winner);
+                giveRewardSilent(p, winner, crate);
                 p.sendMessage(ChatColor.translateAlternateColorCodes('&', "  &8▪ &f" + winner.getName()));
             }
             p.sendMessage("");
@@ -535,6 +538,51 @@ public class CrateOpenGUI implements Listener {
         ApexCore.getInstance().getCrateManager().awardCrateOpenXp(p);
         activeSessions.remove(p.getUniqueId());
         ApexCore.getInstance().getCrateManager().removeOpener(p);
+    }
+
+    /** APEX crate: 4-6 rewards per open. */
+    public static int rollApexRewardCount() {
+        return 4 + ThreadLocalRandom.current().nextInt(3);
+    }
+
+    public static List<CrateReward> rollApexWinners(Crate crate) {
+        List<CrateReward> rewards = new ArrayList<>();
+        if (crate == null || crate.getRewards() == null || crate.getRewards().isEmpty()) {
+            return rewards;
+        }
+
+        int needed = rollApexRewardCount();
+        Set<Integer> usedIndexes = new HashSet<>();
+        int maxAttempts = crate.getRewards().size() * 4;
+        int attempts = 0;
+        while (rewards.size() < needed && attempts < maxAttempts) {
+            attempts++;
+            CrateReward rolled = pickWeightedReward(crate);
+            if (rolled == null) break;
+            int idx = crate.getRewards().indexOf(rolled);
+            if (!usedIndexes.contains(idx) || attempts > maxAttempts / 2) {
+                usedIndexes.add(idx);
+                rewards.add(rolled);
+            }
+        }
+        return rewards;
+    }
+
+    private static void applyCrateItemInfoLore(ItemStack item, Crate crate) {
+        if (item == null || crate == null) return;
+        ItemMeta meta = item.getItemMeta();
+        if (meta == null) return;
+
+        List<String> lore = meta.hasLore() ? new ArrayList<>(meta.getLore()) : new ArrayList<>();
+        boolean hasInfoHeader = lore.stream()
+                .anyMatch(line -> ChatColor.stripColor(line).equalsIgnoreCase("Crate Info"));
+        if (!hasInfoHeader) {
+            if (!lore.isEmpty()) lore.add("");
+            lore.add(ChatColor.DARK_GRAY + "Crate Info");
+            lore.add(ChatColor.GRAY + "From: " + crate.getDisplayName());
+        }
+        meta.setLore(lore);
+        item.setItemMeta(meta);
     }
 
     private static CrateReward pickWeightedReward(Crate crate) {

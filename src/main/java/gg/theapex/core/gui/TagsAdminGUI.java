@@ -360,7 +360,7 @@ public final class TagsAdminGUI implements Listener {
                 break;
             case 20:
                 int delta = click.isShiftClick() ? 10000 : 1000;
-                if (click.isRight()) delta = -delta;
+                if (click.isRightClick()) delta = -delta;
                 draft.costDollars = Math.max(0, draft.costDollars + delta);
                 draft.dirty = true;
                 refreshEditor(player, draft);

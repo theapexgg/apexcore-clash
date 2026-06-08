@@ -91,11 +91,11 @@ public class RepairManager {
     // --- Data Access for Command ---
 
     public int getRepairCost(Player p) {
-        if (p.hasPermission(PERM_APEX)) return 600;
-        if (p.hasPermission(PERM_SERPENT)) return 700;
-        if (p.hasPermission(PERM_VANGUARD)) return 800;
-        if (p.hasPermission(PERM_WARRIOR)) return 900;
-        return 1000; // Default (no rank)
+        if (p.hasPermission(PERM_APEX)) return 300;
+        if (p.hasPermission(PERM_SERPENT)) return 350;
+        if (p.hasPermission(PERM_VANGUARD)) return 400;
+        if (p.hasPermission(PERM_WARRIOR)) return 450;
+        return 500; // Default (no rank)
     }
 
     public int getMaxFreeRepairs(Player p) {

@@ -49,7 +49,7 @@ public enum ApexEnchant {
     BERSERKER("Berserker", "berserker", 3, EnchantType.ARMOR, EnchantRarity.LEGENDARY,
             "Full armor set: taking hits may grant Strength II.", 15),
     INSULATION("Insulation", "insulation", 3, EnchantType.ARMOR, EnchantRarity.LEGENDARY,
-            "Reduces PvP damage taken. Wearing all 4 pieces adds a bonus.", 18),
+            "Reduces PvP damage taken per armor piece (capped).", 18),
     QUICK_BITE("QuickBite", "quickbite", 3, EnchantType.FISHING_ROD, EnchantRarity.LEGENDARY,
             "Shortens how long you wait for a bite.", 40),
     COMBO("Combo", "combo", 2, EnchantType.WEAPON, EnchantRarity.LEGENDARY,
@@ -161,7 +161,7 @@ public enum ApexEnchant {
 
             case REPULSE:       return 1.2 + safeLevel * 0.3; // knockback: 1.5/1.8/2.1
             // % PvP damage reduction per armor piece (see CombatEnchantListener)
-            case INSULATION:    return safeLevel == 1 ? 1.25 : safeLevel == 2 ? 1.75 : 2.5;
+            case INSULATION:    return safeLevel == 1 ? 0.75 : safeLevel == 2 ? 1.0 : 1.25;
 
             case BERSERKER:     return safeLevel == 1 ? 20 : safeLevel == 2 ? 50 : 100; // str II ticks
             // BOOTS

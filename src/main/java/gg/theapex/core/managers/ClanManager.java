@@ -18,6 +18,7 @@ import java.lang.reflect.Type;
 import java.util.*;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ThreadLocalRandom;
 import java.util.stream.Collectors;
 
 public class ClanManager {
@@ -390,6 +391,15 @@ public class ClanManager {
      */
     public double awardClanPoints(Player player, String configKey, boolean applyMultiplier) {
         return awardClanPoints(player, getConfiguredClanPoints(configKey), applyMultiplier, false, configKey);
+    }
+
+    /**
+     * Rolls {@code clan-points-chance.<key>} (default 1.0); on success awards {@code clan-points.<key>}.
+     */
+    public double maybeAwardClanPoints(Player player, String configKey, boolean applyMultiplier) {
+        double chance = plugin.getConfig().getDouble("clan-points-chance." + configKey, 1.0);
+        if (chance <= 0 || ThreadLocalRandom.current().nextDouble() >= chance) return 0;
+        return awardClanPoints(player, configKey, applyMultiplier);
     }
 
     public double awardClanPoints(Player player, double amount, boolean applyMultiplier, boolean notifyPlayer) {

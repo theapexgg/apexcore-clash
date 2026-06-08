@@ -281,8 +281,8 @@ public class DuelCommand implements CommandExecutor {
             }
 
             case "rematch": {
-                if (dm.isInDuel(player)) {
-                    player.sendMessage(cc("&cYou are already in a duel!"));
+                if (dm.isDuelBusy(player)) {
+                    player.sendMessage(cc("&cWait for your current duel to finish clearing before rematching."));
                     return true;
                 }
                 // Send or accept a rematch request

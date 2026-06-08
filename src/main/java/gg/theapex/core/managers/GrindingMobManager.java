@@ -55,7 +55,8 @@ public class GrindingMobManager implements Listener {
     private static final double CHANCE_GAPPLE        = 2.00;  // 2.30% cumulative
     private static final double CHANCE_SUPPLY_SIGNAL = 0.25;  // 2.55% cumulative
     private static final double CHANCE_COMBAT_WEB    = 1.00;  // 3.55% cumulative
-    // ~96.53% = no bonus drop (mobcoins and clan points still paid; nether star is a separate roll)
+    private static final double CHANCE_STRENGTH_3MIN = 0.15;  // per-kill roll (standalone)
+    // ~96.53% = no bonus drop (mobcoins still paid; clan points are a separate roll)
 
     // ── Kill Challenge (Kill X silvermites in Y seconds) ──────────────────────
     /**
@@ -75,12 +76,15 @@ public class GrindingMobManager implements Listener {
     private final Map<UUID, Long> spawnedAtMs = new ConcurrentHashMap<>();
     /** Single-item template matching silverfish grind drops (for sell matching). */
     private final ItemStack grindNetherStarProbe;
+    /** Single-item template matching grind emeralds (for sell matching). */
+    private final ItemStack grindEmeraldProbe;
     private SilverfishContest silverfishContest;
     private ContestDailyScheduler silverfishScheduler;
 
     public GrindingMobManager(ApexCore plugin) {
         this.plugin = plugin;
         this.grindNetherStarProbe = createGrindNetherStarStack(1);
+        this.grindEmeraldProbe = createGrindEmeraldStack(1);
         int defaultDuration = plugin.getConfig().getInt("events.silverfishcontest.duration", 600);
         this.silverfishContest = new SilverfishContest(plugin, defaultDuration);
         startSilverfishSchedule();
@@ -460,7 +464,7 @@ public class GrindingMobManager implements Listener {
         }
 
         if (plugin.getClanManager() != null) {
-            plugin.getClanManager().awardClanPoints(killer, "silvermite-kill", true);
+            plugin.getClanManager().maybeAwardClanPoints(killer, "silvermite-kill", true);
         }
 
         handleMobCoinReward(killer);
@@ -585,6 +589,13 @@ public class GrindingMobManager implements Listener {
 
     private void handleSpecialDrops(Player killer) {
         double roll = ThreadLocalRandom.current().nextDouble(100.0);
+
+        if (roll < CHANCE_STRENGTH_3MIN) {
+            killer.getInventory().addItem(plugin.getItemManager().createStrengthIPotion3Min());
+            notifyDrop(killer, ChatColor.RED + "Strength I (3:00)", Sound.ITEM_PICKUP);
+            return;
+        }
+
         double c = 0.0;
 
         // Kill Key — 0.22%
@@ -711,6 +722,88 @@ public class GrindingMobManager implements Listener {
         if (plugin.getCommandLogManager() != null) {
             plugin.getCommandLogManager().appendSynthetic(player,
                     "starmerchant sell " + sold + "x stars -> $" + money);
+        }
+    }
+
+    // =========================================================
+    // GRIND EMERALD (supply cache filler + sell)
+    // =========================================================
+
+    public ItemStack createGrindEmeraldStack(int amount) {
+        ItemStack emerald = new ItemStack(Material.EMERALD, Math.max(1, amount));
+        ItemMeta meta = emerald.getItemMeta();
+        meta.setDisplayName(ChatColor.GREEN + "" + ChatColor.BOLD + "Emerald");
+        meta.setLore(Arrays.asList(
+                ChatColor.GRAY + "Sell this at the",
+                ChatColor.GREEN + "Emerald Merchant" + ChatColor.GRAY + " for cash!"
+        ));
+        emerald.setItemMeta(meta);
+        return emerald;
+    }
+
+    public ItemStack createGrindEmeraldReward(int amount) {
+        return createGrindEmeraldStack(Math.max(1, amount));
+    }
+
+    public boolean isGrindEmerald(ItemStack item) {
+        if (item == null || item.getType() != Material.EMERALD || !item.hasItemMeta()) return false;
+        ItemMeta a = item.getItemMeta();
+        ItemMeta b = grindEmeraldProbe.getItemMeta();
+        if (!a.hasDisplayName() || !a.hasLore()) return false;
+        if (!a.getDisplayName().equals(b.getDisplayName())) return false;
+        return loreStartsWith(a.getLore(), b.getLore());
+    }
+
+    /** Allows extra trailing lore (e.g. supply-cache tag) while keeping sell identity strict. */
+    private static boolean loreStartsWith(List<String> actual, List<String> required) {
+        if (actual == null || required == null || actual.size() < required.size()) return false;
+        for (int i = 0; i < required.size(); i++) {
+            if (!actual.get(i).equals(required.get(i))) return false;
+        }
+        return true;
+    }
+
+    /**
+     * Sells grind emeralds for {@code economy.emerald-sell-price} each.
+     */
+    public void sellGrindingEmeralds(Player player) {
+        double priceEach = plugin.getConfig().getDouble("economy.emerald-sell-price", 3.0);
+        if (priceEach <= 0) {
+            player.sendMessage(ChatUtil.color("&a&lEMERALD MERCHANT &8» &cEmerald sales are turned off right now."));
+            return;
+        }
+
+        int sold = 0;
+        double total = 0;
+        ItemStack[] contents = player.getInventory().getContents();
+
+        for (int i = 0; i < contents.length; i++) {
+            ItemStack slot = contents[i];
+            if (!isGrindEmerald(slot)) continue;
+            int amt = slot.getAmount();
+            sold += amt;
+            total += priceEach * amt;
+            player.getInventory().setItem(i, null);
+        }
+
+        if (sold == 0) {
+            player.sendMessage(ChatUtil.color(
+                    "&a&lEMERALD MERCHANT &8» &cYou have no emeralds"));
+            return;
+        }
+
+        plugin.getEconomyManager().deposit(player, total);
+        String money = String.format("%,.2f", total);
+        player.sendMessage("");
+        player.sendMessage(ChatUtil.color("  &a&lEMERALD MERCHANT &8— &eEmeralds sold"));
+        player.sendMessage(ChatUtil.color("  &7You traded &a" + sold + " &7grind emerald(s) for &a$" + money + "&7."));
+        player.sendMessage(ChatUtil.color("  &8· &7Funds were added to your balance."));
+        player.sendMessage("");
+        player.updateInventory();
+
+        if (plugin.getCommandLogManager() != null) {
+            plugin.getCommandLogManager().appendSynthetic(player,
+                    "emeraldmerchant sell " + sold + "x emeralds -> $" + money);
         }
     }
 }

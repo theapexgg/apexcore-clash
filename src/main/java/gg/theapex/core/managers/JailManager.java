@@ -1,6 +1,7 @@
 package gg.theapex.core.managers;
 
 import gg.theapex.core.ApexCore;
+import gg.theapex.core.data.PlayerData;
 import gg.theapex.core.data.Punishment;
 import gg.theapex.core.utils.ActionBar;
 import gg.theapex.core.utils.BukkitSerialization;
@@ -10,6 +11,7 @@ import org.bukkit.configuration.ConfigurationSection;
 import org.bukkit.configuration.file.FileConfiguration;
 import org.bukkit.configuration.file.YamlConfiguration;
 import org.bukkit.entity.Player;
+import org.bukkit.enchantments.Enchantment;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.meta.ItemMeta;
 import org.bukkit.scheduler.BukkitRunnable;
@@ -178,32 +180,15 @@ public class JailManager {
 
     public ItemStack createJailPickaxe() {
         ItemStack pick = new ItemStack(Material.DIAMOND_PICKAXE);
-        try {
-            String v = Bukkit.getServer().getClass().getPackage().getName().split("\\.")[3];
-            Class<?> craftItemClass = Class.forName("org.bukkit.craftbukkit." + v + ".inventory.CraftItemStack");
-            Object nmsItem = craftItemClass.getMethod("asNMSCopy", ItemStack.class).invoke(null, pick);
-            Class<?> nbtClass = Class.forName("net.minecraft.server." + v + ".NBTTagCompound");
-            Object tag = nmsItem.getClass().getMethod("getTag").invoke(nmsItem);
-            if (tag == null) tag = nbtClass.newInstance();
-            tag.getClass().getMethod("setBoolean", String.class, boolean.class)
-                    .invoke(tag, "Unbreakable", true);
-            nmsItem.getClass().getMethod("setTag", nbtClass).invoke(nmsItem, tag);
-            ItemStack result = (ItemStack) craftItemClass
-                    .getMethod("asBukkitCopy", nmsItem.getClass().getSuperclass())
-                    .invoke(null, nmsItem);
-            ItemMeta meta = result.getItemMeta();
-            meta.addItemFlags(org.bukkit.inventory.ItemFlag.HIDE_UNBREAKABLE);
-            meta.setDisplayName(ChatUtil.color("&c&lJail Pickaxe"));
-            meta.setLore(Arrays.asList(
-                    ChatUtil.color("&7Mine blocks to earn credits."),
-                    ChatUtil.color("&7Type &f/labor &7for your status.")
-            ));
-            result.setItemMeta(meta);
-            return result;
-        } catch (Exception e) {
-            plugin.getLogger().warning("[JailManager] Could not apply Unbreakable NBT: " + e.getMessage());
-            return pick;
-        }
+        ItemMeta meta = pick.getItemMeta();
+        meta.addEnchant(Enchantment.DURABILITY, 3, true);
+        meta.setDisplayName(ChatUtil.color("&c&lJail Pickaxe"));
+        meta.setLore(Arrays.asList(
+                ChatUtil.color("&7Mine blocks to earn credits."),
+                ChatUtil.color("&7Type &f/labor &7for your status.")
+        ));
+        pick.setItemMeta(meta);
+        return pick;
     }
 
 
@@ -356,8 +341,7 @@ public class JailManager {
 
         // Halve remaining duration
         long newExpiry = now + (msLeft / 2);
-        active.setExpiry(newExpiry);
-        plugin.getPunishmentManager().saveData();
+        plugin.getPunishmentManager().updateActiveExpiry(active, newExpiry);
 
         p.sendMessage(ChatUtil.color("&a&lLABOR COMPLETE! &7Your ban duration has been halved."));
         p.sendMessage(ChatUtil.color("&7New remaining time: &f" + formatDuration(newExpiry - now)));
@@ -374,14 +358,8 @@ public class JailManager {
         jailedPlayers.add(u);
         Player p = Bukkit.getPlayer(u);
         if (p != null) {
-            saveInventory(p);
-            p.getInventory().clear();
-            p.getInventory().setArmorContents(null);
-            p.setGameMode(GameMode.SURVIVAL);
-            p.setAllowFlight(false);
-            p.setFlying(false);
-            p.getInventory().setItem(0, createJailPickaxe());
-            p.updateInventory();
+            saveInventoryFromPlayer(p);
+            applyJailLoadout(p);
             if (jailLocation != null) p.teleport(jailLocation);
             calculateMiningGoal(p);
 
@@ -394,24 +372,35 @@ public class JailManager {
                     }
                 }
             }.runTaskLater(plugin, 2L);
+        } else {
+            OfflinePlayer offline = Bukkit.getOfflinePlayer(u);
+            saveInventoryForJail(u, offline.getName());
         }
         saveData();
     }
 
     public void unjailPlayer(UUID u) {
-        if (!jailedPlayers.contains(u)) return;
-        jailedPlayers.remove(u);
-        blocksMined.remove(u);
-        blocksRequired.remove(u);
+        boolean wasJailed = jailedPlayers.contains(u);
+        clearJailState(u);
 
         Player p = Bukkit.getPlayer(u);
         if (p != null) {
-            p.getInventory().clear();
-            restoreInventory(p);
-            p.sendMessage(ChatUtil.color("&a&lFREEDOM! &aYou have been released from jail."));
-            p.teleport(p.getWorld().getSpawnLocation());
+            if (wasJailed || hasPendingInventoryRestore(u)) {
+                p.getInventory().clear();
+                restoreInventory(p);
+            }
+            if (wasJailed) {
+                p.sendMessage(ChatUtil.color("&a&lFREEDOM! &aYou have been released from jail."));
+                p.teleport(p.getWorld().getSpawnLocation());
+            }
         }
         saveData();
+    }
+
+    private void clearJailState(UUID u) {
+        jailedPlayers.remove(u);
+        blocksMined.remove(u);
+        blocksRequired.remove(u);
     }
 
     public void jailPlayer(Player p, String reason)                         { jailPlayer(p.getUniqueId()); }
@@ -434,44 +423,62 @@ public class JailManager {
     }
 
     /**
-     * Called on join: if player has an active ban AND is in jailedPlayers,
-     * ensure their goal is set. If their ban has expired, unjail them.
+     * Reconcile jail state on join — always run, not only when already flagged jailed.
+     * Fixes offline bans joining with normal loadout, and offline revokes re-entering jail.
      */
-    public void checkAndUnjail(Player p) {
+    public void handlePlayerJoin(Player p) {
         UUID u = p.getUniqueId();
         Punishment active = plugin.getPunishmentManager().getActivePunishment(u, Punishment.Type.BAN);
 
         if (active == null) {
-            // Ban expired while offline — release if they were jailed
             if (jailedPlayers.contains(u)) {
                 unjailPlayer(u);
+            } else if (hasPendingInventoryRestore(u)) {
+                new BukkitRunnable() {
+                    @Override
+                    public void run() {
+                        if (p.isOnline() && !isJailed(u) && hasPendingInventoryRestore(u)) {
+                            restoreInventory(p);
+                        }
+                    }
+                }.runTaskLater(plugin, 1L);
             }
             return;
         }
 
-        // Has an active ban — ensure they are in the jailed set
         if (!jailedPlayers.contains(u)) {
-            // Banned player joining for the first time — send them to jail
             jailedPlayers.add(u);
-            saveInventory(p);
-            p.getInventory().clear();
-            p.getInventory().setArmorContents(null);
-            p.setGameMode(GameMode.SURVIVAL);
-            p.setAllowFlight(false);
-            p.getInventory().setItem(0, createJailPickaxe());
-            p.updateInventory();
+            saveData();
         }
 
-        // Ensure goal is set
+        ensureInventoryBackup(p);
+
+        if (hasNonJailGear(p)) {
+            applyJailLoadout(p);
+        }
+
         if (!blocksRequired.containsKey(u) || blocksRequired.get(u) <= 0) {
             calculateMiningGoal(p);
-            if (!jailedPlayers.contains(u)) return; // calculateMiningGoal may unjail
+            if (!jailedPlayers.contains(u)) return;
         }
 
         if (jailLocation != null) p.teleport(jailLocation);
-
-        // Welcome back message with full status
         sendJailStatus(p);
+    }
+
+    /** @deprecated use {@link #handlePlayerJoin(Player)} */
+    public void checkAndUnjail(Player p) {
+        handlePlayerJoin(p);
+    }
+
+    private void applyJailLoadout(Player p) {
+        p.getInventory().clear();
+        p.getInventory().setArmorContents(null);
+        p.setGameMode(GameMode.SURVIVAL);
+        p.setAllowFlight(false);
+        p.setFlying(false);
+        p.getInventory().setItem(0, createJailPickaxe());
+        p.updateInventory();
     }
 
     // ─────────────────────────────────────────────
@@ -479,28 +486,190 @@ public class JailManager {
     // ─────────────────────────────────────────────
 
     private void saveInventory(Player p) {
-        String path = "inventories." + p.getUniqueId();
-        if (jailConfig.contains(path)) return; // never overwrite — prevent dupe on double-jail
-
-        jailConfig.set(path + ".content", BukkitSerialization.toBase64(p.getInventory().getContents()));
-        jailConfig.set(path + ".armor",   BukkitSerialization.toBase64(p.getInventory().getArmorContents()));
-        try { jailConfig.save(file); } catch (Exception ignored) {}
+        saveInventoryFromPlayer(p);
     }
 
-    public void restoreInventory(Player p) {
-        String path = "inventories." + p.getUniqueId();
-        if (!jailConfig.contains(path)) return;
+    private void saveInventoryForJail(UUID u, String nameHint) {
+        Player online = Bukkit.getPlayer(u);
+        if (online != null) {
+            saveInventoryFromPlayer(online);
+            return;
+        }
+
+        PlayerData data = plugin.getPlayerDataManager().getOrLoadData(u, nameHint);
+        if (data == null) {
+            plugin.getLogger().warning("[JailManager] No profile data to snapshot inventory for jailed offline player "
+                    + u + (nameHint != null ? " (" + nameHint + ")" : ""));
+            return;
+        }
+
+        String content = data.getInventoryData();
+        String armor   = data.getArmorData();
+        if ((content == null || content.isEmpty()) && (armor == null || armor.isEmpty())) {
+            plugin.getLogger().warning("[JailManager] No saved inventory found for jailed offline player "
+                    + u + (nameHint != null ? " (" + nameHint + ")" : "") + " — loadout may not restore on unjail.");
+            return;
+        }
+
+        persistBackup(u, content, armor);
+    }
+
+    private void saveInventoryFromPlayer(Player p) {
+        persistBackup(
+                p.getUniqueId(),
+                BukkitSerialization.toBase64(p.getInventory().getContents()),
+                BukkitSerialization.toBase64(p.getInventory().getArmorContents())
+        );
+    }
+
+    /** Ensures a jail backup exists when a jailed player joins without one (e.g. offline ban). */
+    private void ensureInventoryBackup(Player p) {
+        UUID u = p.getUniqueId();
+        if (hasYamlBackup(u) || hasMongoJailBackup(u)) return;
+
+        if (hasNonJailGear(p)) {
+            saveInventoryFromPlayer(p);
+            return;
+        }
+
+        PlayerData data = plugin.getPlayerDataManager().getData(u);
+        if (data == null) {
+            data = plugin.getPlayerDataManager().getOrLoadData(u, p.getName());
+        }
+        if (data == null) {
+            plugin.getLogger().warning("[JailManager] Could not ensure inventory backup for jailed player "
+                    + p.getName() + " (" + u + ")");
+            return;
+        }
+
+        String content = data.getInventoryData();
+        String armor   = data.getArmorData();
+        if ((content == null || content.isEmpty()) && (armor == null || armor.isEmpty())) {
+            plugin.getLogger().warning("[JailManager] No inventory source for jailed player "
+                    + p.getName() + " (" + u + ") — loadout may not restore on unjail.");
+            return;
+        }
+
+        persistBackup(u, content, armor);
+    }
+
+    private void persistBackup(UUID u, String content64, String armor64) {
+        if (hasYamlBackup(u) || hasMongoJailBackup(u)) return;
+
+        String path = "inventories." + u;
+        jailConfig.set(path + ".content", content64);
+        jailConfig.set(path + ".armor", armor64);
         try {
-            String content64 = jailConfig.getString(path + ".content");
-            String armor64   = jailConfig.getString(path + ".armor");
-            if (content64 != null && !content64.isEmpty())
-                p.getInventory().setContents(BukkitSerialization.itemStackArrayFromBase64(content64));
-            if (armor64 != null && !armor64.isEmpty())
-                p.getInventory().setArmorContents(BukkitSerialization.itemStackArrayFromBase64(armor64));
-            jailConfig.set(path, null);
             jailConfig.save(file);
         } catch (Exception e) {
+            plugin.getLogger().warning("[JailManager] Failed to save jail inventory to jails.yml for " + u);
+        }
+
+        PlayerData data = plugin.getPlayerDataManager().getData(u);
+        if (data == null) {
+            OfflinePlayer offline = Bukkit.getOfflinePlayer(u);
+            data = plugin.getPlayerDataManager().getOrLoadData(u, offline.getName());
+        }
+        if (data != null) {
+            data.setJailInventoryBackup(content64);
+            data.setJailArmorBackup(armor64);
+            plugin.getPlayerDataManager().saveData(u);
+        }
+    }
+
+    private void clearMongoJailBackup(UUID u) {
+        if (!hasMongoJailBackup(u)) return;
+        plugin.getPlayerDataManager().unsetJailBackups(u, true);
+    }
+
+    public boolean hasPendingInventoryRestore(UUID u) {
+        return hasYamlBackup(u) || hasMongoJailBackup(u);
+    }
+
+    private boolean hasYamlBackup(UUID u) {
+        String path = "inventories." + u;
+        if (!jailConfig.contains(path)) return false;
+        String content = jailConfig.getString(path + ".content");
+        String armor   = jailConfig.getString(path + ".armor");
+        return (content != null && !content.isEmpty()) || (armor != null && !armor.isEmpty());
+    }
+
+    private boolean hasMongoJailBackup(UUID u) {
+        PlayerData data = plugin.getPlayerDataManager().getData(u);
+        if (data == null) {
+            data = plugin.getPlayerDataManager().getOrLoadData(u, null);
+        }
+        if (data == null) return false;
+        String content = data.getJailInventoryBackup();
+        String armor   = data.getJailArmorBackup();
+        return (content != null && !content.isEmpty()) || (armor != null && !armor.isEmpty());
+    }
+
+    private boolean isJailPickaxe(ItemStack item) {
+        if (item == null || item.getType() != Material.DIAMOND_PICKAXE || !item.hasItemMeta()) return false;
+        ItemMeta meta = item.getItemMeta();
+        return meta.hasDisplayName() && ChatColor.stripColor(meta.getDisplayName()).contains("Jail Pickaxe");
+    }
+
+    private boolean hasNonJailGear(Player p) {
+        for (ItemStack item : p.getInventory().getContents()) {
+            if (item == null || item.getType() == Material.AIR) continue;
+            if (!isJailPickaxe(item)) return true;
+        }
+        for (ItemStack item : p.getInventory().getArmorContents()) {
+            if (item != null && item.getType() != Material.AIR) return true;
+        }
+        return false;
+    }
+
+    public boolean restoreInventory(Player p) {
+        UUID u = p.getUniqueId();
+        String path = "inventories." + u;
+
+        String content64 = null;
+        String armor64   = null;
+
+        if (hasYamlBackup(u)) {
+            content64 = jailConfig.getString(path + ".content");
+            armor64   = jailConfig.getString(path + ".armor");
+        } else {
+            PlayerData data = plugin.getPlayerDataManager().getData(u);
+            if (data == null) {
+                data = plugin.getPlayerDataManager().getOrLoadData(u, p.getName());
+            }
+            if (data != null) {
+                content64 = data.getJailInventoryBackup();
+                armor64   = data.getJailArmorBackup();
+            }
+        }
+
+        if ((content64 == null || content64.isEmpty()) && (armor64 == null || armor64.isEmpty())) {
+            return false;
+        }
+
+        try {
+            if (content64 != null && !content64.isEmpty()) {
+                ItemStack[] contents = BukkitSerialization.itemStackArrayFromBase64(content64);
+                if (contents != null) p.getInventory().setContents(contents);
+            }
+            if (armor64 != null && !armor64.isEmpty()) {
+                ItemStack[] armor = BukkitSerialization.itemStackArrayFromBase64(armor64);
+                if (armor != null) p.getInventory().setArmorContents(armor);
+            }
+            p.updateInventory();
+
+            if (jailConfig.contains(path)) {
+                jailConfig.set(path, null);
+                jailConfig.save(file);
+            }
+            clearMongoJailBackup(u);
+
+            plugin.getLogger().info("[JailManager] Restored jail inventory backup for "
+                    + p.getName() + " (" + u + ") and cleared pending backup.");
+            return true;
+        } catch (Exception e) {
             e.printStackTrace();
+            return false;
         }
     }
 
@@ -534,6 +703,37 @@ public class JailManager {
                     blocksMined.put(u,    jailConfig.getInt("labor." + uS + ".mined"));
                     blocksRequired.put(u, jailConfig.getInt("labor." + uS + ".required"));
                 } catch (Exception ignored) {}
+            }
+        }
+
+        purgeStaleYamlBackups();
+        plugin.getPlayerDataManager().purgeStaleMongoJailBackups(jailedPlayers);
+    }
+
+    /** Removes jail inventory backups left behind after unban (one-time safety on startup). */
+    private void purgeStaleYamlBackups() {
+        if (!jailConfig.contains("inventories")) return;
+        ConfigurationSection section = jailConfig.getConfigurationSection("inventories");
+        if (section == null) return;
+
+        boolean changed = false;
+        for (String uuidStr : new ArrayList<>(section.getKeys(false))) {
+            try {
+                UUID u = UUID.fromString(uuidStr);
+                if (jailedPlayers.contains(u)) continue;
+                if (plugin.getPunishmentManager().getActivePunishment(u, Punishment.Type.BAN) != null) continue;
+
+                jailConfig.set("inventories." + uuidStr, null);
+                plugin.getPlayerDataManager().unsetJailBackups(u, false);
+                plugin.getLogger().warning("[JailManager] Purged stale jail inventory backup for " + uuidStr);
+                changed = true;
+            } catch (IllegalArgumentException ignored) {}
+        }
+        if (changed) {
+            try {
+                jailConfig.save(file);
+            } catch (IOException e) {
+                plugin.getLogger().warning("[JailManager] Failed to save jails.yml after stale backup purge.");
             }
         }
     }

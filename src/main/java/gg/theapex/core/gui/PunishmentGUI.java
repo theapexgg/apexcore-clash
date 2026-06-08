@@ -57,7 +57,20 @@ public class PunishmentGUI implements Listener {
         skM.setDisplayName(ChatColor.GOLD + "" + ChatColor.BOLD + targetName);
         List<String> skLore = new ArrayList<>();
         skLore.add(ChatColor.GRAY + "Type: " + ChatColor.WHITE + type.name());
-        skLore.add(ChatColor.GRAY + "Select a category below.");
+        Punishment active = manager.getActivePunishment(targetUUID, type);
+        if (active != null) {
+            if (active.isPermanent()) {
+                skLore.add(ChatColor.RED + "Active: Permanent " + type.name());
+            } else {
+                skLore.add(ChatColor.YELLOW + "Active: " + manager.formatDuration(manager.getRemainingMs(active))
+                        + " remaining");
+                if (manager.wasSentenceReduced(active)) {
+                    skLore.add(ChatColor.GRAY + "Originally: " + manager.formatDuration(
+                            manager.getOriginalSentenceMs(active)));
+                }
+            }
+        }
+        skLore.add(ChatColor.GRAY + "Categories below = next offence if you punish.");
         skM.setLore(skLore);
         skull.setItemMeta(skM);
         inv.setItem(4, skull);
@@ -98,7 +111,7 @@ public class PunishmentGUI implements Listener {
                 lore.add(ChatColor.GRAY + "Tier: " + ChatColor.YELLOW + nextTier
                         + ChatColor.GRAY + " / " + maxTier);
             }
-            lore.add(ChatColor.GRAY + "Duration: " + ChatColor.GOLD
+            lore.add(ChatColor.GRAY + "If issued now: " + ChatColor.GOLD
                     + manager.formatDuration(duration));
             lore.add("");
             lore.add(ChatColor.YELLOW + "Click to punish.");

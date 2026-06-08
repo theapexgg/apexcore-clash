@@ -62,15 +62,30 @@ public class EconomyManager {
     public void deposit(Player player, double amount, boolean countQuestProgress) {
         if (!isSafeAmount(amount) || economy == null || player == null) return;
         economy.depositPlayer(player, amount);
-        if (countQuestProgress && plugin.getCompetitiveQuestManager() != null && player.isOnline() && amount > 0) {
-            int delta = (int) Math.min(amount, 1_000_000);
-            plugin.getCompetitiveQuestManager().addProgress(player, QuestType.EARN_COINS, Math.max(1, delta));
+        if (countQuestProgress) {
+            trackEarnCoinsQuest(player, amount);
         }
     }
 
     public void deposit(OfflinePlayer player, double amount) {
+        deposit(player, amount, false);
+    }
+
+    public void deposit(OfflinePlayer player, double amount, boolean countQuestProgress) {
         if (!isSafeAmount(amount) || economy == null || player == null) return;
         economy.depositPlayer(player, amount);
+        if (countQuestProgress && player.isOnline()) {
+            Player online = player.getPlayer();
+            if (online != null) {
+                trackEarnCoinsQuest(online, amount);
+            }
+        }
+    }
+
+    private void trackEarnCoinsQuest(Player player, double amount) {
+        if (plugin.getCompetitiveQuestManager() == null || !player.isOnline() || amount <= 0) return;
+        int delta = (int) Math.min(amount, 1_000_000);
+        plugin.getCompetitiveQuestManager().addProgress(player, QuestType.EARN_COINS, Math.max(1, delta));
     }
 
     public void withdraw(Player player, double amount) {

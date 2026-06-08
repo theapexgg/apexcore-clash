@@ -9,13 +9,14 @@ import gg.theapex.core.utils.TitleUtils;
 import org.bukkit.*;
 import org.bukkit.block.Block;
 import org.bukkit.entity.Player;
+import org.bukkit.entity.Snowball;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.EventPriority;
 import org.bukkit.event.HandlerList;
 import org.bukkit.event.Listener;
 import org.bukkit.event.block.BlockBreakEvent;
-import org.bukkit.event.entity.EntityDamageByEntityEvent;
 import org.bukkit.event.entity.EntityDamageEvent;
+import org.bukkit.event.entity.ProjectileHitEvent;
 import org.bukkit.event.player.PlayerMoveEvent;
 import org.bukkit.event.player.PlayerQuitEvent;
 import org.bukkit.inventory.ItemStack;
@@ -131,14 +132,19 @@ public class SpleefEvent extends GameEvent implements Listener {
             e.setCancelled(true);
             return;
         }
-        Block b = e.getBlock();
-        if (b.getType() == Material.SNOW_BLOCK && isInRegion(b.getLocation())) {
-            e.setCancelled(true);
-            b.setType(Material.AIR);
-            e.getPlayer().getInventory().addItem(new ItemStack(Material.SNOW_BALL));
-        } else {
-            e.setCancelled(true);
-        }
+        e.setCancelled(true);
+        breakSnowBlock(e.getPlayer(), e.getBlock());
+    }
+
+    @EventHandler
+    public void onProjectileHit(ProjectileHitEvent e) {
+        if (!(e.getEntity() instanceof Snowball)) return;
+        Snowball snowball = (Snowball) e.getEntity();
+        if (!(snowball.getShooter() instanceof Player)) return;
+        Player shooter = (Player) snowball.getShooter();
+        if (!alivePlayers.contains(shooter.getUniqueId()) || gracePeriod) return;
+        Block b = e.getHitBlock();
+        if (b != null) breakSnowBlock(shooter, b);
     }
 
     @EventHandler
@@ -240,6 +246,13 @@ public class SpleefEvent extends GameEvent implements Listener {
     private boolean isInRegion(Location loc) {
         ProtectedRegion r = getRegion();
         return r != null && r.contains(loc.getBlockX(), loc.getBlockY(), loc.getBlockZ());
+    }
+
+    private void breakSnowBlock(Player player, Block b) {
+        if (b.getType() == Material.SNOW_BLOCK && isInRegion(b.getLocation())) {
+            b.setType(Material.AIR);
+            player.getInventory().addItem(new ItemStack(Material.SNOW_BALL));
+        }
     }
 
     private void giveSpleefKit(Player p) {

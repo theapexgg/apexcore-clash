@@ -21,6 +21,10 @@ import org.bukkit.OfflinePlayer;
 import org.bukkit.entity.Player;
 
 import java.text.DecimalFormat;
+import java.time.LocalDate;
+import java.time.format.DateTimeFormatter;
+import java.time.format.DateTimeParseException;
+import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.Collections;
@@ -109,6 +113,34 @@ public class ApexExpansion extends PlaceholderExpansion {
         if (params.equalsIgnoreCase("jail_jailed")) {
             if (player == null) return "false";
             return String.valueOf(plugin.getJailManager().isJailed(player));
+        }
+
+        // Purchasable Jail Credits balance (store currency to buy off a sentence)
+        if (params.equalsIgnoreCase("jail_credits_balance")
+                || params.equalsIgnoreCase("jailcredits")) {
+            if (player == null) return "0";
+            return String.valueOf(plugin.getPlayerDataManager().getJailCredits(player.getUniqueId()));
+        }
+
+        // ------------------------------------------------------------------ //
+        //  season / map end countdown                                          //
+        //  %apex_season_days_left%  %apex_map_days_left%  %apex_season_end_date% //
+        // ------------------------------------------------------------------ //
+        if (params.equalsIgnoreCase("season_days_left")
+                || params.equalsIgnoreCase("map_days_left")
+                || params.equalsIgnoreCase("days_until_season_end")
+                || params.equalsIgnoreCase("days_until_map_end")) {
+            return String.valueOf(getSeasonDaysLeft());
+        }
+
+        if (params.equalsIgnoreCase("season_end_date")
+                || params.equalsIgnoreCase("map_end_date")) {
+            return getSeasonEndDateLabel();
+        }
+
+        if (params.equalsIgnoreCase("season_ended")
+                || params.equalsIgnoreCase("map_ended")) {
+            return String.valueOf(getSeasonDaysLeft() <= 0);
         }
 
 
@@ -706,6 +738,55 @@ public class ApexExpansion extends PlaceholderExpansion {
             return plugin.getQuestManager() != null
                     ? plugin.getQuestManager().getAvailableCount(p, type) : 0;
         } catch (Exception e) { return 0; }
+    }
+
+    private String emptyKothBar() {
+        return ChatColor.translateAlternateColorCodes('&', "&8[&7::::::::::::::::::::&8]");
+    }
+
+    private static final DateTimeFormatter SEASON_END_DATE_FMT = DateTimeFormatter.ISO_LOCAL_DATE;
+
+    /** Calendar days until {@code season.map-end-date}; 0 once the end date is reached or passed. */
+    private int getSeasonDaysLeft() {
+        LocalDate end = resolveSeasonEndDate();
+        if (end == null) return 0;
+        long days = ChronoUnit.DAYS.between(LocalDate.now(), end);
+        return (int) Math.max(0L, days);
+    }
+
+    private String getSeasonEndDateLabel() {
+        String label = plugin.getConfig().getString("season.map-end-label", "").trim();
+        if (!label.isEmpty()) return label;
+        LocalDate end = resolveSeasonEndDate();
+        return end != null ? end.format(SEASON_END_DATE_FMT) : "Unknown";
+    }
+
+    private LocalDate resolveSeasonEndDate() {
+        String raw = plugin.getConfig().getString("season.map-end-date", "").trim();
+        if (raw.isEmpty()) return null;
+        try {
+            return LocalDate.parse(raw, SEASON_END_DATE_FMT);
+        } catch (DateTimeParseException ignored) {
+            return null;
+        }
+    }
+
+    /**
+     * Capture streak bar for a standard KoTH hill. {@code hillFilter == null} accepts any active standard KoTH.
+     */
+    private String kothProgressBarForHill(KothHill hillFilter) {
+        try {
+            KothManager km = plugin.getKothManager();
+            if (km == null || !km.isRunning()) return emptyKothBar();
+            KothEvent koth = km.getActiveKoth();
+            if (koth == null || koth.getType() != KothEvent.KothType.STANDARD) return emptyKothBar();
+            if (hillFilter != null && koth.getHill() != hillFilter) return emptyKothBar();
+            int maxTime = Math.max(koth.getMaxTime(), 300);
+            int timeHeld = maxTime - koth.getTimer();
+            return ChatColor.translateAlternateColorCodes('&', "&8[" + buildBar(timeHeld, maxTime) + "&8]");
+        } catch (Exception e) {
+            return emptyKothBar();
+        }
     }
 
     private String buildBar(int current, int max) {

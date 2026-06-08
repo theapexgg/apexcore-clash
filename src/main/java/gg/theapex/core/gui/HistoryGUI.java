@@ -2,6 +2,7 @@ package gg.theapex.core.gui;
 
 import gg.theapex.core.ApexCore;
 import gg.theapex.core.data.Punishment;
+import gg.theapex.core.managers.PunishmentManager;
 import org.bukkit.Bukkit;
 import org.bukkit.ChatColor;
 import org.bukkit.Material;
@@ -153,12 +154,21 @@ public class HistoryGUI implements Listener {
         lore.add(ChatColor.GRAY + " Staff: " + ChatColor.WHITE + p.getStaffName());
         lore.add(ChatColor.GRAY + " Reason: " + ChatColor.WHITE + p.getReason());
 
-        String duration = p.isPermanent() ? "Permanent" : plugin.getPunishmentManager().formatDuration(p.getExpiry() - p.getCreated());
-        lore.add(ChatColor.GRAY + " Duration: " + ChatColor.WHITE + duration);
+        PunishmentManager pm = plugin.getPunishmentManager();
+        if (p.isPermanent()) {
+            lore.add(ChatColor.GRAY + " Sentence: " + ChatColor.WHITE + "Permanent");
+        } else {
+            lore.add(ChatColor.GRAY + " Original sentence: " + ChatColor.WHITE
+                    + pm.formatDuration(pm.getOriginalSentenceMs(p)));
+        }
 
         if (p.isActive()) {
             if (!p.isPermanent()) {
-                lore.add(ChatColor.GRAY + " Expires in: " + ChatColor.WHITE + plugin.getPunishmentManager().formatDuration(p.getExpiry() - System.currentTimeMillis()));
+                lore.add(ChatColor.GRAY + " Time remaining: " + ChatColor.WHITE
+                        + pm.formatDuration(pm.getRemainingMs(p)));
+                if (pm.wasSentenceReduced(p)) {
+                    lore.add(ChatColor.GRAY + " Note: " + ChatColor.YELLOW + "Reduced by labor/credits");
+                }
             }
         } else {
             if (p.getRemovedBy() != null) {

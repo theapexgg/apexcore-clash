@@ -235,11 +235,7 @@ public class OutpostManager {
                 Long last = lockActionbarThrottle.get(tKey);
                 if (last != null && now - last < throttleMs) continue;
                 lockActionbarThrottle.put(tKey, now);
-                if (isOwner) {
-                    TitleUtils.sendActionBar(pl, ChatUtil.color("&a" + outpost.getDisplayName() + " Locked &8· &f" + timeStr));
-                } else {
-                    TitleUtils.sendActionBar(pl, ChatUtil.color("&c" + outpost.getDisplayName() + " Locked &8· &f" + timeStr));
-                }
+                TitleUtils.sendActionBar(pl, ApexTheme.barOutpostLock(outpost.getDisplayName(), isOwner, timeStr));
             }
         }
     }
@@ -252,6 +248,46 @@ public class OutpostManager {
         if (h > 0L) return h + "h " + m + "m";
         if (m > 0L) return m + "m " + s + "s";
         return s + "s";
+    }
+
+    private List<String> contestingClanNames(Map<UUID, List<Player>> byClan, Map<UUID, Clan> clanLookup) {
+        List<String> names = new ArrayList<>();
+        for (UUID clanId : byClan.keySet()) {
+            Clan clan = clanLookup.get(clanId);
+            if (clan == null) clan = plugin.getClanManager().getClanById(clanId);
+            names.add(clan != null ? clan.getName() : "Unknown");
+        }
+        Collections.sort(names, String.CASE_INSENSITIVE_ORDER);
+        return names;
+    }
+
+    /** Short action-bar verb for the player's role at this site. */
+    private static String resolveOutpostActionVerb(boolean owned, boolean friendly, boolean zoneContested) {
+        if (zoneContested) {
+            if (friendly) {
+                return owned ? "Defending" : "Capturing";
+            }
+            return owned ? "Contesting" : "Fighting for";
+        }
+        if (friendly) {
+            return owned ? "Securing" : "Capturing";
+        }
+        return owned ? "Attacking" : "Capturing";
+    }
+
+    /** Global contested broadcast body (KitPvP-style). */
+    private String formatContestedBroadcast(Outpost outpost, Map<UUID, List<Player>> byClan, Map<UUID, Clan> clanLookup) {
+        List<String> names = contestingClanNames(byClan, clanLookup);
+        String site = outpost.getDisplayName();
+        if (names.size() >= 2) {
+            return "&6" + names.get(0) + " &7vs &6" + names.get(1)
+                    + (names.size() > 2 ? " &7(+&f" + (names.size() - 2) + "&7)" : "")
+                    + " &7at &f" + site + "&7.";
+        }
+        if (names.size() == 1) {
+            return "&6" + names.get(0) + " &7is fighting at &f" + site + "&7.";
+        }
+        return "&f" + site + " &7is under attack.";
     }
 
     private void tickOutpost(Outpost outpost, Map<UUID, List<Player>> byClan, Map<UUID, Clan> clanLookup) {
@@ -322,6 +358,8 @@ public class OutpostManager {
         int enemyStrength = 0;
         UUID capperId = outpost.getCapper();
         int pct = outpost.getPercentage();
+        boolean zoneContested = byClan.size() >= 2;
+        String siteName = outpost.getDisplayName();
 
         for (Map.Entry<UUID, List<Player>> entry : byClan.entrySet()) {
             UUID clanId = entry.getKey();
@@ -331,19 +369,15 @@ public class OutpostManager {
                     ? clanId.equals(controllerId)
                     : clanId.equals(capperId);
 
+            String verb = resolveOutpostActionVerb(controllerId != null, isFriendly, zoneContested);
+            String bar = ApexTheme.barOutpost(siteName, verb, pct);
+
             if (isFriendly) {
                 friendlyStrength += players.size();
-                String bar = ChatUtil.color((controllerId != null)
-                        ? "&aSecuring &f" + outpost.getDisplayName() + " &8· &f" + pct + "%"
-                        : "&aCapturing &f" + outpost.getDisplayName() + " &8· &f" + pct + "%");
-                for (Player p : players) TitleUtils.sendActionBar(p, bar);
             } else {
                 enemyStrength += players.size();
-                String bar = ChatUtil.color((controllerId != null)
-                        ? "&cNeutralizing &f" + outpost.getDisplayName() + " &8· &f" + pct + "%"
-                        : "&cContested &f" + outpost.getDisplayName() + " &8· &f" + pct + "%");
-                for (Player p : players) TitleUtils.sendActionBar(p, bar);
             }
+            for (Player p : players) TitleUtils.sendActionBar(p, bar);
         }
 
         // Apply cap logic
@@ -635,12 +669,28 @@ public class OutpostManager {
                 rewardUpcomingWarnSentForCycle.put(cycleKey, now);
 
                 String detail = formatUpcomingRewardDetail(op, te.getKey());
-                broadcastToClan(owner,
-                        ChatUtil.color("&eOutpost reward incoming"),
-                        ChatUtil.color("&7" + detail + " &7drops at &f" + op.getDisplayName()
-                                + " &7in &e5 minutes&7."),
-                        Sound.NOTE_PLING);
+                long minsLeft = Math.max(1L, (diff + 59_999L) / 60_000L);
+                if ("drip".equalsIgnoreCase(outpostId) && te.getKey() == OutpostRewardType.CLAN_POINTS_DRIP) {
+                    broadcastDripDropUpcoming(op, owner, detail, minsLeft);
+                } else {
+                    broadcastToClan(owner,
+                            ApexTheme.prefix("&e" + detail + " &7@ &f" + op.getDisplayName()
+                                    + " &7in &e" + minsLeft + "m&7."),
+                            Sound.NOTE_PLING);
+                }
             }
+        }
+    }
+
+    /** Server-wide heads-up when The Drip clan-points payout is ~5 minutes away. */
+    private void broadcastDripDropUpcoming(Outpost op, Clan owner, String rewardDetail, long minsLeft) {
+        ApexTheme.announce(
+                "&d&lDrip Outpost",
+                "&f" + op.getDisplayName() + " &7drops " + rewardDetail + " &7in &e" + minsLeft + "m&7.",
+                "&7Held by &6" + owner.getName() + "&7."
+        );
+        for (Player p : Bukkit.getOnlinePlayers()) {
+            p.playSound(p.getLocation(), Sound.NOTE_PLING, 0.85f, 1.35f);
         }
     }
 

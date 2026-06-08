@@ -4,7 +4,7 @@ import java.util.UUID;
 
 public class Punishment {
 
-    public enum Type { BAN, MUTE, KICK, WARN }
+    public enum Type { BAN, MUTE, BLACKLIST, KICK, WARN }
 
     private final UUID   id;
     private final Type   type;
@@ -14,6 +14,8 @@ public class Punishment {
     private final String reason;
     private final long   addedAt;
     private long         expiry;
+    /** Sentence length at issue time (ms). Unchanged when labor/credits reduce expiry. */
+    private long         originalDurationMs = -1L;
     private boolean      active;
     private String       removedBy;
     private String       removeReason;
@@ -46,6 +48,8 @@ public class Punishment {
     public long   getCreated()       { return addedAt; }
     public long   getExpiry()        { return expiry; }
     public void   setExpiry(long v)  { this.expiry = v; }
+    public long   getOriginalDurationMs() { return originalDurationMs; }
+    public void   setOriginalDurationMs(long v) { this.originalDurationMs = v; }
     public boolean isActive()        { return active; }
     public void   setActive(boolean v) { this.active = v; }
     public String getRemovedBy()     { return removedBy; }

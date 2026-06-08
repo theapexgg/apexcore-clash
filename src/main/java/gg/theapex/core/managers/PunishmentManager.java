@@ -15,19 +15,18 @@ import java.io.*;
 import java.lang.reflect.Type;
 import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.TimeUnit;
 
 public class PunishmentManager {
 
     private final ApexCore plugin;
     private Map<String, List<Punishment>> historyCache = new ConcurrentHashMap<>();
 
-    // All ladders keyed by category name — used for both ban and mute GUIs
     private final Map<String, List<Long>> ladders = new LinkedHashMap<>();
-
-    // Separate template maps for categories not in ladders
     private final Map<String, Long> banTemplates  = new LinkedHashMap<>();
     private final Map<String, Long> muteTemplates = new LinkedHashMap<>();
+
+    private String blacklistKickMessage =
+            "&c&lBLACKLISTED\n\n&7You are not allowed on this server.\n&7Reason: &f%reason%";
 
     private final Gson gson;
     private final File dataFile;
@@ -39,10 +38,6 @@ public class PunishmentManager {
         loadConfig();
         loadData();
     }
-
-    // ─────────────────────────────────────────────
-    // CONFIG
-    // ─────────────────────────────────────────────
 
     private void loadConfig() {
         File file = new File(plugin.getDataFolder(), "punishments.yml");
@@ -56,7 +51,6 @@ public class PunishmentManager {
         muteTemplates.clear();
         ladders.clear();
 
-        // Load ladder categories — these appear in both ban and mute GUIs
         if (config.contains("ladders")) {
             for (String cat : config.getConfigurationSection("ladders").getKeys(false)) {
                 List<String> steps = config.getStringList("ladders." + cat);
@@ -66,7 +60,6 @@ public class PunishmentManager {
             }
         }
 
-        // Explicit ban/mute templates (non-ladder quick punishments)
         if (config.contains("bans")) {
             for (String key : config.getConfigurationSection("bans").getKeys(false))
                 banTemplates.put(key, parseDuration(config.getString("bans." + key)));
@@ -75,11 +68,9 @@ public class PunishmentManager {
             for (String key : config.getConfigurationSection("mutes").getKeys(false))
                 muteTemplates.put(key, parseDuration(config.getString("mutes." + key)));
         }
-    }
 
-    // ─────────────────────────────────────────────
-    // PERSISTENCE
-    // ─────────────────────────────────────────────
+        blacklistKickMessage = config.getString("blacklist.kick-message", blacklistKickMessage);
+    }
 
     private void loadData() {
         if (!dataFile.exists()) return;
@@ -101,14 +92,6 @@ public class PunishmentManager {
         }
     }
 
-    // ─────────────────────────────────────────────
-    // LADDER / DURATION
-    // ─────────────────────────────────────────────
-
-    /**
-     * Returns the next duration for a player in a given category.
-     * Only counts punishments where countsTowardLadder = true.
-     */
     public long getNextDuration(UUID targetUUID, String category, Punishment.Type type) {
         if (ladders.containsKey(category)) {
             int offenses = getPastOffenses(targetUUID, category);
@@ -121,9 +104,6 @@ public class PunishmentManager {
         return 0L;
     }
 
-    /**
-     * Returns which tier (1-indexed) the player will receive next for a category.
-     */
     public int getNextTier(UUID targetUUID, String category) {
         if (!ladders.containsKey(category)) return 1;
         int offenses = getPastOffenses(targetUUID, category);
@@ -135,20 +115,12 @@ public class PunishmentManager {
         return ladders.containsKey(category) ? ladders.get(category).size() : 1;
     }
 
-    /**
-     * Counts past offenses for a category — only punishments marked
-     * countsTowardLadder=true are included.
-     */
     private int getPastOffenses(UUID uuid, String category) {
         return (int) getHistory(uuid).stream()
                 .filter(p -> p.isCountsTowardLadder()
                         && (p.getReason().startsWith(category) || p.getReason().equals(category)))
                 .count();
     }
-
-    // ─────────────────────────────────────────────
-    // ISSUE
-    // ─────────────────────────────────────────────
 
     public void issueLadderPunishment(String targetName, UUID targetUUID,
                                       CommandSender issuer, Punishment.Type type, String category) {
@@ -161,7 +133,6 @@ public class PunishmentManager {
     public void issuePunishment(String targetName, UUID targetUUID,
                                 CommandSender issuer, Punishment.Type type,
                                 String reason, long duration) {
-        // Overwrite existing active punishment of same type
         Punishment active = getActivePunishment(targetUUID, type);
         if (active != null) {
             active.setActive(false);
@@ -175,13 +146,15 @@ public class PunishmentManager {
                 UUID.randomUUID(), type, targetUUID, targetName,
                 issuer.getName(), reason, System.currentTimeMillis(), expiry, true
         );
+        if (duration > 0) {
+            punishment.setOriginalDurationMs(duration);
+        }
         getHistory(targetUUID).add(punishment);
         saveData();
 
         Player target = Bukkit.getPlayer(targetUUID);
 
         if (type == Punishment.Type.BAN) {
-            // JailManager owns all credit calculation — just call jailPlayer
             plugin.getJailManager().jailPlayer(targetUUID);
 
             if (target != null) {
@@ -200,6 +173,11 @@ public class PunishmentManager {
                 target.sendMessage(ChatUtil.color("&7Reason: &f" + reason));
                 target.sendMessage(ChatUtil.color("&7Duration: &f" + formatDuration(duration)));
                 target.sendMessage(ChatUtil.color("&8&m--------------------------------------------------"));
+            }
+
+        } else if (type == Punishment.Type.BLACKLIST) {
+            if (target != null) {
+                target.kickPlayer(getBlacklistDenyMessage(punishment));
             }
 
         } else if (type == Punishment.Type.KICK) {
@@ -227,19 +205,11 @@ public class PunishmentManager {
         ));
     }
 
-    // Overload for permanent / no duration
     public void issuePunishment(String targetName, UUID targetUUID,
                                 CommandSender issuer, Punishment.Type type, String reason) {
         issuePunishment(targetName, targetUUID, issuer, type, reason, -1L);
     }
 
-    // ─────────────────────────────────────────────
-    // REVOKE
-    // ─────────────────────────────────────────────
-
-    /**
-     * @param countsTowardLadder false = staff error/false ban, does not escalate ladder
-     */
     public void revokePunishment(CommandSender issuer, String targetName, UUID targetUUID,
                                  Punishment.Type type, boolean countsTowardLadder) {
         List<Punishment> history = getHistory(targetUUID);
@@ -268,25 +238,16 @@ public class PunishmentManager {
         }
     }
 
-    // Backwards-compatible overload — defaults to counting toward ladder
     public void revokePunishment(CommandSender issuer, String targetName,
                                  UUID targetUUID, Punishment.Type type) {
         revokePunishment(issuer, targetName, targetUUID, type, true);
     }
 
-    // ─────────────────────────────────────────────
-    // QUERY
-    // ─────────────────────────────────────────────
-
-    /**
-     * Returns the active punishment and auto-expires it if overdue.
-     */
     public Punishment getActivePunishment(UUID uuid, Punishment.Type type) {
         List<Punishment> list = getHistory(uuid);
         for (Punishment p : list) {
             if (p.getType() != type || !p.isActive()) continue;
             if (p.getExpiry() != -1L && System.currentTimeMillis() > p.getExpiry()) {
-                // Auto-expire — mark inactive, don't remove from history
                 p.setActive(false);
                 saveData();
                 continue;
@@ -296,11 +257,33 @@ public class PunishmentManager {
         return null;
     }
 
+    public List<Punishment> getAllActive(Punishment.Type filter) {
+        List<Punishment> active = new ArrayList<>();
+        for (List<Punishment> list : historyCache.values()) {
+            for (Punishment p : list) {
+                if (!p.isActive()) continue;
+                if (p.getExpiry() != -1L && System.currentTimeMillis() > p.getExpiry()) {
+                    p.setActive(false);
+                    continue;
+                }
+                if (filter != null && p.getType() != filter) continue;
+                active.add(p);
+            }
+        }
+        active.sort((a, b) -> Long.compare(b.getAddedAt(), a.getAddedAt()));
+        saveData();
+        return active;
+    }
+
+    public String getBlacklistDenyMessage(Punishment bl) {
+        String reason = bl != null ? bl.getReason() : "Blacklisted";
+        return ChatUtil.color(blacklistKickMessage.replace("%reason%", reason));
+    }
+
     public boolean isMuted(Player player) {
         return player != null && getActivePunishment(player.getUniqueId(), Punishment.Type.MUTE) != null;
     }
 
-    /** Sends the standard mute notice. Returns true if the player is muted. */
     public boolean tryBlockMutedChat(Player player) {
         Punishment mute = player == null ? null
                 : getActivePunishment(player.getUniqueId(), Punishment.Type.MUTE);
@@ -320,7 +303,6 @@ public class PunishmentManager {
     }
 
     public List<Punishment> getStaffHistory(UUID staffUUID) {
-        // Resolve name once, then filter in-memory — no blocking I/O per entry
         String staffName = Bukkit.getOfflinePlayer(staffUUID).getName();
         if (staffName == null) return Collections.emptyList();
         List<Punishment> all = new ArrayList<>();
@@ -337,22 +319,41 @@ public class PunishmentManager {
         saveData();
     }
 
-    // ─────────────────────────────────────────────
-    // TEMPLATES — for GUI access
-    // ─────────────────────────────────────────────
-
     public Map<String, Long> getBanTemplates()  { return banTemplates; }
     public Map<String, Long> getMuteTemplates() { return muteTemplates; }
     public Map<String, List<Long>> getLadders() { return ladders; }
     public Set<String> getCategories()          { return ladders.keySet(); }
 
-    // ─────────────────────────────────────────────
-    // UTILS
-    // ─────────────────────────────────────────────
-
     private long parseDuration(String input) {
         if (input == null || input.equalsIgnoreCase("perm")) return -1L;
         return plugin.parseTimeToTicks(input) * 50L;
+    }
+
+    public long getRemainingMs(Punishment p) {
+        if (p == null || p.isPermanent()) return p != null && p.isPermanent() ? -1L : 0L;
+        return Math.max(0L, p.getExpiry() - System.currentTimeMillis());
+    }
+
+    public long getOriginalSentenceMs(Punishment p) {
+        if (p == null) return 0L;
+        if (p.isPermanent()) return -1L;
+        long stored = p.getOriginalDurationMs();
+        if (stored > 0) return stored;
+        long span = p.getExpiry() - p.getAddedAt();
+        return Math.max(0L, span);
+    }
+
+    public boolean wasSentenceReduced(Punishment p) {
+        if (p == null || p.isPermanent() || !p.isActive()) return false;
+        long original = getOriginalSentenceMs(p);
+        if (original <= 0) return false;
+        return getRemainingMs(p) < original - 60_000L;
+    }
+
+    public void updateActiveExpiry(Punishment p, long newExpiry) {
+        if (p == null) return;
+        p.setExpiry(newExpiry);
+        saveData();
     }
 
     public String formatDuration(long millis) {

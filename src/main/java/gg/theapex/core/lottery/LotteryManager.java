@@ -35,7 +35,7 @@ public class LotteryManager {
 
     public LotteryManager(ApexCore plugin) {
         this.plugin = plugin;
-        this.pot    = plugin.getConfig().getDouble("lottery.starting-pot", 500);
+        this.pot    = plugin.getConfig().getDouble("lottery.starting-pot", 1750);
         scheduleNextDraw();
         startTask();
     }
@@ -213,7 +213,7 @@ public class LotteryManager {
             lastWinnerName   = winnerName;
             lastWinnerAmount = pot;
 
-            plugin.getEconomyManager().deposit(Bukkit.getOfflinePlayer(winnerUUID), pot);
+            plugin.getEconomyManager().deposit(Bukkit.getOfflinePlayer(winnerUUID), pot, true);
             announceWinner(winnerName, pot, winnerTickets, totalTickets);
             playSoundGlobally(Sound.LEVEL_UP, 1f, 0.8f);
         } else {
@@ -223,7 +223,7 @@ public class LotteryManager {
 
         ticketsByPlayer.clear();
         playerNameCache.clear();
-        pot = plugin.getConfig().getDouble("lottery.starting-pot", 500);
+        pot = plugin.getConfig().getDouble("lottery.starting-pot", 1750);
         scheduleNextDraw();
         startTask();
     }
@@ -259,7 +259,7 @@ public class LotteryManager {
         ticketsByPlayer.clear();
         playerNameCache.clear();
         buyCooldowns.clear();
-        pot = plugin.getConfig().getDouble("lottery.starting-pot", 500);
+        pot = plugin.getConfig().getDouble("lottery.starting-pot", 1750);
         lastWinnerName = "None";
         lastWinnerAmount = 0.0;
         scheduleNextDraw();

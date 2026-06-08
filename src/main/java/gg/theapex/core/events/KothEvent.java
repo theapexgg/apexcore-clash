@@ -15,6 +15,7 @@ import gg.theapex.core.utils.ChatUtil;
 import org.bukkit.Bukkit;
 import org.bukkit.ChatColor;
 import org.bukkit.GameMode;
+import org.bukkit.Sound;
 import org.bukkit.entity.Player;
 
 import java.util.*;
@@ -195,11 +196,11 @@ public class KothEvent extends GameEvent {
             kothClanNames.clear();
             kothRepresentatives.clear();
 
-            ApexTheme.announce(
-                "&e&lKing of the Hill",
-                "&7First clan to &f" + formatTime(maxTime) + " &7total hold wins.",
-                "&7Top &f3 &7by total hold still get rewards.",
-                "&7Fight in the &cWarzone &7for control of &f" + displayName + "&7."
+            BroadcastUtil.frame(
+                standardKothAccent() + "&lKOTH STARTED",
+                "&7Capture &f" + displayName + " &7in the &cWarzone&7!",
+                "&7First to &f" + formatTime(maxTime) + " &7total hold wins the hill.",
+                "&7Only &f#1 &7earns rewards — top &f3 &7shown on the board."
             );
         }
     }
@@ -326,106 +327,81 @@ public class KothEvent extends GameEvent {
         }
     }
 
-    // ── STANDARD KOTH END — tiered #1 / #2 / #3 ─────────────────────────────
+    // ── STANDARD KOTH END — #1 payout only; #2/#3 quest credit ──────────────
 
     private void handleStandardEnd() {
         if (kothTimeHeld.isEmpty()) {
-            ApexTheme.announce("&6&lKoTH Ended", "&7Nobody held the hill.");
+            announceStandardKothEmpty();
             return;
         }
 
         List<Map.Entry<String, Integer>> sorted = new ArrayList<>(kothTimeHeld.entrySet());
         sorted.sort((a, b) -> b.getValue() - a.getValue());
 
-        String winnerName = kothClanNames.getOrDefault(sorted.get(0).getKey(), "Unknown");
-        StringBuilder lbKoth = new StringBuilder();
-        for (int i = 0; i < Math.min(3, sorted.size()); i++) {
-            String cName = kothClanNames.getOrDefault(sorted.get(i).getKey(), "Unknown");
-            if (i > 0) lbKoth.append("  ");
-            lbKoth.append(cc("&8#" + (i + 1) + " &e")).append(cName).append(cc(" &8— &f")).append(formatTime(sorted.get(i).getValue()));
-        }
+        double deposit = plugin.getConfig().getDouble("economy.koth-win-payout", 5000.0);
+        int keyCount = 3 + ThreadLocalRandom.current().nextInt(3); // 3-5 keys
+        double clanPts = 500;
 
-        ApexTheme.announce(
-            "&6&lKoTH Captured",
-            "&6" + winnerName + " &7reached &f" + formatTime(maxTime) + " &7total hold.",
-            lbKoth.toString()
-        );
+        announceStandardKothResults(sorted, keyCount, deposit, clanPts);
 
-        // Reward tiers — top money reads from config (economy.koth-win-payout)
-        // #1: 3-5 basic/rare keys + configurable $ clan bank + 500 pts
-        // #2: 2 basic/rare keys + 50% of #1
-        // #3: 1-2 basic/rare keys + 25% of #1
-        int[] minKeys = {3, 2, 1};
-        int[] maxKeys = {5, 2, 2};
-        double first = plugin.getConfig().getDouble("economy.koth-win-payout", 5000.0);
-        double[] deposits = {first, first * 0.5, first * 0.25};
-        double[] pts      = {500, 0, 0};
-        String[] places   = {"#1", "#2", "#3"};
-
-        for (int rank = 0; rank < Math.min(3, sorted.size()); rank++) {
-            String clanKey  = sorted.get(rank).getKey();
-            String clanName = kothClanNames.getOrDefault(clanKey, "Unknown");
+        // #1 only — money from economy.koth-win-payout, 3-5 koth keys, 500 clan pts
+        if (!sorted.isEmpty()) {
+            String clanKey  = sorted.get(0).getKey();
             UUID repUuid    = kothRepresentatives.get(clanKey);
             Player rep      = (repUuid != null) ? Bukkit.getPlayer(repUuid) : null;
 
-            // Resolve clan
             Clan clan = null;
             if (!clanKey.startsWith("SOLO_")) {
                 clan = plugin.getClanManager().getClanById(clanKey);
             }
             if (rep == null || !rep.isOnline()) rep = findClanRepresentative(clan);
 
-            int keyCount = minKeys[rank] + ThreadLocalRandom.current().nextInt(maxKeys[rank] - minKeys[rank] + 1);
-
-            // Clan bank deposit
             if (clan != null) {
-                clan.deposit(deposits[rank], "KoTH " + places[rank]);
-                if (pts[rank] > 0) plugin.getClanManager().addCompetitivePoints(clan, pts[rank], true);
-                if (rank == 0) {
-                    // Record actual KoTH win for clan top/papi stats.
-                    clan.addKothWin();
-                }
+                clan.deposit(deposit, "KoTH #1");
+                plugin.getClanManager().addCompetitivePoints(clan, clanPts, true);
+                clan.addKothWin();
                 plugin.getClanManager().saveClan(clan);
             } else if (rep != null && rep.isOnline()) {
-                plugin.getEconomyManager().deposit(rep, deposits[rank]);
+                plugin.getEconomyManager().deposit(rep, deposit);
             } else if (clanKey.startsWith("SOLO_")) {
-                // Offline solo winner: queue money for when they next log in by dispatching a command,
-                // or store for deposit. We log it for now and give keys via the pending queue.
                 try {
                     UUID soloUuid = UUID.fromString(clanKey.substring(5));
                     plugin.getLogger().info("[KoTH] Offline solo winner " + soloUuid
-                            + " — queuing " + keyCount + " keys + $" + String.format("%.0f", deposits[rank]));
+                            + " — queuing " + keyCount + " keys + $" + String.format("%.0f", deposit));
                 } catch (IllegalArgumentException ignored) {}
             }
 
-            // Keys to representative (randomly basic or rare each key)
             if (rep != null && rep.isOnline()) {
                 for (int k = 0; k < keyCount; k++) {
-                    String keyType = "koth";
-                    plugin.getCrateManager().giveKey(rep, keyType, 1);
+                    plugin.getCrateManager().giveKey(rep, "koth", 1);
                 }
                 if (plugin.getCompetitiveQuestManager() != null) {
                     plugin.getCompetitiveQuestManager().addProgress(rep, QuestType.PLACE_TOP_3, 1);
+                    plugin.getCompetitiveQuestManager().addProgress(rep, QuestType.WIN_KOTH, 1);
                 }
-                if (rank == 0) {
-                    int xp = plugin.getConfig().getInt("progression-xp.koth-capture", 180);
-                    plugin.getPlayerDataManager().addProgressionXp(rep, xp);
-                    if (plugin.getCompetitiveQuestManager() != null) {
-                        plugin.getCompetitiveQuestManager().addProgress(rep, QuestType.WIN_KOTH, 1);
-                    }
-                    EventBonusLoot.rollKothWinBonus(plugin, rep);
-                }
+                int xp = plugin.getConfig().getInt("progression-xp.koth-capture", 180);
+                plugin.getPlayerDataManager().addProgressionXp(rep, xp);
+                EventBonusLoot.rollKothWinBonus(plugin, rep);
             } else if (clanKey.startsWith("SOLO_") && plugin.getEventManager() != null) {
-                // Offline solo winner: queue keys so they are delivered on next login
                 try {
                     UUID soloUuid = UUID.fromString(clanKey.substring(5));
                     plugin.getEventManager().queuePendingKeys(soloUuid, keyCount);
                 } catch (IllegalArgumentException ignored) {}
             }
+        }
 
-            ApexTheme.line("&6" + places[rank] + " &8— &f" + clanName
-                    + " &8» &e" + keyCount + "x Keys &7+ &a$" + String.format("%,.0f", deposits[rank])
-                    + (pts[rank] > 0 ? " &7+ &6" + (int) pts[rank] + " Pts" : ""));
+        // #2 / #3 — PLACE_TOP_3 quest credit only (no loot)
+        for (int rank = 1; rank < Math.min(3, sorted.size()); rank++) {
+            String clanKey = sorted.get(rank).getKey();
+            UUID repUuid   = kothRepresentatives.get(clanKey);
+            Player rep     = (repUuid != null) ? Bukkit.getPlayer(repUuid) : null;
+            if (rep == null || !rep.isOnline()) {
+                Clan clan = !clanKey.startsWith("SOLO_") ? plugin.getClanManager().getClanById(clanKey) : null;
+                rep = findClanRepresentative(clan);
+            }
+            if (rep != null && rep.isOnline() && plugin.getCompetitiveQuestManager() != null) {
+                plugin.getCompetitiveQuestManager().addProgress(rep, QuestType.PLACE_TOP_3, 1);
+            }
         }
 
         if (plugin.getCompetitiveQuestManager() != null) {
@@ -448,6 +424,56 @@ public class KothEvent extends GameEvent {
         // Refresh clan top cache immediately after payouts so GUI/NPCs reflect results right away.
         if (plugin.getClanTopCache() != null) {
             Bukkit.getScheduler().runTaskAsynchronously(plugin, () -> plugin.getClanTopCache().run());
+        }
+    }
+
+    private void announceStandardKothEmpty() {
+        String accent = standardKothAccent();
+        BroadcastUtil.frame(
+                accent + "&lKOTH ENDED",
+                "&7" + displayName + " &7remains &c&lUNCONTESTED&7.",
+                "&8No faction held the capture zone this round."
+        );
+        playStandardKothEndSound(false);
+    }
+
+    private void announceStandardKothResults(List<Map.Entry<String, Integer>> sorted,
+                                             int keyCount, double deposit, double clanPts) {
+        String accent = standardKothAccent();
+        String winnerName = kothClanNames.getOrDefault(sorted.get(0).getKey(), "Unknown");
+        int winnerHold = sorted.get(0).getValue();
+
+        String[] medals = {accent + "&l#1", "&e&l#2", "&7&l#3"};
+        List<String> body = new ArrayList<>();
+        body.add("&6" + winnerName + " &7captures &f" + displayName + "&7!");
+        body.add("&7Hold time &8» &f" + formatTime(winnerHold) + " &7/ &f" + formatTime(maxTime));
+        body.add("&7Top factions by hold time:");
+
+        for (int i = 0; i < Math.min(3, sorted.size()); i++) {
+            String cName = kothClanNames.getOrDefault(sorted.get(i).getKey(), "Unknown");
+            body.add(medals[i] + " &f" + cName + " &8| &e" + formatTime(sorted.get(i).getValue()));
+        }
+
+        body.add("&7Rewards paid to &6" + winnerName + "&7:");
+        body.add("&a$" + String.format(Locale.US, "%,.0f", deposit)
+                + " &8+ &e" + keyCount + " Keys &8+ &6" + (int) clanPts + " Pts");
+
+        BroadcastUtil.frame(
+                accent + "&lKOTH &8| &a&lCAPTURED",
+                body.toArray(new String[0])
+        );
+        playStandardKothEndSound(true);
+    }
+
+    private String standardKothAccent() {
+        return hill == KothHill.END ? "&d" : "&e";
+    }
+
+    private void playStandardKothEndSound(boolean captured) {
+        Sound sound = captured ? Sound.LEVEL_UP : Sound.NOTE_PLING;
+        float pitch = captured ? 1.35f : 0.85f;
+        for (Player p : Bukkit.getOnlinePlayers()) {
+            p.playSound(p.getLocation(), sound, 0.9f, pitch);
         }
     }
 

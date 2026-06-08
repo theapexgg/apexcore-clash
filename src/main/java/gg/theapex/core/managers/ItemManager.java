@@ -4,6 +4,7 @@ import de.tr7zw.changeme.nbtapi.NBTItem;
 import gg.theapex.core.ApexCore;
 import gg.theapex.core.enums.ApexEnchant;
 import gg.theapex.core.sets.SetBonus;
+import gg.theapex.core.utils.StackableItemUtil;
 import gg.theapex.core.utils.XPBottleUtil;
 import org.bukkit.Bukkit;
 import org.bukkit.ChatColor;
@@ -527,6 +528,52 @@ public class ItemManager implements Listener {
         meta.setLore(lore);
         potion.setItemMeta(meta);
         return potion;
+    }
+
+
+    /** Splash Jump Boost II (1.8). Always amount 1. */
+    @SuppressWarnings("deprecation")
+    public ItemStack createJumpBoostSplash(int amount) {
+        org.bukkit.potion.Potion potion = new org.bukkit.potion.Potion(
+                org.bukkit.potion.PotionType.JUMP, 2, true, false);
+        ItemStack stack = potion.toItemStack(1);
+        ItemMeta meta = stack.getItemMeta();
+        if (meta != null) {
+            meta.setDisplayName(ChatColor.translateAlternateColorCodes('&', "&a&lJump Boost II Splash"));
+            List<String> lore = new ArrayList<>();
+            lore.add(ChatColor.GRAY + "Splash potion — mobility in fights.");
+            meta.setLore(lore);
+            stack.setItemMeta(meta);
+        }
+        return stack;
+    }
+
+    /** Drinkable Strength I — vanilla 3:00 duration. */
+    @SuppressWarnings("deprecation")
+    public ItemStack createStrengthIPotion3Min() {
+        org.bukkit.potion.Potion potion = new org.bukkit.potion.Potion(
+                org.bukkit.potion.PotionType.STRENGTH, 1, false, false);
+        ItemStack stack = potion.toItemStack(1);
+        ItemMeta meta = stack.getItemMeta();
+        if (meta != null) {
+            meta.setDisplayName(ChatColor.translateAlternateColorCodes('&', "&c&lStrength I &7(3:00)"));
+            stack.setItemMeta(meta);
+        }
+        return stack;
+    }
+
+    /** Drinkable Strength I — vanilla extended 8:00 duration. */
+    @SuppressWarnings("deprecation")
+    public ItemStack createStrengthIPotion8Min() {
+        org.bukkit.potion.Potion potion = new org.bukkit.potion.Potion(
+                org.bukkit.potion.PotionType.STRENGTH, 1, false, true);
+        ItemStack stack = potion.toItemStack(1);
+        ItemMeta meta = stack.getItemMeta();
+        if (meta != null) {
+            meta.setDisplayName(ChatColor.translateAlternateColorCodes('&', "&c&lStrength I &7(8:00)"));
+            stack.setItemMeta(meta);
+        }
+        return stack;
     }
 
     /** Punch II bow for MobShop mid-tier combat. */

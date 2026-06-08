@@ -25,6 +25,8 @@ public class VaultManager {
     private final ApexCore plugin;
     private final Map<UUID, Integer> openVaults = new HashMap<>();
     private final Map<UUID, UUID> adminViewers = new HashMap<>();
+    /** ownerId:vaultId -> viewer holding the session (prevents concurrent PV overwrite dupes) */
+    private final Map<String, UUID> vaultSessions = new HashMap<>();
 
     // APEX Standard: All vaults are exactly 54 slots (6 rows)
     private static final int VAULT_SIZE = 54;
@@ -112,9 +114,18 @@ public class VaultManager {
     }
 
     private void loadAndOpen(Player viewer, UUID targetId, int vaultId, boolean isAdminView) {
+        if (!tryAcquireVaultSession(targetId, vaultId, viewer.getUniqueId())) {
+            viewer.sendMessage(ChatColor.RED + "This vault is currently open by another player. Try again later.");
+            return;
+        }
+
         Bukkit.getScheduler().runTaskAsynchronously(plugin, () -> {
             Inventory vaultInv = loadVault(targetId, vaultId, viewer.getName());
             Bukkit.getScheduler().runTask(plugin, () -> {
+                if (!viewer.isOnline()) {
+                    releaseVaultSession(targetId, vaultId, viewer.getUniqueId());
+                    return;
+                }
                 viewer.openInventory(vaultInv);
                 openVaults.put(viewer.getUniqueId(), vaultId);
                 if (isAdminView) {
@@ -163,12 +174,15 @@ public class VaultManager {
         PlayerData data = plugin.getPlayerDataManager().getData(targetId);
         if (data == null) {
             openVaults.remove(viewerId);
+            releaseVaultSession(targetId, vaultId, viewerId);
             return;
         }
 
         ItemStack[] contents = inv.getContents();
         if (countItems(contents) > VAULT_SIZE * 64) {
             plugin.getLogger().warning("§cVault item count exploit detected: " + viewer.getName());
+            openVaults.remove(viewerId);
+            releaseVaultSession(targetId, vaultId, viewerId);
             return; // Drop the save, prevent dupe/stacking exploits
         }
 
@@ -182,6 +196,7 @@ public class VaultManager {
 
         plugin.getPlayerDataManager().saveDataDirectly(data);
         openVaults.remove(viewerId);
+        releaseVaultSession(targetId, vaultId, viewerId);
 
         String targetName = Bukkit.getOfflinePlayer(targetId).getName();
         LogUtil.logVault(targetName, vaultId, "Saved (Modified by " + viewer.getName() + ")");
@@ -196,8 +211,31 @@ public class VaultManager {
     }
 
     public void forceCloseVault(Player player) {
-        openVaults.remove(player.getUniqueId());
-        adminViewers.remove(player.getUniqueId());
+        UUID viewerId = player.getUniqueId();
+        Integer vaultId = openVaults.remove(viewerId);
+        UUID ownerId = adminViewers.remove(viewerId);
+        if (ownerId == null) ownerId = viewerId;
+        if (vaultId != null) releaseVaultSession(ownerId, vaultId, viewerId);
+    }
+
+    private static String vaultSessionKey(UUID ownerId, int vaultId) {
+        return ownerId + ":" + vaultId;
+    }
+
+    private boolean tryAcquireVaultSession(UUID ownerId, int vaultId, UUID viewerId) {
+        String key = vaultSessionKey(ownerId, vaultId);
+        UUID holder = vaultSessions.get(key);
+        if (holder == null) {
+            vaultSessions.put(key, viewerId);
+            return true;
+        }
+        return holder.equals(viewerId);
+    }
+
+    private void releaseVaultSession(UUID ownerId, int vaultId, UUID viewerId) {
+        String key = vaultSessionKey(ownerId, vaultId);
+        UUID holder = vaultSessions.get(key);
+        if (viewerId.equals(holder)) vaultSessions.remove(key);
     }
 
     // --- SERIALIZATION & HASHING (Unchanged but optimized) ---

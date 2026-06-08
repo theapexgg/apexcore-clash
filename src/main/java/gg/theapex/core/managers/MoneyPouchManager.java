@@ -87,19 +87,10 @@ public class MoneyPouchManager {
         if (tier == null) return null;
 
         int rolled = rollAmount(tier);
-        ItemStack item = new ItemStack(tier.getMaterial(), 1);
+        ItemStack item = new ItemStack(Material.ENDER_CHEST, 1);
         ItemMeta meta = item.getItemMeta();
         meta.setDisplayName(ChatUtil.color(tier.getDisplayName()));
-        List<String> lore = new ArrayList<>();
-        lore.add(ChatColor.DARK_GRAY + "" + ChatColor.STRIKETHROUGH + "------------------------");
-        lore.add(ChatColor.GRAY + "Contains: " + ChatColor.GREEN + "$"
-                + String.format(Locale.US, "%,d", tier.getMin())
-                + ChatColor.GRAY + " - " + ChatColor.GREEN + "$"
-                + String.format(Locale.US, "%,d", tier.getMax()));
-        lore.add("");
-        lore.add(ChatColor.YELLOW + "Right-click to open!");
-        lore.add(ChatColor.DARK_GRAY + "" + ChatColor.STRIKETHROUGH + "------------------------");
-        meta.setLore(lore);
+        meta.setLore(buildPouchLore(tier));
         meta.addEnchant(org.bukkit.enchantments.Enchantment.DURABILITY, 1, true);
         meta.addItemFlags(ItemFlag.HIDE_ENCHANTS);
         item.setItemMeta(meta);
@@ -109,6 +100,49 @@ public class MoneyPouchManager {
         nbt.setString(NBT_TIER, tier.getId());
         nbt.setInteger(NBT_AMOUNT, rolled);
         return nbt.getItem();
+    }
+
+    private List<String> buildPouchLore(Tier tier) {
+        String moneyColor;
+        String tierLine;
+        switch (tier.getId()) {
+            case "medium":
+                moneyColor = "&e";
+                tierLine = "&e| &7Medium tier &8- &ebalanced payouts";
+                break;
+            case "large":
+                moneyColor = "&6";
+                tierLine = "&6| &7Large tier &8- &6high roller rewards";
+                break;
+            default:
+                moneyColor = "&a";
+                tierLine = "&a| &7Small tier &8- &aquick cash drops";
+                break;
+        }
+
+        List<String> lore = new ArrayList<>();
+        lore.add(ChatUtil.color("&8&m─────────────────"));
+        lore.add(ChatUtil.color("  &7A sealed &5ender pouch &7holding"));
+        lore.add(ChatUtil.color("  &7mystery currency. Open it to"));
+        lore.add(ChatUtil.color("  &7reveal your balance reward."));
+        lore.add(ChatUtil.color(tierLine));
+        lore.add("");
+        lore.add(ChatUtil.color("  &7Possible payout:"));
+        lore.add(ChatUtil.color("  " + moneyColor + "&l$"
+                + formatMoney(tier.getMin())
+                + " &8» " + moneyColor + "&l$"
+                + formatMoney(tier.getMax())));
+        if (tier.isBroadcast()) {
+            lore.add("");
+            lore.add(ChatUtil.color("  &7Result &emay broadcast &7to chat."));
+        }
+        lore.add(ChatUtil.color("&8&m─────────────────"));
+        lore.add(ChatUtil.color("  &eRight-click &7to open"));
+        return lore;
+    }
+
+    private static String formatMoney(int amount) {
+        return String.format(Locale.US, "%,d", amount);
     }
 
     public boolean isMoneyPouch(ItemStack item) {

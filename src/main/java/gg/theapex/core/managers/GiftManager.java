@@ -7,9 +7,14 @@ import org.bukkit.configuration.file.FileConfiguration;
 import org.bukkit.configuration.file.YamlConfiguration;
 import org.bukkit.inventory.ItemStack;
 
+import org.bukkit.Bukkit;
+import org.bukkit.OfflinePlayer;
+
 import java.io.File;
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.Base64;
 import java.util.Collections;
 import java.util.List;
 import java.util.UUID;
@@ -20,6 +25,8 @@ import java.util.function.Predicate;
  * Each {@link GiftEntry} carries the real YAML line index so claiming never desyncs when some lines fail to load.
  */
 public class GiftManager {
+
+    private static final String STORED_PREFIX = "apexgift_v1|";
 
     private final File file;
     private FileConfiguration config;
@@ -54,18 +61,24 @@ public class GiftManager {
      * One stored package: one Base64 blob (serialized {@link ItemStack} array).
      */
     public void addGift(UUID receiver, ItemStack item) {
+        addGift(receiver, item, null, null);
+    }
+
+    public void addGift(UUID receiver, ItemStack item, UUID senderUuid, String senderName) {
         if (item == null || item.getType() == Material.AIR) return;
         ItemStack put = item.clone();
-        List<String> gifts = config.getStringList(receiver.toString());
-        gifts.add(BukkitSerialization.toBase64(new ItemStack[]{put}));
-        config.set(receiver.toString(), gifts);
-        save();
+        storeGiftLine(receiver, encodeStoredLine(senderUuid, senderName,
+                BukkitSerialization.toBase64(new ItemStack[]{put})));
     }
 
     /**
      * Stores several items as a single gift (one inbox slot / one claim delivers all).
      */
     public void addGiftBundle(UUID receiver, ItemStack[] items) {
+        addGiftBundle(receiver, items, null, null);
+    }
+
+    public void addGiftBundle(UUID receiver, ItemStack[] items, UUID senderUuid, String senderName) {
         if (items == null || items.length == 0) return;
         List<ItemStack> nonAir = new ArrayList<>();
         for (ItemStack it : items) {
@@ -74,8 +87,13 @@ public class GiftManager {
             }
         }
         if (nonAir.isEmpty()) return;
+        storeGiftLine(receiver, encodeStoredLine(senderUuid, senderName,
+                BukkitSerialization.toBase64(nonAir.toArray(new ItemStack[0]))));
+    }
+
+    private void storeGiftLine(UUID receiver, String encodedLine) {
         List<String> gifts = config.getStringList(receiver.toString());
-        gifts.add(BukkitSerialization.toBase64(nonAir.toArray(new ItemStack[0])));
+        gifts.add(encodedLine);
         config.set(receiver.toString(), gifts);
         save();
     }
@@ -89,13 +107,13 @@ public class GiftManager {
         List<Integer> corrupt = new ArrayList<>();
 
         for (int i = 0; i < lines.size(); i++) {
-            String b64 = lines.get(i);
-            if (b64 == null || b64.isEmpty()) {
+            StoredGiftLine stored = parseStoredLine(lines.get(i));
+            if (stored == null) {
                 corrupt.add(i);
                 continue;
             }
             try {
-                ItemStack[] arr = BukkitSerialization.itemStackArrayFromBase64(b64);
+                ItemStack[] arr = BukkitSerialization.itemStackArrayFromBase64(stored.itemsBase64);
                 if (arr == null || arr.length == 0) {
                     corrupt.add(i);
                     continue;
@@ -127,13 +145,15 @@ public class GiftManager {
         List<GiftEntry> out = new ArrayList<>();
         for (int i = 0; i < lines.size(); i++) {
             try {
-                ItemStack[] arr = BukkitSerialization.itemStackArrayFromBase64(lines.get(i));
+                StoredGiftLine stored = parseStoredLine(lines.get(i));
+                if (stored == null) continue;
+                ItemStack[] arr = BukkitSerialization.itemStackArrayFromBase64(stored.itemsBase64);
                 if (arr == null || arr.length == 0) continue;
                 ItemStack[] clone = new ItemStack[arr.length];
                 for (int j = 0; j < arr.length; j++) {
                     clone[j] = arr[j] == null ? null : arr[j].clone();
                 }
-                out.add(new GiftEntry(i, clone));
+                out.add(new GiftEntry(i, clone, stored.senderUuid, stored.senderName));
             } catch (Exception ignored) {}
         }
         return out;
@@ -146,6 +166,17 @@ public class GiftManager {
             config.set(receiver.toString(), gifts);
             save();
         }
+    }
+
+    /** Wipes all pending gifts for one receiver. Returns how many entries were removed. */
+    public int clearGiftsForReceiver(UUID receiver) {
+        if (receiver == null) return 0;
+        List<String> gifts = config.getStringList(receiver.toString());
+        int count = gifts.size();
+        if (count == 0) return 0;
+        config.set(receiver.toString(), new ArrayList<String>());
+        save();
+        return count;
     }
 
     public GiftPurgeResult purgeMatchingItems(Predicate<ItemStack> matcher, boolean execute) {
@@ -161,36 +192,9 @@ public class GiftManager {
             boolean receiverChanged = false;
 
             for (int i = 0; i < gifts.size(); i++) {
-                String encoded = gifts.get(i);
-                if (encoded == null || encoded.isEmpty()) continue;
-
-                try {
-                    ItemStack[] arr = BukkitSerialization.itemStackArrayFromBase64(encoded);
-                    if (arr == null || arr.length == 0) continue;
-
-                    boolean giftChanged = false;
-                    int removedInGift = 0;
-                    for (int slot = 0; slot < arr.length; slot++) {
-                        ItemStack item = arr[slot];
-                        if (item == null || item.getType() == Material.AIR) continue;
-                        if (!matcher.test(item)) continue;
-                        removedInGift += Math.max(1, item.getAmount());
-                        giftChanged = true;
-                        if (execute) arr[slot] = null;
-                    }
-
-                    if (!giftChanged) continue;
-
+                if (purgeGiftLine(gifts, i, matcher, execute, result)) {
                     receiverAffected = true;
                     receiverChanged = true;
-                    result.giftEntriesTouched++;
-                    result.itemsRemoved += removedInGift;
-
-                    if (execute) {
-                        gifts.set(i, BukkitSerialization.toBase64(arr));
-                    }
-                } catch (Exception ignored) {
-                    result.errors++;
                 }
             }
 
@@ -201,6 +205,38 @@ public class GiftManager {
         }
 
         if (execute) save();
+        return result;
+    }
+
+    public Set<String> getAllReceiverKeys() {
+        return new HashSet<>(config.getKeys(false));
+    }
+
+    /**
+     * Purges matching items from one receiver's gift inbox only.
+     */
+    public GiftPurgeResult purgeMatchingItemsForReceiver(UUID receiver, Predicate<ItemStack> matcher, boolean execute) {
+        GiftPurgeResult result = new GiftPurgeResult();
+        if (receiver == null || matcher == null) return result;
+
+        String key = receiver.toString();
+        List<String> gifts = new ArrayList<>(config.getStringList(key));
+        if (gifts.isEmpty()) return result;
+
+        result.receiversScanned = 1;
+        boolean receiverChanged = false;
+
+        for (int i = 0; i < gifts.size(); i++) {
+            if (purgeGiftLine(gifts, i, matcher, execute, result)) {
+                receiverChanged = true;
+            }
+        }
+
+        if (receiverChanged) result.receiversAffected = 1;
+        if (execute && receiverChanged) {
+            config.set(key, gifts);
+            save();
+        }
         return result;
     }
 
@@ -218,17 +254,157 @@ public class GiftManager {
         public int getErrors() { return errors; }
     }
 
+    private boolean purgeGiftLine(List<String> gifts, int index, Predicate<ItemStack> matcher,
+                                    boolean execute, GiftPurgeResult result) {
+        String encoded = gifts.get(index);
+        if (encoded == null || encoded.isEmpty()) return false;
+
+        try {
+            StoredGiftLine stored = parseStoredLine(encoded);
+            if (stored == null) return false;
+
+            ItemStack[] arr = BukkitSerialization.itemStackArrayFromBase64(stored.itemsBase64);
+            if (arr == null || arr.length == 0) return false;
+
+            boolean giftChanged = false;
+            int removedInGift = 0;
+            for (int slot = 0; slot < arr.length; slot++) {
+                ItemStack item = arr[slot];
+                if (item == null || item.getType() == Material.AIR) continue;
+                if (!matcher.test(item)) continue;
+                removedInGift += Math.max(1, item.getAmount());
+                giftChanged = true;
+                if (execute) arr[slot] = null;
+            }
+
+            if (!giftChanged) return false;
+
+            result.giftEntriesTouched++;
+            result.itemsRemoved += removedInGift;
+
+            if (execute) {
+                gifts.set(index, encodeStoredLine(stored.senderUuid, stored.senderName,
+                        BukkitSerialization.toBase64(arr)));
+            }
+            return true;
+        } catch (Exception ignored) {
+            result.errors++;
+            return false;
+        }
+    }
+
+    private static String normalizeItemsBase64(String raw) {
+        if (raw == null) return "";
+        return raw.replaceAll("\\s+", "");
+    }
+
+    private static String encodeStoredLine(UUID senderUuid, String senderName, String itemsBase64) {
+        String uuidPart = senderUuid != null ? senderUuid.toString() : "";
+        String safeName = senderName != null && !senderName.isEmpty() ? senderName : "Unknown";
+        String namePart = Base64.getEncoder().encodeToString(safeName.getBytes(StandardCharsets.UTF_8));
+        return STORED_PREFIX + uuidPart + "|" + namePart + "|" + normalizeItemsBase64(itemsBase64);
+    }
+
+    private static StoredGiftLine parseStoredLine(String line) {
+        if (line == null || line.isEmpty()) return null;
+
+        if (line.startsWith(STORED_PREFIX)) {
+            String rest = line.substring(STORED_PREFIX.length());
+            int firstSep = rest.indexOf('|');
+            int secondSep = firstSep >= 0 ? rest.indexOf('|', firstSep + 1) : -1;
+            if (firstSep < 0 || secondSep < 0) return null;
+
+            String uuidPart = rest.substring(0, firstSep);
+            String namePart = rest.substring(firstSep + 1, secondSep);
+            String itemsPart = normalizeItemsBase64(rest.substring(secondSep + 1));
+            if (itemsPart.isEmpty()) return null;
+
+            UUID senderUuid = null;
+            if (!uuidPart.isEmpty()) {
+                try {
+                    senderUuid = UUID.fromString(uuidPart);
+                } catch (IllegalArgumentException ignored) {
+                    return null;
+                }
+            }
+
+            String senderName = "Unknown";
+            if (!namePart.isEmpty()) {
+                try {
+                    senderName = new String(Base64.getDecoder().decode(namePart), StandardCharsets.UTF_8);
+                } catch (IllegalArgumentException ignored) {
+                    senderName = "Unknown";
+                }
+            }
+            return new StoredGiftLine(senderUuid, senderName, itemsPart);
+        }
+
+        String legacy = normalizeItemsBase64(line);
+        if (legacy.isEmpty()) return null;
+        return new StoredGiftLine(null, null, legacy);
+    }
+
+    private static final class StoredGiftLine {
+        private final UUID senderUuid;
+        private final String senderName;
+        private final String itemsBase64;
+
+        private StoredGiftLine(UUID senderUuid, String senderName, String itemsBase64) {
+            this.senderUuid = senderUuid;
+            this.senderName = senderName;
+            this.itemsBase64 = itemsBase64;
+        }
+    }
+
     public static final class GiftEntry {
         private final int yamlLineIndex;
         private final ItemStack[] contents;
+        private final UUID senderUuid;
+        private final String senderName;
 
         public GiftEntry(int yamlLineIndex, ItemStack[] contents) {
+            this(yamlLineIndex, contents, null, null);
+        }
+
+        public GiftEntry(int yamlLineIndex, ItemStack[] contents, UUID senderUuid, String senderName) {
             this.yamlLineIndex = yamlLineIndex;
             this.contents = contents;
+            this.senderUuid = senderUuid;
+            this.senderName = senderName;
         }
 
         public int getYamlLineIndex() {
             return yamlLineIndex;
+        }
+
+        public UUID getSenderUuid() {
+            return senderUuid;
+        }
+
+        public String getSenderName() {
+            return senderName;
+        }
+
+        /** Best-effort sender label for inbox/admin display. */
+        public String getSenderDisplayName() {
+            if (senderName != null && !senderName.isEmpty() && !"Unknown".equalsIgnoreCase(senderName)) {
+                return senderName;
+            }
+            if (senderUuid != null) {
+                OfflinePlayer offline = Bukkit.getOfflinePlayer(senderUuid);
+                if (offline.getName() != null && !offline.getName().isEmpty()) {
+                    return offline.getName();
+                }
+            }
+            if (senderUuid != null || (senderName != null && !senderName.isEmpty())) {
+                return "Unknown";
+            }
+            return "Unknown sender";
+        }
+
+        public boolean hasKnownSender() {
+            return senderUuid != null
+                    || (senderName != null && !senderName.isEmpty() && !"Unknown".equalsIgnoreCase(senderName));
         }
 
         /** Defensive copy — safe to mutate for {@link org.bukkit.inventory.Inventory#addItem}. */

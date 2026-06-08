@@ -6,6 +6,7 @@ import com.mongodb.client.model.UpdateOptions;
 import com.mongodb.client.model.Updates;
 import gg.theapex.core.ApexCore;
 import gg.theapex.core.data.PlayerData;
+import gg.theapex.core.data.Punishment;
 import gg.theapex.core.utils.BukkitSerialization;
 import org.bson.Document;
 import org.bukkit.Bukkit;
@@ -556,9 +557,18 @@ public class PlayerDataManager {
                 setFields.append("staffModePersisted", staffModePersistedSnap);
                 if (inventory != null)                  setFields.append("inventory", inventory);
 
+                Document unsetFields = new Document();
+                if (jailInventoryBackupSnap == null)    unsetFields.append("jailInventoryBackup", "");
+                if (jailArmorBackupSnap == null)        unsetFields.append("jailArmorBackup", "");
+                if (staffInventoryBackupSnap == null)   unsetFields.append("staffInventoryBackup", "");
+                if (staffArmorBackupSnap == null)       unsetFields.append("staffArmorBackup", "");
+
+                Document update = new Document("$set", setFields);
+                if (!unsetFields.isEmpty()) update.append("$unset", unsetFields);
+
                 collection.updateOne(
                         Filters.eq("_id", uuid.toString()),
-                        new Document("$set", setFields),
+                        update,
                         new UpdateOptions().upsert(true)
                 );
             } catch (Exception e) {
@@ -569,6 +579,79 @@ public class PlayerDataManager {
 
         if (sync) saveTask.run();
         else Bukkit.getScheduler().runTaskAsynchronously(plugin, saveTask);
+    }
+
+    /**
+     * Removes jail inventory backup fields from Mongo. Used after a one-shot jail restore
+     * so stale backups cannot be re-applied on every relog.
+     */
+    public void unsetJailBackups(UUID uuid, boolean sync) {
+        if (plugin.isMongoWritesSuspended()) return;
+
+        PlayerData data = playerDataMap.get(uuid);
+        if (data != null) {
+            data.setJailInventoryBackup(null);
+            data.setJailArmorBackup(null);
+        }
+
+        Runnable unsetTask = () -> {
+            try {
+                MongoCollection<Document> collection = getCollection();
+                if (collection == null) return;
+                collection.updateOne(
+                        Filters.eq("_id", uuid.toString()),
+                        Updates.combine(
+                                Updates.unset("jailInventoryBackup"),
+                                Updates.unset("jailArmorBackup")
+                        )
+                );
+            } catch (Exception e) {
+                plugin.getLogger().severe("[PlayerData] Failed to unset jail backups for " + uuid + ": " + e.getMessage());
+            }
+        };
+
+        if (sync) unsetTask.run();
+        else Bukkit.getScheduler().runTaskAsynchronously(plugin, unsetTask);
+    }
+
+    /**
+     * Startup cleanup: remove Mongo jail backups for players who are not jailed and have no active ban.
+     */
+    public void purgeStaleMongoJailBackups(Set<UUID> activelyJailed) {
+        if (plugin.isMongoWritesSuspended()) return;
+
+        Bukkit.getScheduler().runTaskAsynchronously(plugin, () -> {
+            try {
+                MongoCollection<Document> collection = getCollection();
+                if (collection == null) return;
+
+                for (Document doc : collection.find(Filters.exists("jailInventoryBackup"))) {
+                    String id = doc.getString("_id");
+                    if (id == null) continue;
+                    try {
+                        UUID u = UUID.fromString(id);
+                        if (activelyJailed.contains(u)) continue;
+                        if (plugin.getPunishmentManager().getActivePunishment(u, Punishment.Type.BAN) != null) continue;
+
+                        collection.updateOne(
+                                Filters.eq("_id", id),
+                                Updates.combine(
+                                Updates.unset("jailInventoryBackup"),
+                                Updates.unset("jailArmorBackup")
+                        )
+                        );
+                        PlayerData cached = playerDataMap.get(u);
+                        if (cached != null) {
+                            cached.setJailInventoryBackup(null);
+                            cached.setJailArmorBackup(null);
+                        }
+                        plugin.getLogger().warning("[PlayerData] Purged stale Mongo jail backup for " + id);
+                    } catch (IllegalArgumentException ignored) {}
+                }
+            } catch (Exception e) {
+                plugin.getLogger().severe("[PlayerData] Stale jail backup purge failed: " + e.getMessage());
+            }
+        });
     }
 
     // ─────────────────────────────────────────────────────────────────────────

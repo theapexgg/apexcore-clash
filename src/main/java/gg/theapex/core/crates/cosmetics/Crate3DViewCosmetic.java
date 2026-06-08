@@ -64,7 +64,7 @@ public class Crate3DViewCosmetic {
         // ── Roll rewards ──────────────────────────────────────────────────────
         final List<CrateReward> winningRewards;
         if (crate.getId().equalsIgnoreCase("apex")) {
-            winningRewards = rollApexRewards(crate);
+            winningRewards = CrateOpenGUI.rollApexWinners(crate);
         } else {
             winningRewards = new ArrayList<>();
             winningRewards.add(getWeightedReward(crate));
@@ -395,7 +395,7 @@ public class Crate3DViewCosmetic {
                             player.getWorld().playSound(player.getLocation(), Sound.ITEM_PICKUP, 1f, 1.6f);
                             player.getWorld().playSound(player.getLocation(), Sound.NOTE_PLING,  1f, 1.8f);
 
-                            CrateOpenGUI.giveRewardSilent(player, activeReward);
+                            CrateOpenGUI.giveRewardSilent(player, activeReward, crate);
                             player.sendMessage(ChatColor.translateAlternateColorCodes('&',
                                     "&5[✦] &fYou received: " + activeReward.getName()));
                         }
@@ -430,7 +430,7 @@ public class Crate3DViewCosmetic {
                 rewardStands.clear();
 
                 for (int i = currentRewardIndex + 1; i < winningRewards.size(); i++) {
-                    CrateOpenGUI.giveRewardSilent(player, winningRewards.get(i));
+                    CrateOpenGUI.giveRewardSilent(player, winningRewards.get(i), crate);
                 }
 
                 boolean doBroadcast = winningRewards.stream().anyMatch(CrateReward::isBroadcast);
@@ -448,43 +448,36 @@ public class Crate3DViewCosmetic {
         }.runTaskTimer(ApexCore.getInstance(), 0L, 1L);
     }
 
-    private static ArmorStand spawnDisplayStand(Location loc, ItemStack helmet) {
+    private static ArmorStand spawnDisplayStand(Location loc, ItemStack display) {
         ArmorStand stand = loc.getWorld().spawn(loc, ArmorStand.class);
         stand.setVisible(false);
         stand.setGravity(false);
         stand.setSmall(true);
-        stand.setHelmet(helmet);
+        equipDisplayStand(stand, display);
         ACTIVE_STANDS.add(stand);
         return stand;
+    }
+
+    /** Put rewards on the correct stand slot so armor does not all render as helmets. */
+    private static void equipDisplayStand(ArmorStand stand, ItemStack display) {
+        if (display == null || display.getType() == Material.AIR) return;
+        String typeName = display.getType().name();
+        if (typeName.endsWith("_HELMET")) {
+            stand.setHelmet(display);
+        } else if (typeName.endsWith("_CHESTPLATE")) {
+            stand.setChestplate(display);
+        } else if (typeName.endsWith("_LEGGINGS")) {
+            stand.setLeggings(display);
+        } else if (typeName.endsWith("_BOOTS")) {
+            stand.setBoots(display);
+        } else {
+            stand.setItemInHand(display);
+        }
     }
 
     private static double easeOutCubic(double t) { return 1.0 - Math.pow(1.0 - t, 3); }
     private static double easeInCubic(double t)  { return t * t * t; }
     private static double lerp(double a, double b, double t) { return a + (b - a) * t; }
-
-    private static List<CrateReward> rollApexRewards(Crate crate) {
-        List<CrateReward> rewards     = new ArrayList<>();
-        Set<Integer>      usedIndexes = new HashSet<>();
-
-        int needed = 5;
-        double bonusRoll = ThreadLocalRandom.current().nextDouble();
-        if      (bonusRoll < 0.05) needed = 8;
-        else if (bonusRoll < 0.15) needed = 7;
-        else if (bonusRoll < 0.33) needed = 6;
-
-        int maxAttempts = crate.getRewards().size() * 4;
-        int attempts    = 0;
-        while (rewards.size() < needed && attempts < maxAttempts) {
-            attempts++;
-            CrateReward rolled = getWeightedReward(crate);
-            int idx = crate.getRewards().indexOf(rolled);
-            if (!usedIndexes.contains(idx) || attempts > maxAttempts / 2) {
-                usedIndexes.add(idx);
-                rewards.add(rolled);
-            }
-        }
-        return rewards;
-    }
 
     private static CrateReward getWeightedReward(Crate crate) {
         double total   = crate.getTotalChance();

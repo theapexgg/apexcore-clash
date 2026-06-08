@@ -26,7 +26,7 @@ Armani has been sent to the labour camp for 7 days.
 (Unfair Advantage | Tier 2)
 ```
 
-Tier ladder (Cheating): **3d → 7d → 30d → perm** (jail/prison, not blacklist).
+Tier ladder (Cheating): **1d → 3d → 7d → 14d → perm** (jail/prison, not blacklist).
 
 ## Server checklist
 
