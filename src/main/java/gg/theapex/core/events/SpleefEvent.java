@@ -143,8 +143,13 @@ public class SpleefEvent extends GameEvent implements Listener {
         if (!(snowball.getShooter() instanceof Player)) return;
         Player shooter = (Player) snowball.getShooter();
         if (!alivePlayers.contains(shooter.getUniqueId()) || gracePeriod) return;
-        Block b = e.getHitBlock();
-        if (b != null) breakSnowBlock(shooter, b);
+        // 1.8.9 ProjectileHitEvent has no getHitBlock() — use impact location
+        org.bukkit.Location loc = snowball.getLocation();
+        Block b = loc.getBlock();
+        if (b.getType() == Material.AIR) {
+            b = loc.subtract(0, 1, 0).getBlock();
+        }
+        if (b.getType() != Material.AIR) breakSnowBlock(shooter, b);
     }
 
     @EventHandler

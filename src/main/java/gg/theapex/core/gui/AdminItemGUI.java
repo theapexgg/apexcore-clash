@@ -56,6 +56,14 @@ public class AdminItemGUI implements Listener {
         registerItem(AdminCategory.COMBAT, plugin.getItemManager().createBlackbeardSword(), "blackbeardsword");
         registerItem(AdminCategory.COMBAT, plugin.getItemManager().createImmortalSword(), "immortalsword");
         registerItem(AdminCategory.COMBAT, plugin.getItemManager().createDamageSword(5), "damagesword");
+        registerItem(AdminCategory.COMBAT, plugin.getItemManager().createDamageSword(10), "damagesword_10");
+        registerItem(AdminCategory.COMBAT, plugin.getItemManager().createCorsairsCleave(), "corsairscleave");
+        registerItem(AdminCategory.COMBAT, plugin.getItemManager().createWarlordsFury(), "warlordsfury");
+        registerItem(AdminCategory.COMBAT, plugin.getItemManager().createDamageAxe(5), "damageaxe");
+        registerItem(AdminCategory.COMBAT, plugin.getItemManager().createDamageAxe(10), "damageaxe_10");
+        registerItem(AdminCategory.COMBAT, plugin.getItemManager().applyPremiumWeaponCustomEnchants(
+                plugin.getItemManager().createDamageAxe(10)), "apex_damageaxe_10");
+        registerItem(AdminCategory.COMBAT, plugin.getKitManager().createApexGodBow(), "apex_god_bow");
         registerItem(AdminCategory.COMBAT, plugin.getItemManager().getCombatWeb(8), "combatweb");
         registerItem(AdminCategory.COMBAT, plugin.getItemManager().getRareCombatWeb(4), "rarecombatweb");
 
@@ -75,6 +83,8 @@ public class AdminItemGUI implements Listener {
         registerItem(AdminCategory.UTILITIES, plugin.getItemManager().getStatTrak(), "stattrak");
         registerItem(AdminCategory.UTILITIES, plugin.getItemManager().getRenameToken(), "rename");
         registerItem(AdminCategory.UTILITIES, plugin.getItemManager().createPrivateVaultUnlocker(), "vault_unlocker");
+        registerItem(AdminCategory.UTILITIES, plugin.getItemManager().createMobcoinBooster(), "mobcoin_booster");
+        registerMoneyPouchItems();
         registerItem(AdminCategory.UTILITIES, plugin.getItemManager().createBankNote(10000), "banknote_10k");
         registerItem(AdminCategory.UTILITIES, plugin.getItemManager().createXPBottle(5000), "xpbottle_5k");
         registerItem(AdminCategory.UTILITIES, plugin.getItemManager().getClassUnlocker("bard"), "kittokenbard");
@@ -92,6 +102,14 @@ public class AdminItemGUI implements Listener {
         registerItem(AdminCategory.VOUCHERS, plugin.getItemManager().createLoadoutVoucher("Serpent Monthly Kit", "serpent_monthly"), "voucher_serpent_monthly");
         registerItem(AdminCategory.VOUCHERS, plugin.getItemManager().createLoadoutVoucher("APEX Monthly Kit", "apex_monthly"), "voucher_apex_monthly");
         registerItem(AdminCategory.VOUCHERS, plugin.getItemManager().createLoadoutVoucher("Special Kit", "special_kit"), "voucher_special_kit");
+        registerItem(AdminCategory.VOUCHERS, plugin.getItemManager().createTagVoucher("og", "OG"), "tag_voucher_og");
+        registerItem(AdminCategory.VOUCHERS, plugin.getItemManager().createTagVoucher("legend", "LEGEND"), "tag_voucher_legend");
+        registerItem(AdminCategory.VOUCHERS, plugin.getItemManager().createTagVoucher("apex", "APEX"), "tag_voucher_apex");
+        registerItem(AdminCategory.VOUCHERS, plugin.getItemManager().createTagVoucher("god", "GOD"), "tag_voucher_god");
+        registerItem(AdminCategory.VOUCHERS, plugin.getItemManager().createTagVoucher("beta", "BETA"), "tag_voucher_beta");
+        registerItem(AdminCategory.VOUCHERS, plugin.getItemManager().createTagVoucher("rich", "RICH"), "tag_voucher_rich");
+        registerItem(AdminCategory.VOUCHERS, plugin.getItemManager().createTagVoucher("dev", "DEV"), "tag_voucher_dev");
+        registerItem(AdminCategory.VOUCHERS, plugin.getItemManager().createTagVoucher("owner", "OWNER"), "tag_voucher_owner");
         registerItem(AdminCategory.VOUCHERS, plugin.getItemManager().createSpringSetBox(), "setbox_spring");
         registerItem(AdminCategory.VOUCHERS, plugin.getItemManager().createSpecialSetBox("Easter", 5, 5), "setbox_easter");
 
@@ -118,6 +136,27 @@ public class AdminItemGUI implements Listener {
         for (Material material : getValidSetPieces(set)) {
             registerItem(AdminCategory.SETS, createSetPiece(set, material), "set_" + setId + "_" + material.name().toLowerCase());
         }
+    }
+
+    private void registerMoneyPouchItems() {
+        if (plugin.getMoneyPouchManager() == null) {
+            return;
+        }
+        for (String tierId : plugin.getMoneyPouchManager().getTiers().keySet()) {
+            String commandId = "money_pouch_" + tierId;
+            ItemStack preview = plugin.getMoneyPouchManager().createPouch(tierId);
+            if (preview != null) {
+                registerItem(AdminCategory.UTILITIES, preview, commandId);
+            } else {
+                registerResolvableItem(AdminCategory.UTILITIES, commandId);
+            }
+        }
+    }
+
+    private void registerResolvableItem(AdminCategory category, String giveCommandId) {
+        AdminItem entry = new AdminItem(category, null, giveCommandId.toLowerCase());
+        registry.add(entry);
+        byCommandId.put(giveCommandId.toLowerCase(), entry);
     }
 
     private void registerItem(AdminCategory category, ItemStack item, String giveCommandId) {
@@ -295,7 +334,18 @@ public class AdminItemGUI implements Listener {
         int registryIndex = ((currentPage - 1) * ITEM_SLOTS.length) + indexWithinPage;
         if (registryIndex < filtered.size()) {
             AdminItem clickedItem = filtered.get(registryIndex);
-            p.performCommand("giveitem " + clickedItem.getCommandId());
+            ItemStack toGive = createGiveItem(clickedItem.getCommandId());
+            if (toGive == null) {
+                p.sendMessage(ChatColor.RED + "That item is unavailable right now.");
+                return;
+            }
+            java.util.HashMap<Integer, ItemStack> leftover = p.getInventory().addItem(toGive);
+            if (!leftover.isEmpty()) {
+                for (ItemStack drop : leftover.values()) {
+                    p.getWorld().dropItemNaturally(p.getLocation(), drop);
+                }
+                p.sendMessage(ChatColor.YELLOW + "Inventory full — item dropped at your feet.");
+            }
             p.playSound(p.getLocation(), Sound.ITEM_PICKUP, 1f, 1.5f);
         }
     }
@@ -412,14 +462,26 @@ public class AdminItemGUI implements Listener {
     }
 
     public ItemStack createItemFromId(String commandId) {
-        if (commandId == null) return null;
+        ItemStack giveItem = createGiveItem(commandId);
+        if (giveItem == null) {
+            return null;
+        }
+        return decorateWithAdminGuiLore(giveItem, commandId);
+    }
+
+    public ItemStack createGiveItem(String commandId) {
+        if (commandId == null) {
+            return null;
+        }
         ItemStack dynamic = resolveDynamicItem(commandId);
         if (dynamic != null) {
-            return dynamic;
+            return stripAdminGuiLore(dynamic.clone());
         }
         AdminItem adminItem = byCommandId.get(commandId.toLowerCase());
-        if (adminItem == null) return null;
-        return adminItem.getDisplayItem().clone();
+        if (adminItem == null || adminItem.getDisplayItem() == null) {
+            return null;
+        }
+        return stripAdminGuiLore(adminItem.getDisplayItem().clone());
     }
 
     private ItemStack resolveDisplayItem(AdminItem adminItem) {
@@ -427,7 +489,11 @@ public class AdminItemGUI implements Listener {
         if (dynamic != null) {
             return dynamic;
         }
-        return adminItem.getDisplayItem();
+        if (adminItem.getDisplayItem() != null) {
+            return adminItem.getDisplayItem();
+        }
+        return createGuiItem(Material.BARRIER, 0, ChatColor.RED + "Unavailable",
+                ChatColor.GRAY + "ID: " + adminItem.getCommandId());
     }
 
     private ItemStack resolveDynamicItem(String commandId) {
@@ -458,6 +524,30 @@ public class AdminItemGUI implements Listener {
         meta.setLore(lore);
         clone.setItemMeta(meta);
         return clone;
+    }
+
+    private ItemStack stripAdminGuiLore(ItemStack item) {
+        if (item == null || !item.hasItemMeta()) {
+            return item;
+        }
+        ItemMeta meta = item.getItemMeta();
+        if (meta == null || !meta.hasLore()) {
+            return item;
+        }
+        List<String> cleaned = new ArrayList<>();
+        for (String line : meta.getLore()) {
+            String plain = ChatColor.stripColor(line);
+            if (plain != null && plain.toLowerCase().contains("left-click to receive item")) {
+                continue;
+            }
+            if (plain != null && plain.toLowerCase().startsWith("id: ")) {
+                continue;
+            }
+            cleaned.add(line);
+        }
+        meta.setLore(cleaned);
+        item.setItemMeta(meta);
+        return item;
     }
 
     public List<String> getCategoryIds() {

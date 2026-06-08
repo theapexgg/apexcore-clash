@@ -1,7 +1,6 @@
 package gg.theapex.core.managers;
 
 import gg.theapex.core.ApexCore;
-import gg.theapex.core.util.SupplyDropLoot;
 import gg.theapex.core.utils.ChatUtil;
 import eu.decentsoftware.holograms.api.DHAPI;
 import eu.decentsoftware.holograms.api.holograms.Hologram;
@@ -33,10 +32,21 @@ public class SupplySignalManager {
     private final Map<Location, UUID> lockedChests = new HashMap<>();
     private final Set<String> activeSupplyChestKeys = Collections.newSetFromMap(new ConcurrentHashMap<String, Boolean>());
     private final Map<UUID, Long> punchCooldown = new ConcurrentHashMap<>();
-    private static final long PUNCH_COOLDOWN_MS = 400L;
 
     public SupplySignalManager(ApexCore plugin) {
         this.plugin = plugin;
+    }
+
+    private SupplyCacheManager manager() {
+        return plugin.getSupplyCacheManager();
+    }
+
+    private SupplyCacheManager.SignalSettings settings() {
+        SupplyCacheManager mgr = manager();
+        if (mgr != null) return mgr.getSignalSettings();
+        return new SupplyCacheManager.SignalSettings(25, 7, 120, 400L,
+                Collections.singletonList("spawn"), 6, 8, true,
+                Arrays.asList("ENDER_PEARL 1-2", "EXP_BOTTLE 4-8", "EXP_BOTTLE 6"));
     }
 
     public boolean isFlare(ItemStack item) {
@@ -49,12 +59,14 @@ public class SupplySignalManager {
 
     public boolean startSignal(final Location loc, final Player owner) {
         final Location blockLoc = toBlockLocation(loc);
+        final SupplyCacheManager.SignalSettings ss = settings();
         Bukkit.broadcastMessage(ChatUtil.color("&6&lAPEX &8» &7"
                 + owner.getName() + " &7called a &6supply cache &7at &c"
-                + blockLoc.getBlockX() + ", " + blockLoc.getBlockZ() + "&7. &e25s&7."));
+                + blockLoc.getBlockX() + ", " + blockLoc.getBlockZ() + "&7. &e"
+                + ss.getDropDelaySeconds() + "s&7."));
 
         new BukkitRunnable() {
-            int seconds = 25;
+            int seconds = ss.getDropDelaySeconds();
             @Override
             public void run() {
                 if (seconds % 10 == 0 || seconds <= 5) {
@@ -73,6 +85,7 @@ public class SupplySignalManager {
 
     private void spawnCrate(final Location loc, final Player owner) {
         final Location chestLoc = toBlockLocation(loc);
+        final SupplyCacheManager.SignalSettings ss = settings();
         Block b = chestLoc.getBlock();
         b.setType(Material.CHEST);
 
@@ -83,21 +96,22 @@ public class SupplySignalManager {
 
         lockedChests.put(chestLoc, owner.getUniqueId());
         registerSupplyChest(chestLoc);
-        createSupplyHologram(chestLoc, owner.getName());
+        createSupplyHologram(chestLoc, owner.getName(), ss.getOwnerLockSeconds());
 
         chestLoc.getWorld().strikeLightningEffect(chestLoc);
         Bukkit.broadcastMessage(ChatUtil.color("&6&lAPEX &8» &7Supply cache landed. &f"
-                + owner.getName() + " &7has &e7s &7first claim."));
+                + owner.getName() + " &7has &e" + ss.getOwnerLockSeconds() + "s &7first claim."));
 
-        // Unlock task (7s)
-        new BukkitRunnable() {
-            @Override public void run() {
-                lockedChests.remove(chestLoc);
-                updateSupplyHologram(chestLoc);
-            }
-        }.runTaskLater(plugin, 140L);
+        long lockTicks = ss.getOwnerLockSeconds() * 20L;
+        if (lockTicks > 0) {
+            new BukkitRunnable() {
+                @Override public void run() {
+                    lockedChests.remove(chestLoc);
+                    updateSupplyHologram(chestLoc);
+                }
+            }.runTaskLater(plugin, lockTicks);
+        }
 
-        // Despawn task (2m)
         new BukkitRunnable() {
             @Override public void run() {
                 lockedChests.remove(chestLoc);
@@ -110,24 +124,25 @@ public class SupplySignalManager {
                 unregisterSupplyChest(chestLoc);
                 removeSupplyHologram(chestLoc);
             }
-        }.runTaskLater(plugin, 20L * 120);
+        }.runTaskLater(plugin, ss.getDespawnSeconds() * 20L);
     }
 
     private void fillChest(Inventory inv) {
-        SupplyDropLoot.fillSignalChest(plugin, inv, random);
+        SupplyCacheManager mgr = manager();
+        if (mgr != null) {
+            mgr.fillSignalChest(inv, random);
+        }
     }
 
-    // --- HOLOGRAM LOGIC (DHAPI) ---
-
-    private void createSupplyHologram(Location loc, String ownerName) {
+    private void createSupplyHologram(Location loc, String ownerName, int lockSeconds) {
         String id = holoId(loc);
         if (DHAPI.getHologram(id) != null) return;
 
-        Location holoLoc = loc.clone().add(0.5, 2.5, 0.5); // Lifted slightly higher for visibility
+        Location holoLoc = loc.clone().add(0.5, 2.5, 0.5);
         List<String> lines = Arrays.asList(
                 "&6&lSupply Cache",
                 "&7By &f" + ownerName,
-                "&e7s &7first claim"
+                "&e" + lockSeconds + "s &7first claim"
         );
         DHAPI.createHologram(id, holoLoc, true, lines);
     }
@@ -148,10 +163,6 @@ public class SupplySignalManager {
         return activeSupplyChestKeys.contains(locKey(toBlockLocation(loc)));
     }
 
-    /**
-     * Punch (or blocked right-click) claim for player-placed supply caches.
-     * @return true if this block was an active supply cache
-     */
     public boolean tryClaimCache(Player player, Block block) {
         if (player == null || block == null || block.getType() != Material.CHEST) return false;
         Location loc = toBlockLocation(block.getLocation());
@@ -163,9 +174,10 @@ public class SupplySignalManager {
             return true;
         }
 
+        long cooldown = settings().getPunchCooldownMs();
         long now = System.currentTimeMillis();
         Long last = punchCooldown.get(player.getUniqueId());
-        if (last != null && now - last < PUNCH_COOLDOWN_MS) return true;
+        if (last != null && now - last < cooldown) return true;
         punchCooldown.put(player.getUniqueId(), now);
 
         Chest chest = (Chest) block.getState();
@@ -184,6 +196,7 @@ public class SupplySignalManager {
         for (ItemStack item : loot) {
             loc.getWorld().dropItemNaturally(loc.clone().add(0.5, 0.5, 0.5), item);
         }
+        SupplyCacheManager.notifyLuckyFromLoot(player, loot);
 
         loc.getWorld().spigot().playEffect(loc.clone().add(0.5, 0.5, 0.5), Effect.EXPLOSION_HUGE, 0, 0, 0, 0, 0, 0.1f, 1, 30);
         loc.getWorld().spigot().playEffect(loc.clone().add(0.5, 0.5, 0.5), Effect.FIREWORKS_SPARK, 0, 0, 0.5f, 0.5f, 0.5f, 0.1f, 30, 30);
@@ -211,7 +224,7 @@ public class SupplySignalManager {
         String id = holoId(loc);
         Hologram holo = DHAPI.getHologram(id);
         if (holo != null) {
-            holo.delete(); // Cleaner than clearing lines
+            holo.delete();
         }
     }
 

@@ -1,8 +1,10 @@
 package gg.theapex.core.events;
 
 import com.sk89q.worldguard.bukkit.WGBukkit;
+import com.sk89q.worldguard.protection.ApplicableRegionSet;
 import com.sk89q.worldguard.protection.managers.RegionManager;
 import com.sk89q.worldguard.protection.regions.ProtectedRegion;
+import com.sk89q.worldedit.Vector;
 import gg.theapex.core.ApexCore;
 import gg.theapex.core.data.Clan;
 import gg.theapex.core.managers.KothHill;
@@ -11,10 +13,11 @@ import gg.theapex.core.util.EventBonusLoot;
 import gg.theapex.core.utils.ActionBar;
 import gg.theapex.core.utils.ApexTheme;
 import gg.theapex.core.utils.BroadcastUtil;
-import gg.theapex.core.utils.ChatUtil;
+import gg.theapex.core.utils.TitleUtils;
 import org.bukkit.Bukkit;
 import org.bukkit.ChatColor;
 import org.bukkit.GameMode;
+import org.bukkit.Location;
 import org.bukkit.Sound;
 import org.bukkit.entity.Player;
 
@@ -196,17 +199,13 @@ public class KothEvent extends GameEvent {
             kothClanNames.clear();
             kothRepresentatives.clear();
 
-            BroadcastUtil.frame(
-                standardKothAccent() + "&lKOTH STARTED",
-                "&7Capture &f" + displayName + " &7in the &cWarzone&7!",
-                "&7First to &f" + formatTime(maxTime) + " &7total hold wins the hill.",
-                "&7Only &f#1 &7earns rewards — top &f3 &7shown on the board."
-            );
+            ApexTheme.announceKothStart(displayName, maxTime);
         }
     }
 
     @Override
     public void onStop() {
+        clearZoneActionBars();
         this.state = GameState.ENDING;
         this.kothStatus = KothStatus.IDLE;
 
@@ -340,11 +339,11 @@ public class KothEvent extends GameEvent {
 
         double deposit = plugin.getConfig().getDouble("economy.koth-win-payout", 5000.0);
         int keyCount = 3 + ThreadLocalRandom.current().nextInt(3); // 3-5 keys
-        double clanPts = 500;
+        double clanPts = standardFirstClanPoints();
 
         announceStandardKothResults(sorted, keyCount, deposit, clanPts);
 
-        // #1 only — money from economy.koth-win-payout, 3-5 koth keys, 500 clan pts
+        // #1 only — money from economy.koth-win-payout, 3-5 koth keys, hill-specific clan pts
         if (!sorted.isEmpty()) {
             String clanKey  = sorted.get(0).getKey();
             UUID repUuid    = kothRepresentatives.get(clanKey);
@@ -382,6 +381,7 @@ public class KothEvent extends GameEvent {
                 int xp = plugin.getConfig().getInt("progression-xp.koth-capture", 180);
                 plugin.getPlayerDataManager().addProgressionXp(rep, xp);
                 EventBonusLoot.rollKothWinBonus(plugin, rep);
+                TitleUtils.sendTitle(rep, cc("&6&lKOTH"), cc("&7Hill secured"), 10, 70, 15);
             } else if (clanKey.startsWith("SOLO_") && plugin.getEventManager() != null) {
                 try {
                     UUID soloUuid = UUID.fromString(clanKey.substring(5));
@@ -428,45 +428,31 @@ public class KothEvent extends GameEvent {
     }
 
     private void announceStandardKothEmpty() {
-        String accent = standardKothAccent();
-        BroadcastUtil.frame(
-                accent + "&lKOTH ENDED",
-                "&7" + displayName + " &7remains &c&lUNCONTESTED&7.",
-                "&8No faction held the capture zone this round."
-        );
+        ApexTheme.announceKothNoWinner(displayName);
         playStandardKothEndSound(false);
     }
 
     private void announceStandardKothResults(List<Map.Entry<String, Integer>> sorted,
                                              int keyCount, double deposit, double clanPts) {
-        String accent = standardKothAccent();
         String winnerName = kothClanNames.getOrDefault(sorted.get(0).getKey(), "Unknown");
         int winnerHold = sorted.get(0).getValue();
 
-        String[] medals = {accent + "&l#1", "&e&l#2", "&7&l#3"};
-        List<String> body = new ArrayList<>();
-        body.add("&6" + winnerName + " &7captures &f" + displayName + "&7!");
-        body.add("&7Hold time &8» &f" + formatTime(winnerHold) + " &7/ &f" + formatTime(maxTime));
-        body.add("&7Top factions by hold time:");
-
-        for (int i = 0; i < Math.min(3, sorted.size()); i++) {
-            String cName = kothClanNames.getOrDefault(sorted.get(i).getKey(), "Unknown");
-            body.add(medals[i] + " &f" + cName + " &8| &e" + formatTime(sorted.get(i).getValue()));
+        int count = Math.min(3, sorted.size());
+        String[] standingNames = new String[count];
+        int[] standingSeconds = new int[count];
+        for (int i = 0; i < count; i++) {
+            standingNames[i] = kothClanNames.getOrDefault(sorted.get(i).getKey(), "Unknown");
+            standingSeconds[i] = sorted.get(i).getValue();
         }
 
-        body.add("&7Rewards paid to &6" + winnerName + "&7:");
-        body.add("&a$" + String.format(Locale.US, "%,.0f", deposit)
-                + " &8+ &e" + keyCount + " Keys &8+ &6" + (int) clanPts + " Pts");
-
-        BroadcastUtil.frame(
-                accent + "&lKOTH &8| &a&lCAPTURED",
-                body.toArray(new String[0])
-        );
+        ApexTheme.announceKothCaptured(winnerName, displayName, winnerHold,
+                standingNames, standingSeconds, deposit, keyCount, (int) clanPts);
         playStandardKothEndSound(true);
     }
 
-    private String standardKothAccent() {
-        return hill == KothHill.END ? "&d" : "&e";
+    private double standardFirstClanPoints() {
+        KothHill activeHill = hill != null ? hill : KothHill.SNOW;
+        return plugin.getKothManager().getRewardsForHill(activeHill).getFirst().getClanPoints();
     }
 
     private void playStandardKothEndSound(boolean captured) {
@@ -567,30 +553,21 @@ public class KothEvent extends GameEvent {
             }
         }
 
-        String zoneStatus;
-        if (zone.size() > 1) {
-            zoneStatus = "&c&lCONTESTED";
-        } else if (capHolder[i] != null && zone.size() == 1) {
-            int pct = (capProgress[i] * 100) / Math.max(1, conquestCaptureSeconds);
-            zoneStatus = "&a" + capHolderName[i] + " &8(" + pct + "%)";
-        } else if (capHolder[i] != null) {
-            zoneStatus = "&6" + capHolderName[i];
-        } else {
-            zoneStatus = "&7Open";
-        }
+        List<Player> playersInZone = getPlayersInZone(wgRegion);
+        if (playersInZone.isEmpty()) return;
 
-        StringBuilder ab = new StringBuilder("&5&lCONQUEST &8| &7Zone: ").append(zoneStatus);
-        // Top 2 scores
-        if (!conquestPoints.isEmpty()) {
-            List<Map.Entry<String, Integer>> top = new ArrayList<>(conquestPoints.entrySet());
-            top.sort((a, b) -> b.getValue() - a.getValue());
-            ab.append(" &8—");
-            for (int j = 0; j < Math.min(2, top.size()); j++) {
-                String n = conquestFactionNames.getOrDefault(top.get(j).getKey(), "?");
-                ab.append(" &f").append(n).append("&8:&d").append(top.get(j).getValue());
-            }
+        List<Player> audience = getActionBarAudience(wgRegion, playersInZone);
+
+        if (zone.size() > 1) {
+            sendConquestContestedBars(audience, zone);
+        } else if (zone.size() == 1) {
+            String holder = zone.iterator().next();
+            int pct = (capProgress[i] * 100) / Math.max(1, conquestCaptureSeconds);
+            String holderName = capHolderName[i] != null ? capHolderName[i] : conquestFactionNames.getOrDefault(holder, "Unknown");
+            sendConquestCapturingBars(audience, playersInZone, holder, holderName, pct);
+        } else {
+            sendActionBarToPlayers(audience, ApexTheme.barConquestOpen());
         }
-        sendActionBarToAll(ab.toString());
     }
 
     /**
@@ -628,10 +605,9 @@ public class KothEvent extends GameEvent {
 
         if (entitiesInZone.size() > 1) {
             kothStatus = KothStatus.CONTESTED;
-            sendActionBarToAll(ApexTheme.barKoth(displayName, "Contested", "&ccontested"));
+            sendStandardContestedBars(playersInZone);
             return;
         }
-
         String currentEntityId = entitiesInZone.iterator().next();
 
         if (cappingId == null || !cappingId.equals(currentEntityId)) {
@@ -642,7 +618,8 @@ public class KothEvent extends GameEvent {
             capStreakSeconds = 0;
             timer = maxTime;
             kothStatus = KothStatus.ACTIVE;
-            ApexTheme.broadcast("&6" + cappingName + " &7is capping &f" + displayName + "&7.");
+            ApexTheme.announceKothCapActive(cappingName, displayName);
+            sendStandardActiveBars(playersInZone);
             return;
         }
 
@@ -660,11 +637,7 @@ public class KothEvent extends GameEvent {
         // Keep tracking uninterrupted streak for admin UI context.
         capStreakSeconds++;
         timer = Math.max(0, maxTime - heldTotal);
-        sendActionBarToAll(ApexTheme.barKoth(
-                displayName,
-                cappingName,
-                formatTime(heldTotal) + " / " + formatTime(maxTime) + " &7(" + formatTime(timer) + " left&7)"
-        ));
+        sendStandardActiveBars(playersInZone);
 
         if (heldTotal >= maxTime) {
             plugin.getKothManager().stopKoth();
@@ -681,20 +654,94 @@ public class KothEvent extends GameEvent {
 
     private List<Player> getPlayersInZone(String wgRegion) {
         List<Player> result = new ArrayList<>();
-        if (wgRegion == null) return result;
+        if (wgRegion == null || wgRegion.isEmpty()) return result;
         for (Player p : Bukkit.getOnlinePlayers()) {
             if (!isValid(p)) continue;
-            RegionManager rm = WGBukkit.getRegionManager(p.getWorld());
-            if (rm == null) continue;
-            ProtectedRegion region = rm.getRegion(wgRegion);
-            if (region != null && region.contains(
-                    p.getLocation().getBlockX(),
-                    p.getLocation().getBlockY(),
-                    p.getLocation().getBlockZ())) {
+            if (isInWgRegion(p, wgRegion)) {
                 result.add(p);
             }
         }
         return result;
+    }
+
+    /** Players in the cap zone plus anyone within {@code koth.actionbar-nearby-blocks} of them. */
+    private List<Player> getActionBarAudience(String wgRegion, List<Player> playersInZone) {
+        if (playersInZone == null || playersInZone.isEmpty()) return Collections.emptyList();
+
+        int nearby = plugin.getConfig().getInt("koth.actionbar-nearby-blocks", 48);
+        if (nearby < 0) nearby = 0;
+
+        LinkedHashMap<UUID, Player> audience = new LinkedHashMap<>();
+        for (Player p : playersInZone) {
+            audience.put(p.getUniqueId(), p);
+        }
+
+        if (nearby <= 0) {
+            return new ArrayList<>(audience.values());
+        }
+
+        double nearbySq = (double) nearby * nearby;
+        org.bukkit.World world = playersInZone.get(0).getWorld();
+        for (Player p : Bukkit.getOnlinePlayers()) {
+            if (!isValid(p) || audience.containsKey(p.getUniqueId())) continue;
+            if (!p.getWorld().equals(world)) continue;
+            for (Player anchor : playersInZone) {
+                if (p.getLocation().distanceSquared(anchor.getLocation()) <= nearbySq) {
+                    audience.put(p.getUniqueId(), p);
+                    break;
+                }
+            }
+        }
+
+        Location regionCenter = getRegionCenter(world, wgRegion);
+        if (regionCenter != null) {
+            for (Player p : Bukkit.getOnlinePlayers()) {
+                if (!isValid(p) || audience.containsKey(p.getUniqueId())) continue;
+                if (!p.getWorld().equals(world)) continue;
+                if (p.getLocation().distanceSquared(regionCenter) <= nearbySq) {
+                    audience.put(p.getUniqueId(), p);
+                }
+            }
+        }
+
+        return new ArrayList<>(audience.values());
+    }
+
+    private Location getRegionCenter(org.bukkit.World world, String wgRegion) {
+        if (world == null || wgRegion == null || wgRegion.isEmpty()) return null;
+        RegionManager rm = WGBukkit.getRegionManager(world);
+        if (rm == null) return null;
+        ProtectedRegion region = rm.getRegion(wgRegion);
+        if (region == null) return null;
+        Vector min = region.getMinimumPoint();
+        Vector max = region.getMaximumPoint();
+        return new Location(world,
+                (min.getX() + max.getX()) / 2.0,
+                (min.getY() + max.getY()) / 2.0,
+                (min.getZ() + max.getZ()) / 2.0);
+    }
+
+    private boolean isInWgRegion(Player player, String wgRegion) {
+        RegionManager rm = WGBukkit.getRegionManager(player.getWorld());
+        if (rm == null) return false;
+
+        int x = player.getLocation().getBlockX();
+        int y = player.getLocation().getBlockY();
+        int z = player.getLocation().getBlockZ();
+
+        ProtectedRegion region = rm.getRegion(wgRegion);
+        if (region != null && region.contains(x, y, z)) {
+            return true;
+        }
+
+        ApplicableRegionSet set = rm.getApplicableRegions(new Vector(x, y, z));
+        if (set == null) return false;
+        for (ProtectedRegion r : set) {
+            if (r != null && r.getId().equalsIgnoreCase(wgRegion)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private Set<String> buildEntitySet(List<Player> playersInZone) {
@@ -731,16 +778,126 @@ public class KothEvent extends GameEvent {
         return ChatColor.translateAlternateColorCodes('&', s);
     }
 
-    private void sendActionBarToAll(String message) {
-        String colored = ChatUtil.color(message);
-        for (Player p : Bukkit.getOnlinePlayers()) {
-            ActionBar.send(p, colored);
+    private void sendStandardContestedBars(List<Player> playersInZone) {
+        String[] names = resolveContestingNames(playersInZone, 2);
+        String bar = ApexTheme.barKothContested(names[0], names[1]);
+        sendActionBarToPlayers(getActionBarAudience(regionName, playersInZone), bar);
+    }
+
+    private void sendStandardActiveBars(List<Player> playersInZone) {
+        List<Player> audience = getActionBarAudience(regionName, playersInZone);
+        Set<UUID> inZone = new HashSet<>();
+        for (Player p : playersInZone) inZone.add(p.getUniqueId());
+
+        Map<Player, String> bars = new LinkedHashMap<>();
+        for (Player viewer : audience) {
+            bars.put(viewer, inZone.contains(viewer.getUniqueId())
+                    ? resolveStandardBarForViewer(viewer)
+                    : ApexTheme.barKothNeutralCapping(cappingName, timer));
+        }
+        publishActionBars(bars);
+    }
+
+    private String resolveStandardBarForViewer(Player viewer) {
+        if (dominantPlayer != null && viewer.getUniqueId().equals(dominantPlayer.getUniqueId())) {
+            return ApexTheme.barKothYouCapping(timer);
+        }
+        Clan viewerClan = plugin.getClanManager().getClanByPlayer(viewer);
+        if (cappingClan != null && viewerClan != null && cappingClan.getId().equals(viewerClan.getId())) {
+            return ApexTheme.barKothClanCapping(cappingName, timer);
+        }
+        return ApexTheme.barKothEnemyCapping(cappingName, timer);
+    }
+
+    private void sendConquestContestedBars(List<Player> audience, Set<String> zoneFactions) {
+        List<String> keys = new ArrayList<>(zoneFactions);
+        keys.sort((a, b) -> Integer.compare(
+                conquestPoints.getOrDefault(b, 0),
+                conquestPoints.getOrDefault(a, 0)));
+
+        String nameA = conquestFactionNames.getOrDefault(keys.get(0), "?");
+        String nameB = keys.size() > 1
+                ? conquestFactionNames.getOrDefault(keys.get(1), "?")
+                : nameA;
+        int ptsA = conquestPoints.getOrDefault(keys.get(0), 0);
+        int ptsB = keys.size() > 1 ? conquestPoints.getOrDefault(keys.get(1), 0) : 0;
+
+        String bar = ApexTheme.barConquestContested(nameA, nameB, ptsA, ptsB);
+        sendActionBarToPlayers(audience, bar);
+    }
+
+    private void sendConquestCapturingBars(List<Player> audience, List<Player> playersInZone,
+                                           String holderKey, String holderName, int percent) {
+        Set<UUID> inZone = new HashSet<>();
+        for (Player p : playersInZone) inZone.add(p.getUniqueId());
+
+        Map<Player, String> bars = new LinkedHashMap<>();
+        for (Player viewer : audience) {
+            if (!inZone.contains(viewer.getUniqueId())) {
+                bars.put(viewer, ApexTheme.barConquestEnemyCapturing(holderName, percent,
+                        conquestPoints.getOrDefault(factionKey(viewer), 0)));
+                continue;
+            }
+            String viewerKey = factionKey(viewer);
+            int viewerPts = conquestPoints.getOrDefault(viewerKey, 0);
+            bars.put(viewer, viewerKey.equals(holderKey)
+                    ? ApexTheme.barConquestFriendlyCapturing(holderName, percent, viewerPts)
+                    : ApexTheme.barConquestEnemyCapturing(holderName, percent, viewerPts));
+        }
+        publishActionBars(bars);
+    }
+
+    private String factionKey(Player player) {
+        Clan clan = plugin.getClanManager().getClanByPlayer(player);
+        return clan != null ? "CLAN_" + clan.getId() : "SOLO_" + player.getUniqueId();
+    }
+
+    /** Up to {@code limit} distinct faction/player names contesting the zone. */
+    private String[] resolveContestingNames(List<Player> playersInZone, int limit) {
+        LinkedHashSet<String> names = new LinkedHashSet<>();
+        for (Player p : playersInZone) {
+            Clan c = plugin.getClanManager().getClanByPlayer(p);
+            names.add(c != null ? c.getName() : p.getName());
+            if (names.size() >= limit) break;
+        }
+        String[] result = new String[limit];
+        int i = 0;
+        for (String name : names) {
+            result[i++] = name;
+            if (i >= limit) break;
+        }
+        while (i < limit) result[i++] = "?";
+        return result;
+    }
+
+    private void clearZoneActionBars() {
+        String wgRegion = type == KothType.CONQUEST
+                ? (conquestCapRegions.isEmpty() ? regionName : conquestCapRegions.get(0))
+                : regionName;
+        List<Player> zonePlayers = getPlayersInZone(wgRegion);
+        List<Player> audience = getActionBarAudience(wgRegion, zonePlayers);
+        for (Player p : audience) {
+            ActionBar.send(p, "");
         }
     }
 
-    private String formatTime(int seconds) {
-        if (seconds >= 60) return (seconds / 60) + "m " + (seconds % 60) + "s";
-        return seconds + "s";
+    private void sendActionBarToPlayers(List<Player> players, String message) {
+        if (players == null || players.isEmpty()) return;
+        Bukkit.getScheduler().runTaskLater(plugin, () -> {
+            for (Player p : players) {
+                if (p.isOnline()) ActionBar.send(p, message);
+            }
+        }, 1L);
+    }
+
+    private void publishActionBars(Map<Player, String> bars) {
+        if (bars == null || bars.isEmpty()) return;
+        Bukkit.getScheduler().runTaskLater(plugin, () -> {
+            for (Map.Entry<Player, String> e : bars.entrySet()) {
+                Player p = e.getKey();
+                if (p.isOnline()) ActionBar.send(p, e.getValue());
+            }
+        }, 1L);
     }
 
     // -----------------------------------------------------------------------

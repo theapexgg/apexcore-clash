@@ -84,14 +84,14 @@ public class AltsGUI implements Listener {
                 mode == ViewMode.IPS ? "&e&lView Linked Accounts" : "&e&lView Known IPs",
                 "&7Switch display mode."));
         if (validPage > 1) {
-            inv.setItem(45, createSimpleItem(Material.ARROW, "&e&l<- Previous", null));
+            inv.setItem(45, createSimpleItem(Material.ARROW, "&e&l<- Previous", (String[]) null));
         }
         inv.setItem(49, createSimpleItem(Material.BOOK, "&f&lSummary",
                 "&7IPs: &f" + report.ips.size(),
                 "&7Linked accounts: &f" + report.linkedAccounts.size(),
                 report.currentIp != null ? "&7Online IP: &f" + report.currentIp : "&7Currently offline"));
         if (validPage < totalPages) {
-            inv.setItem(53, createSimpleItem(Material.ARROW, "&e&lNext ->", null));
+            inv.setItem(53, createSimpleItem(Material.ARROW, "&e&lNext ->", (String[]) null));
         }
 
         viewer.openInventory(inv);

@@ -674,7 +674,8 @@ public class OutpostManager {
                     broadcastDripDropUpcoming(op, owner, detail, minsLeft);
                 } else {
                     broadcastToClan(owner,
-                            ApexTheme.prefix("&e" + detail + " &7@ &f" + op.getDisplayName()
+                            ApexTheme.prefix("&eUpcoming reward"),
+                            ChatUtil.color("&e" + detail + " &7@ &f" + op.getDisplayName()
                                     + " &7in &e" + minsLeft + "m&7."),
                             Sound.NOTE_PLING);
                 }

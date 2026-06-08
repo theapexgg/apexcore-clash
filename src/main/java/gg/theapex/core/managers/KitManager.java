@@ -1522,7 +1522,12 @@ public class KitManager {
                 if (type.endsWith("BOOTS"))                               { inv.setBoots(copy);      return; }
             }
             if (copy.getType() == Material.POTION) {
-                StackableItemUtil.giveItem(p, copy);
+                int amount = Math.max(1, copy.getAmount());
+                copy.setAmount(1);
+                for (int i = 0; i < amount; i++) {
+                    Map<Integer, ItemStack> leftover = inv.addItem(copy.clone());
+                    leftover.values().forEach(drop -> p.getWorld().dropItemNaturally(p.getLocation(), drop));
+                }
                 return;
             }
             Map<Integer, ItemStack> leftover = inv.addItem(copy);
@@ -1847,7 +1852,7 @@ public class KitManager {
     private ItemStack arrows(int n)  { return new ItemStack(Material.ARROW, n); }
     private ItemStack fishrod()      { return new ItemStack(Material.FISHING_ROD); }
 
-    /** Single speed pot; {@code count} is how many slots to fill when equipping. */
+    /** Speed pot; {@code count} = how many separate pots to give (one per slot). */
     private ItemStack speed(int level, int count) {
         Potion p = new Potion(PotionType.SPEED);
         p.setLevel(level);
@@ -1857,7 +1862,7 @@ public class KitManager {
         return stack;
     }
 
-    /** Single heal splash; {@code count} is how many slots to fill when equipping. */
+    /** Splash heal; {@code count} = how many separate pots to give (one per slot). */
     private ItemStack instantHeal(int count) {
         ItemStack stack = plugin.getItemManager().createInstantHealthSplash(1);
         stack.setAmount(Math.max(1, count));

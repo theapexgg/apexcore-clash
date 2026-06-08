@@ -2,6 +2,10 @@ package gg.theapex.core.utils;
 
 import org.bukkit.Bukkit;
 
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Locale;
+
 /**
  * Shared APEX KitPvP messaging: clean indented blocks (no strikethrough rails)
  * and compact action-bar fragments.
@@ -104,9 +108,127 @@ public final class ApexTheme {
         }
     }
 
-    /** KoTH capture bar segment. */
-    public static String barKoth(String hillName, String capturer, String progress) {
-        return ChatUtil.color("&6&lKOTH &8| &e" + hillName + " &8| &7" + capturer + " &8| &c" + progress);
+    // ── KoTH role HUD (zone-only; hill name lives on scoreboard) ─────────────
+
+    /** Viewer is the active capper. */
+    public static String barKothYouCapping(int secondsRemaining) {
+        return ChatUtil.channel("KOTH") + ChatUtil.color("&aYou are capping &8· " + kothTimerRaw(secondsRemaining));
+    }
+
+    /** Viewer's clan is capping. */
+    public static String barKothClanCapping(String clanName, int secondsRemaining) {
+        return ChatUtil.channel("KOTH") + ChatUtil.color("&a" + clanName + " is capping &8· " + kothTimerRaw(secondsRemaining));
+    }
+
+    /** Enemy faction is capping. */
+    public static String barKothEnemyCapping(String enemyName, int secondsRemaining) {
+        return ChatUtil.channel("KOTH") + ChatUtil.color("&c" + enemyName + " capping &8· "
+                + kothTimerRaw(secondsRemaining) + " &8· &econtest!");
+    }
+
+    /** Neutral ticker for players near the hill but outside the cap zone. */
+    public static String barKothNeutralCapping(String capperName, int secondsRemaining) {
+        return ChatUtil.channel("KOTH") + ChatUtil.color("&f" + capperName + " capping &8· "
+                + kothTimerRaw(secondsRemaining));
+    }
+
+    /** Two or more factions contesting the hill. */
+    public static String barKothContested(String nameA, String nameB) {
+        return ChatUtil.channel("KOTH") + ChatUtil.color("&cContested &8· &f" + nameA + " &7vs &f" + nameB);
+    }
+
+    /** Hill is open — no active capper. */
+    public static String barKothOpen() {
+        return ChatUtil.channel("KOTH") + ChatUtil.color("&7Hill is open &8· &fstep on cap");
+    }
+
+    // ── KoTH chat broadcasts (indented announce + inline status) ─────────────
+
+    public static final String KOTH_PREFIX = "&6&lKOTH &8| &r";
+
+    /** Single-line KoTH status — matches Hardpoint inline style. */
+    public static void broadcastKoth(String body) {
+        Bukkit.broadcastMessage(ChatUtil.color(KOTH_PREFIX + body));
+    }
+
+    public static void announceKothStart(String displayName, int maxTimeSeconds) {
+        announce(
+                "&6&lKOTH &8| &aNow Live",
+                "&7Hold &f" + displayName + " &7in the &cWarzone &8· &f" + formatOgClock(maxTimeSeconds) + " &7total to win",
+                "&7Only &6#1 &7gets paid &8· &7top &f3 &7on the board"
+        );
+    }
+
+    public static void announceKothCapActive(String capperName, String displayName) {
+        broadcastKoth("&6" + capperName + " &7on cap &8· &f" + displayName);
+    }
+
+    public static void announceKothNoWinner(String displayName) {
+        announce(
+                "&6&lKOTH &8| &cNo Winner",
+                "&f" + displayName + " &7was never held long enough.",
+                "&7No rewards paid this round."
+        );
+    }
+
+    private static final String[] KOTH_MEDALS = {"&6&l#1", "&e&l#2", "&f&l#3"};
+
+    public static void announceKothCaptured(String winnerName, String displayName, int winnerHoldSeconds,
+                                            String[] standingNames, int[] standingSeconds,
+                                            double deposit, int keyCount, int clanPts) {
+        List<String> body = new ArrayList<>();
+        body.add("&6" + winnerName + " &7took &f" + displayName + " &8· &f"
+                + formatOgClock(winnerHoldSeconds) + " &7on cap");
+        body.add(null);
+        body.add("&7Hold standings");
+        int count = Math.min(3, Math.min(
+                standingNames != null ? standingNames.length : 0,
+                standingSeconds != null ? standingSeconds.length : 0));
+        for (int i = 0; i < count; i++) {
+            body.add(KOTH_MEDALS[i] + " &f" + standingNames[i] + " &8· &e"
+                    + formatOgClock(standingSeconds[i]));
+        }
+        body.add(null);
+        body.add("&7Rewards &8» &6" + winnerName);
+        body.add("&8- &a$" + String.format(Locale.US, "%,.0f", deposit));
+        body.add("&8- &e" + keyCount + " Keys");
+        body.add("&8- &6" + (int) clanPts + " Clan Points");
+        announce("&6&lKOTH &8| &aHill Secured", body.toArray(new String[0]));
+    }
+
+    /** Viewer's faction is scoring a Conquest capture tick. */
+    public static String barConquestFriendlyCapturing(String factionName, int percent, int points) {
+        return ChatUtil.channel("CONQUEST") + ChatUtil.color("&a" + factionName + " capturing &8· &e"
+                + percent + "% &8· &d" + points + " pts");
+    }
+
+    /** Enemy faction is capturing Conquest zone. */
+    public static String barConquestEnemyCapturing(String enemyName, int percent, int viewerPoints) {
+        return ChatUtil.channel("CONQUEST") + ChatUtil.color("&c" + enemyName + " capturing &8· &e"
+                + percent + "% &8· &d" + viewerPoints + " pts");
+    }
+
+    /** Conquest zone contested by multiple factions. */
+    public static String barConquestContested(String nameA, String nameB, int ptsA, int ptsB) {
+        return ChatUtil.channel("CONQUEST") + ChatUtil.color("&cContested &8· &f" + nameA + " &7vs &f" + nameB
+                + " &8· &d" + ptsA + "&7–&d" + ptsB + " pts");
+    }
+
+    /** Conquest zone open — no factions present. */
+    public static String barConquestOpen() {
+        return ChatUtil.channel("CONQUEST") + ChatUtil.color("&7Zone open &8· &fstep on cap");
+    }
+
+    private static String kothTimerRaw(int secondsRemaining) {
+        int sec = Math.max(0, secondsRemaining);
+        String color = sec <= 60 ? "&c" : "&f";
+        return color + formatOgClock(sec);
+    }
+
+    /** OG factions clock (e.g. 5:00, 0:42). */
+    public static String formatOgClock(int seconds) {
+        int sec = Math.max(0, seconds);
+        return (sec / 60) + ":" + String.format("%02d", sec % 60);
     }
 
     /** Warzone Target — marked player HUD. {@code timeColored} should include its own color codes. */

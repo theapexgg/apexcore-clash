@@ -288,7 +288,7 @@ public class PunishHubGUI implements Listener {
                 }
                 Player kickTarget = Bukkit.getPlayer(targetUUID);
                 if (kickTarget == null || !kickTarget.isOnline()) {
-                    staff.sendMessage(ChatUtil.color("&cPlayer is not online."));
+                    staff.sendMessage(ChatUtil.color("&c✖ &f" + targetName + " &7is not online."));
                     open(staff, targetName, targetUUID);
                     return;
                 }
@@ -304,7 +304,7 @@ public class PunishHubGUI implements Listener {
                 }
                 Player warnTarget = Bukkit.getPlayer(targetUUID);
                 if (warnTarget == null || !warnTarget.isOnline()) {
-                    staff.sendMessage(ChatUtil.color("&cPlayer is not online."));
+                    staff.sendMessage(ChatUtil.color("&c✖ &f" + targetName + " &7is not online."));
                     open(staff, targetName, targetUUID);
                     return;
                 }
@@ -318,9 +318,6 @@ public class PunishHubGUI implements Listener {
                     deny(staff);
                     return;
                 }
-                if (falseRevoke) {
-                    staff.sendMessage(ChatUtil.color("&7Flagged as false revoke — will not escalate ladder."));
-                }
                 manager.revokePunishment(staff, targetName, targetUUID,
                         Punishment.Type.BAN, !falseRevoke);
                 staff.playSound(staff.getLocation(), Sound.LEVEL_UP, 1f, 1.2f);
@@ -330,9 +327,6 @@ public class PunishHubGUI implements Listener {
                 if (!staff.hasPermission("apex.punish.revoke")) {
                     deny(staff);
                     return;
-                }
-                if (falseRevoke) {
-                    staff.sendMessage(ChatUtil.color("&7Flagged as false revoke — will not escalate ladder."));
                 }
                 manager.revokePunishment(staff, targetName, targetUUID,
                         Punishment.Type.MUTE, !falseRevoke);
@@ -344,9 +338,6 @@ public class PunishHubGUI implements Listener {
                     deny(staff);
                     return;
                 }
-                if (falseRevoke) {
-                    staff.sendMessage(ChatUtil.color("&7Flagged as false revoke — will not escalate ladder."));
-                }
                 manager.revokePunishment(staff, targetName, targetUUID,
                         Punishment.Type.BLACKLIST, !falseRevoke);
                 staff.playSound(staff.getLocation(), Sound.LEVEL_UP, 1f, 1.2f);
@@ -356,7 +347,7 @@ public class PunishHubGUI implements Listener {
     }
 
     private void deny(Player staff) {
-        staff.sendMessage(ChatUtil.color("&cNo permission."));
+        staff.sendMessage(ChatUtil.color("&c✖ &7You do not have permission."));
         staff.playSound(staff.getLocation(), Sound.VILLAGER_NO, 1f, 1f);
     }
 

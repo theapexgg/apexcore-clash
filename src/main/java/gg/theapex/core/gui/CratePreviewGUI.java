@@ -85,9 +85,9 @@ public class CratePreviewGUI {
         ItemStack item;
 
         if (reward.getPreviewItem() != null) {
-            // Rich override — e.g. a real pet skull set by CrateManager
+            // Rich override — real item from giveitem / set piece / pet (set at crate load)
             item = reward.getPreviewItem().clone();
-        } else if (reward.getDisplayMaterial() != null) {
+        } else if (reward.getDisplayMaterial() != null && reward.getDisplayMaterial() != Material.PAPER) {
             item = new ItemStack(reward.getDisplayMaterial());
         } else if (!reward.getItems().isEmpty()) {
             CrateManager crateManager = ApexCore.getInstance().getCrateManager();
@@ -191,10 +191,24 @@ public class CratePreviewGUI {
         ItemStack icon;
         String cmdStr = reward.getCommands().toString().toLowerCase();
         if (cmdStr.contains("eco") || cmdStr.contains("money")) icon = new ItemStack(Material.GOLD_INGOT);
-        else if (cmdStr.contains("rank")) icon = new ItemStack(Material.EMERALD);
-        else if (cmdStr.contains("key")) { icon = new ItemStack(Material.TRIPWIRE_HOOK); addGlow(icon); }
-        else if (cmdStr.contains("kit")) icon = new ItemStack(Material.DIAMOND_CHESTPLATE);
-        else icon = new ItemStack(Material.PAPER);
+        else if (cmdStr.contains("rank") || cmdStr.contains("redeem")) icon = new ItemStack(Material.NAME_TAG);
+        else if (cmdStr.contains("key") || cmdStr.contains("keyall")) {
+            icon = new ItemStack(Material.TRIPWIRE_HOOK);
+            addGlow(icon);
+        } else if (cmdStr.contains("kit") || cmdStr.contains("kittoken")) icon = new ItemStack(Material.MAGMA_CREAM);
+        else if (cmdStr.contains("pet give")) icon = new ItemStack(Material.SKULL_ITEM, 1, (short) 3);
+        else if (cmdStr.contains("set_")) icon = new ItemStack(Material.DIAMOND_CHESTPLATE);
+        else if (cmdStr.contains("book_")) icon = new ItemStack(Material.ENCHANTED_BOOK);
+        else if (cmdStr.contains("sword") || cmdStr.contains("damagesword")) icon = new ItemStack(Material.DIAMOND_SWORD);
+        else if (cmdStr.contains("cleave") || cmdStr.contains("fury") || cmdStr.contains("damageaxe")) icon = new ItemStack(Material.DIAMOND_AXE);
+        else if (cmdStr.contains("web")) icon = new ItemStack(Material.WEB);
+        else if (cmdStr.contains("flare") || cmdStr.contains("supplysignal")) icon = new ItemStack(Material.REDSTONE_TORCH_ON);
+        else if (cmdStr.contains("mobcoin")) icon = new ItemStack(Material.GOLD_NUGGET);
+        else if (cmdStr.contains("vault_unlocker")) icon = new ItemStack(Material.PAPER);
+        else if (cmdStr.contains("stattrak")) icon = new ItemStack(Material.NAME_TAG);
+        else if (cmdStr.contains("rename")) icon = new ItemStack(Material.PAPER);
+        else if (cmdStr.contains("apexpass") || cmdStr.contains("pass")) icon = new ItemStack(Material.BLAZE_ROD);
+        else icon = new ItemStack(Material.CHEST);
 
         if (reward.getChance() < 5.0) addGlow(icon);
         return icon;

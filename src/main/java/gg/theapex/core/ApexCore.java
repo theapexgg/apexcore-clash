@@ -109,6 +109,7 @@ public class ApexCore extends JavaPlugin {
     private LotteryManager lotteryManager;
     private BountyManager bountyManager;
     private ItemManager itemManager;
+    private MoneyPouchManager moneyPouchManager;
     private CrateManager crateManager;
     private EnchantManager enchantManager;
     private CombatEnchantListener combatEnchantListener;
@@ -117,6 +118,7 @@ public class ApexCore extends JavaPlugin {
     private ShowcaseManager showcaseManager;
     private CombatWebManager combatWebManager;
     private SupplySignalManager supplySignalManager;
+    private SupplyCacheManager supplyCacheManager;
     private SetBonusManager setBonusManager;
     private PetRepairGUI petRepairGUI;
     private QuestManager questManager;
@@ -164,6 +166,7 @@ public class ApexCore extends JavaPlugin {
     private ClanTopCache clanTopCache;
     private RegionPortalTask regionPortalTask;
     private AdminItemGUI adminItemGUI;
+    private GiveItemCommand giveItemCommand;
     private SpawnListener spawnListener;
     private AdminInventoryListener adminInventoryListener;
     private StaffManager staffManager;
@@ -272,6 +275,7 @@ public class ApexCore extends JavaPlugin {
         this.duelKitSelectorGUI = new DuelKitSelectorGUI(this);
         this.itemManager = new ItemManager(this);
         getServer().getPluginManager().registerEvents(itemManager, this);
+        this.moneyPouchManager = new MoneyPouchManager(this);
         this.crateManager = new CrateManager(this);
 
         this.outpostManager = new OutpostManager(this);
@@ -320,6 +324,7 @@ public class ApexCore extends JavaPlugin {
         this.clanWarManager = new gg.theapex.core.managers.ClanWarManager(this);
         this.kothManager = new KothManager(this);
         this.targetEventManager = new TargetEventManager(this);
+        this.supplyCacheManager = new SupplyCacheManager(this);
         this.envoyManager = new ApexEnvoy(this);
         this.supplySignalManager = new SupplySignalManager(this);
         this.grindingMobManager = new GrindingMobManager(this);
@@ -508,10 +513,11 @@ public class ApexCore extends JavaPlugin {
                 new TradeListener(this),
                 new TagsGUIListener(this),
                 new TagVoucherListener(this),
+                new MoneyPouchListener(this),
                 new VaultListener(this),
                 new SupplyChestListener(this),
                 new CoinflipGUI(this),
-                new ShopListener(this),
+                new ShopGUI(this),
                 new ClanListener(this),
                 new ClanChatListener(this),
                 new gg.theapex.core.listeners.AuctionListener(this),
@@ -606,6 +612,7 @@ public class ApexCore extends JavaPlugin {
         reg("starmerchant", new StarMerchantCommand(this));
         reg("emeraldmerchant", new EmeraldMerchantCommand(this));
         reg("giveflare", new SupplySignalCommand(this));
+        reg("supply", new SupplyCommand(this));
         reg("quests", new QuestCommand(this));
         reg("invsee", new InventoryAdminCommand(this));
         reg("endersee", new InventoryAdminCommand(this));
@@ -637,7 +644,11 @@ public class ApexCore extends JavaPlugin {
         reg("mobshop", new MobShopCommand(this));
         reg("boss", new BossCommand(this));
         reg("hardpoint", new HardpointCommand(this));
-        reg("giveitem", new GiveItemCommand(this, adminItemGUI));
+        this.giveItemCommand = new GiveItemCommand(this, adminItemGUI);
+        reg("giveitem", giveItemCommand);
+        if (crateManager != null) {
+            crateManager.refreshPetPreviews();
+        }
         this.enchantListCommand = new EnchantListCommand(this);
         reg("enchants", enchantListCommand);
 
@@ -876,7 +887,9 @@ public class ApexCore extends JavaPlugin {
     public LotteryManager getLotteryManager() { return lotteryManager; }
     public RetentionManager getRetentionManager() { return retentionManager; }
     public ItemManager getItemManager() { return itemManager; }
+    public MoneyPouchManager getMoneyPouchManager() { return moneyPouchManager; }
     public CrateManager getCrateManager() { return crateManager; }
+    public GiveItemCommand getGiveItemCommand() { return giveItemCommand; }
     public EnchantManager getEnchantManager() { return enchantManager; }
 
     public CooldownManager getCooldownManager() { return cooldownManager; }
@@ -921,6 +934,7 @@ public class ApexCore extends JavaPlugin {
     public RPSManager getRPSManager() { return rpsManager; }
     public ChatGameManager getChatGameManager() { return chatGameManager; }
     public SupplySignalManager getSupplySignalManager() { return supplySignalManager; }
+    public SupplyCacheManager getSupplyCacheManager() { return supplyCacheManager; }
     public BountyManager getBountyManager() { return bountyManager; }
     public JailManager getJailManager() { return jailManager; }
     public RollbackManager getRollbackManager() { return rollbackManager; }
@@ -993,6 +1007,9 @@ public class ApexCore extends JavaPlugin {
         loadWarpsConfig();
         if (moneyPouchManager != null) {
             moneyPouchManager.reload();
+        }
+        if (adminItemGUI != null) {
+            adminItemGUI.loadRegistry();
         }
         if (playerDataManager != null) {
             playerDataManager.applyProgressionXpConfig();

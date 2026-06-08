@@ -381,7 +381,7 @@ public class CombatEnchantListener implements Listener {
         // ARMOR / DEFENSIVE ENCHANTS — checked on VICTIM
         // ═══════════════════════════════════════════════════════════════════
 
-        // ── INSULATION (per armor piece; capped total PvP DR) ─
+        // ── INSULATION (per armor piece; full-set bonus when all 4 pieces have it) ─
         double insulationPct = getInsulationDamageReductionPercent(victim);
         if (insulationPct > 0) {
             finalDamage *= (1.0 - (insulationPct / 100.0));
@@ -657,8 +657,9 @@ public class CombatEnchantListener implements Listener {
         return true;
     }
 
-    /** Total PvP damage reduction % from Insulation (max 5%). */
-    private static final double INSULATION_MAX_PERCENT = 5.0;
+    /** Total PvP damage reduction % from Insulation (max 5.5% with full set). */
+    private static final double INSULATION_MAX_PERCENT = 5.5;
+    private static final double INSULATION_FULL_SET_MULTIPLIER = 1.10;
 
     public double getInsulationDamageReductionPercent(Player p) {
         if (p == null) return 0.0;
@@ -675,6 +676,9 @@ public class CombatEnchantListener implements Listener {
         }
         if (total <= 0) return 0.0;
 
+        if (hasFullSet(p, ApexEnchant.INSULATION)) {
+            total *= INSULATION_FULL_SET_MULTIPLIER;
+        }
         return Math.min(total, INSULATION_MAX_PERCENT);
     }
 

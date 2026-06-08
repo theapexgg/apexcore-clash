@@ -159,12 +159,13 @@ public class KothGUI implements Listener {
                 && km.getActiveKoth() != null
                 && km.getActiveKoth().getType() == KothEvent.KothType.STANDARD;
 
+        KothEvent ev = active ? km.getActiveKoth() : null;
+
         List<String> lore = new ArrayList<>();
         lore.add("&8Standard mode");
         lore.add(DIVIDER);
 
-        if (active) {
-            KothEvent ev = km.getActiveKoth();
+        if (active && ev != null) {
             int totalHeld = ev.getCurrentCapperTotalSeconds();
             lore.add(" &fKoTH       &8\u00BB &e" + ev.getDisplayName());
             lore.add(" &fStatus      &8\u00BB " + statusLabel(ev.getKothStatus()));
@@ -181,7 +182,13 @@ public class KothGUI implements Listener {
         }
         lore.add("");
         lore.add("&6&lRewards &8(&7#1 only&8)");
-        lore.add(" &8\u2503 &e#1 &7$6,500 + 3-5 Keys + 500 Pts");
+        if (active && ev != null) {
+            KothHill activeHill = ev.getHill() != null ? ev.getHill() : KothHill.SNOW;
+            lore.add(" &8\u2503 &e#1 &7" + km.getRewardsForHill(activeHill).getFirst().formatShort());
+        } else {
+            lore.add(" &8\u2503 &eSnow #1 &7" + km.getSnowRewards().getFirst().formatShort());
+            lore.add(" &8\u2503 &bEnd #1 &7" + km.getEndRewards().getFirst().formatShort());
+        }
         lore.add("");
         lore.add(active
                 ? "&eClick &7for directions (&8no teleport&7)."

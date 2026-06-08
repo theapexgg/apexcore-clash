@@ -17,7 +17,9 @@ import org.bukkit.inventory.meta.ItemMeta;
 import org.bukkit.plugin.RegisteredServiceProvider;
 
 import java.io.File;
+import java.io.IOException;
 import java.util.*;
+import java.util.logging.Level;
 
 public class ChatTagManager {
 
@@ -41,7 +43,7 @@ public class ChatTagManager {
     }
 
     public void loadTags() {
-        // ✅ CHANGED: Load from tags.yml instead of config.yml
+        // âœ… CHANGED: Load from tags.yml instead of config.yml
         File tagsFile = new File(plugin.getDataFolder(), "tags.yml");
 
         if (!tagsFile.exists()) {
@@ -127,6 +129,13 @@ public class ChatTagManager {
         return owned;
     }
 
+    public List<String> getAllTagIds() {
+        return new ArrayList<>(availableTags.keySet());
+    }
+
+    public boolean isProtectedTag(String id) {
+        return id != null && defaultTags.contains(id.toLowerCase());
+    }
     public void setActiveTag(Player player, String tagId) {
         if (tagId == null) return;
         tagId = tagId.toLowerCase();
@@ -177,34 +186,34 @@ public class ChatTagManager {
         ChatTag tag = availableTags.get(tagId);
         if (tag == null) {
             player.sendMessage(ChatColor.translateAlternateColorCodes('&', 
-                    "&6&lAPEX &8» &cTag not found."));
+                    "&6&lAPEX &8Â» &cTag not found."));
             return false;
         }
 
         PlayerData data = plugin.getPlayerDataManager().getData(player.getUniqueId());
         if (data == null) {
             player.sendMessage(ChatColor.translateAlternateColorCodes('&', 
-                    "&6&lAPEX &8» &cData not loaded."));
+                    "&6&lAPEX &8Â» &cData not loaded."));
             return false;
         }
 
         if (getOwnedTags(player).contains(tagId)) {
             player.sendMessage(ChatColor.translateAlternateColorCodes('&', 
-                    "&6&lAPEX &8» &cYou already own this tag!"));
+                    "&6&lAPEX &8Â» &cYou already own this tag!"));
             return false;
         }
 
         // Check if tag can be purchased
         if (!tag.purchaseable) {
             player.sendMessage(ChatColor.translateAlternateColorCodes('&', 
-                    "&6&lAPEX &8» &cThis tag requires a voucher to unlock!"));
+                    "&6&lAPEX &8Â» &cThis tag requires a voucher to unlock!"));
             return false;
         }
 
         double balance = plugin.getEconomyManager().getBalance(player);
         if (tag.costDollars > 0 && balance < tag.costDollars) {
             player.sendMessage(ChatColor.translateAlternateColorCodes('&', 
-                    "&6&lAPEX &8» &cNeed &a$" + tag.costDollars + " &c(you have &a$" + (int)balance + "&c)"));
+                    "&6&lAPEX &8Â» &cNeed &a$" + tag.costDollars + " &c(you have &a$" + (int)balance + "&c)"));
             return false;
         }
 
@@ -219,7 +228,7 @@ public class ChatTagManager {
         setActiveTag(player, tagId);
         openTagsGUI(player, 1); // Refresh GUI (Page 1 or keep current if passed)
         player.sendMessage(ChatColor.translateAlternateColorCodes('&', 
-                "&6&lAPEX &8» &aUnlocked " + ChatColor.stripColor(tag.displayName) + " &atag!"));
+                "&6&lAPEX &8Â» &aUnlocked " + ChatColor.stripColor(tag.displayName) + " &atag!"));
         return true;
     }
 
@@ -234,20 +243,20 @@ public class ChatTagManager {
         ChatTag tag = availableTags.get(tagId);
         if (tag == null) {
             player.sendMessage(ChatColor.translateAlternateColorCodes('&', 
-                    "&6&lAPEX &8» &cTag not found."));
+                    "&6&lAPEX &8Â» &cTag not found."));
             return false;
         }
 
         PlayerData data = plugin.getPlayerDataManager().getData(player.getUniqueId());
         if (data == null) {
             player.sendMessage(ChatColor.translateAlternateColorCodes('&', 
-                    "&6&lAPEX &8» &cData not loaded."));
+                    "&6&lAPEX &8Â» &cData not loaded."));
             return false;
         }
 
         if (getOwnedTags(player).contains(tagId)) {
             player.sendMessage(ChatColor.translateAlternateColorCodes('&', 
-                    "&6&lAPEX &8» &cYou already own this tag!"));
+                    "&6&lAPEX &8Â» &cYou already own this tag!"));
             return false;
         }
 
@@ -256,9 +265,9 @@ public class ChatTagManager {
 
         setActiveTag(player, tagId);
         player.sendMessage(ChatColor.translateAlternateColorCodes('&', 
-                "&6&lAPEX &8» &aSuccessfully unlocked " + tag.displayName + " &atag!"));
+                "&6&lAPEX &8Â» &aSuccessfully unlocked " + tag.displayName + " &atag!"));
         player.sendMessage(ChatColor.translateAlternateColorCodes('&', 
-                "&6&lAPEX &8» &7Use &f/tags &7to manage your tags."));
+                "&6&lAPEX &8Â» &7Use &f/tags &7to manage your tags."));
         player.playSound(player.getLocation(), org.bukkit.Sound.LEVEL_UP, 1f, 2f);
         
         plugin.getLogger().info(player.getName() + " unlocked tag '" + tagId + "' via voucher");
@@ -323,11 +332,11 @@ public class ChatTagManager {
 
         // Row 6: Navigation (slots 45-53)
         if (page > 1) {
-            gui.setItem(45, createNavItem("&e« Previous Page", page - 1));
+            gui.setItem(45, createNavItem("&eÂ« Previous Page", page - 1));
         }
 
         if (page < totalPages) {
-            gui.setItem(53, createNavItem("&eNext Page »", page + 1));
+            gui.setItem(53, createNavItem("&eNext Page Â»", page + 1));
         }
 
         player.openInventory(gui);
@@ -350,7 +359,7 @@ public class ChatTagManager {
                 "&6&lFilter: " + (ownedOnly ? "&aOwned Only" : "&7All Tags")));
         
         List<String> lore = new ArrayList<>();
-        lore.add(ChatColor.translateAlternateColorCodes('&', "&8&m─────────────────"));
+        lore.add(ChatColor.translateAlternateColorCodes('&', "&8&mâ”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€"));
         lore.add(ChatColor.translateAlternateColorCodes('&', "  &7You own: &e" + ownedCount + " &8/ &7" + totalCount));
         lore.add(ChatColor.translateAlternateColorCodes('&', ""));
         if (ownedOnly) {
@@ -358,7 +367,7 @@ public class ChatTagManager {
         } else {
             lore.add(ChatColor.translateAlternateColorCodes('&', "  &7Showing all tags"));
         }
-        lore.add(ChatColor.translateAlternateColorCodes('&', "&8&m─────────────────"));
+        lore.add(ChatColor.translateAlternateColorCodes('&', "&8&mâ”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€"));
         lore.add(ChatColor.translateAlternateColorCodes('&', "  &eClick to toggle filter"));
         lore.add(ChatColor.BLACK + "FILTER");
         
@@ -374,7 +383,7 @@ public class ChatTagManager {
             meta.setDisplayName(ChatColor.translateAlternateColorCodes('&', tag.displayName));
 
             List<String> lore = new ArrayList<>();
-            lore.add(ChatColor.translateAlternateColorCodes('&', "&8&m─────────────────"));
+            lore.add(ChatColor.translateAlternateColorCodes('&', "&8&mâ”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€"));
             lore.add(ChatColor.GRAY + "Status: " + ChatColor.translateAlternateColorCodes('&', status));
 
             if (!tag.description.isEmpty()) {
@@ -385,7 +394,7 @@ public class ChatTagManager {
                 lore.add(ChatColor.translateAlternateColorCodes('&', ""));
                 
                 if (tag.voucherRequired) {
-                    lore.add(ChatColor.translateAlternateColorCodes('&', "  &d&l⚡ &7Requires &dVoucher"));
+                    lore.add(ChatColor.translateAlternateColorCodes('&', "  &d&lâš¡ &7Requires &dVoucher"));
                     lore.add(ChatColor.translateAlternateColorCodes('&', "  &7Obtain from events/crates"));
                 } else if (tag.purchaseable) {
                     double balance = plugin.getEconomyManager().getBalance(player);
@@ -400,10 +409,10 @@ public class ChatTagManager {
                 }
             } else {
                 lore.add(ChatColor.translateAlternateColorCodes('&', ""));
-                lore.add(ChatColor.translateAlternateColorCodes('&', "  &a&l» &fClick to equip"));
+                lore.add(ChatColor.translateAlternateColorCodes('&', "  &a&lÂ» &fClick to equip"));
             }
             
-            lore.add(ChatColor.translateAlternateColorCodes('&', "&8&m─────────────────"));
+            lore.add(ChatColor.translateAlternateColorCodes('&', "&8&mâ”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€"));
 
             // IMPORTANT: Add ID back invisibly for the Listener to identify the tag
             lore.add(ChatColor.BLACK + "ID:" + id);
@@ -426,5 +435,86 @@ public class ChatTagManager {
         boolean current = filterOwnedOnly.getOrDefault(player.getUniqueId(), false);
         filterOwnedOnly.put(player.getUniqueId(), !current);
         openTagsGUI(player, 1); // Reset to page 1 when toggling filter
+    }
+
+    // ============================================================
+    // ADMIN API (TagsAdminGUI)
+    // ============================================================
+
+    public synchronized void saveTagsToFile() {
+        File tagsFile = new File(plugin.getDataFolder(), "tags.yml");
+        YamlConfiguration yaml = tagsFile.exists()
+                ? YamlConfiguration.loadConfiguration(tagsFile)
+                : new YamlConfiguration();
+
+        ConfigurationSection sec = yaml.getConfigurationSection("chat-tags");
+        if (sec == null) {
+            sec = yaml.createSection("chat-tags");
+        }
+
+        for (String key : new ArrayList<>(sec.getKeys(false))) {
+            if (!availableTags.containsKey(key.toLowerCase())) {
+                sec.set(key, null);
+            }
+        }
+
+        for (ChatTag tag : availableTags.values()) {
+            ConfigurationSection tagSec = sec.getConfigurationSection(tag.id);
+            if (tagSec == null) {
+                tagSec = sec.createSection(tag.id);
+            }
+            tagSec.set("display", tag.displayRaw);
+            tagSec.set("tag", tag.formattedTagRaw);
+            tagSec.set("description", tag.descriptionRaw);
+            tagSec.set("costDollars", tag.costDollars);
+            tagSec.set("free", tag.free);
+            tagSec.set("purchaseable", tag.purchaseable);
+            tagSec.set("voucherRequired", tag.voucherRequired);
+            tagSec.set("icon", "NAME_TAG");
+        }
+
+        try {
+            yaml.save(tagsFile);
+        } catch (IOException e) {
+            plugin.getLogger().log(Level.WARNING, "[Tags] Failed to save tags.yml", e);
+        }
+    }
+
+    public synchronized ChatTag upsertTag(ChatTag tag, boolean saveToFile) {
+        if (tag == null || tag.id == null) return null;
+        availableTags.put(tag.id.toLowerCase(), tag);
+        if (saveToFile) {
+            saveTagsToFile();
+        }
+        return tag;
+    }
+
+    public synchronized boolean deleteTag(String id) {
+        if (id == null) return false;
+        id = id.toLowerCase();
+        if (isProtectedTag(id)) return false;
+        if (!availableTags.containsKey(id)) return false;
+        availableTags.remove(id);
+        saveTagsToFile();
+        return true;
+    }
+
+    public synchronized ChatTag createTag(String id) {
+        if (id == null) return null;
+        id = id.toLowerCase();
+        String display = "&b&l" + id.toUpperCase();
+        ChatTag tag = new ChatTag(
+                id,
+                display,
+                display,
+                Material.NAME_TAG,
+                0,
+                false,
+                false,
+                true,
+                "&7New tag"
+        );
+        availableTags.put(id, tag);
+        return tag;
     }
 }

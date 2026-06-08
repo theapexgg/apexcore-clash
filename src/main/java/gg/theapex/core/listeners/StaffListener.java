@@ -845,6 +845,7 @@ public class StaffListener implements Listener {
         inv.setItem(10, new ItemBuilder(Material.NETHER_STAR).setName("&eStart Random Event").setLore("&7Runs /event force").addGlow().build());
         inv.setItem(12, new ItemBuilder(Material.BARRIER).setName("&cStop Event").setLore("&7Runs /event stop").addGlow().build());
         inv.setItem(14, new ItemBuilder(Material.LADDER).setName("&6Start KOTL").setLore("&7Runs /kotl start").addGlow().build());
+        inv.setItem(13, new ItemBuilder(Material.BEACON).setName("&6Supply Cache Editor").setLore("&7Runs /supply admin").addGlow().build());
         inv.setItem(16, new ItemBuilder(Material.CHEST).setName("&dStart Envoy").setLore("&7Runs /envoy start").addGlow().build());
         inv.setItem(22, new ItemBuilder(Material.ARROW).setName("&7Back").build());
         staff.openInventory(inv);
@@ -865,6 +866,7 @@ public class StaffListener implements Listener {
         if (item.getType() == Material.NETHER_STAR) staff.performCommand("event force");
         if (item.getType() == Material.BARRIER) staff.performCommand("event stop");
         if (item.getType() == Material.LADDER) staff.performCommand("kotl start");
+        if (item.getType() == Material.BEACON) staff.performCommand("supply admin");
         if (item.getType() == Material.CHEST) staff.performCommand("envoy start");
         staff.closeInventory();
     }

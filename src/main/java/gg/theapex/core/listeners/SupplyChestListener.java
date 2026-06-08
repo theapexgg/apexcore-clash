@@ -2,8 +2,8 @@ package gg.theapex.core.listeners;
 
 import gg.theapex.core.ApexCore;
 import gg.theapex.core.envoy.ApexEnvoy;
+import gg.theapex.core.managers.SupplyCacheManager;
 import gg.theapex.core.managers.SupplySignalManager;
-import gg.theapex.core.utils.ChatUtil;
 import org.bukkit.Material;
 import org.bukkit.block.Block;
 import org.bukkit.block.Chest;
@@ -50,6 +50,9 @@ public class SupplyChestListener implements Listener {
     }
 
     private boolean isSupplyCache(Block block) {
+        SupplyCacheManager cacheMgr = plugin.getSupplyCacheManager();
+        if (cacheMgr != null && cacheMgr.isAdminTestChest(block.getLocation())) return true;
+
         ApexEnvoy envoy = plugin.getEnvoyManager();
         SupplySignalManager signal = plugin.getSupplySignalManager();
         if (envoy != null && envoy.isEnvoyCacheChest(block.getLocation())) return true;
@@ -57,6 +60,12 @@ public class SupplyChestListener implements Listener {
     }
 
     private void tryClaim(Player player, Block block) {
+        SupplyCacheManager cacheMgr = plugin.getSupplyCacheManager();
+        if (cacheMgr != null && cacheMgr.isAdminTestChest(block.getLocation())) {
+            cacheMgr.tryClaimAdminTestCache(player, block);
+            return;
+        }
+
         ApexEnvoy envoy = plugin.getEnvoyManager();
         if (envoy != null && envoy.isEnvoyCacheChest(block.getLocation())) {
             envoy.tryClaimCache(player, block);

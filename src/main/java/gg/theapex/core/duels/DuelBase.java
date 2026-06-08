@@ -85,6 +85,12 @@ public class DuelBase {
         players.forEach(this::restoreState);
     }
 
+    public void removePlayer(Player player) {
+        if (player == null) return;
+        players.remove(player);
+        alivePlayers.remove(player);
+    }
+
     // ── Internal ──────────────────────────────────────────────────────────────
 
     private ItemStack[] deepClone(ItemStack[] original) {

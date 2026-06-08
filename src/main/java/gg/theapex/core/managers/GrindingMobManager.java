@@ -1,7 +1,6 @@
 package gg.theapex.core.managers;
 
 import gg.theapex.core.ApexCore;
-import gg.theapex.core.data.Clan;
 import gg.theapex.core.events.SilverfishContest;
 import gg.theapex.core.util.ContestDailyScheduler;
 import gg.theapex.core.quests.QuestType;
@@ -57,16 +56,6 @@ public class GrindingMobManager implements Listener {
     private static final double CHANCE_COMBAT_WEB    = 1.00;  // 3.55% cumulative
     private static final double CHANCE_STRENGTH_3MIN = 0.15;  // per-kill roll (standalone)
     // ~96.53% = no bonus drop (mobcoins still paid; clan points are a separate roll)
-
-    // ── Kill Challenge (Kill X silvermites in Y seconds) ──────────────────────
-    /**
-     * Per-player kill streaks within a short window.
-     * Key = player UUID, Value = rolling kill count + start timestamp.
-     */
-    private final Map<UUID, int[]> killStreakData = new ConcurrentHashMap<>(); // [count, startEpochSec]
-    private static final int    CHALLENGE_GOAL    = 10;    // kills required
-    private static final int    CHALLENGE_WINDOW  = 8;     // seconds allowed
-    private static final int    CHALLENGE_CLAN_PTS = 1;    // clan points reward
 
     // --- STATE ---
     private Location fallbackCorner1;
@@ -470,7 +459,6 @@ public class GrindingMobManager implements Listener {
         handleMobCoinReward(killer);
         grantGrindNetherStar(killer);
         handleSpecialDrops(killer);
-        trackKillChallenge(killer);
         if (silverfishContest != null && silverfishContest.isActive() && isInSilvermiteRegion(killer.getLocation())) {
             silverfishContest.addKill(killer);
         }
@@ -493,49 +481,6 @@ public class GrindingMobManager implements Listener {
     @EventHandler
     public void onChunkUnload(ChunkUnloadEvent e) {
         // Keep entities alive across unloads; aggressive removal caused ghost-hit issues.
-    }
-
-    // =========================================================
-    // KILL CHALLENGE
-    // =========================================================
-
-    /**
-     * Tracks rapid-kill streaks: if a player kills CHALLENGE_GOAL silvermites
-     * within CHALLENGE_WINDOW seconds, they earn CHALLENGE_CLAN_PTS clan points.
-     * Resets after a successful challenge or after the window expires.
-     */
-    private void trackKillChallenge(Player killer) {
-        long now = System.currentTimeMillis() / 1000;
-        int[] data = killStreakData.get(killer.getUniqueId());
-
-        if (data == null || (now - data[1]) > CHALLENGE_WINDOW) {
-            // Start a fresh window
-            killStreakData.put(killer.getUniqueId(), new int[]{1, (int) now});
-            return;
-        }
-
-        data[0]++; // increment kill count within window
-
-        // Progress feedback at halfway
-        if (data[0] == CHALLENGE_GOAL / 2) {
-            TitleUtils.sendActionBar(killer, ChatUtil.color("&e" + data[0] + "/" + CHALLENGE_GOAL + " &7kills — &akeep going!"));
-        }
-
-        if (data[0] >= CHALLENGE_GOAL) {
-            // Challenge complete!
-            killStreakData.remove(killer.getUniqueId());
-
-            TitleUtils.sendActionBar(killer, ChatUtil.color("&6&l✦ CHALLENGE! &7Kill streak: &e" + CHALLENGE_GOAL + " &7in time!"));
-            killer.sendMessage(ChatUtil.color("&6&l✦ SILVERMITE RUSH &8» &7You killed §e" + CHALLENGE_GOAL
-                    + " §7silvermites in §e" + CHALLENGE_WINDOW + "s§7! +" + CHALLENGE_CLAN_PTS + " Clan Point(s)."));
-            killer.playSound(killer.getLocation(), Sound.LEVEL_UP, 1f, 1.5f);
-
-            // Award clan point
-            Clan clan = plugin.getClanManager().getClanByPlayer(killer);
-            if (clan != null) {
-                plugin.getClanManager().addCompetitivePoints(clan, CHALLENGE_CLAN_PTS, true);
-            }
-        }
     }
 
     // =========================================================
@@ -767,7 +712,7 @@ public class GrindingMobManager implements Listener {
      * Sells grind emeralds for {@code economy.emerald-sell-price} each.
      */
     public void sellGrindingEmeralds(Player player) {
-        double priceEach = plugin.getConfig().getDouble("economy.emerald-sell-price", 3.0);
+        double priceEach = plugin.getConfig().getDouble("economy.emerald-sell-price", 50.0);
         if (priceEach <= 0) {
             player.sendMessage(ChatUtil.color("&a&lEMERALD MERCHANT &8» &cEmerald sales are turned off right now."));
             return;

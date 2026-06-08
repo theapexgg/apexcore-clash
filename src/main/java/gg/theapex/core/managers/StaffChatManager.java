@@ -36,11 +36,7 @@ public class StaffChatManager {
 
     public void sendStaffMessage(Player sender, String message) {
         String senderName = getStaffDisplayName(sender);
-        String body = sender.hasPermission("apex.chat.color")
-                ? ChatUtil.color(message)
-                : ChatUtil.color("&f" + message);
-
-        String formatted = ChatUtil.channel("STAFF") + senderName + ChatUtil.color("&8: ") + body;
+        String formatted = ChatUtil.channel("STAFF") + senderName + formatMessage(sender, message);
 
         for (Player p : Bukkit.getOnlinePlayers()) {
             if (p.hasPermission(PERMISSION)) {
@@ -59,5 +55,13 @@ public class StaffChatManager {
             return plugin.getChatTagManager().getRankColoredName(player);
         }
         return ChatUtil.color("&f" + player.getName());
+    }
+
+    /** Same colon + body rule as PM incoming: {@code &8: &f} so text is white, not inherited gray. */
+    private String formatMessage(Player sender, String message) {
+        if (sender.hasPermission("apex.chat.color")) {
+            return ChatUtil.color("&8: &f" + message);
+        }
+        return ChatUtil.color("&8: &f") + message;
     }
 }

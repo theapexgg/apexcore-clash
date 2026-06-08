@@ -22,8 +22,8 @@ Punishment:
 ## What players see
 
 ```
-Armani has been sent to the labour camp for 7 days.
-(Unfair Advantage | Tier 2)
+Armani has been sent to the mining camp for 7 days.
+(Unfair Advantage)
 ```
 
 Tier ladder (Cheating): **1d → 3d → 7d → 14d → perm** (jail/prison, not blacklist).
@@ -46,5 +46,5 @@ Tier ladder (Cheating): **1d → 3d → 7d → 14d → perm** (jail/prison, not 
 
 ## Ban vs blacklist
 
-- **Ban / acban** — sent to labour camp, can rejoin and mine
+- **Ban / acban** — sent to mining camp, can rejoin and mine
 - **Blacklist** — cannot join at all

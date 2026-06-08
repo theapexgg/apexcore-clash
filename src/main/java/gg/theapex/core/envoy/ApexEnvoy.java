@@ -7,6 +7,7 @@ import com.sk89q.worldguard.protection.regions.ProtectedRegion;
 import eu.decentsoftware.holograms.api.DHAPI;
 import eu.decentsoftware.holograms.api.holograms.Hologram;
 import gg.theapex.core.ApexCore;
+import gg.theapex.core.managers.SupplyCacheManager;
 import gg.theapex.core.util.SupplyDropLoot;
 import gg.theapex.core.utils.ApexTheme;
 import gg.theapex.core.utils.ChatUtil;
@@ -58,13 +59,6 @@ public class ApexEnvoy implements Listener, CommandExecutor {
     /** Next expected interval-based supply drop (wall clock), or 0 when using clock-time list mode. */
     private volatile long nextEnvoyIntervalEpochMs = 0L;
 
-    private static final long MIN_GAP_MS       = 60_000L;
-    private static final long ENVOY_DURATION_MS = 5 * 60 * 1_000L;
-    private static final long PUNCH_COOLDOWN_MS = 400L;
-    private static final String REGION_NAME    = "arena_envoy";
-    private static final int MAX_SPAWN_Y       = 20;
-
-    /** Top hologram line (index 0): cycles for supply-drop preview. */
     private static final Material[] ENVOY_HOLO_ICONS = {
             Material.PAPER,
             Material.GOLDEN_APPLE,
@@ -86,11 +80,33 @@ public class ApexEnvoy implements Listener, CommandExecutor {
     public ApexEnvoy(ApexCore plugin) {
         this.plugin = plugin;
         setupWorldGuard();
-        if (plugin.getConfig().getBoolean("envoy.enabled", true)) {
+        if (envoySettings().isEnabled()) {
             scheduleEnvoyEvents();
         }
         plugin.getLogger().info("[ApexEnvoy] Initialized.");
     }
+
+    public void rescheduleFromSupplyConfig() {
+        cancelAllScheduledTasks();
+        if (envoySettings().isEnabled()) {
+            scheduleEnvoyEvents();
+        }
+    }
+
+    private gg.theapex.core.managers.SupplyCacheManager.EnvoySettings envoySettings() {
+        if (plugin.getSupplyCacheManager() != null) {
+            return plugin.getSupplyCacheManager().getEnvoySettings();
+        }
+        return new gg.theapex.core.managers.SupplyCacheManager.EnvoySettings(
+                true, 37L, Collections.<String>emptyList(), 0, 7, 12, 7, 12,
+                "arena_envoy", 300, 60, 20, false, 400L);
+    }
+
+    private long minGapMs() { return envoySettings().getMinGapSeconds() * 1000L; }
+    private long durationMs() { return envoySettings().getDurationSeconds() * 1000L; }
+    private String regionName() { return envoySettings().getRegion(); }
+    private int maxSpawnY() { return envoySettings().getMaxSpawnY(); }
+    private long punchCooldownMs() { return envoySettings().getPunchCooldownMs(); }
 
     public void shutdown() {
         cancelAllScheduledTasks();
@@ -127,7 +143,7 @@ public class ApexEnvoy implements Listener, CommandExecutor {
 
         long now = System.currentTimeMillis();
         Long last = punchCooldown.get(player.getUniqueId());
-        if (last != null && now - last < PUNCH_COOLDOWN_MS) return true;
+        if (last != null && now - last < punchCooldownMs()) return true;
         punchCooldown.put(player.getUniqueId(), now);
 
         Location loc = block.getLocation();
@@ -145,6 +161,9 @@ public class ApexEnvoy implements Listener, CommandExecutor {
 
         for (ItemStack item : loot) {
             loc.getWorld().dropItemNaturally(loc.clone().add(0.5, 0.5, 0.5), item);
+        }
+        if (plugin.getSupplyCacheManager() != null) {
+            SupplyCacheManager.notifyLuckyFromLoot(player, loot);
         }
 
         loc.getWorld().spigot().playEffect(loc.clone().add(0.5, 0.5, 0.5), Effect.EXPLOSION_HUGE, 0, 0, 0, 0, 0, 0.1f, 1, 30);
@@ -214,8 +233,9 @@ public class ApexEnvoy implements Listener, CommandExecutor {
 
     private void scheduleEnvoyEvents() {
         cancelAllScheduledTasks();
-        List<String> times = plugin.getConfig().getStringList("envoy.times");
-        boolean startOnBoot = plugin.getConfig().getBoolean("envoy.start-on-boot", false);
+        gg.theapex.core.managers.SupplyCacheManager.EnvoySettings es = envoySettings();
+        List<String> times = es.getTimes();
+        boolean startOnBoot = es.isStartOnBoot();
 
         if (times != null && !times.isEmpty()) {
             nextEnvoyIntervalEpochMs = 0L;
@@ -230,7 +250,7 @@ public class ApexEnvoy implements Listener, CommandExecutor {
             return;
         }
 
-        long intervalTicks = plugin.getConfig().getLong("envoy.interval", 40L) * 60L * 20L;
+        long intervalTicks = es.getIntervalMinutes() * 60L * 20L;
         long initialDelay  = startOnBoot ? 0L : intervalTicks;
         nextEnvoyIntervalEpochMs = System.currentTimeMillis() + initialDelay * 50L;
         scheduledTasks.add(new BukkitRunnable() {
@@ -246,10 +266,10 @@ public class ApexEnvoy implements Listener, CommandExecutor {
      * clock times from {@code envoy.times} or interval mode from {@code envoy.interval}.
      */
     public long getSecondsUntilNextSupplyDropStart() {
-        if (!plugin.getConfig().getBoolean("envoy.enabled", true)) return Long.MAX_VALUE;
+        if (!envoySettings().isEnabled()) return Long.MAX_VALUE;
         if (envoyRunning.get()) return 0L;
 
-        List<String> times = plugin.getConfig().getStringList("envoy.times");
+        List<String> times = envoySettings().getTimes();
         if (times != null && !times.isEmpty()) {
             long minTicks = Long.MAX_VALUE;
             for (String timeStr : times) {
@@ -344,9 +364,9 @@ public class ApexEnvoy implements Listener, CommandExecutor {
     private void startEnvoyEventGuarded(String source) {
         long now = System.currentTimeMillis();
         if (!envoyRunning.compareAndSet(false, true)) return;
-        if (now - lastEnvoyStartMs < MIN_GAP_MS) { envoyRunning.set(false); return; }
+        if (now - lastEnvoyStartMs < minGapMs()) { envoyRunning.set(false); return; }
         lastEnvoyStartMs = now;
-        envoyEndTimeMs   = now + ENVOY_DURATION_MS;
+        envoyEndTimeMs   = now + durationMs();
 
         try {
             startEnvoyEvent();
@@ -365,16 +385,17 @@ public class ApexEnvoy implements Listener, CommandExecutor {
         if (worldGuard == null) { plugin.getLogger().warning("[ENVOY] WorldGuard null!"); envoyRunning.set(false); return; }
 
         RegionManager rm = worldGuard.getRegionManager(world);
-        ProtectedRegion region = rm.getRegion(REGION_NAME);
+        ProtectedRegion region = rm.getRegion(regionName());
         if (region == null) { plugin.getLogger().warning("[ENVOY] Region not found!"); envoyRunning.set(false); return; }
 
         BlockVector min = region.getMinimumPoint();
         BlockVector max = region.getMaximumPoint();
 
-        int chestCount = plugin.getConfig().getInt("envoy.chest-count", 0);
+        gg.theapex.core.managers.SupplyCacheManager.EnvoySettings es = envoySettings();
+        int chestCount = es.getChestCount();
         if (chestCount <= 0) {
-            int cMin = plugin.getConfig().getInt("envoy.chest-count-min", 7);
-            int cMax = plugin.getConfig().getInt("envoy.chest-count-max", 12);
+            int cMin = es.getChestCountMin();
+            int cMax = es.getChestCountMax();
             if (cMax < cMin) cMax = cMin;
             chestCount = cMin + random.nextInt(cMax - cMin + 1);
         }
@@ -389,7 +410,7 @@ public class ApexEnvoy implements Listener, CommandExecutor {
         Set<String> used = new HashSet<>();
         for (Location loc : candidates) {
             if (spawned >= chestCount) break;
-            if (loc.getBlockY() > MAX_SPAWN_Y) continue;
+            if (loc.getBlockY() > maxSpawnY()) continue;
             String key = locKey(loc);
             if (!used.add(key)) continue;
             triggerEnvoyDrop(loc);
@@ -410,7 +431,7 @@ public class ApexEnvoy implements Listener, CommandExecutor {
 
     private List<Location> collectSpawnCandidates(World world, BlockVector min, BlockVector max, int step) {
         List<Location> candidates = new ArrayList<>();
-        int maxY = Math.min(MAX_SPAWN_Y, max.getBlockY());
+        int maxY = Math.min(maxSpawnY(), max.getBlockY());
         int minY = Math.max(1, min.getBlockY());
         for (int x = min.getBlockX(); x <= max.getBlockX(); x += step) {
             for (int z = min.getBlockZ(); z <= max.getBlockZ(); z += step) {
@@ -437,7 +458,7 @@ public class ApexEnvoy implements Listener, CommandExecutor {
                 "&6&lSupply Caches",
                 "&7" + count + " caches are dropping in the &cwarzone&7.",
                 "&7Punch a cache to claim loot.",
-                "&7Active for &c5 minutes&7."
+                "&7Active for &c" + (envoySettings().getDurationSeconds() / 60) + " minutes&7."
         );
 
         for (Player p : Bukkit.getOnlinePlayers())
@@ -451,7 +472,7 @@ public class ApexEnvoy implements Listener, CommandExecutor {
                 if (envoyRunning.get())
                     ApexTheme.line("&6&lSUPPLY DROPS &8» &7Supply caches expire in &c3 minutes&7.");
             }
-        }.runTaskLater(plugin, (ENVOY_DURATION_MS - 180_000L) / 50L));
+        }.runTaskLater(plugin, (durationMs() - 180_000L) / 50L));
 
         // 1 min warning
         scheduledTasks.add(new BukkitRunnable() {
@@ -459,7 +480,7 @@ public class ApexEnvoy implements Listener, CommandExecutor {
                 if (envoyRunning.get())
                     ApexTheme.line("&6&lAPEX &8» &7Supply caches expire in &c1 minute&7.");
             }
-        }.runTaskLater(plugin, (ENVOY_DURATION_MS - 60_000L) / 50L));
+        }.runTaskLater(plugin, (durationMs() - 60_000L) / 50L));
 
         // Expiry
         scheduledTasks.add(new BukkitRunnable() {
@@ -472,7 +493,7 @@ public class ApexEnvoy implements Listener, CommandExecutor {
                     envoyRunning.set(false);
                 }
             }
-        }.runTaskLater(plugin, ENVOY_DURATION_MS / 50L));
+        }.runTaskLater(plugin, durationMs() / 50L));
     }
 
     // =========================================================================
@@ -541,19 +562,19 @@ public class ApexEnvoy implements Listener, CommandExecutor {
     // =========================================================================
 
     private void spawnChestAt(Location loc) {
-        if (loc.getBlockY() > MAX_SPAWN_Y) {
-            plugin.getLogger().warning("[ENVOY] Rejected chest spawn above Y" + MAX_SPAWN_Y + " at " + locKey(loc));
+        if (loc.getBlockY() > maxSpawnY()) {
+            plugin.getLogger().warning("[ENVOY] Rejected chest spawn above Y" + maxSpawnY() + " at " + locKey(loc));
             return;
         }
         Block block = loc.getBlock();
         block.setType(Material.CHEST);
         registerChest(loc);
 
-        // Fill chest
         Chest chest = (Chest) block.getState();
         chest.getInventory().clear();
-        int rMin = plugin.getConfig().getInt("envoy.loot-rolls-min", 8);
-        int rMax = plugin.getConfig().getInt("envoy.loot-rolls-max", 13);
+        gg.theapex.core.managers.SupplyCacheManager.EnvoySettings es = envoySettings();
+        int rMin = es.getLootRollsMin();
+        int rMax = es.getLootRollsMax();
         if (rMax < rMin) rMax = rMin;
         int rolls = rMin + random.nextInt(rMax - rMin + 1);
         SupplyDropLoot.fillEnvoyChest(plugin, chest.getInventory(), random, rolls);
@@ -714,6 +735,7 @@ public class ApexEnvoy implements Listener, CommandExecutor {
             sender.sendMessage(cc("  &e/envoy cleanup &7- Remove all crates"));
             sender.sendMessage(cc("  &e/envoy status &7- Current state"));
             sender.sendMessage(cc("  &e/envoy setregion &7- Check region"));
+            sender.sendMessage(cc("  &e/supply admin &7- Open supply cache editor"));
             return true;
         }
 
@@ -750,13 +772,14 @@ public class ApexEnvoy implements Listener, CommandExecutor {
             case "setregion":
                 World world = Bukkit.getWorlds().get(0);
                 if (worldGuard == null) { sender.sendMessage(cc("&cWorldGuard not loaded!")); break; }
-                ProtectedRegion region = worldGuard.getRegionManager(world).getRegion(REGION_NAME);
+                String regionId = regionName();
+                ProtectedRegion region = worldGuard.getRegionManager(world).getRegion(regionId);
                 if (region == null) {
-                    sender.sendMessage(cc("&cRegion '&e" + REGION_NAME + "&c' NOT FOUND!"));
-                    sender.sendMessage(cc("&7Create it: &e//wand &7→ select area → &e/rg define " + REGION_NAME));
+                    sender.sendMessage(cc("&cRegion '&e" + regionId + "&c' NOT FOUND!"));
+                    sender.sendMessage(cc("&7Create it: &e//wand &7→ select area → &e/rg define " + regionId));
                 } else {
                     BlockVector mn = region.getMinimumPoint(), mx = region.getMaximumPoint();
-                    sender.sendMessage(cc("&aFound region '&e" + REGION_NAME + "&a'"));
+                    sender.sendMessage(cc("&aFound region '&e" + regionId + "&a'"));
                     sender.sendMessage(cc("  &7Min: &e" + mn.getBlockX() + ", " + mn.getBlockY() + ", " + mn.getBlockZ()));
                     sender.sendMessage(cc("  &7Max: &e" + mx.getBlockX() + ", " + mx.getBlockY() + ", " + mx.getBlockZ()));
                 }

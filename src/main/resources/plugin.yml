@@ -328,6 +328,12 @@ commands:
     permission: apex.envoy.admin
     aliases: [apexenvoy]
 
+  supply:
+    description: Supply cache admin editor
+    usage: "/<command> [admin|reload|preview]"
+    permission: apex.admin
+    aliases: [supplycache, supplyadmin]
+
   tinker:
     description: View custom enchants on your held item
     usage: /<command>

@@ -49,7 +49,7 @@ public enum ApexEnchant {
     BERSERKER("Berserker", "berserker", 3, EnchantType.ARMOR, EnchantRarity.LEGENDARY,
             "Full armor set: taking hits may grant Strength II.", 15),
     INSULATION("Insulation", "insulation", 3, EnchantType.ARMOR, EnchantRarity.LEGENDARY,
-            "Reduces PvP damage taken per armor piece (capped).", 18),
+            "Reduces PvP damage taken. Wearing all 4 pieces adds a bonus.", 18),
     QUICK_BITE("QuickBite", "quickbite", 3, EnchantType.FISHING_ROD, EnchantRarity.LEGENDARY,
             "Shortens how long you wait for a bite.", 40),
     COMBO("Combo", "combo", 2, EnchantType.WEAPON, EnchantRarity.LEGENDARY,

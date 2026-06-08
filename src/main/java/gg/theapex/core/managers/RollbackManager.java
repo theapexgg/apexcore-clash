@@ -87,7 +87,7 @@ public class RollbackManager {
         CompletableFuture.runAsync(() -> {
             backups().insertOne(doc);
             trimPlayerBackups(uuid, plugin.getConfig().getInt("rollback.max-player-backups", 150));
-            logAction("SYSTEM", "created death backup " + id + " for " + name + " reason=" + reason + " dropped=" + dropped);
+            logAction("SYSTEM", "created death backup " + id + " for " + name + " reason=" + reason + " dropped=" + dropped, false);
         });
 
         if (globalAutoRollback) {
@@ -130,7 +130,9 @@ public class RollbackManager {
                 } catch (IllegalArgumentException ignored) {}
             }
 
-            logAction(staffName, "created server snapshot " + batchId + " profiles=" + count + " reason=" + reason);
+            boolean notifyStaff = staffName != null && !"CONSOLE".equalsIgnoreCase(staffName)
+                    && !"AUTO_HOURLY".equals(reason) && !reason.startsWith("PRE_");
+            logAction(staffName, "created server snapshot " + batchId + " profiles=" + count + " reason=" + reason, notifyStaff);
             return count;
         });
     }
@@ -504,6 +506,10 @@ public class RollbackManager {
     }
 
     private void logAction(String staff, String action) {
+        logAction(staff, action, true);
+    }
+
+    private void logAction(String staff, String action, boolean notifyStaff) {
         long now = System.currentTimeMillis();
         String actor = staff == null ? "UNKNOWN" : staff;
         String line = "[" + logDate.format(new Date(now)) + "] " + actor + " - " + action;
@@ -522,6 +528,7 @@ public class RollbackManager {
                     .append("staff", actor)
                     .append("action", action));
         } catch (Exception ignored) {}
+        if (!notifyStaff) return;
         for (Player p : Bukkit.getOnlinePlayers()) {
             if (p.hasPermission("apex.rollback.alerts") || p.hasPermission("apex.admin.rollback")) {
                 p.sendMessage(ChatColor.DARK_RED + "Rollback " + ChatColor.GRAY + "» " + ChatColor.RED + actor + ChatColor.GRAY + " - " + action);

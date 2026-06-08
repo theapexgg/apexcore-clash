@@ -1249,7 +1249,7 @@ levels:
       name: "&6&lAPEX+ Grand Prize"
       icon: NETHER_STAR
       commands:
-        - "crate key %player% apex 2"
+        - "crate key %player% apex 1"
         - "giveitem voucher_apex_monthly %player%"
         - "giveitem set_immortal_random %player%"
         - "eco give %player% 15000"

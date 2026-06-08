@@ -23,6 +23,7 @@ import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
 import org.bukkit.event.player.PlayerMoveEvent;
 import org.bukkit.event.player.PlayerQuitEvent;
+import org.bukkit.event.player.PlayerTeleportEvent;
 import org.bukkit.scheduler.BukkitRunnable;
 import org.bukkit.scheduler.BukkitTask;
 
@@ -38,13 +39,17 @@ public class TargetEventManager implements Listener {
     // Event State
     private UUID currentTarget;
     private int currentBounty;
+    private int currentClanPoints;
     private int timeRemainingSeconds;
     private BukkitTask eventTimer;
     private long lastEventEndTime = 0;
 
     // Configuration
+    private static final String END_WORLD_NAME = "world_the_end";
     private static final Set<String> WARZONE_REGIONS = new HashSet<>(Arrays.asList(
-            "arena", "end_area"
+            "arena", "end_area", "silvermite_spawn",
+            "portal_to_end", "end_portal", "silverfish_portal",
+            "koth1", "koth1_cap"
     ));
     private static final Set<String> PROTECTED_REGIONS = new HashSet<>(Arrays.asList(
             "spawn", "safezone", "lobby", "shop", "koth", "warp"
@@ -73,6 +78,14 @@ public class TargetEventManager implements Listener {
     private static final int TARGET_TIER_3_MAX = 1250;
     private static final int TARGET_TIER_4_MIN = 1250;
     private static final int TARGET_TIER_4_MAX = 1500;
+    private static final int CLAN_PTS_TIER_1_MIN = 200;
+    private static final int CLAN_PTS_TIER_1_MAX = 220;
+    private static final int CLAN_PTS_TIER_2_MIN = 220;
+    private static final int CLAN_PTS_TIER_2_MAX = 250;
+    private static final int CLAN_PTS_TIER_3_MIN = 250;
+    private static final int CLAN_PTS_TIER_3_MAX = 275;
+    private static final int CLAN_PTS_TIER_4_MIN = 275;
+    private static final int CLAN_PTS_TIER_4_MAX = 300;
     private static final int DEFAULT_CLAN_POINTS = 150;
 
     public TargetEventManager(ApexCore plugin) {
@@ -153,6 +166,7 @@ public class TargetEventManager implements Listener {
         currentTarget = target.getUniqueId();
         int tier = getTargetTier(target.getUniqueId());
         currentBounty = rollBountyForTier(tier);
+        currentClanPoints = rollClanPointsForTier(tier);
         timeRemainingSeconds = EVENT_DURATION_SECONDS;
 
         broadcastStartMessage(target, currentBounty);
@@ -279,20 +293,27 @@ public class TargetEventManager implements Listener {
             ApplicableRegionSet set = rm.getApplicableRegions(loc);
             boolean isSafe = false;
             boolean isWarzone = false;
+            boolean endWorld = END_WORLD_NAME.equalsIgnoreCase(loc.getWorld().getName());
 
             for (ProtectedRegion r : set) {
-                String id = r.getId().toLowerCase();
+                String id = r.getId().toLowerCase(Locale.ROOT);
                 if (PROTECTED_REGIONS.contains(id)) {
                     isSafe = true;
                     break;
                 }
-                if (WARZONE_REGIONS.contains(id)) isWarzone = true;
+                if (isWarzoneRegion(id)) isWarzone = true;
             }
 
+            if (endWorld && !isSafe) return true;
             return !isSafe && isWarzone;
         } catch (Exception e) {
             return true; // Fallback
         }
+    }
+
+    private boolean isWarzoneRegion(String id) {
+        if (WARZONE_REGIONS.contains(id)) return true;
+        return id.contains("silvermite");
     }
 
     private List<Player> getCachedWarzonePlayers() {
@@ -319,10 +340,22 @@ public class TargetEventManager implements Listener {
         Player p = e.getPlayer();
         if (isTarget(p)) {
             // Force cache update for target (real-time accuracy)
-            boolean inWarzone = computeIsInWarzone(e.getTo());
-            regionCache.put(p.getUniqueId(), inWarzone);
-            regionCacheTime.put(p.getUniqueId(), System.currentTimeMillis());
+            refreshWarzoneCache(p, e.getTo());
         }
+    }
+
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
+    public void onTeleport(PlayerTeleportEvent e) {
+        if (!isActive()) return;
+        if (isTarget(e.getPlayer())) {
+            refreshWarzoneCache(e.getPlayer(), e.getTo());
+        }
+    }
+
+    private void refreshWarzoneCache(Player player, Location loc) {
+        boolean inWarzone = computeIsInWarzone(loc);
+        regionCache.put(player.getUniqueId(), inWarzone);
+        regionCacheTime.put(player.getUniqueId(), System.currentTimeMillis());
     }
 
     @EventHandler
@@ -414,6 +447,7 @@ public class TargetEventManager implements Listener {
 
         currentTarget = null;
         currentBounty = 0;
+        currentClanPoints = 0;
         timeRemainingSeconds = 0;
         regionCache.clear();
         regionCacheTime.clear();
@@ -573,6 +607,19 @@ public class TargetEventManager implements Listener {
                 return randomRange(TARGET_TIER_4_MIN, TARGET_TIER_4_MAX);
             default:
                 return randomRange(TARGET_TIER_1_MIN, TARGET_TIER_1_MAX);
+        }
+    }
+
+    private int rollClanPointsForTier(int tier) {
+        switch (tier) {
+            case 2:
+                return randomRange(CLAN_PTS_TIER_2_MIN, CLAN_PTS_TIER_2_MAX);
+            case 3:
+                return randomRange(CLAN_PTS_TIER_3_MIN, CLAN_PTS_TIER_3_MAX);
+            case 4:
+                return randomRange(CLAN_PTS_TIER_4_MIN, CLAN_PTS_TIER_4_MAX);
+            default:
+                return randomRange(CLAN_PTS_TIER_1_MIN, CLAN_PTS_TIER_1_MAX);
         }
     }
 

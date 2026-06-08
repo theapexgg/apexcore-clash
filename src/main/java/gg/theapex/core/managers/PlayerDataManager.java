@@ -843,6 +843,55 @@ public class PlayerDataManager {
         return true;
     }
 
+    public int getJailCredits(UUID uuid) {
+        PlayerData d = getData(uuid);
+        return d != null ? d.getJailCredits() : 0;
+    }
+
+    public void setJailCredits(UUID uuid, int amount) {
+        int safe = Math.max(0, amount);
+        PlayerData d = getData(uuid);
+        if (d != null) {
+            d.setJailCredits(safe);
+        } else {
+            applyJailCreditsOffline(uuid, Updates.set("jailCredits", safe));
+        }
+    }
+
+    public void addJailCredits(UUID uuid, int amount) {
+        if (amount == 0) return;
+        PlayerData d = getData(uuid);
+        if (d != null) {
+            d.setJailCredits(Math.max(0, d.getJailCredits() + amount));
+        } else {
+            applyJailCreditsOffline(uuid, Updates.inc("jailCredits", amount));
+        }
+    }
+
+    public boolean removeJailCredits(UUID uuid, int amount) {
+        if (amount <= 0) return true;
+        PlayerData d = getData(uuid);
+        if (d == null) return false;
+        if (d.getJailCredits() < amount) return false;
+        d.setJailCredits(d.getJailCredits() - amount);
+        return true;
+    }
+
+    private void applyJailCreditsOffline(UUID uuid, org.bson.conversions.Bson update) {
+        plugin.getServer().getScheduler().runTaskAsynchronously(plugin, () -> {
+            MongoCollection<Document> collection = getCollection();
+            if (collection == null) return;
+            try {
+                collection.updateOne(
+                        Filters.eq("_id", uuid.toString()),
+                        update,
+                        new UpdateOptions().upsert(false));
+            } catch (Exception e) {
+                plugin.getLogger().warning("[JailCredits] Offline update failed for " + uuid + ": " + e.getMessage());
+            }
+        });
+    }
+
     public String   getChatColor(UUID uuid)                  { return chatColorMap.getOrDefault(uuid, "&f"); }
     public void     setChatColor(UUID uuid, String color)    { chatColorMap.put(uuid, (color == null || color.isEmpty()) ? "&f" : color); }
 

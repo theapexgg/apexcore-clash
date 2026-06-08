@@ -45,6 +45,10 @@ public class JailManager {
     private int permanentBlocks = 25000;
     private List<String> whitelistedCommands = new ArrayList<>();
 
+    private boolean creditsEnabled    = true;
+    private long    creditReduceMs    = 86_400_000L;
+    private int     permanentCredits  = 30;
+
     public JailManager(ApexCore plugin) {
         this.plugin = plugin;
         this.file = new File(plugin.getDataFolder(), "jails.yml");
@@ -69,7 +73,16 @@ public class JailManager {
         FileConfiguration mc = plugin.getConfig();
         whitelistedCommands = mc.getStringList("jail.command-whitelist");
         if (whitelistedCommands.isEmpty())
-            whitelistedCommands = Arrays.asList("msg", "r", "reply", "tell", "help", "labor", "jailinfo", "credits");
+            whitelistedCommands = Arrays.asList("msg", "r", "reply", "tell", "help", "labor", "jailinfo", "credits", "jailcredits", "jc");
+
+        ConfigurationSection credits = mc.getConfigurationSection("jail.credits");
+        if (credits != null) {
+            creditsEnabled   = credits.getBoolean("enabled", true);
+            permanentCredits = credits.getInt("permanent-cost", 30);
+            String reduce    = credits.getString("reduce-per-credit", "1d");
+            long parsed      = plugin.parseTimeToTicks(reduce) * 50L;
+            creditReduceMs   = parsed > 0 ? parsed : 86_400_000L;
+        }
 
         ConfigurationSection s = mc.getConfigurationSection("jail-scaling");
         if (s == null) return;
@@ -158,6 +171,127 @@ public class JailManager {
                 "&e&lLABOR: &f" + mined + "&7/&6" + required
                         + " &8| &c" + (required - mined) + " left &8| &7Ban: &c" + timeLeft
         );
+    }
+
+    public boolean isCreditsEnabled()    { return creditsEnabled; }
+    public long    getCreditReduceMs()   { return creditReduceMs; }
+    public int     getPermanentCredits() { return permanentCredits; }
+
+    public void sendCreditInfo(Player p) {
+        UUID u = p.getUniqueId();
+        int balance = plugin.getPlayerDataManager().getJailCredits(u);
+
+        p.sendMessage(ChatUtil.color("&8&m                                        "));
+        p.sendMessage(ChatUtil.color("  &b&lJAIL CREDITS"));
+        p.sendMessage(ChatUtil.color(""));
+        p.sendMessage(ChatUtil.color("  &7Balance: &b" + balance + " &7credit" + (balance == 1 ? "" : "s")));
+
+        Punishment active = plugin.getPunishmentManager().getActivePunishment(u, Punishment.Type.BAN);
+        if (!creditsEnabled) {
+            p.sendMessage(ChatUtil.color("  &cRedeeming is currently disabled."));
+        } else if (active == null) {
+            p.sendMessage(ChatUtil.color("  &7You have no active sentence to redeem."));
+        } else if (active.getExpiry() == -1L) {
+            p.sendMessage(ChatUtil.color("  &7Sentence: &4Permanent"));
+            p.sendMessage(ChatUtil.color("  &7Full unban cost: &b" + permanentCredits + " &7credits"));
+            p.sendMessage(ChatUtil.color(""));
+            p.sendMessage(ChatUtil.color("  &7Use &f/jailcredits redeem &7to buy your freedom."));
+        } else {
+            long msLeft = Math.max(0L, active.getExpiry() - System.currentTimeMillis());
+            int toClear = (int) Math.ceil((double) msLeft / creditReduceMs);
+            p.sendMessage(ChatUtil.color("  &7Time remaining: &c" + formatDuration(msLeft)));
+            p.sendMessage(ChatUtil.color("  &7Each credit removes &f" + formatDuration(creditReduceMs)));
+            p.sendMessage(ChatUtil.color("  &7Credits to clear: &b" + toClear));
+            p.sendMessage(ChatUtil.color(""));
+            p.sendMessage(ChatUtil.color("  &7Use &f/jailcredits redeem <amount|all>&7."));
+        }
+        p.sendMessage(ChatUtil.color("&8&m                                        "));
+    }
+
+    public boolean redeemSentence(Player p, int requestedCredits) {
+        UUID u = p.getUniqueId();
+
+        if (!creditsEnabled) {
+            p.sendMessage(ChatUtil.color("&cJail Credit redemption is currently disabled."));
+            return false;
+        }
+
+        Punishment ban = plugin.getPunishmentManager().getActivePunishment(u, Punishment.Type.BAN);
+        if (ban == null) {
+            p.sendMessage(ChatUtil.color("&cYou don't have an active sentence to redeem."));
+            return false;
+        }
+
+        int balance = plugin.getPlayerDataManager().getJailCredits(u);
+        if (balance <= 0) {
+            p.sendMessage(ChatUtil.color("&cYou have no Jail Credits. Pick some up in the store!"));
+            return false;
+        }
+
+        if (ban.getExpiry() == -1L) {
+            if (permanentCredits <= 0) {
+                p.sendMessage(ChatUtil.color("&cPermanent sentences cannot be redeemed."));
+                return false;
+            }
+            if (balance < permanentCredits) {
+                p.sendMessage(ChatUtil.color("&cYou need &b" + permanentCredits
+                        + " &ccredits to clear a permanent sentence &7(you have &b" + balance + "&7)."));
+                return false;
+            }
+            if (!plugin.getPlayerDataManager().removeJailCredits(u, permanentCredits)) {
+                p.sendMessage(ChatUtil.color("&cCould not deduct credits, please try again."));
+                return false;
+            }
+            plugin.getPunishmentManager().revokePunishment(
+                    Bukkit.getConsoleSender(), p.getName(), u, Punishment.Type.BAN, true);
+            p.sendMessage(ChatUtil.color("&a&lFREEDOM! &7You spent &b" + permanentCredits
+                    + " &7Jail Credits to clear your &4permanent &7sentence."));
+            return true;
+        }
+
+        long now    = System.currentTimeMillis();
+        long msLeft = Math.max(0L, ban.getExpiry() - now);
+        int neededToClear = (int) Math.ceil((double) msLeft / creditReduceMs);
+        if (neededToClear < 1) neededToClear = 1;
+
+        int spend;
+        if (requestedCredits < 0) {
+            spend = Math.min(balance, neededToClear);
+        } else {
+            if (requestedCredits <= 0) {
+                p.sendMessage(ChatUtil.color("&cAmount must be a positive number."));
+                return false;
+            }
+            spend = Math.min(requestedCredits, balance);
+            spend = Math.min(spend, neededToClear);
+        }
+
+        if (spend <= 0) {
+            p.sendMessage(ChatUtil.color("&cYou don't have enough Jail Credits."));
+            return false;
+        }
+
+        if (!plugin.getPlayerDataManager().removeJailCredits(u, spend)) {
+            p.sendMessage(ChatUtil.color("&cCould not deduct credits, please try again."));
+            return false;
+        }
+
+        long reduceMs = spend * creditReduceMs;
+        if (reduceMs >= msLeft) {
+            plugin.getPunishmentManager().revokePunishment(
+                    Bukkit.getConsoleSender(), p.getName(), u, Punishment.Type.BAN, true);
+            p.sendMessage(ChatUtil.color("&a&lFREEDOM! &7You spent &b" + spend
+                    + " &7Jail Credit" + (spend == 1 ? "" : "s") + " to clear the rest of your sentence."));
+            return true;
+        }
+
+        long newRemaining = plugin.getPunishmentManager().reduceActiveBanExpiry(u, reduceMs);
+        calculateMiningGoal(p);
+        p.sendMessage(ChatUtil.color("&aRedeemed &b" + spend + " &aJail Credit"
+                + (spend == 1 ? "" : "s") + " &7(&a-" + formatDuration(reduceMs) + "&7)."));
+        p.sendMessage(ChatUtil.color("&7Time remaining: &c" + formatDuration(newRemaining)
+                + " &8| &7Balance: &b" + plugin.getPlayerDataManager().getJailCredits(u)));
+        return true;
     }
 
     public String formatDuration(long ms) {
@@ -362,16 +496,7 @@ public class JailManager {
             applyJailLoadout(p);
             if (jailLocation != null) p.teleport(jailLocation);
             calculateMiningGoal(p);
-
-            new BukkitRunnable() {
-                @Override
-                public void run() {
-                    if (p.isOnline()) {
-                        p.kickPlayer(ChatUtil.color(
-                                "&c&lJAILED!\n\n&7You have been sent to jail.\n&aPlease rejoin to begin your labor."));
-                    }
-                }
-            }.runTaskLater(plugin, 2L);
+            sendJailStatus(p);
         } else {
             OfflinePlayer offline = Bukkit.getOfflinePlayer(u);
             saveInventoryForJail(u, offline.getName());

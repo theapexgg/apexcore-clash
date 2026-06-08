@@ -5,6 +5,18 @@ events:
   settings:
     win-mobcoins: 125
     winning-team-reward-tokens: 1
+  lms:
+    min_players: 2
+    max_players: 100
+    time-limit-seconds: 900
+    start-radius: 150
+    final-radius: 15
+    shrink:
+      delay-seconds: 60
+      interval-seconds: 30
+      radius-step: 10
+    outside-border:
+      damage: 2.0
   bonus-loot:
     koth:
       p5u5-piece-chance-percent: 3.0
@@ -16,6 +28,7 @@ events:
     min_players: 3
     max_players: 100
     map_list: []
+    gapple-count: 64
   sumo:
     min_players: 3
     max_players: 64
@@ -29,6 +42,7 @@ events:
   oitc:
     min_players: 3
     target_kills: 10
+    max-spawn-points: 12
   fishingcontest:
     enabled: true
     duration: 600
@@ -89,12 +103,16 @@ events:
 mobcoins:
   booster-item-seconds: 600
 clan-points:
-  minigame-win: 100
+  minigame-win: 200
   target-event-win: 150
-  fishing-catch: 0.5
-  silvermite-kill: 0.5
+  fishing-catch: 0.1
+  silvermite-kill: 0.1
   kotl-win: 200
   chat-game-win: 50
+  chat-game-win-streak: 100
+clan-points-chance:
+  fishing-catch: 0.25
+  silvermite-kill: 0.25
 filter:
   blacklist:
   - hitler
@@ -145,6 +163,9 @@ discord-link:
     kit: ''
     keys: 1
     crate: vote
+season:
+  map-end-date: '2026-07-03'
+  map-end-label: 3rd July
 settings:
   data-save-interval: 1h
   double-vote-rewards: false
@@ -202,7 +223,7 @@ progression-xp:
   kill-max: 16
   streak-bonus-every: 10
   streak-bonus-amount: 15
-  kill-exp-bottle-chance: 0.20
+  kill-exp-bottle-chance: 0.2
   kill-exp-bottle-min: 2
   kill-exp-bottle-max: 4
   koth-capture: 60
@@ -213,24 +234,29 @@ progression-xp:
   silvermite-kill: 3
   duel-win: 10
   playtime-hour: 5
+  pvp-theft-percent-min: 0.02
+  pvp-theft-percent-max: 0.04
+  pvp-theft-combat-tag-percent: 0.05
+  pvp-theft-max-per-kill: 40
 economy:
   season-reset-starting-balance: 150.0
   min-reward: 9.45
   max-reward: 18.05
   kill-message: '&8[&6&l$&8] &a$%amount% &7for killing &c%victim%'
   nether-star-sell-price: 19
-  fishing-sell-multiplier: 1.21
+  fishing-sell-multiplier: 1.3
   auction-listing-fee-percent: 2.0
   gambling-house-percent: 3.0
   koth-win-payout: 6500.0
   hardpoint-win-payout: 4000.0
   lottery-ticket-price: 500.0
+  emerald-sell-price: 50
 set-upgrades:
   level2: 50000.0
   level3: 85000.0
   costs:
-    level2: 35000.0
-    level3: 45000.0
+    level2: 45000.0
+    level3: 55000.0
 sword-upgrades:
   costs:
     plus5-to-plus10: 35000.0
@@ -265,8 +291,10 @@ money-pouches:
   block-in-combat: true
   strip-from-duels: true
   animation:
-    tick-delay: 4
-    title-stay-ticks: 22
+    tick-delay: 6
+    title-stay-ticks: 25
+    tick-delay-max: 10
+    final-pause-ticks: 14
   sound: LEVEL_UP
   sound-volume: 1.0
   sound-pitch: 0.8
@@ -274,32 +302,34 @@ money-pouches:
   tiers:
     small:
       display-name: '&a&lSmall Money Pouch'
-      material: GOLD_NUGGET
+      material: ENDER_CHEST
       min: 250
       max: 1000
       broadcast: true
-      broadcast-message: '&a&lMONEY POUCH &8» &f%player% &7received &a$%amount% &7from a &aSmall Money Pouch&7!'
+      broadcast-message: '&a&lMONEY POUCH &8» &f%player% &7received &a$%amount% &7from
+        a &aSmall Money Pouch&7!'
     medium:
       display-name: '&e&lMedium Money Pouch'
-      material: GOLD_INGOT
+      material: ENDER_CHEST
       min: 1000
       max: 5000
       broadcast: true
-      broadcast-message: '&e&lMONEY POUCH &8» &f%player% &7received &a$%amount% &7from a &eMedium Money Pouch&7!'
+      broadcast-message: '&e&lMONEY POUCH &8» &f%player% &7received &a$%amount% &7from
+        a &eMedium Money Pouch&7!'
     large:
       display-name: '&6&lLarge Money Pouch'
-      material: EMERALD
+      material: ENDER_CHEST
       min: 5000
       max: 50000
       broadcast: true
       broadcast-framed: true
-      broadcast-message: '&f%player% &7received &a&l$%amount% &7from a &6&lLarge Money Pouch&7!'
+      broadcast-message: '&f%player% &7received &a&l$%amount% &7from a &6&lLarge Money
+        Pouch&7!'
 silvermite:
   nether-star-drop-chance-percent: 60.0
   mobcoins:
     amount-min: 2
     amount-max: 4
-chat-game-win-streak: 100
 fishing:
   region: arena
   time-range:
@@ -308,7 +338,7 @@ fishing:
   vanilla-xp:
     enabled: true
     min: 1
-    max: 3
+    max: 10
   special-loot:
     chance-percent: 4.0
   quickbite:
@@ -329,11 +359,11 @@ spawn:
 parkour:
   start:
     world: world
-    x: -848.5225294458469
-    y: 211.0
-    z: 1780.6332729464561
-    yaw: 318.63348
-    pitch: -0.44514367
+    x: -847.4082712019211
+    y: 212.0
+    z: 1784.8623035144456
+    yaw: -51.745235
+    pitch: 6.271097
   end-block: world,-833,229,1817
 koth:
   region: koth1_cap
@@ -348,44 +378,45 @@ koth:
   conquest-idle-grace-minutes: 5
   conquest-idle-deduct-per-minute: 1
   capture-time: 300
+  actionbar-nearby-blocks: 48
   rewards:
     snow:
       first:
         money: 6500
-        min-keys: 3
+        min-keys: 2
         max-keys: 5
         clan-points: 1500
         key-type: koth
       second:
         money: 3250
-        min-keys: 2
+        min-keys: 1
         max-keys: 2
-        clan-points: 0
+        clan-points: 350
         key-type: koth
       third:
         money: 1625
         min-keys: 1
         max-keys: 2
-        clan-points: 0
+        clan-points: 175
         key-type: koth
     end:
       first:
         money: 6500
-        min-keys: 3
+        min-keys: 2
         max-keys: 5
         clan-points: 2250
         key-type: koth
       second:
         money: 3250
-        min-keys: 2
+        min-keys: 1
         max-keys: 2
-        clan-points: 0
+        clan-points: 300
         key-type: koth
       third:
         money: 1625
         min-keys: 1
         max-keys: 2
-        clan-points: 0
+        clan-points: 175
         key-type: koth
     conquest:
       first:
@@ -407,7 +438,7 @@ koth:
         clan-points: 500
         key-type: conquest
   schedules:
-  - time: '14:00'
+  - time: '15:00'
     type: STANDARD
     hill: snow
     days:
@@ -440,7 +471,7 @@ koth:
     - FRIDAY
     - SATURDAY
     - SUNDAY
-  - time: '23:00'
+  - time: '22:00'
     type: STANDARD
     hill: end
     days:
@@ -525,7 +556,7 @@ outposts:
       z: -1000
     hidden: false
     post-capture-lock-mode: reward-aware
-    owner: None
+    owner: f3786260-a9f0-4f30-a921-2b9a077da3a1
     buffs:
       damage_boost:
         percent: 5.0
@@ -550,7 +581,7 @@ outposts:
       z: 1867
     hidden: false
     post-capture-lock-mode: reward-aware
-    owner: None
+    owner: e287ef81-a188-4f2a-8a15-20fed58c3268
     buffs:
       points_boost:
         percent: 25.0
@@ -614,7 +645,7 @@ outposts:
       z: 2101
     hidden: false
     post-capture-lock-mode: reward-aware
-    owner: None
+    owner: e287ef81-a188-4f2a-8a15-20fed58c3268
     buffs:
       coin_boost:
         percent: 15.0
@@ -644,7 +675,7 @@ outposts:
       z: 1961
     hidden: false
     post-capture-lock-mode: none
-    owner: None
+    owner: e287ef81-a188-4f2a-8a15-20fed58c3268
     buffs:
       coin_boost:
         percent: 15.0
@@ -653,8 +684,8 @@ outposts:
         interval: 599
         interval-min-seconds: 599
         interval-max-seconds: 1400
-        amount-min: 16.0
-        amount-max: 96.0
+        amount-min: 99.0
+        amount-max: 201.0
       money_periodic:
         interval: 3600
         amount: 2400
@@ -686,15 +717,7 @@ gorlock:
   announce-before:
   - 5
   - 1
-envoy:
-  enabled: true
-  interval: 37
-  times: []
-  chest-count: 0
-  chest-count-min: 7
-  chest-count-max: 12
-  loot-rolls-min: 7
-  loot-rolls-max: 12
+# Supply cache / envoy settings moved to supply.yml — use /supply admin
 tournament:
   max-teams: 64
   team-size: 2
@@ -733,7 +756,7 @@ lottery:
   ticket-price: 500.0
   max-tickets-per-player: 50
   interval-minutes: 45
-  starting-pot: 1000.0
+  starting-pot: 1750.0
   draws-per-day-min: 4
   draws-per-day-max: 8
   active-hours:
@@ -788,29 +811,21 @@ jail:
   - reply
   - tell
   - help
-  - labor
-  - jailinfo
-  - jailcredits
-  - jc
-  - credits
-  # Jail Credits: a purchasable currency (sold in the store) used to buy off a sentence.
   credits:
     enabled: true
-    # How much remaining ban time each credit removes (timed bans).
     reduce-per-credit: 1d
-    # Credits required to fully clear a PERMANENT ban (all-or-nothing). 0 = not redeemable.
     permanent-cost: 30
 jail-scaling:
   tiers:
+  - days: 1
+    credits: 400
   - days: 3
     credits: 750
   - days: 7
     credits: 1500
   - days: 14
     credits: 3000
-  - days: 30
-    credits: 6000
-  default-credits: 8000
+  default-credits: 3500
   permanent-credits: 25000
 mongodb:
   uri: mongodb://172.18.0.1:27017
@@ -1087,8 +1102,43 @@ portals:
   debug: true
 combat:
   god-apple-cooldown-seconds: 105
+  cage-instant-god-apple: true
+rollback:
+  auto-rollback: false
+  prevent-drops: false
+  hourly-snapshots-enabled: true
+  hourly-snapshot-start-delay-ticks: 6000
+  keep-snapshots-hours: 72
+  max-player-backups: 150
 data:
   monthly-votes:
     month: 2026-06
+    players:
+      3410fabf-0ede-4175-af98-68be21916d9e:
+        name: AimTrace
+        count: 4
+      33061906-c43f-43d7-b016-f31442e810cd:
+        name: EgirlHenkie
+        count: 6
+      8172e261-63a9-4806-a48a-ba4dea6e2660:
+        name: Eyetai
+        count: 8
+      e64cde1c-e57c-4541-8501-2a4e19ca389f:
+        name: Stachli
+        count: 4
+      ff476f53-e617-47e2-a63f-32ae917a4489:
+        name: PceSkuti
+        count: 4
+      ce891230-07f6-4892-b80c-17536e9b2a64:
+        name: Valendria
+        count: 4
+      fb4206bf-5ea1-4f89-bb2d-9765e6ed3efe:
+        name: 70U
+        count: 4
+      95673dc3-2f79-49ba-a880-f11b2a582646:
+        name: Tinderr
+        count: 1
+  vote-party: 37
 quests:
   last-weekly-reset-ms: 1780445189889
+chat-game-win-streak: 75

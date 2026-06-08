@@ -28,6 +28,7 @@ public class MoneyPouchManager {
     public static final String NBT_TYPE = "money_pouch";
     public static final String NBT_TIER = "apex_money_pouch_tier";
     public static final String NBT_AMOUNT = "apex_money_pouch_amount";
+    private static final Material POUCH_MATERIAL = Material.ENDER_CHEST;
 
     private final ApexCore plugin;
     private final Map<String, Tier> tiers = new LinkedHashMap<>();
@@ -40,29 +41,42 @@ public class MoneyPouchManager {
 
     public void reload() {
         tiers.clear();
-        if (!plugin.getConfig().isConfigurationSection("money-pouches.tiers")) {
-            return;
+        if (plugin.getConfig().isConfigurationSection("money-pouches.tiers")) {
+            for (String tierId : plugin.getConfig().getConfigurationSection("money-pouches.tiers").getKeys(false)) {
+                String path = "money-pouches.tiers." + tierId + ".";
+                String displayName = plugin.getConfig().getString(path + "display-name", "&a&lMoney Pouch");
+                int min = plugin.getConfig().getInt(path + "min", 1);
+                int max = plugin.getConfig().getInt(path + "max", min);
+                boolean broadcast = plugin.getConfig().getBoolean(path + "broadcast", true);
+                boolean broadcastFramed = plugin.getConfig().getBoolean(path + "broadcast-framed", false);
+                String broadcastMessage = plugin.getConfig().getString(path + "broadcast-message", "");
+                tiers.put(tierId.toLowerCase(Locale.ROOT), new Tier(
+                        tierId.toLowerCase(Locale.ROOT),
+                        displayName,
+                        POUCH_MATERIAL,
+                        min,
+                        max,
+                        broadcast,
+                        broadcastFramed,
+                        broadcastMessage
+                ));
+            }
         }
-        for (String tierId : plugin.getConfig().getConfigurationSection("money-pouches.tiers").getKeys(false)) {
-            String path = "money-pouches.tiers." + tierId + ".";
-            String displayName = plugin.getConfig().getString(path + "display-name", "&a&lMoney Pouch");
-            Material material = parseMaterial(plugin.getConfig().getString(path + "material", "ENDER_CHEST"));
-            int min = plugin.getConfig().getInt(path + "min", 1);
-            int max = plugin.getConfig().getInt(path + "max", min);
-            boolean broadcast = plugin.getConfig().getBoolean(path + "broadcast", true);
-            boolean broadcastFramed = plugin.getConfig().getBoolean(path + "broadcast-framed", false);
-            String broadcastMessage = plugin.getConfig().getString(path + "broadcast-message", "");
-            tiers.put(tierId.toLowerCase(Locale.ROOT), new Tier(
-                    tierId.toLowerCase(Locale.ROOT),
-                    displayName,
-                    material,
-                    min,
-                    max,
-                    broadcast,
-                    broadcastFramed,
-                    broadcastMessage
-            ));
+        if (tiers.isEmpty()) {
+            loadDefaultTiers();
         }
+    }
+
+    private void loadDefaultTiers() {
+        tiers.put("small", new Tier("small", "&a&lSmall Money Pouch", POUCH_MATERIAL,
+                250, 1000, true, false,
+                "&a&lMONEY POUCH &8» &f%player% &7received &a$%amount% &7from a &aSmall Money Pouch&7!"));
+        tiers.put("medium", new Tier("medium", "&e&lMedium Money Pouch", POUCH_MATERIAL,
+                1000, 5000, true, false,
+                "&e&lMONEY POUCH &8» &f%player% &7received &a$%amount% &7from a &eMedium Money Pouch&7!"));
+        tiers.put("large", new Tier("large", "&6&lLarge Money Pouch", POUCH_MATERIAL,
+                5000, 50000, true, true,
+                "&f%player% &7received &a&l$%amount% &7from a &6&lLarge Money Pouch&7!"));
     }
 
     public boolean isEnabled() {
@@ -87,7 +101,7 @@ public class MoneyPouchManager {
         if (tier == null) return null;
 
         int rolled = rollAmount(tier);
-        ItemStack item = new ItemStack(Material.ENDER_CHEST, 1);
+        ItemStack item = new ItemStack(POUCH_MATERIAL, 1);
         ItemMeta meta = item.getItemMeta();
         meta.setDisplayName(ChatUtil.color(tier.getDisplayName()));
         meta.setLore(buildPouchLore(tier));
@@ -279,12 +293,6 @@ public class MoneyPouchManager {
             player.setItemInHand(new ItemStack(Material.AIR));
         }
         Bukkit.getScheduler().runTask(plugin, player::updateInventory);
-    }
-
-    private static Material parseMaterial(String raw) {
-        if (raw == null) return Material.ENDER_CHEST;
-        Material mat = Material.matchMaterial(raw.trim().toUpperCase(Locale.ROOT));
-        return mat != null ? mat : Material.ENDER_CHEST;
     }
 
     private static final class PendingOpen {

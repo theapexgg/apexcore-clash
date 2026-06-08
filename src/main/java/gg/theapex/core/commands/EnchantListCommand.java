@@ -331,7 +331,7 @@ public class EnchantListCommand implements CommandExecutor, Listener {
                 return valueByLevel(e, lvl -> String.format("%.1fx", e.getValue(lvl))) + " knockback";
             case INSULATION:
                 return valueByLevel(e, lvl -> String.format("%.2f%%", e.getValue(lvl)))
-                        + " per piece (up to 5%)";
+                        + " per piece (up to 5.5% full set)";
             case MULTI_CATCH:
                 return valueByLevel(e, lvl -> "+" + String.format("%.0f", e.getValue(lvl))) + " bonus fish";
             case QUICK_BITE:

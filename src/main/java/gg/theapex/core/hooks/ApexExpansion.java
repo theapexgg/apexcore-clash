@@ -10,6 +10,7 @@ import gg.theapex.core.envoy.ApexEnvoy;
 import gg.theapex.core.events.KothEvent;
 import gg.theapex.core.managers.EventManager;
 import gg.theapex.core.managers.KothManager;
+import gg.theapex.core.managers.KothHill;
 import gg.theapex.core.managers.OutpostManager;
 import gg.theapex.core.managers.StatsManager;
 import gg.theapex.core.quests.CompetitiveQuest;
@@ -165,22 +166,29 @@ public class ApexExpansion extends PlaceholderExpansion {
         }
 
 // ------------------------------------------------------------------ //
+//  snow_koth_* / end_koth_* (per-hill holograms)                       //
+// ------------------------------------------------------------------ //
+        if (params.equalsIgnoreCase("snow_koth_progress_bar")) {
+            return kothProgressBarForHill(KothHill.SNOW);
+        }
+        if (params.equalsIgnoreCase("end_koth_progress_bar")) {
+            return kothProgressBarForHill(KothHill.END);
+        }
+        if (params.equalsIgnoreCase("snow_koth_next")) {
+            return ChatColor.translateAlternateColorCodes('&',
+                    plugin.getKothManager().getNextEventFormatted(KothEvent.KothType.STANDARD, KothHill.SNOW));
+        }
+        if (params.equalsIgnoreCase("end_koth_next")) {
+            return ChatColor.translateAlternateColorCodes('&',
+                    plugin.getKothManager().getNextEventFormatted(KothEvent.KothType.STANDARD, KothHill.END));
+        }
+
+// ------------------------------------------------------------------ //
 //  koth_*                                                              //
 // ------------------------------------------------------------------ //
         if (params.startsWith("koth_")) {
             if (params.equalsIgnoreCase("koth_progress_bar")) {
-                try {
-                    KothManager km = plugin.getKothManager();
-                    if (km == null || !km.isRunning()) return "&8[&7::::::::::::::::::::&8]";
-                    KothEvent koth = km.getActiveKoth();
-                    if (koth == null || koth.getType() != KothEvent.KothType.STANDARD)
-                        return "&8[&7::::::::::::::::::::&8]";
-                    int maxTime  = Math.max(koth.getMaxTime(), 300);
-                    int timeHeld = maxTime - koth.getTimer();
-                    return ChatColor.translateAlternateColorCodes('&', "&8[" + buildBar(timeHeld, maxTime) + "&8]");
-                } catch (Exception e) {
-                    return "&8[&7::::::::::::::::::::&8]";
-                }
+                return kothProgressBarForHill(null);
             }
 
             if (params.equalsIgnoreCase("koth_next")) {
@@ -782,7 +790,8 @@ public class ApexExpansion extends PlaceholderExpansion {
             if (koth == null || koth.getType() != KothEvent.KothType.STANDARD) return emptyKothBar();
             if (hillFilter != null && koth.getHill() != hillFilter) return emptyKothBar();
             int maxTime = Math.max(koth.getMaxTime(), 300);
-            int timeHeld = maxTime - koth.getTimer();
+            int timeHeld = koth.getCurrentCapperTotalSeconds();
+            if (timeHeld <= 0) timeHeld = koth.getLeadingHoldSeconds();
             return ChatColor.translateAlternateColorCodes('&', "&8[" + buildBar(timeHeld, maxTime) + "&8]");
         } catch (Exception e) {
             return emptyKothBar();

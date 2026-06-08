@@ -1,6 +1,7 @@
 package gg.theapex.core.managers;
 
 import gg.theapex.core.ApexCore;
+import gg.theapex.core.duels.DuelArena;
 import org.bukkit.Bukkit;
 import org.bukkit.ChatColor;
 import org.bukkit.GameMode;
@@ -60,6 +61,24 @@ public class SpawnManager {
             player.setGameMode(GameMode.SURVIVAL);
         }
 
+        DuelManager duelManager = plugin.getDuelManager();
+        if (duelManager != null && !duelManager.isReleasingFromDuel(player.getUniqueId())
+                && duelManager.isSpectating(player)) {
+            DuelArena arena = duelManager.getArenaForSpectator(player);
+            if (arena != null) {
+                duelManager.releasePlayerFromDuel(player, arena, null);
+                return;
+            }
+        }
+
+        teleportToSpawnDirect(player);
+    }
+
+    /** Spawn teleport only — no event/duel leave branches (used during duel release to avoid recursion). */
+    public void teleportToSpawnDirect(Player player) {
+        if (player.getGameMode() == GameMode.SPECTATOR) {
+            player.setGameMode(GameMode.SURVIVAL);
+        }
         Location spawn = getSpawnLocation();
         if (spawn != null) player.teleport(spawn);
     }

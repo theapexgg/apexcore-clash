@@ -193,11 +193,12 @@ public class ActivePunishmentsGUI implements Listener {
         if (p == null) return;
 
         if (!isRevocable(p.getType())) {
-            staff.sendMessage(ChatUtil.color("&cCannot revoke " + p.getType().name() + " punishments from this menu."));
+            staff.sendMessage(ChatUtil.color("&c✖ &e" + PunishmentManager.formatTypeLabel(p.getType())
+                    + " &7punishments cannot be revoked from this menu."));
             return;
         }
         if (!staff.hasPermission("apex.punish.revoke")) {
-            staff.sendMessage(ChatUtil.color("&cNo permission to revoke punishments."));
+            staff.sendMessage(ChatUtil.color("&c✖ &7You do not have permission to revoke punishments."));
             return;
         }
         openConfirm(staff, p);
@@ -224,7 +225,7 @@ public class ActivePunishmentsGUI implements Listener {
             return;
         }
         if (!staff.hasPermission("apex.punish.revoke")) {
-            staff.sendMessage(ChatUtil.color("&cNo permission to revoke punishments."));
+            staff.sendMessage(ChatUtil.color("&c✖ &7You do not have permission to revoke punishments."));
             return;
         }
 
@@ -235,7 +236,6 @@ public class ActivePunishmentsGUI implements Listener {
             open(staff, filter, page);
         } else if (slot == 15 && e.getCurrentItem().getType() == Material.STAINED_CLAY
                 && e.getCurrentItem().getDurability() == 4) {
-            staff.sendMessage(ChatUtil.color("&7Flagged as false revoke — will not escalate ladder."));
             manager.revokePunishment(staff, p.getTargetName(), p.getTargetID(), p.getType(), false);
             staff.playSound(staff.getLocation(), Sound.LEVEL_UP, 1f, 0.8f);
             open(staff, filter, page);

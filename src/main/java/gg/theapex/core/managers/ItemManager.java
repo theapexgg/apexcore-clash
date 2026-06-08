@@ -406,6 +406,70 @@ public class ItemManager implements Listener {
         return item;
     }
 
+    public int getMobcoinBoosterItemSeconds() {
+        return Math.max(1, plugin.getConfig().getInt("mobcoins.booster-item-seconds", 600));
+    }
+
+    public ItemStack createMobcoinBooster() {
+        int seconds = getMobcoinBoosterItemSeconds();
+        ItemStack item = new ItemStack(Material.GOLD_NUGGET);
+        ItemMeta meta = item.getItemMeta();
+        meta.setDisplayName(ChatColor.translateAlternateColorCodes('&', "&6&lMobcoin Booster"));
+        List<String> lore = new ArrayList<>();
+        lore.add(ChatColor.translateAlternateColorCodes('&', "&8&m─────────────────"));
+        lore.add(ChatColor.translateAlternateColorCodes('&', "  &7Doubles MobCoin earnings"));
+        lore.add(ChatColor.translateAlternateColorCodes('&', "  &7while active &8(&ex2.0&8)"));
+        lore.add(ChatColor.translateAlternateColorCodes('&', "  &7Duration: &e" + formatBoosterDuration(seconds)));
+        lore.add(ChatColor.translateAlternateColorCodes('&', "&8&m─────────────────"));
+        lore.add(ChatColor.translateAlternateColorCodes('&', "  &eRight-click to activate"));
+        meta.setLore(lore);
+        meta.addEnchant(org.bukkit.enchantments.Enchantment.DURABILITY, 1, true);
+        meta.addItemFlags(org.bukkit.inventory.ItemFlag.HIDE_ENCHANTS);
+        item.setItemMeta(meta);
+        NBTItem nbt = new NBTItem(item);
+        nbt.setString("apex_item_type", "mobcoin_booster");
+        nbt.setInteger("apex_mobcoin_booster_seconds", seconds);
+        return nbt.getItem();
+    }
+
+    public boolean isMobcoinBooster(ItemStack item) {
+        if (item == null || item.getType() != Material.GOLD_NUGGET || !item.hasItemMeta()) {
+            return false;
+        }
+        try {
+            NBTItem nbt = new NBTItem(item);
+            if ("mobcoin_booster".equalsIgnoreCase(nbt.getString("apex_item_type"))) {
+                return true;
+            }
+        } catch (Exception ignored) {
+        }
+        ItemMeta meta = item.getItemMeta();
+        return meta.hasDisplayName()
+                && ChatColor.stripColor(meta.getDisplayName()).equalsIgnoreCase("Mobcoin Booster");
+    }
+
+    public int getMobcoinBoosterSeconds(ItemStack item) {
+        if (item == null) return getMobcoinBoosterItemSeconds();
+        try {
+            NBTItem nbt = new NBTItem(item);
+            if (nbt.hasKey("apex_mobcoin_booster_seconds")) {
+                return Math.max(1, nbt.getInteger("apex_mobcoin_booster_seconds"));
+            }
+        } catch (Exception ignored) {
+        }
+        return getMobcoinBoosterItemSeconds();
+    }
+
+    private static String formatBoosterDuration(int seconds) {
+        if (seconds >= 3600) {
+            long hours = seconds / 3600L;
+            long minutes = (seconds % 3600L) / 60L;
+            return minutes > 0 ? hours + "h " + minutes + "m" : hours + "h";
+        }
+        if (seconds >= 60) return (seconds / 60) + "m";
+        return seconds + "s";
+    }
+
     /**
      * Items that cannot be renamed via anvils or {@link #handleRename} (Rename Token).
      */
@@ -515,6 +579,16 @@ public class ItemManager implements Listener {
         meta.setLore(lore);
         item.setItemMeta(meta);
         return item;
+    }
+
+    /** KoTH Starter consumable — not Supply Signal flares. */
+    public boolean isKothFlare(ItemStack item) {
+        if (item == null || item.getType() != Material.REDSTONE_TORCH_ON || !item.hasItemMeta()) {
+            return false;
+        }
+        ItemMeta meta = item.getItemMeta();
+        return meta.hasLore()
+                && meta.getLore().contains(ChatColor.GRAY + "Consumable Event Starter.");
     }
 
     /** Splash Instant Health II (1.8 data value). */
@@ -971,6 +1045,25 @@ public class ItemManager implements Listener {
         return nbt.getItem();
     }
 
+    public ItemStack createDamageAxe(int percentBonus) {
+        ItemStack axe = new ItemStack(Material.DIAMOND_AXE);
+        axe.addUnsafeEnchantment(org.bukkit.enchantments.Enchantment.DAMAGE_ALL, 5);
+        axe.addUnsafeEnchantment(org.bukkit.enchantments.Enchantment.DURABILITY, 3);
+        ItemMeta meta = axe.getItemMeta();
+        meta.setDisplayName(ChatColor.GOLD + "" + ChatColor.BOLD + "Berserker Axe "
+                + ChatColor.GRAY + "(+" + percentBonus + "%)");
+        List<String> lore = new ArrayList<>();
+        lore.add(ChatColor.DARK_GRAY + "" + ChatColor.STRIKETHROUGH + "--------------------");
+        lore.add(ChatColor.GRAY + "Special Ability:");
+        lore.add(ChatColor.GOLD + "+" + percentBonus + "% PvP Damage");
+        lore.add(ChatColor.DARK_GRAY + "" + ChatColor.STRIKETHROUGH + "--------------------");
+        meta.setLore(lore);
+        axe.setItemMeta(meta);
+        NBTItem nbt = new NBTItem(axe);
+        nbt.setInteger("apex_pvp_damage_bonus", percentBonus);
+        return nbt.getItem();
+    }
+
     /** Standalone +5% PvP damage blade; pairs with {@link SetBonus#BLACKBEARD}. */
     public ItemStack createBlackbeardSword() {
         return createSetSynergyDamageSword(
@@ -1084,6 +1177,62 @@ public class ItemManager implements Listener {
         return sword;
     }
 
+    private static final ApexEnchant[] PREMIUM_WEAPON_CUSTOMS = {
+            ApexEnchant.LIFE_LEECH,
+            ApexEnchant.PLASMA,
+            ApexEnchant.THUNDERSTRIKE,
+            ApexEnchant.COMBO,
+            ApexEnchant.EXECUTE
+    };
+
+    /** APEX crate +10% sword/axe — max-tier custom weapon enchants (see crates.yml). */
+    public boolean isPremiumCrateWeaponId(String itemId) {
+        return itemId != null && (
+                "apex_damagesword_10".equalsIgnoreCase(itemId)
+                        || "apex_damageaxe_10".equalsIgnoreCase(itemId));
+    }
+
+    /**
+     * Applies max-tier custom weapon enchants (lore format matches {@link gg.theapex.core.listeners.AnvilListener}).
+     */
+    public ItemStack applyPremiumWeaponCustomEnchants(ItemStack weapon) {
+        if (weapon == null) return null;
+        String type = weapon.getType().name();
+        if (!type.endsWith("_SWORD") && !type.endsWith("_AXE")) return weapon;
+
+        ItemStack result = weapon.clone();
+        ItemMeta meta = result.getItemMeta();
+        if (meta == null) return result;
+
+        List<String> enchantLines = new ArrayList<>();
+        for (ApexEnchant ae : PREMIUM_WEAPON_CUSTOMS) {
+            enchantLines.add(customEnchantLoreColor(ae) + ae.getDisplayName(ae.getMaxLevel()));
+        }
+
+        List<String> extra = new ArrayList<>();
+        if (meta.hasLore()) {
+            for (String line : meta.getLore()) {
+                if (resolveApexEnchantFromGearLoreLine(line) != null) continue;
+                extra.add(line);
+            }
+        }
+
+        List<String> newLore = new ArrayList<>(enchantLines);
+        newLore.addAll(extra);
+        meta.setLore(newLore);
+        result.setItemMeta(meta);
+        return result;
+    }
+
+    private static String customEnchantLoreColor(ApexEnchant ae) {
+        switch (ae.getRarityTier()) {
+            case 1: return ChatColor.GREEN.toString();
+            case 2: return ChatColor.YELLOW.toString();
+            case 3: return ChatColor.GOLD.toString();
+            default: return ChatColor.GRAY.toString();
+        }
+    }
+
     // =========================================================================
     //                                LISTENERS
     // =========================================================================
@@ -1162,6 +1311,20 @@ public class ItemManager implements Listener {
             e.setCancelled(true);
             startRenameSession(p);
             p.sendMessage(ChatColor.YELLOW + "Now switch to the item you want to rename and chat the name!");
+            return;
+        }
+
+        // Mobcoin Booster
+        if (isMobcoinBooster(hand)) {
+            e.setCancelled(true);
+            if (plugin.getMobCoinManager() == null) {
+                p.sendMessage(ChatColor.RED + "MobCoin boosters are unavailable right now.");
+                return;
+            }
+            int seconds = getMobcoinBoosterSeconds(hand);
+            consumeItem(p, hand);
+            plugin.getMobCoinManager().extendPersonalBooster(p, seconds);
+            p.playSound(p.getLocation(), Sound.LEVEL_UP, 1f, 1.5f);
             return;
         }
 

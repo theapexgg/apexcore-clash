@@ -34,7 +34,7 @@ public class JoinListener implements Listener {
         if (e.getLoginResult() == AsyncPlayerPreLoginEvent.Result.ALLOWED) {
             plugin.getPlayerDataManager().loadProfile(e.getUniqueId(), e.getName());
             if (e.getAddress() != null) {
-                String ip = e.getAddress().getAddress().getHostAddress();
+                String ip = e.getAddress().getHostAddress();
                 if (plugin.getAltManager() != null) {
                     plugin.getAltManager().recordLogin(e.getUniqueId(), e.getName(), ip);
                 }

@@ -28,6 +28,16 @@ public class PunishmentManager {
     private String blacklistKickMessage =
             "&c&lBLACKLISTED\n\n&7You are not allowed on this server.\n&7Reason: &f%reason%";
 
+    private String anticheatIssuer = "AntiCheat";
+
+    private final List<String> announceBanLines = new ArrayList<>();
+    private final List<String> announceCheatingLines = new ArrayList<>();
+    private final List<String> announceMuteLines = new ArrayList<>();
+    private final List<String> announceBlacklistLines = new ArrayList<>();
+    private final List<String> announceKickLines = new ArrayList<>();
+    private final List<String> announceWarnLines = new ArrayList<>();
+    private boolean announceEnabled = true;
+
     private final Gson gson;
     private final File dataFile;
 
@@ -70,6 +80,21 @@ public class PunishmentManager {
         }
 
         blacklistKickMessage = config.getString("blacklist.kick-message", blacklistKickMessage);
+        anticheatIssuer = plugin.getConfig().getString("punishments.anticheat-issuer", "AntiCheat");
+
+        announceBanLines.clear();
+        announceCheatingLines.clear();
+        announceMuteLines.clear();
+        announceBlacklistLines.clear();
+        announceKickLines.clear();
+        announceWarnLines.clear();
+        announceEnabled = config.getBoolean("announce.enabled", true);
+        announceBanLines.addAll(config.getStringList("announce.ban"));
+        announceCheatingLines.addAll(config.getStringList("announce.cheating"));
+        announceMuteLines.addAll(config.getStringList("announce.mute"));
+        announceBlacklistLines.addAll(config.getStringList("announce.blacklist"));
+        announceKickLines.addAll(config.getStringList("announce.kick"));
+        announceWarnLines.addAll(config.getStringList("announce.warn"));
     }
 
     private void loadData() {
@@ -125,18 +150,32 @@ public class PunishmentManager {
     public void issueLadderPunishment(String targetName, UUID targetUUID,
                                       CommandSender issuer, Punishment.Type type, String category) {
         long duration = getNextDuration(targetUUID, category, type);
+        issueLadderPunishment(targetName, targetUUID, issuer.getName(), type, category);
+        issuer.sendMessage(ChatUtil.color(staffLadderIssueMessage(type, targetName, category, duration)));
+    }
+
+    public void issueLadderPunishment(String targetName, UUID targetUUID,
+                                      String issuerName, Punishment.Type type, String category) {
+        long duration = getNextDuration(targetUUID, category, type);
         int tier = getNextTier(targetUUID, category);
         String reason = category + " (Tier " + tier + ")";
-        issuePunishment(targetName, targetUUID, issuer, type, reason, duration);
+        issuePunishment(targetName, targetUUID, issuerName, type, reason, duration);
     }
 
     public void issuePunishment(String targetName, UUID targetUUID,
                                 CommandSender issuer, Punishment.Type type,
                                 String reason, long duration) {
+        issuePunishment(targetName, targetUUID, issuer.getName(), type, reason, duration);
+        issuer.sendMessage(ChatUtil.color(staffIssueMessage(type, targetName, reason, duration)));
+    }
+
+    public void issuePunishment(String targetName, UUID targetUUID,
+                                String issuerName, Punishment.Type type,
+                                String reason, long duration) {
         Punishment active = getActivePunishment(targetUUID, type);
         if (active != null) {
             active.setActive(false);
-            active.setRemovedBy(issuer.getName());
+            active.setRemovedBy(issuerName);
             active.setRemoveReason("Overwritten by new " + type.name());
         }
 
@@ -144,7 +183,7 @@ public class PunishmentManager {
 
         Punishment punishment = new Punishment(
                 UUID.randomUUID(), type, targetUUID, targetName,
-                issuer.getName(), reason, System.currentTimeMillis(), expiry, true
+                issuerName, reason, System.currentTimeMillis(), expiry, true
         );
         if (duration > 0) {
             punishment.setOriginalDurationMs(duration);
@@ -153,6 +192,7 @@ public class PunishmentManager {
         saveData();
 
         Player target = Bukkit.getPlayer(targetUUID);
+        int tier = parseTierFromReason(reason);
 
         if (type == Punishment.Type.BAN) {
             plugin.getJailManager().jailPlayer(targetUUID);
@@ -166,6 +206,8 @@ public class PunishmentManager {
                 target.sendMessage(ChatUtil.color("&8&m--------------------------------------------------"));
             }
 
+            broadcastBanAnnounce(targetName, issuerName, reason, duration, tier);
+
         } else if (type == Punishment.Type.MUTE) {
             if (target != null) {
                 target.sendMessage(ChatUtil.color("&8&m--------------------------------------------------"));
@@ -175,39 +217,46 @@ public class PunishmentManager {
                 target.sendMessage(ChatUtil.color("&8&m--------------------------------------------------"));
             }
 
+            broadcastAnnounce(announceMuteLines, targetName, issuerName, reason, duration, tier);
+
         } else if (type == Punishment.Type.BLACKLIST) {
             if (target != null) {
                 target.kickPlayer(getBlacklistDenyMessage(punishment));
             }
 
+            broadcastAnnounce(announceBlacklistLines, targetName, issuerName, reason, duration, tier);
+
         } else if (type == Punishment.Type.KICK) {
             if (target != null) {
                 target.kickPlayer(ChatUtil.color(
-                        "&c&lKICKED\n\n&7Reason: &f" + reason + "\n&7Issued by: &f" + issuer.getName()
+                        "&c&lKICKED\n\n&7Reason: &f" + reason + "\n&7Issued by: &f" + issuerName
                 ));
             }
+
+            broadcastAnnounce(announceKickLines, targetName, issuerName, reason, duration, tier);
 
         } else if (type == Punishment.Type.WARN) {
             if (target != null) {
                 target.sendMessage(ChatUtil.color("&8&m--------------------------------------------------"));
                 target.sendMessage(ChatUtil.color("&e&lWARNING"));
                 target.sendMessage(ChatUtil.color("&7Reason: &f" + reason));
-                target.sendMessage(ChatUtil.color("&7Issued by: &f" + issuer.getName()));
+                target.sendMessage(ChatUtil.color("&7Issued by: &f" + issuerName));
                 target.sendMessage(ChatUtil.color("&8&m--------------------------------------------------"));
             }
+
+            broadcastAnnounce(announceWarnLines, targetName, issuerName, reason, duration, tier);
         }
 
-        issuer.sendMessage(ChatUtil.color(
-                "&a✔ Punished &f" + targetName
-                        + " &8| &e" + type.name()
-                        + " &8| &f" + reason
-                        + " &8| &7" + formatDuration(duration)
-        ));
+        broadcastStaffIssue(issuerName, type, targetName, reason, duration);
     }
 
     public void issuePunishment(String targetName, UUID targetUUID,
                                 CommandSender issuer, Punishment.Type type, String reason) {
         issuePunishment(targetName, targetUUID, issuer, type, reason, -1L);
+    }
+
+    public boolean isBlacklisted(UUID uuid) {
+        return getActivePunishment(uuid, Punishment.Type.BLACKLIST) != null;
     }
 
     public void revokePunishment(CommandSender issuer, String targetName, UUID targetUUID,
@@ -227,14 +276,15 @@ public class PunishmentManager {
 
         if (found) {
             saveData();
-            issuer.sendMessage(ChatUtil.color("&a✔ Revoked " + type.name() + " for &f" + targetName));
+            issuer.sendMessage(ChatUtil.color(staffRevokeMessage(type, targetName, countsTowardLadder)));
+            broadcastStaffRevoke(issuer.getName(), type, targetName, countsTowardLadder);
             if (type == Punishment.Type.BAN) {
                 Player target = Bukkit.getPlayer(targetUUID);
                 if (target != null) plugin.getJailManager().unjailPlayer(target);
                 else plugin.getJailManager().forceOfflineUnjail(targetUUID);
             }
         } else {
-            issuer.sendMessage(ChatUtil.color("&cNo active " + type.name() + " found for " + targetName));
+            issuer.sendMessage(ChatUtil.color(staffNoActiveMessage(type, targetName)));
         }
     }
 
@@ -255,6 +305,24 @@ public class PunishmentManager {
             return p;
         }
         return null;
+    }
+
+    public String getAnticheatIssuer() {
+        return anticheatIssuer;
+    }
+
+    /** Reduces active ban expiry by {@code reduceMs}; returns remaining ms or -1 for permanent. */
+    public long reduceActiveBanExpiry(UUID uuid, long reduceMs) {
+        Punishment ban = getActivePunishment(uuid, Punishment.Type.BAN);
+        if (ban == null) return 0L;
+        if (ban.getExpiry() == -1L) return -1L;
+
+        long now = System.currentTimeMillis();
+        long newExpiry = ban.getExpiry() - Math.max(0L, reduceMs);
+        if (newExpiry < now) newExpiry = now;
+        ban.setExpiry(newExpiry);
+        saveData();
+        return Math.max(0L, newExpiry - now);
     }
 
     public List<Punishment> getAllActive(Punishment.Type filter) {
@@ -369,5 +437,167 @@ public class PunishmentManager {
         if (m > 0) sb.append(m).append("m ");
         if (d == 0 && h == 0) sb.append(s).append("s");
         return sb.toString().trim();
+    }
+
+    /** Reload ladders and announce templates from punishments.yml (e.g. after manual edit). */
+    public void reloadAnnounceConfig() {
+        loadConfig();
+    }
+
+    private void broadcastBanAnnounce(String targetName, String issuerName,
+                                      String reason, long duration, int tier) {
+        boolean cheating = issuerName.equalsIgnoreCase(anticheatIssuer)
+                || reason.startsWith("Cheating");
+        List<String> lines = cheating ? announceCheatingLines : announceBanLines;
+        broadcastAnnounce(lines, targetName, issuerName, reason, duration, tier);
+    }
+
+    private void broadcastAnnounce(List<String> lines, String targetName, String issuerName,
+                                   String reason, long duration, int tier) {
+        if (!announceEnabled || lines == null || lines.isEmpty()) return;
+
+        String category = parseCategoryFromReason(reason);
+        String durationStr = formatDuration(duration);
+        String durationNatural = formatDurationNatural(duration);
+        String durationPhrase = formatDurationPhrase(duration);
+
+        for (String line : lines) {
+            if (line == null) continue;
+            if (line.trim().isEmpty() || line.trim().equals(" ")) {
+                Bukkit.broadcastMessage("");
+                continue;
+            }
+            String msg = line
+                    .replace("%player%", targetName)
+                    .replace("%issuer%", issuerName)
+                    .replace("%reason%", reason)
+                    .replace("%category%", category)
+                    .replace("%duration%", durationStr)
+                    .replace("%duration_natural%", durationNatural)
+                    .replace("%duration_phrase%", durationPhrase)
+                    .replace("%tier%", String.valueOf(tier));
+            Bukkit.broadcastMessage(ChatUtil.color(msg));
+        }
+    }
+
+    private int parseTierFromReason(String reason) {
+        int idx = reason.indexOf("(Tier ");
+        if (idx < 0) return 1;
+        try {
+            String sub = reason.substring(idx + 6);
+            int end = sub.indexOf(')');
+            return Integer.parseInt(sub.substring(0, end).trim());
+        } catch (Exception ignored) {
+            return 1;
+        }
+    }
+
+    private String parseCategoryFromReason(String reason) {
+        int idx = reason.indexOf(" (Tier ");
+        return idx >= 0 ? reason.substring(0, idx) : reason;
+    }
+
+    /** e.g. "7 days", "12 hours", "permanent" */
+    private String formatDurationNatural(long millis) {
+        if (millis == -1L) return "permanent";
+        if (millis <= 0) return "expired";
+        long s = millis / 1000;
+        long d = s / 86400; s %= 86400;
+        long h = s / 3600;  s %= 3600;
+        long m = s / 60;    s %= 60;
+        if (d > 0) return d + (d == 1 ? " day" : " days");
+        if (h > 0) return h + (h == 1 ? " hour" : " hours");
+        if (m > 0) return m + (m == 1 ? " minute" : " minutes");
+        return s + (s == 1 ? " second" : " seconds");
+    }
+
+    /** e.g. " for 7 days" or " permanently" */
+    private String formatDurationPhrase(long millis) {
+        if (millis == -1L) return " permanently";
+        if (millis <= 0) return "";
+        return " for " + formatDurationNatural(millis);
+    }
+
+    public static String formatTypeLabel(Punishment.Type type) {
+        switch (type) {
+            case BAN:        return "Ban";
+            case MUTE:       return "Mute";
+            case BLACKLIST:  return "Blacklist";
+            case KICK:       return "Kick";
+            case WARN:       return "Warning";
+            default:         return type.name();
+        }
+    }
+
+    private static String formatTypeName(Punishment.Type type) {
+        return formatTypeLabel(type);
+    }
+
+    private String staffLadderIssueMessage(Punishment.Type type, String targetName,
+                                           String category, long duration) {
+        String durationPart = formatStaffDurationSuffix(type, duration);
+        return "&a✔ Issued &e" + formatTypeName(type) + " &7to &f" + targetName
+                + " &8— &7" + category + durationPart;
+    }
+
+    private String staffIssueMessage(Punishment.Type type, String targetName,
+                                     String reason, long duration) {
+        if (type == Punishment.Type.KICK || type == Punishment.Type.WARN) {
+            return "&a✔ Issued &e" + formatTypeName(type) + " &7to &f" + targetName
+                    + " &8— &7" + reason;
+        }
+        String category = parseCategoryFromReason(reason);
+        String durationPart = formatStaffDurationSuffix(type, duration);
+        return "&a✔ Issued &e" + formatTypeName(type) + " &7to &f" + targetName
+                + " &8— &7" + category + durationPart;
+    }
+
+    private String staffRevokeMessage(Punishment.Type type, String targetName, boolean countsTowardLadder) {
+        String base = "&a✔ Revoked &e" + formatTypeName(type) + " &7from &f" + targetName;
+        if (!countsTowardLadder) {
+            base += " &8(&7false revoke&8)";
+        }
+        return base;
+    }
+
+    private String staffNoActiveMessage(Punishment.Type type, String targetName) {
+        return "&c✖ &f" + targetName + " &7does not have an active &e" + formatTypeName(type) + "&7.";
+    }
+
+    private String formatStaffDurationSuffix(Punishment.Type type, long duration) {
+        if (type == Punishment.Type.KICK || type == Punishment.Type.WARN) return "";
+        if (duration == -1L) return " &8(&fPermanent&8)";
+        if (duration <= 0) return "";
+        return " &8(&f" + formatDuration(duration) + "&8)";
+    }
+
+    /** Notifies all online staff (and console) of a punishment action. */
+    private void broadcastStaffAction(String body) {
+        String msg = ChatUtil.channel("PUNISH") + ChatUtil.color(body);
+        for (Player online : Bukkit.getOnlinePlayers()) {
+            if (online.hasPermission("apex.staff")) {
+                online.sendMessage(msg);
+            }
+        }
+        Bukkit.getConsoleSender().sendMessage(msg);
+    }
+
+    private void broadcastStaffIssue(String issuerName, Punishment.Type type,
+                                     String targetName, String reason, long duration) {
+        String detail;
+        if (type == Punishment.Type.KICK || type == Punishment.Type.WARN) {
+            detail = reason;
+        } else {
+            detail = parseCategoryFromReason(reason) + formatStaffDurationSuffix(type, duration);
+        }
+        broadcastStaffAction("&f" + issuerName + " &7issued &e" + formatTypeName(type)
+                + " &7to &f" + targetName + " &8— &7" + detail);
+    }
+
+    private void broadcastStaffRevoke(String issuerName, Punishment.Type type,
+                                      String targetName, boolean countsTowardLadder) {
+        String suffix = countsTowardLadder ? "" : " &8(&7false revoke&8)";
+        broadcastStaffAction("&f" + issuerName + " &7revoked &e" + formatTypeName(type)
+                + " &7from &f" + targetName + suffix);
     }
 }

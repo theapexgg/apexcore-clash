@@ -215,6 +215,18 @@ public class MobCoinManager implements Listener {
                 "&6&lAPEX &8» &aPersonal MobCoin booster activated! &7(&ex2.0 &7for &e" + seconds + "s&7)"));
     }
 
+    /** Extends an active personal booster or starts a new one (used by consumable booster items). */
+    public void extendPersonalBooster(Player player, int addSeconds) {
+        if (addSeconds <= 0) return;
+        UUID uuid = player.getUniqueId();
+        long now = System.currentTimeMillis();
+        long current = personalBoosterExpiry.getOrDefault(uuid, 0L);
+        long base = current > now ? current : now;
+        personalBoosterExpiry.put(uuid, base + (addSeconds * 1000L));
+        player.sendMessage(ChatUtil.color(
+                "&6&lAPEX &8» &aPersonal MobCoin booster activated! &7(&ex2.0 &7for &e" + addSeconds + "s&7)"));
+    }
+
     public void activateGlobalBooster(int seconds) {
         if (seconds <= 0) return;
         globalBoosterExpiry = System.currentTimeMillis() + (seconds * 1000L);

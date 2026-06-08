@@ -174,16 +174,42 @@ public class GiveItemCommand implements CommandExecutor {
     //  ITEM RESOLUTION
     // ═════════════════════════════════════════════════════════════════════
 
+    /** Resolves a giveitem id for crate previews (clone safe for display). */
+    public ItemStack resolvePreviewItem(String itemId) {
+        ItemStack item = resolveItem(itemId);
+        return item != null ? item.clone() : null;
+    }
+
     /**
      * Resolves an item ID string to an actual ItemStack.
-     * 
+     *
      * Priority:
      * 1. GUI-registered items (from AdminItemGUI categories)
      * 2. Set pieces (set_*)
      * 3. Hardcoded legacy items (switch statement)
      * 4. Pet items (pet_*)
+     * 5. apex_* aliases used in crates.yml (e.g. apex_armandossword)
      */
     private ItemStack resolveItem(String type) {
+        if (type == null || type.trim().isEmpty()) return null;
+        type = type.toLowerCase().trim();
+
+        ItemStack direct = resolveItemDirect(type);
+        if (direct != null) return direct;
+
+        if (type.startsWith("apex_")) {
+            String stripped = type.substring(5);
+            ItemStack aliased = resolveItemDirect(stripped);
+            if (aliased == null) return null;
+            if (plugin.getItemManager().isPremiumCrateWeaponId(type)) {
+                return plugin.getItemManager().applyPremiumWeaponCustomEnchants(aliased);
+            }
+            return aliased;
+        }
+        return null;
+    }
+
+    private ItemStack resolveItemDirect(String type) {
         // Money pouches are always created fresh (rolled amount, ender chest item).
         ItemStack moneyPouch = resolveMoneyPouch(type);
         if (moneyPouch != null) {
@@ -191,9 +217,8 @@ public class GiveItemCommand implements CommandExecutor {
         }
 
         // ─── Priority 1: GUI Items ───────────────────────────────────────────
-        ItemStack guiItem = gui.createItemFromId(type);
+        ItemStack guiItem = gui.createGiveItem(type);
         if (guiItem != null) {
-            stripAdminGuiLore(guiItem);
             return guiItem;
         }
 
@@ -282,6 +307,8 @@ public class GiveItemCommand implements CommandExecutor {
                 return createSplashPotion(PotionType.POISON, true);
             case "slowness_splash_1_30":
                 return createSplashPotion(PotionType.SLOWNESS, true);
+            case "jump_boost_splash":
+                return plugin.getItemManager().createJumpBoostSplash(1);
 
             // ── God Armor & Weapons ───────────────────────────────────────
             case "p5_iron_piece":

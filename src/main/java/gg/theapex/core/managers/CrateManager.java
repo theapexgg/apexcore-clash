@@ -190,6 +190,7 @@ public class CrateManager {
                 if (richPreview != null) reward.setPreviewItem(richPreview);
                 trySetPetPreview(reward);
                 trySetSetPreview(reward);
+                trySetGiveItemPreview(reward);
                 rewards.add(reward);
             }
 
@@ -285,6 +286,38 @@ public class CrateManager {
 
     private static int parseIntSafe(String s, int fallback) {
         try { return Integer.parseInt(s); } catch (NumberFormatException e) { return fallback; }
+    }
+
+    /**
+     * Resolves {@code giveitem <id> %player%} rewards to the real item for preview / 3D animation.
+     */
+    private void trySetGiveItemPreview(CrateReward reward) {
+        if (reward.getPreviewItem() != null) return;
+        gg.theapex.core.commands.GiveItemCommand giveItem = plugin.getGiveItemCommand();
+        if (giveItem == null) return;
+
+        for (String cmd : reward.getCommands()) {
+            String itemId = extractGiveItemId(cmd);
+            if (itemId == null) continue;
+            ItemStack preview = giveItem.resolvePreviewItem(itemId);
+            if (preview != null && preview.getType() != Material.BEDROCK) {
+                reward.setPreviewItem(preview);
+                return;
+            }
+        }
+    }
+
+    private static String extractGiveItemId(String command) {
+        if (command == null) return null;
+        String trimmed = command.trim().toLowerCase();
+        if (!trimmed.startsWith("giveitem ")) return null;
+        String[] parts = trimmed.split("\\s+");
+        if (parts.length < 2) return null;
+        String id = parts[1];
+        if ("%player%".equals(id) && parts.length >= 3) {
+            id = parts[2];
+        }
+        return id;
     }
 
     /**
@@ -836,6 +869,7 @@ public class CrateManager {
                 if (reward.getPreviewItem() == null) {
                     trySetPetPreview(reward);
                     trySetSetPreview(reward);
+                    trySetGiveItemPreview(reward);
                 }
             }
         }

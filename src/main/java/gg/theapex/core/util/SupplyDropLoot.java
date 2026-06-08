@@ -1,121 +1,60 @@
 package gg.theapex.core.util;
 
 import gg.theapex.core.ApexCore;
-import gg.theapex.core.crates.Crate;
-import gg.theapex.core.utils.StackableItemUtil;
+import gg.theapex.core.managers.SupplyCacheManager;
 import gg.theapex.core.utils.TitleUtils;
 import org.bukkit.ChatColor;
-import org.bukkit.Material;
-import org.bukkit.enchantments.Enchantment;
 import org.bukkit.entity.Player;
 import org.bukkit.inventory.Inventory;
-import org.bukkit.inventory.ItemStack;
-import org.bukkit.inventory.meta.ItemMeta;
 
-import java.util.ArrayList;
-import java.util.List;
 import java.util.Random;
 
 /**
  * Shared loot for timed warzone supply caches ({@link gg.theapex.core.envoy.ApexEnvoy})
  * and player-placed supply signals ({@link gg.theapex.core.managers.SupplySignalManager}).
- *
- * KitPvP tier goals (per roll):
- * <ul>
- *   <li>Junk — crapples, speed II, grind emeralds (3–6, once per cache), slowness pots; envoy ~48%, signal ~38%</li>
- *   <li>Usable — pearls, XP, poison/slow splash; envoy ~25%, signal ~27%</li>
- *   <li>Uncommon — books, instant health, speed II, webs; ~17–23%</li>
- *   <li>Very rare — strength 8:00; envoy ~0.5%, signal ~0.8%</li>
- *   <li>Lucky — jump boost splash (rare here), rare books, webs, keys, supply sword; ~8–10%</li>
- *   <li>Jackpot — legendary book, P3+ gear, crate keys, FA supply blade; envoy ~1.5%, signal ~2.5%</li>
- * </ul>
+ * Loot tables are configured in {@code supply.yml} via {@link SupplyCacheManager}.
  */
 public final class SupplyDropLoot {
 
     public enum Profile {
-        /** Timed warzone crates. */
         ENVOY,
-        /** Player-placed supply signal chest. */
-        SIGNAL
+        SIGNAL;
+
+        public SupplyCacheManager.Profile toManagerProfile() {
+            return this == SIGNAL ? SupplyCacheManager.Profile.SIGNAL : SupplyCacheManager.Profile.ENVOY;
+        }
+
+        public static Profile fromManager(SupplyCacheManager.Profile profile) {
+            return profile == SupplyCacheManager.Profile.SIGNAL ? SIGNAL : ENVOY;
+        }
     }
 
     private SupplyDropLoot() {}
 
-    public static void fillSignalChest(ApexCore plugin, Inventory inv, Random random) {
-        inv.clear();
-        inv.setItem(0, plainStack(Material.ENDER_PEARL, 1 + random.nextInt(2)));
-        inv.setItem(1, plainStack(Material.EXP_BOTTLE, 4 + random.nextInt(5)));
-        inv.setItem(2, plainStack(Material.EXP_BOTTLE, 6));
+    private static SupplyCacheManager manager(ApexCore plugin) {
+        return plugin.getSupplyCacheManager();
+    }
 
-        int rolls = 6 + random.nextInt(3);
-        boolean emeraldsPlaced = false;
-        for (int i = 0; i < rolls; i++) {
-            int slot = firstEmpty(inv);
-            if (slot < 0) break;
-            inv.setItem(slot, rollUnique(plugin, inv, random, Profile.SIGNAL, emeraldsPlaced));
-            if (containsGrindEmeralds(plugin, inv.getItem(slot))) {
-                emeraldsPlaced = true;
-            }
+    public static void fillSignalChest(ApexCore plugin, Inventory inv, Random random) {
+        SupplyCacheManager mgr = manager(plugin);
+        if (mgr != null) {
+            mgr.fillSignalChest(inv, random);
         }
     }
 
     public static void fillEnvoyChest(ApexCore plugin, Inventory inv, Random random, int rolls) {
-        inv.clear();
-        boolean emeraldsPlaced = false;
-        for (int i = 0; i < rolls; i++) {
-            ItemStack item = rollUnique(plugin, inv, random, Profile.ENVOY, emeraldsPlaced);
-            inv.addItem(item);
-            if (containsGrindEmeralds(plugin, item)) {
-                emeraldsPlaced = true;
-            }
+        SupplyCacheManager mgr = manager(plugin);
+        if (mgr != null) {
+            mgr.fillEnvoyChest(inv, random, rolls);
         }
-    }
-
-    /** Reroll junk emeralds if this cache already has a grind-emerald stack (one stack of 3–6 per cache). */
-    private static ItemStack rollUnique(ApexCore plugin, Inventory inv, Random random, Profile profile,
-                                        boolean emeraldsPlaced) {
-        ItemStack item = roll(plugin, random, profile).item;
-        if (!emeraldsPlaced || !containsGrindEmeralds(plugin, item)) {
-            return item;
-        }
-        for (int attempt = 0; attempt < 12; attempt++) {
-            item = roll(plugin, random, profile).item;
-            if (!containsGrindEmeralds(plugin, item)) {
-                return item;
-            }
-        }
-        return plainStack(Material.EXP_BOTTLE, 2 + random.nextInt(3));
-    }
-
-    private static boolean containsGrindEmeralds(ApexCore plugin, ItemStack item) {
-        if (item == null || item.getType() != Material.EMERALD) return false;
-        if (plugin.getGrindingMobManager() != null) {
-            return plugin.getGrindingMobManager().isGrindEmerald(item);
-        }
-        return item.hasItemMeta() && item.getItemMeta().hasDisplayName();
     }
 
     public static RollOutcome roll(ApexCore plugin, Random random, Profile profile) {
-        int roll = random.nextInt(1000);
-        int strength8Chance = profile == Profile.SIGNAL ? 8 : 5;
-        if (roll < strength8Chance) {
-            return new RollOutcome(
-                    cacheTag(plugin.getItemManager().createStrengthIPotion8Min(), null),
-                    true,
-                    false);
+        SupplyCacheManager mgr = manager(plugin);
+        if (mgr == null) {
+            return new RollOutcome(null, false, false);
         }
-        if (profile == Profile.SIGNAL) {
-            if (roll >= 975) return new RollOutcome(rollJackpot(plugin, random, true), true, true);
-            if (roll >= 880) return new RollOutcome(rollLucky(plugin, random, true), true, false);
-            if (roll >= 650) return new RollOutcome(rollUncommon(plugin, random, true), false, false);
-            if (roll >= 380) return new RollOutcome(rollUsable(plugin, random, true), false, false);
-            return new RollOutcome(rollJunk(plugin, random, true), false, false);
-        }
-        if (roll >= 985) return new RollOutcome(rollJackpot(plugin, random, false), true, true);
-        if (roll >= 900) return new RollOutcome(rollLucky(plugin, random, false), true, false);
-        if (roll >= 730) return new RollOutcome(rollUncommon(plugin, random, false), false, false);
-        if (roll >= 480) return new RollOutcome(rollUsable(plugin, random, false), false, false);
-        return new RollOutcome(rollJunk(plugin, random, false), false, false);
+        return mgr.roll(random, profile.toManagerProfile());
     }
 
     public static void notifyLuckyPull(Player player, RollOutcome outcome) {
@@ -129,268 +68,12 @@ public final class SupplyDropLoot {
         }
     }
 
-    /** Low-value warzone filler — crapples, speed, emeralds, occasional slowness debuffs. */
-    private static ItemStack rollJunk(ApexCore plugin, Random random, boolean signal) {
-        int roll = random.nextInt(100);
-        if (roll < 35) {
-            return plainStack(Material.GOLDEN_APPLE, 1 + random.nextInt(2));
-        }
-        if (roll < 65) {
-            return cacheTag(createPotion(8226, "&bSpeed II"), null);
-        }
-        if (roll < 90) {
-            int amount = 3 + random.nextInt(4);
-            if (plugin.getGrindingMobManager() != null) {
-                return cacheTag(plugin.getGrindingMobManager().createGrindEmeraldStack(amount), null);
-            }
-            return cacheTag(plainStack(Material.EMERALD, amount), "&a&lEmerald");
-        }
-        if (roll < 97) {
-            return cacheTag(createPotion(16426, "&7Slowness Splash (1:30)"), null);
-        }
-        return cacheTag(createPotion(16458, "&7Slowness Splash (3:00)"), null);
-    }
-
-    /**
-     * Fight staples only — no jump boost, no instant health, no diamonds (those sit higher).
-     */
-    private static ItemStack rollUsable(ApexCore plugin, Random random, boolean signal) {
-        int pick = random.nextInt(100);
-        if (pick < 22) {
-            return plainStack(Material.ENDER_PEARL, 2 + random.nextInt(2));
-        }
-        if (pick < 70) {
-            return plainStack(Material.EXP_BOTTLE, 6 + random.nextInt(signal ? 9 : 7));
-        }
-        if (pick < 80) {
-            return cacheTag(createPotion(16388, "&2Poison Splash"), null);
-        }
-        if (pick < 88) {
-            return cacheTag(createPotion(16426, "&7Slowness Splash (1:30)"), null);
-        }
-        if (pick < 95) {
-            return plainStack(Material.EXP_BOTTLE, signal ? 10 + random.nextInt(7) : 8 + random.nextInt(5));
-        }
-        return cacheTag(plugin.getItemManager().getCombatWeb(1), null);
-    }
-
-    private static ItemStack rollUncommon(ApexCore plugin, Random random, boolean signal) {
-        int pick = random.nextInt(100);
-        if (pick < 18) {
-            return cacheTag(plugin.getItemManager().getMysteryBook("Common"), null);
-        }
-        if (pick < 28) {
-            if (random.nextInt(100) < (signal ? 22 : 12)) {
-                return cacheTag(plugin.getItemManager().getMysteryBook("Rare"), null);
-            }
-            return cacheTag(plugin.getItemManager().getMysteryBook("Common"), null);
-        }
-        if (pick < 42) {
-            return cacheTag(plugin.getItemManager().createInstantHealthSplash(1), null);
-        }
-        if (pick < 52) {
-            return cacheTag(createPotion(8226, "&dSpeed II"), null);
-        }
-        if (pick < 62) {
-            return cacheTag(plugin.getItemManager().getRareCombatWeb(1), null);
-        }
-        if (pick < 82) {
-            return plainStack(Material.ENDER_PEARL, 2 + random.nextInt(2));
-        }
-        if (pick < 86 && signal) {
-            return cacheTag(crateKey(plugin, "vote", 1), null);
-        }
-        return cacheTag(plugin.getItemManager().getCombatWeb(1), null);
-    }
-
-    private static ItemStack rollLucky(ApexCore plugin, Random random, boolean signal) {
-        // Jump boost is strong in KitPvP — only a small slice of lucky rolls (~0.8–1% of all cache loot).
-        if (random.nextInt(100) < (signal ? 14 : 10)) {
-            return cacheTag(plugin.getItemManager().createJumpBoostSplash(1), "&a&lJump Boost II Splash");
-        }
-
-        switch (random.nextInt(9)) {
-            case 0:
-                return cacheTag(plugin.getItemManager().getMysteryBook("Rare"), null);
-            case 1:
-                if (random.nextInt(100) < (signal ? 10 : 5)) {
-                    return cacheTag(plugin.getItemManager().getMysteryBook("Legendary"), null);
-                }
-                return cacheTag(plugin.getItemManager().getMysteryBook("Rare"), null);
-            case 2:
-                return cacheTag(plugin.getItemManager().getMysteryBook("Common"), null);
-            case 3:
-                return cacheTag(createDiamondPiece(random, 2), null);
-            case 4:
-                return cacheTag(rollSupplySword(random, SwordTier.LUCKY), null);
-            case 5:
-                return cacheTag(createPunchBow(2), null);
-            case 6:
-                return plainStack(Material.EXP_BOTTLE, 8 + random.nextInt(4));
-            case 7:
-                if (random.nextInt(100) < (signal ? 22 : 14)) {
-                    return cacheTag(crateKey(plugin, "vote", 1), null);
-                }
-                return cacheTag(plugin.getItemManager().getRareCombatWeb(2), null);
-            default:
-                if (signal && random.nextInt(100) < 6) {
-                    return cacheTag(crateKey(plugin, "kill", 1), null);
-                }
-                if (random.nextInt(100) < (signal ? 10 : 6)) {
-                    return cacheTag(crateKey(plugin, "event", 1), null);
-                }
-                return cacheTag(plugin.getItemManager().getRareCombatWeb(2), null);
-        }
-    }
-
-    private static ItemStack rollJackpot(ApexCore plugin, Random random, boolean signal) {
-        switch (random.nextInt(8)) {
-            case 0:
-                return cacheTag(plugin.getItemManager().getMysteryBook("Legendary"), null);
-            case 1:
-                return cacheTag(createDiamondPiece(random, signal ? 3 : 2), null);
-            case 2:
-                return cacheTag(createDiamondPiece(random, signal ? 4 : 3), null);
-            case 3:
-                return plainStack(Material.EXP_BOTTLE, signal ? 16 + random.nextInt(9) : 12 + random.nextInt(7));
-            case 4:
-                if (random.nextInt(100) < (signal ? 40 : 28)) {
-                    return cacheTag(crateKey(plugin, "event", 1), null);
-                }
-                return cacheTag(crateKey(plugin, "vote", 1), null);
-            case 5:
-                return cacheTag(rollSupplySword(random, SwordTier.JACKPOT), null);
-            case 6:
-                if (signal && random.nextInt(100) < 20) {
-                    return cacheTag(crateKey(plugin, "kill", 1), null);
-                }
-                return cacheTag(plugin.getItemManager().getMysteryBook("Rare"), null);
-            default:
-                return cacheTag(rollSupplySword(random, SwordTier.JACKPOT), null);
-        }
-    }
-
-    private static ItemStack crateKey(ApexCore plugin, String crateId, int amount) {
-        if (plugin.getCrateManager() == null) return new ItemStack(Material.TRIPWIRE_HOOK, amount);
-        Crate crate = plugin.getCrateManager().getCrate(crateId);
-        if (crate == null) return new ItemStack(Material.TRIPWIRE_HOOK, amount);
-        ItemStack key = crate.getKeyItem().clone();
-        key.setAmount(amount);
-        return key;
-    }
-
-    private static ItemStack createDiamondPiece(Random random, int prot) {
-        Material[] armor = {
-                Material.DIAMOND_HELMET, Material.DIAMOND_CHESTPLATE,
-                Material.DIAMOND_LEGGINGS, Material.DIAMOND_BOOTS
-        };
-        Material type = armor[random.nextInt(armor.length)];
-        ItemStack piece = new ItemStack(type);
-        piece.addUnsafeEnchantment(Enchantment.PROTECTION_ENVIRONMENTAL, prot);
-        piece.addUnsafeEnchantment(Enchantment.DURABILITY, prot >= 3 ? 3 : 2);
-        ItemMeta meta = piece.getItemMeta();
-        meta.setDisplayName(color("&bP" + prot + " &7" + formatArmorName(type)));
-        piece.setItemMeta(meta);
-        return piece;
-    }
-
-    private enum SwordTier { LUCKY, JACKPOT }
-
-    private static ItemStack rollSupplySword(Random random, SwordTier tier) {
-        int roll = random.nextInt(100);
-        if (tier == SwordTier.JACKPOT) {
-            if (roll < 25) return createCombatSword(0, 0);
-            if (roll < 50) return createCombatSword(2, 0);
-            if (roll < 75) return createCombatSword(0, 3);
-            return createCombatSword(2, 3);
-        }
-        if (roll < 35) return createCombatSword(0, 0);
-        if (roll < 60) return createCombatSword(2, 0);
-        if (roll < 85) return createCombatSword(0, 3);
-        return createCombatSword(2, 3);
-    }
-
-    private static ItemStack createCombatSword(int fireAspect, int unbreaking) {
-        ItemStack sword = new ItemStack(Material.DIAMOND_SWORD);
-        sword.addUnsafeEnchantment(Enchantment.DAMAGE_ALL, 5);
-        if (fireAspect > 0) sword.addUnsafeEnchantment(Enchantment.FIRE_ASPECT, fireAspect);
-        if (unbreaking > 0) sword.addUnsafeEnchantment(Enchantment.DURABILITY, unbreaking);
-        ItemMeta meta = sword.getItemMeta();
-        meta.setDisplayName(color("&bSupply Blade"));
-        sword.setItemMeta(meta);
-        return sword;
-    }
-
-    private static ItemStack createPunchBow(int punch) {
-        ItemStack bow = new ItemStack(Material.BOW);
-        bow.addUnsafeEnchantment(Enchantment.ARROW_KNOCKBACK, punch);
-        bow.addUnsafeEnchantment(Enchantment.DURABILITY, 2);
-        ItemMeta meta = bow.getItemMeta();
-        meta.setDisplayName(color("&aPunch " + punch + " Bow"));
-        bow.setItemMeta(meta);
-        return bow;
-    }
-
-    private static String formatArmorName(Material type) {
-        return type.name().replace("DIAMOND_", "").replace("IRON_", "").replace("_", " ");
-    }
-
-    private static ItemStack createPotion(int data, String name) {
-        ItemStack pot = new ItemStack(Material.POTION, 1, (short) data);
-        ItemMeta meta = pot.getItemMeta();
-        meta.setDisplayName(color(name));
-        pot.setItemMeta(meta);
-        return pot;
-    }
-
-    private static ItemStack createStack(Material mat, int amount) {
-        return new ItemStack(mat, amount);
-    }
-
-    private static ItemStack createStack(Material mat, int amount, int data) {
-        return new ItemStack(mat, amount, (short) data);
-    }
-
-    private static ItemStack plainStack(Material mat, int amount) {
-        return StackableItemUtil.createVanillaStack(mat, amount);
-    }
-
-    private static ItemStack cacheTag(ItemStack item, String displayName) {
-        if (item == null) return new ItemStack(Material.AIR);
-        ItemMeta meta = item.getItemMeta();
-        if (meta == null) return item;
-
-        if (displayName != null) {
-            meta.setDisplayName(color(displayName));
-        }
-
-        List<String> lore = meta.hasLore() ? new ArrayList<>(meta.getLore()) : new ArrayList<>();
-        if (lore.stream().noneMatch(line -> ChatColor.stripColor(line).equalsIgnoreCase("Supply cache"))) {
-            lore.add(color("&8Supply cache"));
-        }
-        meta.setLore(lore);
-        item.setItemMeta(meta);
-        return item;
-    }
-
-    private static int firstEmpty(Inventory inv) {
-        for (int i = 0; i < inv.getSize(); i++) {
-            ItemStack item = inv.getItem(i);
-            if (item == null || item.getType() == Material.AIR) return i;
-        }
-        return -1;
-    }
-
-    private static String color(String s) {
-        return ChatColor.translateAlternateColorCodes('&', s);
-    }
-
     public static final class RollOutcome {
-        public final ItemStack item;
+        public final org.bukkit.inventory.ItemStack item;
         public final boolean lucky;
         public final boolean jackpot;
 
-        public RollOutcome(ItemStack item, boolean lucky, boolean jackpot) {
+        public RollOutcome(org.bukkit.inventory.ItemStack item, boolean lucky, boolean jackpot) {
             this.item = item;
             this.lucky = lucky;
             this.jackpot = jackpot;

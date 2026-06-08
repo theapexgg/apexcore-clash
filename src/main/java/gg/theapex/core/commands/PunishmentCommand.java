@@ -187,9 +187,6 @@ public class PunishmentCommand implements CommandExecutor {
                     manager.revokePunishment(sender, args[0],
                             target.getUniqueId(), Punishment.Type.BLACKLIST, !falseRevoke));
         });
-        if (falseRevoke) {
-            sender.sendMessage(ChatUtil.color("&7Flagged as false revoke — will not escalate ladder."));
-        }
         return true;
     }
 
@@ -287,9 +284,6 @@ public class PunishmentCommand implements CommandExecutor {
                     manager.revokePunishment(sender, args[0],
                             target.getUniqueId(), Punishment.Type.BAN, !falseBan));
         });
-        if (falseBan) {
-            sender.sendMessage(ChatUtil.color("&7Flagged as false ban — will not escalate ladder."));
-        }
         return true;
     }
 
