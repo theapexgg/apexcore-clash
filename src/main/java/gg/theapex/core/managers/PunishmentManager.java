@@ -26,7 +26,7 @@ public class PunishmentManager {
     private final Map<String, Long> muteTemplates = new LinkedHashMap<>();
 
     private String blacklistKickMessage =
-            "&c&lBLACKLISTED\n\n&7You are not allowed on this server.\n&7Reason: &f%reason%";
+            "&c&lBLACKLISTED\n\n&7You are not allowed on this server.";
 
     private String anticheatIssuer = "AntiCheat";
 

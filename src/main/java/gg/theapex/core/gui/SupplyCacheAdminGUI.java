@@ -338,7 +338,7 @@ public class SupplyCacheAdminGUI implements Listener {
         Player player = (Player) event.getWhoClicked();
         Inventory top = event.getView().getTopInventory();
         InventoryHolder holder = top.getHolder();
-        if (holder == null) return;
+        if (!isSupplyAdminHolder(holder)) return;
 
         if (holder instanceof TierLootHolder) {
             TierLootHolder h = (TierLootHolder) holder;
@@ -598,5 +598,15 @@ public class SupplyCacheAdminGUI implements Listener {
 
     private static String color(String s) {
         return ChatColor.translateAlternateColorCodes('&', s);
+    }
+
+    private static boolean isSupplyAdminHolder(InventoryHolder holder) {
+        return holder instanceof MainHolder
+                || holder instanceof ProfileHolder
+                || holder instanceof EnvoySettingsHolder
+                || holder instanceof SignalSettingsHolder
+                || holder instanceof TierListHolder
+                || holder instanceof TierLootHolder
+                || holder instanceof PreviewHolder;
     }
 }

@@ -165,6 +165,7 @@ public class ApexCore extends JavaPlugin {
     private OutpostGUI outpostGUI;
     private ClanTopCache clanTopCache;
     private RegionPortalTask regionPortalTask;
+    private BoardTask boardTask;
     private AdminItemGUI adminItemGUI;
     private GiveItemCommand giveItemCommand;
     private SpawnListener spawnListener;
@@ -260,6 +261,8 @@ public class ApexCore extends JavaPlugin {
 
     private void setupManagers() {
         this.spawnManager = new SpawnManager(this);
+        this.itemManager = new ItemManager(this);
+        getServer().getPluginManager().registerEvents(itemManager, this);
         this.kitManager = new KitManager(this);
         this.vaultManager = new VaultManager(this);
         this.warpManager = new WarpManager(this);
@@ -273,8 +276,6 @@ public class ApexCore extends JavaPlugin {
         this.nicknameManager = new NicknameManager();
         this.duelManager = new DuelManager(this);
         this.duelKitSelectorGUI = new DuelKitSelectorGUI(this);
-        this.itemManager = new ItemManager(this);
-        getServer().getPluginManager().registerEvents(itemManager, this);
         this.moneyPouchManager = new MoneyPouchManager(this);
         this.crateManager = new CrateManager(this);
 
@@ -421,7 +422,8 @@ public class ApexCore extends JavaPlugin {
 
     private void startTasks() {
         startAsyncDataSaveTask();
-        new BoardTask(this).runTaskTimer(this, 20L, 20L);
+        this.boardTask = new BoardTask(this);
+        this.boardTask.runTaskTimer(this, 2L, 2L);
 
         // Portal system — event-driven (PlayerMoveEvent) for sub-tick latency
         // with a lightweight tick fallback sized by the config's poll interval.
@@ -500,6 +502,7 @@ public class ApexCore extends JavaPlugin {
                 starMerchantGUI,
                 emeraldMerchantGUI,
                 new JoinListener(this),
+                new PunishmentLoginListener(this),
                 new ChatListener(this),
                 new KillListener(this),
                 new RespawnListener(this),
@@ -973,6 +976,7 @@ public class ApexCore extends JavaPlugin {
     public OutpostGUI getOutpostGUI() { return outpostGUI; }
     public ClanTopCache getClanTopCache() { return clanTopCache; }
     public RegionPortalTask getRegionPortalTask() { return regionPortalTask; }
+    public BoardTask getBoardTask() { return boardTask; }
 
     public SetBonusManager getSetBonusManager() { return setBonusManager; }
     public ReportManager getReportManager() { return reportManager; }

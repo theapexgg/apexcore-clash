@@ -73,7 +73,7 @@ public class BoardTask extends BukkitRunnable {
 
         for (Player player : Bukkit.getOnlinePlayers()) {
             boolean combatSidebar = plugin.getCombatManager() != null && plugin.getCombatManager().isTagged(player);
-            if (!combatSidebar && !fullRefreshTick) {
+            if (!combatSidebar && !fullRefreshTick && !needsBoard(player)) {
                 continue;
             }
             try {
@@ -82,6 +82,24 @@ public class BoardTask extends BukkitRunnable {
                 plugin.getLogger().warning("Error updating scoreboard for " + player.getName() + ": " + e.getMessage());
             }
         }
+    }
+
+    /** Assign or refresh the sidebar for one player (e.g. on join). */
+    public void updatePlayer(Player player) {
+        if (player == null || !player.isOnline()) return;
+        try {
+            updateBoard(player);
+        } catch (Exception e) {
+            plugin.getLogger().warning("Error updating scoreboard for " + player.getName() + ": " + e.getMessage());
+        }
+    }
+
+    private boolean needsBoard(Player player) {
+        Scoreboard board = player.getScoreboard();
+        if (board == null || board.equals(Bukkit.getScoreboardManager().getMainScoreboard())) {
+            return true;
+        }
+        return board.getObjective("ApexBoard") == null;
     }
 
     private Map<String, Integer> buildRankMap(List<Clan> topClans) {

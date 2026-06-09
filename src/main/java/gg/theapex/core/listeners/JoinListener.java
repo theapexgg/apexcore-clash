@@ -101,6 +101,16 @@ public class JoinListener implements Listener {
             kitReminderTask.runTaskLater(plugin, delay);
         }
 
+        // Sidebar — assign immediately so players don't wait for the periodic refresh cycle
+        if (plugin.getBoardTask() != null) {
+            org.bukkit.scheduler.BukkitRunnable boardTask = new org.bukkit.scheduler.BukkitRunnable() {
+                @Override public void run() {
+                    if (p.isOnline()) plugin.getBoardTask().updatePlayer(p);
+                }
+            };
+            boardTask.runTaskLater(plugin, 1L);
+        }
+
         // Inject NPC visibility packets for this player
         plugin.getNPCManager().inject(p);
 

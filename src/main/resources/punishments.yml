@@ -76,7 +76,7 @@ announce:
     - "&7Reason: &f%reason%"
 
 blacklist:
-  kick-message: "&c&lBLACKLISTED\n\n&7You are not allowed on this server.\n&7Reason: &f%reason%"
+  kick-message: "&c&lBLACKLISTED\n\n&7You are not allowed on this server."
 
 # Credits required to halve ban time
 jail-scaling:
