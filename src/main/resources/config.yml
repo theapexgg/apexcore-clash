@@ -291,10 +291,18 @@ money-pouches:
   block-in-combat: true
   strip-from-duels: true
   animation:
-    tick-delay: 6
-    title-stay-ticks: 25
-    tick-delay-max: 10
-    final-pause-ticks: 14
+    intro-hold-ticks: 14
+    intro-shuffle-frames: 10
+    intro-shuffle-tick-delay: 4
+    between-digit-shuffle-frames: 3
+    between-digit-shuffle-delay: 3
+    tick-delay: 9
+    tick-delay-max: 16
+    pre-final-pause-ticks: 18
+    final-pause-ticks: 24
+    title-stay-ticks: 32
+    title-fade-in-ticks: 4
+    title-fade-out-ticks: 8
   sound: LEVEL_UP
   sound-volume: 1.0
   sound-pitch: 0.8

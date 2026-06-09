@@ -12,8 +12,8 @@ import java.util.List;
 import java.util.Locale;
 
 /**
- * Factions-style money pouch reveal: obfuscated digits peel away right-to-left,
- * then a green formatted total.
+ * Factions-style money pouch reveal: intro shuffle, obfuscated digits peeling right-to-left,
+ * tension pauses, then a bold green payout total.
  */
 public final class MoneyPouchRevealUtil {
 
@@ -26,13 +26,13 @@ public final class MoneyPouchRevealUtil {
             return;
         }
 
-        int titleStay = Math.max(1, plugin.getConfig().getInt("money-pouches.animation.title-stay-ticks", 25));
-        List<RevealFrame> frames = buildFrames(plugin, amount, titleStay);
-        runFrame(plugin, player, frames, 0, onComplete);
+        AnimationConfig config = AnimationConfig.from(plugin);
+        List<RevealFrame> frames = buildFrames(plugin, amount, config);
+        runFrame(plugin, player, frames, 0, config, onComplete);
     }
 
     private static void runFrame(ApexCore plugin, Player player, List<RevealFrame> frames,
-                                   int index, Runnable onComplete) {
+                                 int index, AnimationConfig config, Runnable onComplete) {
         if (!player.isOnline()) {
             if (onComplete != null) onComplete.run();
             return;
@@ -44,7 +44,14 @@ public final class MoneyPouchRevealUtil {
         }
 
         RevealFrame frame = frames.get(index);
-        TitleUtils.sendTitle(player, frame.title, "", 0, frame.titleStay, 5);
+        TitleUtils.sendTitle(
+                player,
+                frame.title,
+                frame.subtitle,
+                config.fadeInTicks,
+                frame.titleStay,
+                config.fadeOutTicks
+        );
 
         if (frame.sound != null) {
             player.playSound(player.getLocation(), frame.sound, frame.volume, frame.pitch);
@@ -58,75 +65,117 @@ public final class MoneyPouchRevealUtil {
             if (last) {
                 if (onComplete != null) onComplete.run();
             } else {
-                runFrame(plugin, player, frames, index + 1, onComplete);
+                runFrame(plugin, player, frames, index + 1, config, onComplete);
             }
         }, frame.delayTicks);
     }
 
-    private static List<RevealFrame> buildFrames(ApexCore plugin, double amount, int titleStay) {
+    private static List<RevealFrame> buildFrames(ApexCore plugin, double amount, AnimationConfig config) {
         long whole = Math.max(0L, Math.round(amount));
         String digitsOnly = Long.toString(whole);
         int digitCount = digitsOnly.length();
 
-        int baseDelay = Math.max(2, plugin.getConfig().getInt("money-pouches.animation.tick-delay", 6));
-        int maxDelay = Math.max(baseDelay, plugin.getConfig().getInt("money-pouches.animation.tick-delay-max", 10));
-        int finalPause = Math.max(2, plugin.getConfig().getInt("money-pouches.animation.final-pause-ticks", 14));
-
         List<RevealFrame> frames = new ArrayList<>();
 
-        for (int revealed = 0; revealed <= digitCount; revealed++) {
-            if (revealed == 0) {
+        // ── Intro: hold fully hidden, then rapid shuffle ticks (slot-machine feel) ──
+        frames.add(new RevealFrame(
+                buildHiddenTitle(digitsOnly),
+                "&7Rolling...",
+                config.introHoldTicks,
+                config.titleStayTicks,
+                Sound.NOTE_BASS,
+                0.45f, 0.55f,
+                false
+        ));
+
+        for (int i = 0; i < config.introShuffleFrames; i++) {
+            float pitch = 0.9f + (i * 0.06f);
+            frames.add(new RevealFrame(
+                    buildHiddenTitle(digitsOnly),
+                    "&8&o???",
+                    config.introShuffleDelay,
+                    config.titleStayTicks,
+                    Sound.NOTE_PLING,
+                    0.35f, pitch,
+                    false
+            ));
+        }
+
+        // ── Digit reveal: shuffle tension → peel one digit from the right ──
+        for (int revealed = 1; revealed <= digitCount; revealed++) {
+            if (revealed < digitCount) {
+                for (int s = 0; s < config.betweenDigitShuffleFrames; s++) {
+                    float pitch = 1.0f + (revealed * 0.05f) + (s * 0.03f);
+                    frames.add(new RevealFrame(
+                            buildPartialTitle(digitsOnly, revealed - 1),
+                            "&7&o" + revealed + "/" + digitCount,
+                            config.betweenDigitShuffleDelay,
+                            config.titleStayTicks,
+                            Sound.ORB_PICKUP,
+                            0.3f, pitch,
+                            false
+                    ));
+                }
+            } else if (digitCount > 1) {
+                // Brief pause before the last digit — biggest tension beat
                 frames.add(new RevealFrame(
-                        ChatColor.GREEN + "$" + ChatColor.MAGIC + digitsOnly,
-                        baseDelay,
-                        titleStay,
+                        buildPartialTitle(digitsOnly, revealed - 1),
+                        "&6&lAlmost there...",
+                        config.preFinalPauseTicks,
+                        config.titleStayTicks + 4,
                         Sound.NOTE_PLING,
-                        0.5f, 0.8f,
+                        0.5f, 1.6f,
                         false
                 ));
-                continue;
             }
 
-            if (revealed == digitCount) {
-                frames.add(new RevealFrame(
-                        ChatColor.GREEN + ChatColor.BOLD.toString() + "$"
-                                + String.format(Locale.US, "%,d", whole),
-                        finalPause,
-                        titleStay + 8,
-                        null,
-                        0f, 0f,
-                        true
-                ));
-                continue;
-            }
-
-            int hiddenLen = digitCount - revealed;
-            String hidden = digitsOnly.substring(0, hiddenLen);
-            String revealedPart = formatRevealSuffix(digitsOnly.substring(hiddenLen));
-            int delay = digitDelay(revealed, digitCount, baseDelay, maxDelay);
-
+            boolean isFinalDigit = revealed == digitCount;
+            int delay = digitDelay(revealed, digitCount, config);
             frames.add(new RevealFrame(
-                    ChatColor.MAGIC + hidden + ChatColor.RESET + ChatColor.GREEN + revealedPart,
-                    delay,
-                    titleStay,
-                    Sound.NOTE_STICKS,
-                    0.55f, 0.85f + (revealed * 0.04f),
-                    false
+                    isFinalDigit
+                            ? ChatColor.GREEN + ChatColor.BOLD.toString() + "$"
+                            + String.format(Locale.US, "%,d", whole)
+                            : buildPartialTitle(digitsOnly, revealed),
+                    isFinalDigit ? "&a&lJACKPOT!" : "&eRevealing...",
+                    isFinalDigit ? config.finalPauseTicks : delay,
+                    isFinalDigit ? config.titleStayTicks + 12 : config.titleStayTicks,
+                    isFinalDigit ? null : Sound.NOTE_STICKS,
+                    0.55f, 0.9f + (revealed * 0.05f),
+                    isFinalDigit
             ));
         }
 
         return frames;
     }
 
-    /** Last one or two digits tick a little slower for tension without dragging the whole thing out. */
-    private static int digitDelay(int revealed, int digitCount, int baseDelay, int maxDelay) {
+    /** Fully obfuscated amount — classic §k50000 look. */
+    private static String buildHiddenTitle(String digitsOnly) {
+        return ChatColor.GREEN + "$" + ChatColor.MAGIC + digitsOnly;
+    }
+
+    /** Partial reveal: hidden left digits obfuscated, revealed suffix in green. */
+    private static String buildPartialTitle(String digitsOnly, int revealedCount) {
+        if (revealedCount <= 0) {
+            return buildHiddenTitle(digitsOnly);
+        }
+        int hiddenLen = digitsOnly.length() - revealedCount;
+        String hidden = digitsOnly.substring(0, hiddenLen);
+        String revealedPart = formatRevealSuffix(digitsOnly.substring(hiddenLen));
+        return ChatColor.MAGIC + hidden + ChatColor.RESET + ChatColor.GREEN + revealedPart;
+    }
+
+    /** Last one or two digits linger longer for tension. */
+    private static int digitDelay(int revealed, int digitCount, AnimationConfig config) {
+        if (revealed >= digitCount) {
+            return config.finalPauseTicks;
+        }
         if (revealed >= digitCount - 1) {
-            return maxDelay;
+            return config.tickDelayMax;
         }
         if (revealed == digitCount - 2 && digitCount > 2) {
-            return baseDelay + ((maxDelay - baseDelay) / 2);
+            return config.tickDelay + ((config.tickDelayMax - config.tickDelay) * 2 / 3);
         }
-        return baseDelay;
+        return config.tickDelay;
     }
 
     /** Inserts thousands separators once the revealed suffix is long enough (e.g. 0000 -> 0,000). */
@@ -198,8 +247,60 @@ public final class MoneyPouchRevealUtil {
         return template.replace("%amount%", String.format(Locale.US, "%,.0f", amount));
     }
 
+    private static final class AnimationConfig {
+        final int introHoldTicks;
+        final int introShuffleFrames;
+        final int introShuffleDelay;
+        final int betweenDigitShuffleFrames;
+        final int betweenDigitShuffleDelay;
+        final int tickDelay;
+        final int tickDelayMax;
+        final int preFinalPauseTicks;
+        final int finalPauseTicks;
+        final int titleStayTicks;
+        final int fadeInTicks;
+        final int fadeOutTicks;
+
+        AnimationConfig(int introHoldTicks, int introShuffleFrames, int introShuffleDelay,
+                        int betweenDigitShuffleFrames, int betweenDigitShuffleDelay,
+                        int tickDelay, int tickDelayMax, int preFinalPauseTicks, int finalPauseTicks,
+                        int titleStayTicks, int fadeInTicks, int fadeOutTicks) {
+            this.introHoldTicks = introHoldTicks;
+            this.introShuffleFrames = introShuffleFrames;
+            this.introShuffleDelay = introShuffleDelay;
+            this.betweenDigitShuffleFrames = betweenDigitShuffleFrames;
+            this.betweenDigitShuffleDelay = betweenDigitShuffleDelay;
+            this.tickDelay = tickDelay;
+            this.tickDelayMax = tickDelayMax;
+            this.preFinalPauseTicks = preFinalPauseTicks;
+            this.finalPauseTicks = finalPauseTicks;
+            this.titleStayTicks = titleStayTicks;
+            this.fadeInTicks = fadeInTicks;
+            this.fadeOutTicks = fadeOutTicks;
+        }
+
+        static AnimationConfig from(ApexCore plugin) {
+            String base = "money-pouches.animation.";
+            return new AnimationConfig(
+                    Math.max(4, plugin.getConfig().getInt(base + "intro-hold-ticks", 14)),
+                    Math.max(0, plugin.getConfig().getInt(base + "intro-shuffle-frames", 10)),
+                    Math.max(2, plugin.getConfig().getInt(base + "intro-shuffle-tick-delay", 4)),
+                    Math.max(0, plugin.getConfig().getInt(base + "between-digit-shuffle-frames", 3)),
+                    Math.max(2, plugin.getConfig().getInt(base + "between-digit-shuffle-delay", 3)),
+                    Math.max(4, plugin.getConfig().getInt(base + "tick-delay", 9)),
+                    Math.max(6, plugin.getConfig().getInt(base + "tick-delay-max", 16)),
+                    Math.max(6, plugin.getConfig().getInt(base + "pre-final-pause-ticks", 18)),
+                    Math.max(8, plugin.getConfig().getInt(base + "final-pause-ticks", 24)),
+                    Math.max(8, plugin.getConfig().getInt(base + "title-stay-ticks", 32)),
+                    Math.max(0, plugin.getConfig().getInt(base + "title-fade-in-ticks", 4)),
+                    Math.max(2, plugin.getConfig().getInt(base + "title-fade-out-ticks", 8))
+            );
+        }
+    }
+
     private static final class RevealFrame {
         final String title;
+        final String subtitle;
         final int delayTicks;
         final int titleStay;
         final Sound sound;
@@ -207,9 +308,10 @@ public final class MoneyPouchRevealUtil {
         final float pitch;
         final boolean finalFrame;
 
-        RevealFrame(String title, int delayTicks, int titleStay, Sound sound,
+        RevealFrame(String title, String subtitle, int delayTicks, int titleStay, Sound sound,
                     float volume, float pitch, boolean finalFrame) {
             this.title = title;
+            this.subtitle = subtitle != null ? ChatUtil.color(subtitle) : "";
             this.delayTicks = delayTicks;
             this.titleStay = titleStay;
             this.sound = sound;
