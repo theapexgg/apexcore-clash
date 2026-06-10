@@ -5,9 +5,12 @@ import gg.theapex.core.managers.CombatManager;
 import gg.theapex.core.managers.DuelKitManager;
 import gg.theapex.core.managers.DuelManager;
 import gg.theapex.core.managers.InventoryManager;
+import gg.theapex.core.managers.MoneyPouchManager;
 import gg.theapex.core.managers.SpawnManager;
 import gg.theapex.core.utils.ChatUtil;
 import gg.theapex.core.utils.Pair;
+import gg.theapex.core.utils.PlayerVisibilityUtil;
+import gg.theapex.core.utils.VanillaXpUtil;
 
 import org.bukkit.Bukkit;
 import org.bukkit.GameMode;
@@ -54,22 +57,24 @@ public class DuelArena {
 
     public void start() {
         prepareDuelists();
-
-        boolean isKitDuel = !ApexCore.getInstance().getDuelKitManager().isOwnItems(firstBase.getKitId());
-
-        if (isKitDuel) {
-            firstBase.applyKit();
-            secondBase.applyKit();
-            letsStart();
-        } else {
-            letsWaiting();
-        }
+        firstBase.applyKit();
+        secondBase.applyKit();
+        letsStart();
     }
 
     // ── Prepare ───────────────────────────────────────────────────────────────
 
     public void prepareDuelists() {
-        InventoryManager im = ApexCore.getInstance().getInventoryManager();
+        ApexCore core = ApexCore.getInstance();
+        InventoryManager im = core.getInventoryManager();
+        MoneyPouchManager pouches = core.getMoneyPouchManager();
+
+        for (Player p : firstBase.getPlayers()) {
+            if (pouches != null) pouches.stripFromInventory(p);
+        }
+        for (Player p : secondBase.getPlayers()) {
+            if (pouches != null) pouches.stripFromInventory(p);
+        }
 
         // Deep-clone snapshot BEFORE any manipulation — this is the restore source
         firstBase.saveState();
@@ -97,35 +102,11 @@ public class DuelArena {
         player.setFireTicks(0);
         player.getActivePotionEffects().forEach(e -> player.removePotionEffect(e.getType()));
         clearCraftingGrid(player);
-    }
 
-    // ── Waiting phase (OWN_ITEMS only) ────────────────────────────────────────
-
-    public void letsWaiting() {
-        new BukkitRunnable() {
-            @Override public void run() {
-                if (firstBase.getOpponentPreview() != null && !secondBase.getPlayers().isEmpty())
-                    firstBase.getOpponentPreview().open(secondBase.getPlayers().get(0));
-                if (secondBase.getOpponentPreview() != null && !firstBase.getPlayers().isEmpty())
-                    secondBase.getOpponentPreview().open(firstBase.getPlayers().get(0));
-            }
-        }.runTaskLater(ApexCore.getInstance(), 5L);
-
-        this.waitingTask = new BukkitRunnable() {
-            int index = 0;
-            @Override public void run() {
-                if (index >= 10) {
-                    waitingTask = null;
-                    cancel();
-                    letsStart();
-                    return;
-                }
-                playAll(Sound.LEVEL_UP, 1f, 1f);
-                index++;
-            }
-        }.runTaskTimer(ApexCore.getInstance(), 0L, 20L);
-
-        setState(DuelState.WAITING);
+        ApexCore core = ApexCore.getInstance();
+        if (core != null && core.getCooldownManager() != null) {
+            core.getCooldownManager().clearGodAppleCooldown(player);
+        }
     }
 
     // ── Starting phase ────────────────────────────────────────────────────────
@@ -138,7 +119,7 @@ public class DuelArena {
         if (firstBase.getOpponentPreview()  != null) firstBase.getOpponentPreview().unregister();
         if (secondBase.getOpponentPreview() != null) secondBase.getOpponentPreview().unregister();
 
-        // OWN_ITEMS: no-op. Kit duels: already applied in start().
+        // Kit already applied in start().
         firstBase.applyKit();
         secondBase.applyKit();
 
@@ -193,7 +174,6 @@ public class DuelArena {
 
         DuelBase winnerBase = getWinner();
         DuelBase loserBase  = getLoser();
-        boolean isOwnItems  = ApexCore.getInstance().getDuelKitManager().isOwnItems(firstBase.getKitId());
 
         // ── Wager payout ──────────────────────────────────────────────────────
         if (wager > 0 && winnerBase != null && loserBase != null) {
@@ -229,9 +209,8 @@ public class DuelArena {
         }
 
         if (winnerBase != null) {
-            final String winSubtitle = isOwnItems
-                    ? ChatUtil.color("&7Duel finished!")
-                    : ChatUtil.color(wager > 0 ? "&a+$" + String.format("%.0f", wager) + " earned!" : "&7Well played!");
+            final String winSubtitle = ChatUtil.color(
+                    wager > 0 ? "&a+$" + String.format("%.0f", wager) + " earned!" : "&7Well played!");
             winnerBase.getPlayers().forEach(w -> {
                 preparePlayer(w);
                 w.sendTitle(ChatUtil.color("&6&lVICTORY"), winSubtitle);
@@ -259,8 +238,10 @@ public class DuelArena {
                     + " &7defeated &f" + loserName + " &7in a duel" + wagerStr));
 
             for (Player winner : winnerBase.getPlayers()) {
-                core.getPlayerDataManager().grantProfileXp(winner, 25);
-                core.getPlayerDataManager().addApexXp(winner, 25);
+                int duelXp = core.getConfig().getInt("progression-xp.duel-win", 10);
+                core.getPlayerDataManager().grantProfileXp(winner, duelXp);
+                core.getPlayerDataManager().addApexXp(winner, duelXp);
+                VanillaXpUtil.awardFromConfig(core, winner, "vanilla-xp.duel-win");
             }
         }
 
@@ -402,7 +383,7 @@ public class DuelArena {
             player.setAllowFlight(false);
             player.setFlying(false);
 
-            Bukkit.getOnlinePlayers().forEach(p -> p.showPlayer(player));
+            PlayerVisibilityUtil.showToAll(player);
 
             if (extra != null) extra.run();
         };
@@ -453,8 +434,8 @@ public class DuelArena {
             duelManager.unbindPlayerFromArena(player, this);
         }
         for (Player other : Bukkit.getOnlinePlayers()) {
-            other.showPlayer(player);
-            player.showPlayer(other);
+            PlayerVisibilityUtil.show(other, player);
+            PlayerVisibilityUtil.show(player, other);
         }
     }
 
@@ -521,7 +502,7 @@ public class DuelArena {
         if (isSpectator(player)) return false;
         InventoryManager im = ApexCore.getInstance().getInventoryManager();
 
-        allPlayers().forEach(p -> { if (!p.equals(player)) p.hidePlayer(player); });
+        allPlayers().forEach(p -> { if (!p.equals(player)) PlayerVisibilityUtil.hide(p, player); });
 
         // Only save+clear inventory for external spectators.
         // Participants (dead players) already have their snapshot in DuelBase.saveState()
@@ -565,10 +546,6 @@ public class DuelArena {
     }
 
     // ── Helpers ───────────────────────────────────────────────────────────────
-
-    private void playAll(Sound sound, float vol, float pitch) {
-        allPlayers().forEach(p -> p.playSound(p.getLocation(), sound, vol, pitch));
-    }
 
     public List<Player> allPlayers() {
         List<Player> all = new ArrayList<>();
@@ -634,7 +611,7 @@ public class DuelArena {
         }
 
         public DuelArena activate(Player sender, Player receiver) {
-            return activate(sender, receiver, DuelKitManager.OWN_ITEMS_ID);
+            return activate(sender, receiver, DuelKitManager.DEFAULT_TOURNAMENT_KIT);
         }
     }
 }

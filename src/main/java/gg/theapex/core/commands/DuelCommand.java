@@ -216,7 +216,10 @@ public class DuelCommand implements CommandExecutor {
                 } else {
                     if (dm.isSpectating(player)) {
                         for (DuelArena arena : dm.getActiveArenas()) {
-                            if (arena.isSpectator(player)) { arena.leave(player, false); break; }
+                            if (arena.isSpectator(player)) {
+                                dm.releasePlayerFromDuel(player, arena, null);
+                                break;
+                            }
                         }
                         player.sendMessage(cc("&a✔ Left spectator mode."));
                     } else {

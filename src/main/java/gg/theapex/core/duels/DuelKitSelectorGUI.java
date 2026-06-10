@@ -251,9 +251,6 @@ public class DuelKitSelectorGUI implements Listener {
         String desc = kit.getDescription();
         if (desc != null && !desc.isEmpty()) {
             lore.add(cc("&7" + desc));
-        } else if (DuelKitManager.OWN_ITEMS_ID.equals(kitId)) {
-            lore.add(cc("&7Your current gear will be used."));
-            lore.add(cc("&7Inventory preview shown before start."));
         } else {
             lore.add(cc("&7Standard duel loadout."));
         }

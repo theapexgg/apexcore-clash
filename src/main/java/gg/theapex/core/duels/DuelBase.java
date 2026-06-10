@@ -16,7 +16,7 @@ public class DuelBase {
     private final Location spawnLocation;
     private final DuelPreviewInventory opponentPreview;
     private boolean lost = false;
-    private String kitId = DuelKitManager.OWN_ITEMS_ID;
+    private String kitId = DuelKitManager.DEFAULT_TOURNAMENT_KIT;
 
     private final Map<UUID, ItemStack[]>              savedContents = new HashMap<>();
     private final Map<UUID, ItemStack[]>              savedArmor    = new HashMap<>();
@@ -105,7 +105,7 @@ public class DuelBase {
     // ── Getters / Setters ─────────────────────────────────────────────────────
 
     public String getKitId()              { return kitId; }
-    public void setKitId(String kitId)    { this.kitId = kitId == null ? DuelKitManager.OWN_ITEMS_ID : kitId; }
+    public void setKitId(String kitId)    { this.kitId = kitId == null ? DuelKitManager.DEFAULT_TOURNAMENT_KIT : kitId; }
 
     /** @deprecated Use {@link #getKitId()} */
     public DuelKit getKit() {
@@ -115,7 +115,7 @@ public class DuelBase {
 
     /** @deprecated Use {@link #setKitId(String)} */
     public void setKit(DuelKit kit) {
-        this.kitId = kit == null ? DuelKitManager.OWN_ITEMS_ID : kit.name().toLowerCase(Locale.ROOT);
+        this.kitId = kit == null ? DuelKitManager.DEFAULT_TOURNAMENT_KIT : kit.name().toLowerCase(Locale.ROOT);
     }
 
     public Player getPlayer()             { return players.isEmpty() ? null : players.get(0); }

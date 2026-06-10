@@ -8,11 +8,13 @@ import gg.theapex.core.duels.DuelState;
 import gg.theapex.core.utils.ChatUtil;
 import gg.theapex.core.utils.MapUtils;
 import gg.theapex.core.utils.Pair;
+import gg.theapex.core.utils.PlayerVisibilityUtil;
 
 import org.bukkit.Bukkit;
 import org.bukkit.ChatColor;
 import org.bukkit.GameMode;
 import org.bukkit.Location;
+import org.bukkit.entity.EnderPearl;
 import org.bukkit.entity.Entity;
 import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
@@ -24,6 +26,7 @@ import org.bukkit.event.block.Action;
 import org.bukkit.event.entity.EntityDamageByEntityEvent;
 import org.bukkit.event.entity.EntityDamageEvent;
 import org.bukkit.event.entity.PlayerDeathEvent;
+import org.bukkit.event.entity.ProjectileLaunchEvent;
 import org.bukkit.event.player.*;
 import org.bukkit.Material;
 import org.bukkit.inventory.ItemStack;
@@ -110,6 +113,13 @@ public class DuelManager implements Listener {
         }
         if (isDuelBlockedByCombat(sender, receiver)) return;
 
+        DuelKitManager kits = plugin.getDuelKitManager();
+        if (!kits.isValidDuelKit(kitId)) {
+            sender.sendMessage(ChatColor.RED + "✖ Invalid duel kit. Use /duel invite to pick a kit.");
+            return;
+        }
+        kitId = kits.normalizeDuelKitId(kitId);
+
         duelRequests.put(sender, receiver);
         pendingKits.put(sender, kitId);
         if (wager > 0) pendingWagers.put(sender, wager);
@@ -162,7 +172,7 @@ public class DuelManager implements Listener {
 
     // Legacy overload
     public void sendRequest(Player sender, Player receiver) {
-        sendRequest(sender, receiver, DuelKitManager.OWN_ITEMS_ID, 0);
+        sendRequest(sender, receiver, DuelKitManager.DEFAULT_TOURNAMENT_KIT, 0);
     }
 
     // Wager helpers
@@ -184,7 +194,8 @@ public class DuelManager implements Listener {
 
         if (isDuelBlockedByCombat(sender, receiver, true)) return false;
 
-        String kitId   = pendingKits.getOrDefault(sender, DuelKitManager.OWN_ITEMS_ID);
+        String kitId   = plugin.getDuelKitManager().normalizeDuelKitId(
+                pendingKits.getOrDefault(sender, DuelKitManager.DEFAULT_TOURNAMENT_KIT));
         double  wager  = pendingWagers.getOrDefault(sender, 0.0);
         duelRequests.remove(sender);
         pendingKits.remove(sender);
@@ -431,8 +442,8 @@ public class DuelManager implements Listener {
         player.setFlying(false);
 
         for (Player other : Bukkit.getOnlinePlayers()) {
-            other.showPlayer(player);
-            player.showPlayer(other);
+            PlayerVisibilityUtil.show(other, player);
+            PlayerVisibilityUtil.show(player, other);
         }
 
         clearPendingSpawnReturn(player.getUniqueId());
@@ -494,8 +505,8 @@ public class DuelManager implements Listener {
         p.setFlying(false);
 
         for (Player other : Bukkit.getOnlinePlayers()) {
-            other.showPlayer(p);
-            p.showPlayer(other);
+            PlayerVisibilityUtil.show(other, p);
+            PlayerVisibilityUtil.show(p, other);
         }
 
         clearPendingSpawnReturn(p.getUniqueId());
@@ -527,7 +538,8 @@ public class DuelManager implements Listener {
             return true;
         }
 
-        String kitId = rematchKits.getOrDefault(player, DuelKitManager.OWN_ITEMS_ID);
+        String kitId = plugin.getDuelKitManager().normalizeDuelKitId(
+                rematchKits.getOrDefault(player, DuelKitManager.DEFAULT_TOURNAMENT_KIT));
         double wager = rematchWagers.getOrDefault(player, 0.0);
 
         // If opponent has already requested a rematch with us, accept it.
@@ -793,18 +805,49 @@ public class DuelManager implements Listener {
             @Override public void run() {
                 if (!player.isOnline()) return;
 
-                DuelBase loser = arena.getParticipant(player);
-                boolean ownItemsDuel = loser != null && plugin.getDuelKitManager().isOwnItems(loser.getKitId());
-                if (ownItemsDuel) {
-                    arena.leave(player, false);
-                    return;
-                }
-
                 if (arena.getState() == DuelState.FIGHTING || arena.getState() == DuelState.LOOTING) {
                     arena.spectate(player);
                 }
             }
         }.runTaskLater(plugin, 1L);
+    }
+
+    /**
+     * Cancel ender pearl teleports for duel participants who are not yet FIGHTING,
+     * and during LOOTING (prevents warping out of the arena before cleanup).
+     */
+    @EventHandler(priority = EventPriority.HIGH)
+    public void onTeleport(PlayerTeleportEvent e) {
+        if (e.getCause() != PlayerTeleportEvent.TeleportCause.ENDER_PEARL) return;
+        Player player = e.getPlayer();
+        DuelArena arena = getPlayerArena(player);
+        if (arena == null) return;
+        if (arena.getState() != DuelState.FIGHTING) {
+            e.setCancelled(true);
+        }
+    }
+
+    /**
+     * Cancel ender pearl launches when a player has a pending invite, is in
+     * WAITING, or is in STARTING — removes the pre-pearl race condition entirely.
+     */
+    @EventHandler(priority = EventPriority.HIGH)
+    public void onProjectileLaunch(ProjectileLaunchEvent e) {
+        if (!(e.getEntity() instanceof EnderPearl)) return;
+        if (!(e.getEntity().getShooter() instanceof Player)) return;
+        Player player = (Player) e.getEntity().getShooter();
+        if (isSentRequest(player) || isHaveRequest(player)) {
+            e.setCancelled(true);
+            player.updateInventory();
+            return;
+        }
+        DuelArena arena = getPlayerArena(player);
+        if (arena == null) return;
+        DuelState state = arena.getState();
+        if (state == DuelState.WAITING || state == DuelState.STARTING) {
+            e.setCancelled(true);
+            player.updateInventory();
+        }
     }
 
     @EventHandler

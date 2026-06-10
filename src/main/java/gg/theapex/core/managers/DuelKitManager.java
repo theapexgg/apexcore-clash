@@ -109,10 +109,7 @@ public class DuelKitManager {
     }
 
     public List<String> getSelectableKitIds() {
-        List<String> ids = new ArrayList<>();
-        ids.add(OWN_ITEMS_ID);
-        ids.addAll(getTournamentKitIds());
-        return ids;
+        return new ArrayList<>(getTournamentKitIds());
     }
 
     public List<String> getEditableKitIds() {
@@ -129,6 +126,19 @@ public class DuelKitManager {
         String id = normalizeId(kitId);
         if (isOwnItems(id)) return true;
         return enumFromId(id) != null || customMeta.containsKey(id);
+    }
+
+    /** Valid kit for player duels (excludes own items). */
+    public boolean isValidDuelKit(String kitId) {
+        String id = normalizeId(kitId);
+        if (isOwnItems(id)) return false;
+        return enumFromId(id) != null || customMeta.containsKey(id);
+    }
+
+    /** Maps own_items, null, or invalid ids to the default tournament kit. */
+    public String normalizeDuelKitId(String kitId) {
+        if (isValidDuelKit(kitId)) return normalizeId(kitId);
+        return DEFAULT_TOURNAMENT_KIT;
     }
 
     public boolean isValidTournamentKit(String kitId) {
