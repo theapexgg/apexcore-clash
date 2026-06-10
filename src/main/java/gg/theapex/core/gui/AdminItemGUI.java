@@ -51,18 +51,26 @@ public class AdminItemGUI implements Listener {
         byCommandId.clear();
 
         registerItem(AdminCategory.COMBAT, plugin.getItemManager().getKothFlare(), "flare");
+        registerItem(AdminCategory.COMBAT, plugin.getItemManager().getHardpointFlare(), "hardpointflare");
         registerItem(AdminCategory.COMBAT, plugin.getItemManager().getSupplySignal(), "supplysignal");
         registerItem(AdminCategory.COMBAT, plugin.getItemManager().createArmandosSword(), "armandossword");
         registerItem(AdminCategory.COMBAT, plugin.getItemManager().createBlackbeardSword(), "blackbeardsword");
         registerItem(AdminCategory.COMBAT, plugin.getItemManager().createImmortalSword(), "immortalsword");
-        registerItem(AdminCategory.COMBAT, plugin.getItemManager().createDamageSword(5), "damagesword");
-        registerItem(AdminCategory.COMBAT, plugin.getItemManager().createDamageSword(10), "damagesword_10");
+        registerItem(AdminCategory.COMBAT, plugin.getItemManager().createDamageSword(3), "damagesword");
+        registerItem(AdminCategory.COMBAT, plugin.getItemManager().createDamageSword(5), "damagesword_5");
+        registerItem(AdminCategory.COMBAT, plugin.getItemManager().createDamageSword(
+                plugin.getItemManager().getWeaponDamageCapPercent()), "damagesword_10");
         registerItem(AdminCategory.COMBAT, plugin.getItemManager().createCorsairsCleave(), "corsairscleave");
         registerItem(AdminCategory.COMBAT, plugin.getItemManager().createWarlordsFury(), "warlordsfury");
         registerItem(AdminCategory.COMBAT, plugin.getItemManager().createDamageAxe(5), "damageaxe");
         registerItem(AdminCategory.COMBAT, plugin.getItemManager().createDamageAxe(10), "damageaxe_10");
         registerItem(AdminCategory.COMBAT, plugin.getItemManager().applyPremiumWeaponCustomEnchants(
                 plugin.getItemManager().createDamageAxe(10)), "apex_damageaxe_10");
+        registerItem(AdminCategory.COMBAT, plugin.getItemManager().createP4U3Armor(Material.DIAMOND_HELMET), "p4u3_helmet");
+        registerItem(AdminCategory.COMBAT, plugin.getItemManager().createP4U3Armor(Material.DIAMOND_CHESTPLATE), "p4u3_chestplate");
+        registerItem(AdminCategory.COMBAT, plugin.getItemManager().createP4U3Armor(Material.DIAMOND_LEGGINGS), "p4u3_leggings");
+        registerItem(AdminCategory.COMBAT, plugin.getItemManager().createP4U3Armor(Material.DIAMOND_BOOTS), "p4u3_boots");
+        registerItem(AdminCategory.COMBAT, plugin.getItemManager().createRandomP4U3Piece(), "p4u3_piece");
         registerItem(AdminCategory.COMBAT, plugin.getKitManager().createApexGodBow(), "apex_god_bow");
         registerItem(AdminCategory.COMBAT, plugin.getItemManager().getCombatWeb(8), "combatweb");
         registerItem(AdminCategory.COMBAT, plugin.getItemManager().getRareCombatWeb(4), "rarecombatweb");
@@ -78,6 +86,14 @@ public class AdminItemGUI implements Listener {
         registerFullSet(SetBonus.AETHER, "aether");
         registerFullSet(SetBonus.OBLIVION, "oblivion");
         registerFullSet(SetBonus.IMMORTAL, "immortal");
+
+        registerFullSetP4U3(SetBonus.BLACKBEARD, "blackbeard");
+        registerFullSetP4U3(SetBonus.BARBOSSA, "barbossa");
+        registerFullSetP4U3(SetBonus.DAVY_JONES, "davy_jones");
+        registerFullSetP4U3(SetBonus.ARMANDO, "armando");
+        registerFullSetP4U3(SetBonus.AETHER, "aether");
+        registerFullSetP4U3(SetBonus.OBLIVION, "oblivion");
+        registerFullSetP4U3(SetBonus.IMMORTAL, "immortal");
 
         registerItem(AdminCategory.UTILITIES, plugin.getItemManager().createApexPass(), "apexpass");
         registerItem(AdminCategory.UTILITIES, plugin.getItemManager().getStatTrak(), "stattrak");
@@ -136,6 +152,19 @@ public class AdminItemGUI implements Listener {
         for (Material material : getValidSetPieces(set)) {
             registerItem(AdminCategory.SETS, createSetPiece(set, material), "set_" + setId + "_" + material.name().toLowerCase());
         }
+        registerItem(AdminCategory.SETS, createSetPiece(set, Material.DIAMOND_CHESTPLATE),
+                "set_" + setId + "_random");
+    }
+
+    private void registerFullSetP4U3(SetBonus set, String setId) {
+        for (Material material : getValidSetPieces(set)) {
+            registerItem(AdminCategory.SETS,
+                    plugin.getItemManager().createSetPieceP4U3(set, material),
+                    "setp4u3_" + setId + "_" + material.name().toLowerCase());
+        }
+        registerItem(AdminCategory.SETS,
+                plugin.getItemManager().createSetPieceP4U3(set, Material.DIAMOND_CHESTPLATE),
+                "setp4u3_" + setId + "_random");
     }
 
     private void registerMoneyPouchItems() {

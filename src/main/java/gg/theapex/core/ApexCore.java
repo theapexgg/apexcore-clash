@@ -61,6 +61,7 @@ public class ApexCore extends JavaPlugin {
     private Economy vaultEconomy;
 
     private MongoManager mongoManager;
+    private ServerMetaStore serverMetaStore;
     private PlayerDataManager playerDataManager;
     private EconomyManager economyManager;
     private StatsManager statsManager;
@@ -68,8 +69,11 @@ public class ApexCore extends JavaPlugin {
     private gg.theapex.core.hooks.ApexExpansion apexExpansion;
     private FilterManager filterManager;
     private PunishmentManager punishmentManager;
+    private RulesManager rulesManager;
     private CommandLogManager commandLogManager;
+    private StaffLogManager staffLogManager;
     private AltManager altManager;
+    private AltAuditManager altAuditManager;
     private GiftManager giftManager;
     private NPCManager npcManager;
     private ClanTopNPCManager clanTopNPCManager;
@@ -91,6 +95,7 @@ public class ApexCore extends JavaPlugin {
     private TournamentManager tournamentManager;
     private gg.theapex.core.gui.TournamentArenaGUIHandler tournamentArenaGUIHandler;
     private gg.theapex.core.gui.TournamentKitEditorGUIHandler tournamentKitEditorGUIHandler;
+    private gg.theapex.core.gui.TournamentPrizeEditorGUIHandler tournamentPrizeEditorGUIHandler;
     private gg.theapex.core.managers.ClanWarManager clanWarManager;
     private EventManager eventManager;
     private QueueManager queueManager;
@@ -144,6 +149,7 @@ public class ApexCore extends JavaPlugin {
     private ChatGameManager chatGameManager;
     private JailManager jailManager;
     private RollbackManager rollbackManager;
+    private PlayerWipeManager playerWipeManager;
     private StaffChatManager staffChatManager;
 
     private WarpGUI warpGUI;
@@ -162,7 +168,10 @@ public class ApexCore extends JavaPlugin {
     private JailGUI jailGUI;
     private GiftGUI giftGUI;
     private CommandLogGUI commandLogGUI;
+    private StaffLogBrowseGUI staffLogBrowseGUI;
+    private StaffLogHubGUI staffLogHubGUI;
     private gg.theapex.core.gui.AltsGUI altsGUI;
+    private gg.theapex.core.gui.AltAuditGUI altAuditGUI;
     private gg.theapex.core.gui.StarMerchantGUI starMerchantGUI;
     private gg.theapex.core.gui.EmeraldMerchantGUI emeraldMerchantGUI;
     private OutpostGUI outpostGUI;
@@ -180,6 +189,7 @@ public class ApexCore extends JavaPlugin {
     private RankChatColorGUI rankChatColorGUI;
     private gg.theapex.core.gui.FilterGUI filterGUI;
     private VoteGUI voteGUI;
+    private RulesGUI rulesGUI;
     private EnderChestCommand enderChestCommand;
     private KingOfTheLadderManager kingOfTheLadderManager;
     private MessageManager messageManager;
@@ -260,6 +270,7 @@ public class ApexCore extends JavaPlugin {
 
     private void setupDatabases() {
         this.mongoManager = new MongoManager(this);
+        this.serverMetaStore = new ServerMetaStore(this);
         this.playerDataManager = new PlayerDataManager(this);
         this.statsManager = new StatsManager(this);
         this.economyManager = new EconomyManager(this);
@@ -332,6 +343,8 @@ public class ApexCore extends JavaPlugin {
         getServer().getPluginManager().registerEvents(tournamentArenaGUIHandler, this);
         this.tournamentKitEditorGUIHandler = new gg.theapex.core.gui.TournamentKitEditorGUIHandler(this);
         getServer().getPluginManager().registerEvents(tournamentKitEditorGUIHandler, this);
+        this.tournamentPrizeEditorGUIHandler = new gg.theapex.core.gui.TournamentPrizeEditorGUIHandler(this);
+        getServer().getPluginManager().registerEvents(tournamentPrizeEditorGUIHandler, this);
         this.clanWarManager = new gg.theapex.core.managers.ClanWarManager(this);
         this.kothManager = new KothManager(this);
         this.targetEventManager = new TargetEventManager(this);
@@ -348,11 +361,15 @@ public class ApexCore extends JavaPlugin {
         this.chatTagManager = new ChatTagManager(this);
         this.filterManager = new FilterManager(this);
         this.punishmentManager = new PunishmentManager(this);
+        this.rulesManager = new RulesManager(this);
         this.jailManager = new JailManager(this);
         this.rollbackManager = new RollbackManager(this);
+        this.playerWipeManager = new PlayerWipeManager(this);
         this.staffChatManager = new StaffChatManager(this);
         this.commandLogManager = new CommandLogManager(this);
+        this.staffLogManager = new StaffLogManager(this);
         this.altManager = new AltManager(this);
+        this.altAuditManager = new AltAuditManager(this);
         this.messageManager = new MessageManager(this);
         this.backManager = new BackManager();
         this.giftManager = new GiftManager(this);
@@ -379,7 +396,10 @@ public class ApexCore extends JavaPlugin {
         this.jailGUI        = new JailGUI(this);
         this.giftGUI        = new GiftGUI(this);
         this.commandLogGUI  = new CommandLogGUI();
+        this.staffLogBrowseGUI = new StaffLogBrowseGUI(this);
+        this.staffLogHubGUI = new StaffLogHubGUI(this, staffLogBrowseGUI);
         this.altsGUI        = new gg.theapex.core.gui.AltsGUI(this);
+        this.altAuditGUI    = new gg.theapex.core.gui.AltAuditGUI(this);
         this.starMerchantGUI = new gg.theapex.core.gui.StarMerchantGUI(this);
         this.emeraldMerchantGUI = new gg.theapex.core.gui.EmeraldMerchantGUI(this);
         this.petUpgradeGUI  = new PetUpgradeGUI(this);
@@ -404,6 +424,11 @@ public class ApexCore extends JavaPlugin {
         // ── ClanAdminGUI ──────────────────────────────────────────────────
         ClanAdminGUI clanAdminGUI = new ClanAdminGUI(this);
         getServer().getPluginManager().registerEvents(clanAdminGUI, this);
+        ClanPointHistoryGUI clanPointHistoryGUI = new ClanPointHistoryGUI(this);
+        getServer().getPluginManager().registerEvents(clanPointHistoryGUI, this);
+
+        this.rulesGUI = new RulesGUI(this);
+        getServer().getPluginManager().registerEvents(this.rulesGUI, this);
     }
 
     private void startDiscordLinkApi() {
@@ -512,6 +537,9 @@ public class ApexCore extends JavaPlugin {
                 jailGUI,
                 giftGUI,
                 commandLogGUI,
+                staffLogBrowseGUI,
+                staffLogHubGUI,
+                new ClanVaultLogListener(this),
                 starMerchantGUI,
                 emeraldMerchantGUI,
                 new JoinListener(this),
@@ -523,6 +551,7 @@ public class ApexCore extends JavaPlugin {
                 new GUIListener(this),
                 new BlockListener(this),
                 new CooldownListener(this),
+                new PearlSafetyListener(),
                 new CombatMechanicsListener(this),
                 new DeathRollbackListener(this),
                 new NightVisionListener(this),
@@ -651,7 +680,10 @@ public class ApexCore extends JavaPlugin {
         reg("discord", new LinkCommand(discordLinkManager, "Discord", "discord.gg/theapex", false));
         reg("ndt", new NdtCommand(this));
         reg("combatdebug", new CombatDebugCommand(this));
-        reg("help", new GuideCommand(this));
+        GuideCommand guideCommand = new GuideCommand(this);
+        reg("help", guideCommand);
+        getServer().getPluginManager().registerEvents(guideCommand, this);
+        reg("rules", new gg.theapex.core.commands.RulesCommand(this, rulesGUI));
         reg("sets", new SetsCommand(this));
         reg("vote", new VoteCommand(this));
         reg("fix", new FixCommand(this));
@@ -690,6 +722,9 @@ public class ApexCore extends JavaPlugin {
         reg("staffchat", new StaffChatCommand(this));
 
         reg("apexlog", new ApexLogCommand(this));
+        StaffLogsCommand staffLogsCommand = new StaffLogsCommand(this);
+        reg("stafflogs", staffLogsCommand);
+        reg("logs", staffLogsCommand);
         reg("alts", new gg.theapex.core.commands.AltsCommand(this, altsGUI));
         ApexCoinsCommand acCmd = new ApexCoinsCommand(this);
         reg("ac", acCmd);
@@ -880,6 +915,7 @@ public class ApexCore extends JavaPlugin {
     }
 
     public MongoManager getMongoManager() { return mongoManager; }
+    public ServerMetaStore getServerMetaStore() { return serverMetaStore; }
     public PlayerDataManager getPlayerDataManager() { return playerDataManager; }
     public ClanManager getClanManager() { return clanManager; }
     public AuctionManager getAuctionManager() { return auctionManager; }
@@ -940,6 +976,11 @@ public class ApexCore extends JavaPlugin {
     public gg.theapex.core.gui.TournamentKitEditorGUIHandler getTournamentKitEditorGUIHandler() {
         return tournamentKitEditorGUIHandler;
     }
+
+    public gg.theapex.core.gui.TournamentPrizeEditorGUIHandler getTournamentPrizeEditorGUIHandler() {
+        return tournamentPrizeEditorGUIHandler;
+    }
+
     public gg.theapex.core.managers.ClanWarManager getClanWarManager() { return clanWarManager; }
     public TradeManager getTradeManager() { return tradeManager; }
     public NameMCManager getNameMCManager() { return nameMCManager; }
@@ -958,6 +999,7 @@ public class ApexCore extends JavaPlugin {
     public BountyManager getBountyManager() { return bountyManager; }
     public JailManager getJailManager() { return jailManager; }
     public RollbackManager getRollbackManager() { return rollbackManager; }
+    public PlayerWipeManager getPlayerWipeManager() { return playerWipeManager; }
     public RollbackGUI getRollbackGUI() { return rollbackGUI; }
     public JailGUI getJailGUI() { return jailGUI; }
     public WarpGUI getWarpGUI() { return warpGUI; }
@@ -967,9 +1009,16 @@ public class ApexCore extends JavaPlugin {
     public FishingContest getFishingContest() { return fishingManager != null ? fishingManager.getFishingContest() : null; }
     public StaffChatManager getStaffChatManager() { return staffChatManager; }
     public PunishmentManager getPunishmentManager() { return punishmentManager; }
+    public RulesManager getRulesManager() { return rulesManager; }
+    public RulesGUI getRulesGUI() { return rulesGUI; }
     public CommandLogManager getCommandLogManager() { return commandLogManager; }
+    public StaffLogManager getStaffLogManager() { return staffLogManager; }
+    public StaffLogBrowseGUI getStaffLogBrowseGUI() { return staffLogBrowseGUI; }
+    public StaffLogHubGUI getStaffLogHubGUI() { return staffLogHubGUI; }
     public AltManager getAltManager() { return altManager; }
+    public AltAuditManager getAltAuditManager() { return altAuditManager; }
     public gg.theapex.core.gui.AltsGUI getAltsGUI() { return altsGUI; }
+    public gg.theapex.core.gui.AltAuditGUI getAltAuditGUI() { return altAuditGUI; }
     public gg.theapex.core.gui.StarMerchantGUI getStarMerchantGUI() { return starMerchantGUI; }
     public gg.theapex.core.gui.EmeraldMerchantGUI getEmeraldMerchantGUI() { return emeraldMerchantGUI; }
     public GiftManager getGiftManager() { return giftManager; }

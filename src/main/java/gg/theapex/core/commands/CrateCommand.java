@@ -3,6 +3,7 @@ package gg.theapex.core.commands;
 import gg.theapex.core.ApexCore;
 import gg.theapex.core.crates.Crate;
 import gg.theapex.core.gui.CrateAdminGUI;
+import gg.theapex.core.managers.CrateManager;
 import org.bukkit.Bukkit;
 import org.bukkit.ChatColor;
 import org.bukkit.Location;
@@ -41,6 +42,11 @@ public class CrateCommand implements CommandExecutor, TabCompleter {
         }
 
         String subCmd = args[0].toLowerCase();
+
+        if (subCmd.equals("logs")) {
+            handleLogs(sender, args);
+            return true;
+        }
 
         if (subCmd.equals("reload")) {
             plugin.getCrateManager().reload();
@@ -160,6 +166,78 @@ public class CrateCommand implements CommandExecutor, TabCompleter {
         return true;
     }
 
+    private void handleLogs(CommandSender sender, String[] args) {
+        CrateManager crateManager = plugin.getCrateManager();
+        List<CrateManager.CrateOpenLogEntry> all = crateManager.getRecentOpens();
+
+        String playerFilter = null;
+        int page = 1;
+
+        if (args.length >= 2) {
+            if (isInteger(args[1])) {
+                page = Math.max(1, Integer.parseInt(args[1]));
+            } else {
+                playerFilter = args[1];
+                if (args.length >= 3 && isInteger(args[2])) {
+                    page = Math.max(1, Integer.parseInt(args[2]));
+                }
+            }
+        }
+
+        List<CrateManager.CrateOpenLogEntry> filtered = new ArrayList<>();
+        for (CrateManager.CrateOpenLogEntry entry : all) {
+            if (playerFilter != null
+                    && !entry.getPlayerName().equalsIgnoreCase(playerFilter)
+                    && !entry.getPlayerUuid().toString().equalsIgnoreCase(playerFilter)) {
+                continue;
+            }
+            filtered.add(entry);
+        }
+
+        int pageSize = crateManager.getOpenLogsPageSize();
+        int totalPages = Math.max(1, (int) Math.ceil(filtered.size() / (double) pageSize));
+        if (page > totalPages) page = totalPages;
+
+        sender.sendMessage("");
+        sender.sendMessage(ChatColor.translateAlternateColorCodes('&', "&8&m----------------------------------------"));
+        String title = playerFilter == null
+                ? "&b&lCRATE OPENS &7(page " + page + "/" + totalPages + ")"
+                : "&b&lCRATE OPENS &8- &f" + playerFilter + " &7(page " + page + "/" + totalPages + ")";
+        sender.sendMessage(ChatColor.translateAlternateColorCodes('&', " " + title));
+
+        if (filtered.isEmpty()) {
+            sender.sendMessage(ChatColor.translateAlternateColorCodes('&',
+                    playerFilter == null ? " &7No crate opens recorded yet." : " &7No opens found for that player."));
+        } else {
+            int start = (page - 1) * pageSize;
+            int end = Math.min(start + pageSize, filtered.size());
+            for (int i = start; i < end; i++) {
+                CrateManager.CrateOpenLogEntry entry = filtered.get(i);
+                String rewards = CrateManager.summarizeRewards(entry.getRewardNames());
+                sender.sendMessage(ChatColor.translateAlternateColorCodes('&',
+                        " &7" + crateManager.formatOpenLogTime(entry.getTimestampMs())
+                                + " &8» &f" + entry.getPlayerName()
+                                + " &7» " + entry.getCrateDisplayName()
+                                + " &8» &7" + rewards));
+            }
+        }
+
+        sender.sendMessage(ChatColor.translateAlternateColorCodes('&',
+                " &7/crate logs [page] &8| &7/crate logs <player> [page]"));
+        sender.sendMessage(ChatColor.translateAlternateColorCodes('&', "&8&m----------------------------------------"));
+        sender.sendMessage("");
+    }
+
+    private static boolean isInteger(String value) {
+        if (value == null || value.isEmpty()) return false;
+        try {
+            Integer.parseInt(value);
+            return true;
+        } catch (NumberFormatException e) {
+            return false;
+        }
+    }
+
     private void sendHelpMenu(CommandSender sender) {
         sender.sendMessage("");
         sender.sendMessage(ChatColor.translateAlternateColorCodes('&', "&8&m----------------------------------------"));
@@ -168,6 +246,7 @@ public class CrateCommand implements CommandExecutor, TabCompleter {
         sender.sendMessage(ChatColor.translateAlternateColorCodes('&', " &b/crate reload &8- &7Reload crates.yml and respawn holograms"));
         sender.sendMessage(ChatColor.translateAlternateColorCodes('&', " &b/crate admin &8- &7Open the advanced Editor GUI"));
         sender.sendMessage(ChatColor.translateAlternateColorCodes('&', " &b/crate list &8- &7View all placed crate coordinates"));
+        sender.sendMessage(ChatColor.translateAlternateColorCodes('&', " &b/crate logs [page] &8- &7Recent crate opens (&7player filter optional&7)"));
         sender.sendMessage(ChatColor.translateAlternateColorCodes('&', " &b/crate set <type> &8- &7Set block you look at as crate"));
         sender.sendMessage(ChatColor.translateAlternateColorCodes('&', " &b/crate remove &8- &7Remove the crate block you look at"));
         sender.sendMessage(ChatColor.translateAlternateColorCodes('&', " &b/crate key <player> <type> <amount> &8- &7Give a key"));
@@ -181,15 +260,22 @@ public class CrateCommand implements CommandExecutor, TabCompleter {
         if (!sender.hasPermission("apex.admin")) return completions;
 
         if (args.length == 1) {
-            completions.addAll(Arrays.asList("reload", "admin", "list", "set", "remove", "key"));
+            completions.addAll(Arrays.asList("reload", "admin", "list", "logs", "set", "remove", "key"));
         } else if (args.length == 2) {
-            if (args[0].equalsIgnoreCase("set")) {
+            if (args[0].equalsIgnoreCase("logs")) {
+                completions.add("1");
+                completions.add("2");
+                completions.add("3");
+                for (Player p : Bukkit.getOnlinePlayers()) completions.add(p.getName());
+            } else if (args[0].equalsIgnoreCase("set")) {
                 completions.addAll(plugin.getCrateManager().getCrates().stream().map(Crate::getId).collect(Collectors.toList()));
             } else if (args[0].equalsIgnoreCase("key")) {
                 for (Player p : Bukkit.getOnlinePlayers()) completions.add(p.getName());
             }
         } else if (args.length == 3) {
-            if (args[0].equalsIgnoreCase("key")) {
+            if (args[0].equalsIgnoreCase("logs") && !isInteger(args[1])) {
+                completions.addAll(Arrays.asList("1", "2", "3"));
+            } else if (args[0].equalsIgnoreCase("key")) {
                 completions.addAll(plugin.getCrateManager().getCrates().stream().map(Crate::getId).collect(Collectors.toList()));
             }
         } else if (args.length == 4) {

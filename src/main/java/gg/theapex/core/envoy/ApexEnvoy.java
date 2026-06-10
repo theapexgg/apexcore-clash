@@ -10,8 +10,9 @@ import gg.theapex.core.ApexCore;
 import gg.theapex.core.managers.SupplyCacheManager;
 import gg.theapex.core.util.SupplyDropLoot;
 import gg.theapex.core.utils.ApexTheme;
+import gg.theapex.core.utils.BroadcastUtil;
 import gg.theapex.core.utils.ChatUtil;
-import gg.theapex.core.utils.TitleUtils;
+import gg.theapex.core.utils.VanillaXpUtil;
 import org.bukkit.*;
 import org.bukkit.block.Block;
 import org.bukkit.block.Chest;
@@ -74,9 +75,6 @@ public class ApexEnvoy implements Listener, CommandExecutor {
     private int totalChestsSpawned = 0;
     private int chestsLooted       = 0;
 
-    // ActionBar ticker task
-    private BukkitTask actionBarTask;
-
     public ApexEnvoy(ApexCore plugin) {
         this.plugin = plugin;
         setupWorldGuard();
@@ -111,7 +109,6 @@ public class ApexEnvoy implements Listener, CommandExecutor {
     public void shutdown() {
         cancelAllScheduledTasks();
         cancelAllParticleTasks();
-        stopActionBarTask();
         stopEnvoy();
     }
 
@@ -173,13 +170,14 @@ public class ApexEnvoy implements Listener, CommandExecutor {
 
         player.playSound(player.getLocation(), Sound.LEVEL_UP, 1f, 1.5f);
         player.sendMessage(ChatUtil.color("&6&lAPEX &8» &7Cache opened. Loot at your feet."));
+        VanillaXpUtil.awardRangeFromConfig(plugin, player,
+                "vanilla-xp.envoy-claim-min", "vanilla-xp.envoy-claim-max");
 
         chestsLooted++;
         int remaining = totalChestsSpawned - chestsLooted;
 
-        String noticeBar = ChatUtil.color("&6&lAPEX &8» &a" + player.getName()
-                + " &7claimed a cache &8| &f" + remaining + " &7left");
-        broadcastActionBarNotice(noticeBar);
+        BroadcastUtil.inline("&a" + player.getName() + " &7claimed a supply cache &8· &f"
+                + remaining + " &7left");
 
         for (Player p : Bukkit.getOnlinePlayers()) {
             p.playSound(p.getLocation(), Sound.NOTE_PLING, 0.5f, 1.4f);
@@ -188,7 +186,6 @@ public class ApexEnvoy implements Listener, CommandExecutor {
         if (remaining <= 0) {
             Bukkit.getScheduler().runTaskLater(plugin, () -> {
                 ApexTheme.announce("&6&lSupply Caches", "&7All caches were claimed.");
-                stopActionBarTask();
                 envoyRunning.set(false);
             }, 20L);
         }
@@ -225,10 +222,6 @@ public class ApexEnvoy implements Listener, CommandExecutor {
     private void cancelAllParticleTasks() {
         for (BukkitTask t : new ArrayList<>(particleTasks)) { try { t.cancel(); } catch (Exception ignored) {} }
         particleTasks.clear();
-    }
-
-    private void stopActionBarTask() {
-        if (actionBarTask != null) { actionBarTask.cancel(); actionBarTask = null; }
     }
 
     private void scheduleEnvoyEvents() {
@@ -286,75 +279,9 @@ public class ApexEnvoy implements Listener, CommandExecutor {
         return Math.max(0L, (nextEnvoyIntervalEpochMs - System.currentTimeMillis()) / 1000L);
     }
 
-    // =========================================================================
-    // ACTION BAR — live status broadcast
-    // =========================================================================
-
-    /** True while a supply drop event is active (for other systems, e.g. combat action bar merge). */
+    /** True while a supply cache event is active. */
     public boolean isEnvoyActive() {
         return envoyRunning.get();
-    }
-
-    /**
-     * Compact envoy line using {@code &} codes — appended to combat tag bar so both update in one packet
-     * (avoids flicker between envoy tick and combat tick).
-     */
-    public String getEnvoyMergeSuffixRaw() {
-        if (!envoyRunning.get()) return null;
-        long remaining = Math.max(0, envoyEndTimeMs - System.currentTimeMillis());
-        long mins = remaining / 60_000L;
-        long secs = (remaining % 60_000L) / 1_000L;
-        int cratesLeft = totalChestsSpawned - chestsLooted;
-        return ApexTheme.envoyCombatSuffixRaw(cratesLeft, mins, secs);
-    }
-
-    private String buildEnvoyActionBarColored() {
-        long remaining = Math.max(0, envoyEndTimeMs - System.currentTimeMillis());
-        long mins = remaining / 60_000L;
-        long secs = (remaining % 60_000L) / 1_000L;
-        int cratesLeft = totalChestsSpawned - chestsLooted;
-        return ApexTheme.barSupplyTicker(cratesLeft, mins, secs);
-    }
-
-    /**
-     * Broadcasts a live envoy status bar every second.
-     */
-    private void startActionBarBroadcast() {
-        stopActionBarTask();
-        actionBarTask = new BukkitRunnable() {
-            @Override
-            public void run() {
-                if (!envoyRunning.get()) {
-                    stopActionBarTask();
-                    for (Player p : Bukkit.getOnlinePlayers()) {
-                        TitleUtils.sendActionBar(p, "");
-                    }
-                    cancel();
-                    return;
-                }
-
-                String bar = buildEnvoyActionBarColored();
-
-                for (Player p : Bukkit.getOnlinePlayers()) {
-                    TitleUtils.sendActionBar(p, bar);
-                }
-            }
-        }.runTaskTimer(plugin, 0L, 20L); // every second
-    }
-
-    /**
-     * Sends a one-off ActionBar message to all players (e.g. someone looted a crate).
-     * The live broadcast will naturally resume on the next tick.
-     */
-    private void broadcastActionBarNotice(String message) {
-        String formatted = cc(message);
-        for (Player p : Bukkit.getOnlinePlayers()) {
-            // Combat-tagged players already receive envoy context merged into
-            // combat bar by CombatManager; writing envoy notices directly here
-            // reintroduces the exact flicker/overwrite race we want to avoid.
-            if (plugin.getCombatManager() != null && plugin.getCombatManager().isTagged(p)) continue;
-            TitleUtils.sendActionBar(p, formatted);
-        }
     }
 
     // =========================================================================
@@ -421,7 +348,6 @@ public class ApexEnvoy implements Listener, CommandExecutor {
 
         if (spawned > 0) {
             broadcastEnvoyStart(spawned);
-            startActionBarBroadcast();
             scheduleCountdownWarnings();
         } else {
             plugin.getLogger().warning("[ENVOY] No valid spawn locations found!");
@@ -489,7 +415,6 @@ public class ApexEnvoy implements Listener, CommandExecutor {
                     ApexTheme.line("&6&lAPEX &8» &7Supply caches ended. &f" + activeChestKeys.size()
                             + " &7left unclaimed.");
                     cleanupChests();
-                    stopActionBarTask();
                     envoyRunning.set(false);
                 }
             }
@@ -689,7 +614,6 @@ public class ApexEnvoy implements Listener, CommandExecutor {
             }
             activeFallingDrops.clear();
         }
-        stopActionBarTask();
         envoyRunning.set(false);
     }
 

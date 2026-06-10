@@ -4,6 +4,7 @@ import gg.theapex.core.ApexCore;
 import gg.theapex.core.crates.Crate;
 import gg.theapex.core.crates.CrateReward;
 import gg.theapex.core.managers.CrateManager;
+import gg.theapex.core.sets.SetBonus;
 import org.bukkit.Bukkit;
 import org.bukkit.ChatColor;
 import org.bukkit.Material;
@@ -82,6 +83,7 @@ public class CratePreviewGUI {
         }
 
         boolean randomSetPiece = isRandomSetPieceReward(reward);
+        SetBonus randomSet = randomSetPiece ? resolveRandomSetBonus(reward) : null;
         ItemStack item;
 
         if (reward.getPreviewItem() != null) {
@@ -137,9 +139,8 @@ public class CratePreviewGUI {
             meta.setDisplayName(color("&r&l" + (reward.getName() != null ? reward.getName() : "&fUnknown Reward")));
             List<String> lore = new ArrayList<>();
 
-            // Rich preview — keep real item name + lore (legendary swords, pets, etc.)
-            // Random set pieces always use the configured reward name, not "Helmet/Chestplate/...".
-            if (reward.getPreviewItem() != null && !randomSetPiece) {
+            // Rich preview — keep real item name + lore (legendary swords, pets, set pieces, etc.)
+            if (reward.getPreviewItem() != null) {
                 ItemMeta richMeta = reward.getPreviewItem().getItemMeta();
                 if (richMeta != null && richMeta.hasLore()) {
                     lore.addAll(richMeta.getLore());
@@ -147,9 +148,11 @@ public class CratePreviewGUI {
                 }
             }
 
-            if (reward.getItems().isEmpty() && lore.isEmpty()) lore.add(color("&7Spin to win this reward!"));
-            if (randomSetPiece) {
-                lore.add(color("&r&6Random Armor Piece &7(/sets)"));
+            if (randomSetPiece && randomSet != null) {
+                lore.add(color("&r" + randomSet.describeBonus()));
+                lore.add(color("&r&7Random piece &8— &7helmet, chest, legs, or boots"));
+            } else if (reward.getItems().isEmpty() && lore.isEmpty()) {
+                lore.add(color("&7Spin to win this reward!"));
             }
             lore.add("");
             // FIXED: Force NON-ITALIC lore lines with &r reset
@@ -197,6 +200,7 @@ public class CratePreviewGUI {
             addGlow(icon);
         } else if (cmdStr.contains("kit") || cmdStr.contains("kittoken")) icon = new ItemStack(Material.MAGMA_CREAM);
         else if (cmdStr.contains("pet give")) icon = new ItemStack(Material.SKULL_ITEM, 1, (short) 3);
+        else if (cmdStr.contains("money_pouch")) icon = new ItemStack(Material.ENDER_CHEST);
         else if (cmdStr.contains("set_")) icon = new ItemStack(Material.DIAMOND_CHESTPLATE);
         else if (cmdStr.contains("book_")) icon = new ItemStack(Material.ENCHANTED_BOOK);
         else if (cmdStr.contains("sword") || cmdStr.contains("damagesword")) icon = new ItemStack(Material.DIAMOND_SWORD);
@@ -245,14 +249,16 @@ public class CratePreviewGUI {
     }
 
     private static boolean isRandomSetPieceReward(CrateReward reward) {
-        if (reward == null || reward.getCommands() == null) return false;
+        return resolveRandomSetBonus(reward) != null;
+    }
+
+    private static SetBonus resolveRandomSetBonus(CrateReward reward) {
+        if (reward == null || reward.getCommands() == null) return null;
         for (String cmd : reward.getCommands()) {
-            String lower = cmd.trim().toLowerCase();
-            if (lower.startsWith("giveitem set_") && lower.contains("_random")) {
-                return true;
-            }
+            SetBonus set = SetBonus.fromRandomSetCommand(cmd);
+            if (set != null) return set;
         }
-        return false;
+        return null;
     }
 
     private static Enchantment getEnchantment(String name) {

@@ -1,5 +1,5 @@
 # Merged live-server config: world/arena data from production, balance from plugin defaults.
-# Omitted on purpose: data.* (vote party, monthly votes), quests.*, outpost owners, legacy locations.* block.
+# Runtime state (vote party, monthly votes, quest weekly reset, outpost owners) is stored in MongoDB — not here.
 
 events:
   settings:
@@ -18,12 +18,12 @@ events:
     outside-border:
       damage: 2.0
   bonus-loot:
+    minigame:
+      p5u5-piece-chance-percent: 0.5
+      special-set-piece-chance-percent: 0.5
     koth:
       p5u5-piece-chance-percent: 3.0
       special-set-piece-chance-percent: 2.0
-    minigame:
-      p5u5-piece-chance-percent: 2.5
-      special-set-piece-chance-percent: 1.5
   tdm:
     min_players: 3
     max_players: 100
@@ -64,9 +64,9 @@ events:
     timezone: Europe/Berlin
     daily-times:
     - '10:00'
-    - '16:00'
-    - '18:00'
-    - '20:00'
+    - '16:50'
+    - '19:00'
+    - '20:30'
     placement-rewards:
     - 2400
     - 500
@@ -77,12 +77,17 @@ events:
     random-region: ''
     random-world: ''
     rewards:
-      mobcoins: 500
+      mobcoins: 250
     spawn:
       world: world
       x: 2017.8734704627038
       y: 8.0
       z: 2003.2875460671519
+    schedule:
+      daily-min: 8
+      daily-max: 12
+      hour-start: 9
+      hour-end: 24
   koth:
     duration: 300
     region: koth
@@ -102,7 +107,15 @@ events:
       ice: 114
 mobcoins:
   booster-item-seconds: 600
+clans:
+  strikes:
+    max: 3
+    disband-at: 3
+    penalties:
+    - 10
+    - 20
 clan-points:
+  history-limit: 200
   minigame-win: 200
   target-event-win: 150
   fishing-catch: 0.1
@@ -139,6 +152,11 @@ filter:
   min-duplicate-length: 5
   spam-threshold: 5
 messages:
+  first-join-welcome: '&eWelcome to APEX, &f%player%&e!'
+  first-join-rules-hint: true
+  first-join-broadcast-enabled: true
+  first-join-broadcast: '&7%player% &7has joined &6APEX &7for the first time! &8(#%number%)'
+  first-join-counter-offset: 0
   join-broadcast: '&8[&a+&8] &a%player%'
   quit-broadcast: '&8[&c-&8] &c%player%'
   welcome:
@@ -176,6 +194,11 @@ settings:
   - '&7random event!'
 death:
   forced-respawn-delay-ticks: 40
+kits:
+  reminder:
+    enabled: true
+    join-delay-ticks: 40
+    check-interval-seconds: 60
 afk-pool:
   regions:
   - afkpool
@@ -238,13 +261,36 @@ progression-xp:
   pvp-theft-percent-max: 0.04
   pvp-theft-combat-tag-percent: 0.05
   pvp-theft-max-per-kill: 40
+vanilla-xp:
+  enabled: true
+  actionbar-feedback: true
+  death-keep-xp: true
+  pvp-kill:
+    flat-min: 5
+    flat-max: 12
+    assist-percent: 0.25
+    exp-bottle-chance: 0.2
+    exp-bottle-min: 2
+    exp-bottle-max: 4
+  silvermite-kill:
+    min: 3
+    max: 8
+    drop-orbs: false
+  playtime-hour: 8
+  afk-pool-hour: 5
+  koth-capture: 25
+  duel-win: 8
+  envoy-claim-min: 10
+  envoy-claim-max: 25
+  boss-participation: 15
+  boss-top-rank: 40
 economy:
   season-reset-starting-balance: 150.0
   min-reward: 9.45
   max-reward: 18.05
   kill-message: '&8[&6&l$&8] &a$%amount% &7for killing &c%victim%'
   nether-star-sell-price: 19
-  fishing-sell-multiplier: 1.3
+  fishing-sell-multiplier: 1.32
   auction-listing-fee-percent: 2.0
   gambling-house-percent: 3.0
   koth-win-payout: 6500.0
@@ -277,11 +323,70 @@ xp-withdraw:
   max-levels-per-bottle: 64
   max-levels-per-command: 50000
   block-in-combat: true
-combo:
-  window-ms: 2500
-  start-hits: 3
-  bonus-per-level: 0.25
-  max-bonus-per-level: 1.5
+combat-balance:
+  pvp-melee-damage-multiplier: 1.28
+  max-combined-offense-percent: 12
+  weapon-damage-cap-percent: 7
+  offense-set-insulation-effectiveness: 0.5
+  max-total-custom-dr-percent: 15
+  dr-set-max-weapon-bonus-percent: 5
+  outpost-max-damage-boost-percent: 4
+  outpost-max-damage-reduction-percent: 8
+  set-bonuses:
+    level-bonus-percent-per-level: 0.5
+    dr-cap-percent: 10
+    blackbeard-percent: 3
+    barbossa-percent: 4
+    aether-percent: 4
+    oblivion-percent: 6
+    immortal-percent: 4
+  synergy-weapons:
+    blackbeard-percent: 3
+    immortal-percent: 4
+  execute:
+    flat-hearts-per-level: 1.0
+    hp-threshold: 0.2
+  life-leech:
+    proc-chance-base: 0.05
+    proc-chance-per-level: 0.015
+    heal-half-hearts-level-1: 0.4
+    heal-half-hearts-level-2: 0.75
+    cooldown-ms: 3000
+  plasma:
+    proc-chance-base: 0.04
+    proc-chance-per-level: 0.015
+    true-damage-hearts-level-1: 0.5
+    true-damage-hearts-level-2: 0.75
+  poison:
+    proc-chance-base: 0.12
+    proc-chance-per-level: 0.025
+    duration-ticks-per-level: 20
+    cooldown-ms: 5000
+  wither:
+    proc-chance-base: 0.06
+    proc-chance-per-level: 0.015
+    duration-ticks-per-level: 15
+    cooldown-ms: 5000
+  thunderstrike:
+    proc-chance-base: 0.04
+    proc-chance-per-level: 0.015
+    blind-ticks-per-level: 20
+    cooldown-ms: 8000
+  repulse:
+    proc-chance-base: 0.08
+    proc-chance-per-level: 0.02
+    knockback-base: 1.0
+    knockback-per-level: 0.15
+    knockback-y: 0.35
+    cooldown-ms: 8000
+  combo:
+    window-ms: 2500
+    start-hits: 3
+    bonus-per-level: 0.15
+    max-bonus-per-level: 0.75
+  insulation:
+    max-percent: 5.5
+    full-set-multiplier: 1.1
 exp-bottles:
   right-click-redeem: true
   xp-min-per-bottle: 3
@@ -291,18 +396,19 @@ money-pouches:
   block-in-combat: true
   strip-from-duels: true
   animation:
-    intro-hold-ticks: 14
-    intro-shuffle-frames: 10
-    intro-shuffle-tick-delay: 4
-    between-digit-shuffle-frames: 3
-    between-digit-shuffle-delay: 3
-    tick-delay: 9
-    tick-delay-max: 16
-    pre-final-pause-ticks: 18
-    final-pause-ticks: 24
-    title-stay-ticks: 32
-    title-fade-in-ticks: 4
-    title-fade-out-ticks: 8
+    intro-hold-ticks: 12
+    intro-shuffle-frames: 5
+    intro-shuffle-tick-delay: 3
+    pre-digit-tension-ticks: 5
+    digit-reveal-snap-ticks: 8
+    digit-reveal-hold-ticks: 14
+    pre-final-pause-ticks: 14
+    final-pause-ticks: 14
+    title-stay-ticks: 25
+    title-fade-in-ticks: 3
+    title-fade-out-ticks: 6
+    tick-delay: 6
+    tick-delay-max: 10
   sound: LEVEL_UP
   sound-volume: 1.0
   sound-pitch: 0.8
@@ -380,11 +486,13 @@ koth:
   end-display-name: End KoTH
   conquest-display-name: Silverfish Arena KoTH
   conquest-region: end_koth_zone
-  conquest-win-points: 250
+  conquest-duration-minutes: 30
+  conquest-win-points: 0
   conquest-capture-seconds: 30
   conquest-death-penalty: 5
   conquest-idle-grace-minutes: 5
   conquest-idle-deduct-per-minute: 1
+  conquest-spawn-points: []
   capture-time: 300
   actionbar-nearby-blocks: 48
   rewards:
@@ -434,20 +542,19 @@ koth:
         clan-points: 5000
         key-type: conquest
       second:
-        money: 10000
-        min-keys: 4
-        max-keys: 4
+        money: 4000
+        min-keys: 2
+        max-keys: 2
         clan-points: 1000
         key-type: conquest
       third:
-        money: 5000
-        min-keys: 2
-        max-keys: 2
+        money: 2000
+        min-keys: 1
+        max-keys: 1
         clan-points: 500
         key-type: conquest
   schedules:
-  - time: '15:00'
-    type: STANDARD
+  - time: '11:00'
     hill: snow
     days:
     - MONDAY
@@ -457,8 +564,7 @@ koth:
     - FRIDAY
     - SATURDAY
     - SUNDAY
-  - time: '17:00'
-    type: STANDARD
+  - time: '14:00'
     hill: end
     days:
     - MONDAY
@@ -468,8 +574,7 @@ koth:
     - FRIDAY
     - SATURDAY
     - SUNDAY
-  - time: '20:00'
-    type: STANDARD
+  - time: '17:00'
     hill: snow
     days:
     - MONDAY
@@ -479,8 +584,27 @@ koth:
     - FRIDAY
     - SATURDAY
     - SUNDAY
+  - time: '19:30'
+    hill: end
+    days:
+    - MONDAY
+    - TUESDAY
+    - WEDNESDAY
+    - THURSDAY
+    - FRIDAY
+    - SATURDAY
+    - SUNDAY
   - time: '22:00'
-    type: STANDARD
+    hill: snow
+    days:
+    - MONDAY
+    - TUESDAY
+    - WEDNESDAY
+    - THURSDAY
+    - FRIDAY
+    - SATURDAY
+    - SUNDAY
+  - time: '23:30'
     hill: end
     days:
     - MONDAY
@@ -496,15 +620,18 @@ koth:
     - SATURDAY
     - SUNDAY
   conquest-caps:
-  - conquest_zone
+  - conquest_cap_1
+  - conquest_cap_2
+  - conquest_cap_3
+  - conquest_cap_4
   auto-start: false
   auto-interval-minutes: 45
 hardpoint:
   schedule:
   - '13:00'
   - '14:30'
-  - '16:00'
-  - '19:00'
+  - '15:30'
+  - '17:30'
   - '20:30'
   zones:
   - hp_big_tree
@@ -516,8 +643,8 @@ hardpoint:
     hp_ice: Ice
     hp_grass: Grass
     hp_stones: Stones
-  event-duration-seconds: 300
-  zone-duration-seconds: 45
+  event-duration-seconds: 600
+  zone-duration-seconds: 55
   points-per-second: 1
   max-points-per-zone: 60
   warning-seconds: 180
@@ -526,22 +653,22 @@ hardpoint:
       clan-points: 1000
       money: 7500
       key: event
-      key-count: 3
+      key-count: 2
       tokens: 600
     second:
-      clan-points: 325
-      money: 4500
+      clan-points: 225
+      money: 2500
       key: kill
       key-count: 2
       tokens: 300
     third:
       clan-points: 125
-      money: 2250
+      money: 1250
       key: kill
       key-count: 2
       tokens: 250
     mvp:
-      clan-points: 300
+      clan-points: 150
       money: 3000
       key: event
       key-count: 1
@@ -564,7 +691,7 @@ outposts:
       z: -1000
     hidden: false
     post-capture-lock-mode: reward-aware
-    owner: f3786260-a9f0-4f30-a921-2b9a077da3a1
+    owner: 5bcbd397-697d-4f1c-ac1a-ab228e761ad5
     buffs:
       damage_boost:
         percent: 5.0
@@ -589,7 +716,7 @@ outposts:
       z: 1867
     hidden: false
     post-capture-lock-mode: reward-aware
-    owner: e287ef81-a188-4f2a-8a15-20fed58c3268
+    owner: None
     buffs:
       points_boost:
         percent: 25.0
@@ -626,7 +753,7 @@ outposts:
     hidden: false
     lock-duration-ms: 600000
     post-capture-lock-mode: none
-    owner: e287ef81-a188-4f2a-8a15-20fed58c3268
+    owner: None
     buffs:
       xp_boost:
         percent: 25.0
@@ -638,8 +765,8 @@ outposts:
       clan_points_drip:
         interval-min-seconds: 600
         interval-max-seconds: 1280
-        amount-min: 5.0
-        amount-max: 50.0
+        amount-min: 7.0
+        amount-max: 75.0
         first-interval: 2400
         interval: 599
         amount: 32.0
@@ -674,7 +801,7 @@ outposts:
       z: 1961.0272336971066
   drip:
     name: The Drip
-    max-hold-minutes: 35
+    max-hold-minutes: 45
     region: outpost_drip
     capture-time: 45
     coords:
@@ -683,16 +810,16 @@ outposts:
       z: 1961
     hidden: false
     post-capture-lock-mode: none
-    owner: e287ef81-a188-4f2a-8a15-20fed58c3268
+    owner: 5bcbd397-697d-4f1c-ac1a-ab228e761ad5
     buffs:
       coin_boost:
-        percent: 15.0
+        percent: 5.0
     rewards:
       clan_points_drip:
         interval: 599
         interval-min-seconds: 599
-        interval-max-seconds: 1400
-        amount-min: 99.0
+        interval-max-seconds: 1800
+        amount-min: 75.0
         amount-max: 201.0
       money_periodic:
         interval: 3600
@@ -735,21 +862,36 @@ tournament:
   lobby: ''
   prizes:
     default:
-      lines:
-      - '§61st Place: §a$50 PayPal'
+      display-name: Default Payout
+      first:
+      - '&a$50 PayPal'
+      second:
+      - '&a$30 Store Credit'
+      third:
+      - '&a$15 Store Credit'
     storecredit:
-      lines:
-      - '§61st Place: §a$50 Store Credit'
+      display-name: Store Credit Event
+      first:
+      - '&a$50 Store Credit'
+      second:
+      - '&a$30 Store Credit'
+      third:
+      - '&a$15 Store Credit'
     cratekeys:
-      lines:
-      - '§61st Place: §eAPEX Keys'
+      display-name: Crate Key Event
+      first:
+      - '&e5 APEX Keys'
+      second:
+      - '&e3 APEX Keys'
+      third:
+      - '&e1 APEX Key'
   arenas:
     jungle:
       pos1: world:4974.483845048026:66.0:5007.623785068233:-0.2635102:0.5216365
       pos2: world:4975.8026098340915:65.0:5073.36678283008:179.84319:0.22651912
     grass:
       pos1: world:2005.4030087997248:94.875:2025.1887605699824:101.85248:32.912014
-      pos2: world:2005.4030087997248:94.875:2025.1887605699824:101.85248:32.912014
+      pos2: world:2005.4030087997248:94.875:2095.1887605699824:-78.14752:32.912014
     farm:
       pos1: world:7693.6265796213775:115.0:7671.460399978939:0.10140898:-1.0801495
       pos2: world:7693.416044072809:115.0:7747.137541660992:179.76064:-0.74437135
@@ -763,7 +905,7 @@ lottery:
   enabled: true
   ticket-price: 500.0
   max-tickets-per-player: 50
-  interval-minutes: 45
+  interval-minutes: 90
   starting-pot: 1750.0
   draws-per-day-min: 4
   draws-per-day-max: 8
@@ -778,7 +920,7 @@ lottery:
 vote:
   enabled: true
   rewards:
-    money: 100
+    money: 125
     vote-key: 1
     mobcoins-min: 50
     mobcoins-max: 100
@@ -839,6 +981,13 @@ mongodb:
   uri: mongodb://172.18.0.1:27017
   database: apexcore
   backup-interval: 12h
+
+staff-logs:
+  enabled: true
+  retention-days: 90
+  page-size: 28
+  import-legacy-files: true
+  admin-requires-admin-perm: true
 punishments:
   storage: mongo
   anticheat-issuer: AntiCheat
@@ -1118,35 +1267,3 @@ rollback:
   hourly-snapshot-start-delay-ticks: 6000
   keep-snapshots-hours: 72
   max-player-backups: 150
-data:
-  monthly-votes:
-    month: 2026-06
-    players:
-      3410fabf-0ede-4175-af98-68be21916d9e:
-        name: AimTrace
-        count: 4
-      33061906-c43f-43d7-b016-f31442e810cd:
-        name: EgirlHenkie
-        count: 6
-      8172e261-63a9-4806-a48a-ba4dea6e2660:
-        name: Eyetai
-        count: 8
-      e64cde1c-e57c-4541-8501-2a4e19ca389f:
-        name: Stachli
-        count: 4
-      ff476f53-e617-47e2-a63f-32ae917a4489:
-        name: PceSkuti
-        count: 4
-      ce891230-07f6-4892-b80c-17536e9b2a64:
-        name: Valendria
-        count: 4
-      fb4206bf-5ea1-4f89-bb2d-9765e6ed3efe:
-        name: 70U
-        count: 4
-      95673dc3-2f79-49ba-a880-f11b2a582646:
-        name: Tinderr
-        count: 1
-  vote-party: 37
-quests:
-  last-weekly-reset-ms: 1780445189889
-chat-game-win-streak: 75

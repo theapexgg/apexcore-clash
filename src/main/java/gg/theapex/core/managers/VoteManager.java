@@ -7,74 +7,61 @@ import org.bukkit.Bukkit;
 import org.bukkit.ChatColor;
 import org.bukkit.Sound;
 import org.bukkit.entity.Player;
-import org.bukkit.configuration.ConfigurationSection;
-import java.util.HashSet;
+
 import java.util.ArrayList;
-import java.util.Collections;
-import java.util.Comparator;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ThreadLocalRandom;
-import java.time.YearMonth;
 
 public class VoteManager {
 
     private final ApexCore plugin;
+    private final ServerMetaStore serverMeta;
     private final Set<String> pendingRewards = new HashSet<>();
 
     /** Players who voted while in combat — rewards delivered when tag expires. */
     private final Set<UUID> combatDeferredRewards = ConcurrentHashMap.newKeySet();
 
-    // Vote Party Counter
     private int partyVotes;
 
     public VoteManager(ApexCore plugin) {
         this.plugin = plugin;
-
-        // Load persistent votes from config on startup so we don't reset on restart
-        this.partyVotes = plugin.getConfig().getInt("data.vote-party", 0);
-        ensureMonthlyVotePeriod();
+        this.serverMeta = plugin.getServerMetaStore();
+        this.serverMeta.migrateFromConfigIfPresent();
+        this.partyVotes = serverMeta.loadVotePartyCount();
+        serverMeta.ensureMonthlyVotePeriod();
 
         plugin.getLogger().info("[VOTE] VoteManager initialized - Party at: " + partyVotes + "/50");
+        if (!serverMeta.isAvailable()) {
+            plugin.getLogger().warning("[VOTE] MongoDB unavailable — vote party / monthly vote state will not persist.");
+        }
     }
 
-    /**
-     * Call this whenever a valid vote is received.
-     * Handles the counter, saving, and the 50-vote reward.
-     */
     public void processVoteParty() {
         this.partyVotes++;
+        serverMeta.saveVotePartyCount(this.partyVotes);
 
-        // 1. Save immediately to prevent data loss on crash
-        plugin.getConfig().set("data.vote-party", this.partyVotes);
-        plugin.saveConfig();
-
-        // 2. Broadcast progress (optional polish, every 10 votes)
         if (this.partyVotes % 10 == 0 && this.partyVotes != 50) {
             Bukkit.broadcastMessage(ChatColor.translateAlternateColorCodes('&',
                     "&6&lVOTE PARTY &8» &e" + this.partyVotes + "&7/&e50 &7votes reached!"));
         }
 
-        // 3. Check for goal
         if (this.partyVotes >= 50) {
             triggerVoteParty();
         }
     }
 
     private void triggerVoteParty() {
-        // Reset and Save
         this.partyVotes = 0;
-        plugin.getConfig().set("data.vote-party", 0);
-        plugin.saveConfig();
+        serverMeta.saveVotePartyCount(0);
 
-        // Broadcast
         Bukkit.broadcastMessage(ChatColor.translateAlternateColorCodes('&',
                 "&6&lVOTE PARTY &8» &a&lGOAL REACHED! &fAll online players received a &eVote Key&f!"));
 
-        // Give Rewards to all online players
         for (Player player : Bukkit.getOnlinePlayers()) {
             plugin.getCrateManager().giveKey(player, "vote", 1);
             player.playSound(player.getLocation(), Sound.LEVEL_UP, 1.0f, 0.5f);
@@ -86,14 +73,10 @@ public class VoteManager {
         return partyVotes;
     }
 
-    // --- Existing Offline/Pending Logic Below ---
-
-    /** Called by VotifierListener when the player is online but in combat. */
     public void deferVoteReward(UUID uuid) {
         combatDeferredRewards.add(uuid);
     }
 
-    /** Called by CombatManager when a player's combat tag expires. */
     public void deliverDeferredVoteRewards(Player player) {
         if (combatDeferredRewards.remove(player.getUniqueId())) {
             player.sendMessage(ChatColor.translateAlternateColorCodes('&',
@@ -107,6 +90,16 @@ public class VoteManager {
         pendingRewards.add(username.toLowerCase());
     }
 
+    public boolean clearPendingReward(String username) {
+        if (username == null || username.isEmpty()) return false;
+        return pendingRewards.remove(username.toLowerCase());
+    }
+
+    public boolean hasPendingReward(String username) {
+        if (username == null || username.isEmpty()) return false;
+        return pendingRewards.contains(username.toLowerCase());
+    }
+
     public void checkPending(Player player) {
         if (pendingRewards.remove(player.getName().toLowerCase())) {
             Bukkit.getScheduler().runTaskLater(plugin, () -> {
@@ -114,7 +107,7 @@ public class VoteManager {
                     giveRewards(player);
                     broadcastVote(player.getName());
                 }
-            }, 40L); // 2s delay after login
+            }, 40L);
         }
     }
 
@@ -128,7 +121,8 @@ public class VoteManager {
             if (plugin.getClanManager() != null) {
                 Clan clan = plugin.getClanManager().getClanByPlayer(player);
                 if (clan != null) {
-                    plugin.getClanManager().addCompetitivePoints(clan, clanPoints, true);
+                    plugin.getClanManager().modifyCompetitivePoints(clan, clanPoints, true,
+                            "vote-reward", player.getName(), "vote reward");
                     clanPointsGranted = clanPoints;
                 }
             }
@@ -172,11 +166,6 @@ public class VoteManager {
         }
     }
 
-    /**
-     * Single compact message block for vote rewards (personal to {@code player}).
-     *
-     * @param clanPointsAwarded clan points actually granted this vote ({@code 0} if not in a clan)
-     */
     public void sendVoteRewardSummary(Player player, double money, int keys, int xp, int mobCoins, int clanPointsAwarded, boolean doubleActive) {
         String moneyStr = String.format(Locale.US, "%,.2f", money);
         String keyWord = keys == 1 ? "vote key" : "vote keys";
@@ -206,56 +195,25 @@ public class VoteManager {
 
     public void recordMonthlyVote(Player player) {
         if (player == null) return;
-        ensureMonthlyVotePeriod();
-        String base = "data.monthly-votes.players." + player.getUniqueId();
-        int current = plugin.getConfig().getInt(base + ".count", 0);
-        plugin.getConfig().set(base + ".name", player.getName());
-        plugin.getConfig().set(base + ".count", current + 1);
-        plugin.saveConfig();
+        serverMeta.ensureMonthlyVotePeriod();
+        serverMeta.recordMonthlyVote(player);
     }
 
     public void ensureMonthlyVotePeriod() {
-        String currentMonth = YearMonth.now().toString();
-        String storedMonth = plugin.getConfig().getString("data.monthly-votes.month", "");
-        if (!currentMonth.equals(storedMonth)) {
-            plugin.getConfig().set("data.monthly-votes.month", currentMonth);
-            plugin.getConfig().set("data.monthly-votes.players", null);
-            plugin.saveConfig();
-        }
+        serverMeta.ensureMonthlyVotePeriod();
     }
 
     public String getCurrentVoteMonth() {
-        ensureMonthlyVotePeriod();
-        return plugin.getConfig().getString("data.monthly-votes.month", YearMonth.now().toString());
+        return serverMeta.getCurrentVoteMonth();
     }
 
     public int getMonthlyVotes(Player player) {
         if (player == null) return 0;
-        ensureMonthlyVotePeriod();
-        return plugin.getConfig().getInt("data.monthly-votes.players." + player.getUniqueId() + ".count", 0);
+        return serverMeta.getMonthlyVoteCount(player.getUniqueId());
     }
 
     public List<MonthlyVoteEntry> getTopMonthlyVotes(int limit) {
-        ensureMonthlyVotePeriod();
-        ConfigurationSection section = plugin.getConfig().getConfigurationSection("data.monthly-votes.players");
-        if (section == null) return Collections.emptyList();
-
-        List<MonthlyVoteEntry> entries = new ArrayList<>();
-        for (String key : section.getKeys(false)) {
-            String path = "data.monthly-votes.players." + key;
-            String name = plugin.getConfig().getString(path + ".name", key);
-            int count = plugin.getConfig().getInt(path + ".count", 0);
-            if (count > 0) entries.add(new MonthlyVoteEntry(name, count));
-        }
-        entries.sort(new Comparator<MonthlyVoteEntry>() {
-            @Override public int compare(MonthlyVoteEntry a, MonthlyVoteEntry b) {
-                return Integer.compare(b.getVotes(), a.getVotes());
-            }
-        });
-        if (entries.size() > limit) {
-            return new ArrayList<>(entries.subList(0, limit));
-        }
-        return entries;
+        return serverMeta.getTopMonthlyVotes(limit);
     }
 
     public List<String> getVoteLinks() {

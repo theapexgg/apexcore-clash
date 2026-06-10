@@ -22,6 +22,7 @@ public class PunishmentManager {
     private Map<String, List<Punishment>> historyCache = new ConcurrentHashMap<>();
 
     private final Map<String, List<Long>> ladders = new LinkedHashMap<>();
+    private final Map<String, List<Long>> muteLadders = new LinkedHashMap<>();
     private final Map<String, Long> banTemplates  = new LinkedHashMap<>();
     private final Map<String, Long> muteTemplates = new LinkedHashMap<>();
 
@@ -40,13 +41,19 @@ public class PunishmentManager {
 
     private final Gson gson;
     private final File dataFile;
+    private final File blacklistedIpsFile;
+    /** ip -> UUID strings of blacklisted accounts that used that IP */
+    private Map<String, Set<String>> blacklistedIpsByIp = new ConcurrentHashMap<>();
 
     public PunishmentManager(ApexCore plugin) {
         this.plugin   = plugin;
         this.gson     = new GsonBuilder().setPrettyPrinting().create();
         this.dataFile = new File(plugin.getDataFolder(), "data/punishments.json");
+        this.blacklistedIpsFile = new File(plugin.getDataFolder(), "data/blacklisted_ips.json");
         loadConfig();
         loadData();
+        loadBlacklistedIps();
+        reconcileBlacklistedIps();
     }
 
     private void loadConfig() {
@@ -60,6 +67,7 @@ public class PunishmentManager {
         banTemplates.clear();
         muteTemplates.clear();
         ladders.clear();
+        muteLadders.clear();
 
         if (config.contains("ladders")) {
             for (String cat : config.getConfigurationSection("ladders").getKeys(false)) {
@@ -67,6 +75,15 @@ public class PunishmentManager {
                 List<Long> durations = new ArrayList<>();
                 for (String s : steps) durations.add(parseDuration(s));
                 ladders.put(cat, durations);
+            }
+        }
+
+        if (config.contains("mute-ladders")) {
+            for (String cat : config.getConfigurationSection("mute-ladders").getKeys(false)) {
+                List<String> steps = config.getStringList("mute-ladders." + cat);
+                List<Long> durations = new ArrayList<>();
+                for (String s : steps) durations.add(parseDuration(s));
+                muteLadders.put(cat, durations);
             }
         }
 
@@ -117,10 +134,127 @@ public class PunishmentManager {
         }
     }
 
+    private void loadBlacklistedIps() {
+        if (!blacklistedIpsFile.exists()) return;
+        try (FileReader reader = new FileReader(blacklistedIpsFile)) {
+            Type type = new TypeToken<ConcurrentHashMap<String, Set<String>>>(){}.getType();
+            Map<String, Set<String>> loaded = gson.fromJson(reader, type);
+            if (loaded != null) {
+                blacklistedIpsByIp = new ConcurrentHashMap<>();
+                for (Map.Entry<String, Set<String>> entry : loaded.entrySet()) {
+                    if (entry.getKey() == null || entry.getValue() == null) continue;
+                    blacklistedIpsByIp.put(entry.getKey(), ConcurrentHashMap.newKeySet());
+                    blacklistedIpsByIp.get(entry.getKey()).addAll(entry.getValue());
+                }
+            }
+        } catch (IOException e) {
+            plugin.getLogger().severe("[PunishmentManager] Failed to load blacklisted IPs: " + e.getMessage());
+        }
+    }
+
+    private void saveBlacklistedIps() {
+        if (!blacklistedIpsFile.getParentFile().exists()) blacklistedIpsFile.getParentFile().mkdirs();
+        try (FileWriter writer = new FileWriter(blacklistedIpsFile)) {
+            gson.toJson(blacklistedIpsByIp, writer);
+        } catch (IOException e) {
+            plugin.getLogger().severe("[PunishmentManager] Failed to save blacklisted IPs: " + e.getMessage());
+        }
+    }
+
+    /** Drop stale IP entries and re-index active blacklists after startup. */
+    private void reconcileBlacklistedIps() {
+        Iterator<Map.Entry<String, Set<String>>> it = blacklistedIpsByIp.entrySet().iterator();
+        while (it.hasNext()) {
+            Map.Entry<String, Set<String>> entry = it.next();
+            entry.getValue().removeIf(uuidStr -> {
+                try {
+                    return !isBlacklisted(UUID.fromString(uuidStr));
+                } catch (IllegalArgumentException ex) {
+                    return true;
+                }
+            });
+            if (entry.getValue().isEmpty()) it.remove();
+        }
+
+        for (Punishment p : getAllActive(Punishment.Type.BLACKLIST)) {
+            registerBlacklistIps(p.getTargetID(), p.getTargetName(), Bukkit.getPlayer(p.getTargetID()));
+        }
+    }
+
+    public void registerBlacklistIps(UUID uuid, String name, Player onlineOrNull) {
+        if (uuid == null) return;
+        String uuidStr = uuid.toString();
+        Set<String> ips = collectKnownIps(uuid, name, onlineOrNull);
+        if (ips.isEmpty()) return;
+
+        for (String ip : ips) {
+            blacklistedIpsByIp.computeIfAbsent(ip, k -> ConcurrentHashMap.newKeySet()).add(uuidStr);
+        }
+        saveBlacklistedIps();
+    }
+
+    public void unregisterBlacklistIps(UUID uuid) {
+        if (uuid == null) return;
+        String uuidStr = uuid.toString();
+        boolean changed = false;
+        Iterator<Map.Entry<String, Set<String>>> it = blacklistedIpsByIp.entrySet().iterator();
+        while (it.hasNext()) {
+            Map.Entry<String, Set<String>> entry = it.next();
+            if (entry.getValue().remove(uuidStr)) {
+                changed = true;
+                if (entry.getValue().isEmpty()) it.remove();
+            }
+        }
+        if (changed) saveBlacklistedIps();
+    }
+
+    public boolean isIpBlacklisted(String ip) {
+        if (ip == null || ip.isEmpty()) return false;
+        Set<String> uuids = blacklistedIpsByIp.get(ip);
+        if (uuids == null || uuids.isEmpty()) return false;
+        for (String uuidStr : uuids) {
+            try {
+                if (isBlacklisted(UUID.fromString(uuidStr))) return true;
+            } catch (IllegalArgumentException ignored) {
+            }
+        }
+        return false;
+    }
+
+    public Punishment getBlacklistForIp(String ip) {
+        if (ip == null || ip.isEmpty()) return null;
+        Set<String> uuids = blacklistedIpsByIp.get(ip);
+        if (uuids == null || uuids.isEmpty()) return null;
+        for (String uuidStr : uuids) {
+            try {
+                Punishment bl = getActivePunishment(UUID.fromString(uuidStr), Punishment.Type.BLACKLIST);
+                if (bl != null) return bl;
+            } catch (IllegalArgumentException ignored) {
+            }
+        }
+        return null;
+    }
+
+    private Set<String> collectKnownIps(UUID uuid, String name, Player onlineOrNull) {
+        Set<String> ips = new LinkedHashSet<>();
+        if (onlineOrNull != null && onlineOrNull.getAddress() != null
+                && onlineOrNull.getAddress().getAddress() != null) {
+            String ip = onlineOrNull.getAddress().getAddress().getHostAddress();
+            if (ip != null && !ip.isEmpty()) ips.add(ip);
+        }
+        if (plugin.getAltManager() != null) {
+            for (String ip : plugin.getAltManager().getKnownIps(uuid, name)) {
+                if (ip != null && !ip.isEmpty()) ips.add(ip);
+            }
+        }
+        return ips;
+    }
+
     public long getNextDuration(UUID targetUUID, String category, Punishment.Type type) {
-        if (ladders.containsKey(category)) {
+        Map<String, List<Long>> ladderMap = type == Punishment.Type.MUTE ? muteLadders : ladders;
+        if (ladderMap.containsKey(category)) {
             int offenses = getPastOffenses(targetUUID, category);
-            List<Long> ladder = ladders.get(category);
+            List<Long> ladder = ladderMap.get(category);
             int tier = Math.min(offenses, ladder.size() - 1);
             return ladder.get(tier);
         }
@@ -129,15 +263,25 @@ public class PunishmentManager {
         return 0L;
     }
 
-    public int getNextTier(UUID targetUUID, String category) {
-        if (!ladders.containsKey(category)) return 1;
+    public int getNextTier(UUID targetUUID, String category, Punishment.Type type) {
+        Map<String, List<Long>> ladderMap = type == Punishment.Type.MUTE ? muteLadders : ladders;
+        if (!ladderMap.containsKey(category)) return 1;
         int offenses = getPastOffenses(targetUUID, category);
-        int tier = Math.min(offenses, ladders.get(category).size() - 1);
+        int tier = Math.min(offenses, ladderMap.get(category).size() - 1);
         return tier + 1;
     }
 
+    public int getNextTier(UUID targetUUID, String category) {
+        return getNextTier(targetUUID, category, Punishment.Type.BAN);
+    }
+
+    public int getLadderSize(String category, Punishment.Type type) {
+        Map<String, List<Long>> ladderMap = type == Punishment.Type.MUTE ? muteLadders : ladders;
+        return ladderMap.containsKey(category) ? ladderMap.get(category).size() : 1;
+    }
+
     public int getLadderSize(String category) {
-        return ladders.containsKey(category) ? ladders.get(category).size() : 1;
+        return getLadderSize(category, Punishment.Type.BAN);
     }
 
     private int getPastOffenses(UUID uuid, String category) {
@@ -157,7 +301,7 @@ public class PunishmentManager {
     public void issueLadderPunishment(String targetName, UUID targetUUID,
                                       String issuerName, Punishment.Type type, String category) {
         long duration = getNextDuration(targetUUID, category, type);
-        int tier = getNextTier(targetUUID, category);
+        int tier = getNextTier(targetUUID, category, type);
         String reason = category + " (Tier " + tier + ")";
         issuePunishment(targetName, targetUUID, issuerName, type, reason, duration);
     }
@@ -220,6 +364,8 @@ public class PunishmentManager {
             broadcastAnnounce(announceMuteLines, targetName, issuerName, reason, duration, tier);
 
         } else if (type == Punishment.Type.BLACKLIST) {
+            registerBlacklistIps(targetUUID, targetName, target);
+
             if (target != null) {
                 target.kickPlayer(getBlacklistDenyMessage(punishment));
             }
@@ -282,6 +428,8 @@ public class PunishmentManager {
                 Player target = Bukkit.getPlayer(targetUUID);
                 if (target != null) plugin.getJailManager().unjailPlayer(target);
                 else plugin.getJailManager().forceOfflineUnjail(targetUUID);
+            } else if (type == Punishment.Type.BLACKLIST) {
+                unregisterBlacklistIps(targetUUID);
             }
         } else {
             issuer.sendMessage(ChatUtil.color(staffNoActiveMessage(type, targetName)));
@@ -390,7 +538,9 @@ public class PunishmentManager {
     public Map<String, Long> getBanTemplates()  { return banTemplates; }
     public Map<String, Long> getMuteTemplates() { return muteTemplates; }
     public Map<String, List<Long>> getLadders() { return ladders; }
-    public Set<String> getCategories()          { return ladders.keySet(); }
+    public Map<String, List<Long>> getMuteLadders() { return muteLadders; }
+    public Set<String> getCategories() { return ladders.keySet(); }
+    public Set<String> getMuteCategories() { return muteLadders.keySet(); }
 
     private long parseDuration(String input) {
         if (input == null || input.equalsIgnoreCase("perm")) return -1L;

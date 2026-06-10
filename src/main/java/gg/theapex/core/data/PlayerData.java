@@ -157,6 +157,7 @@ public class PlayerData {
     // ── Flags / location ────────────────────────────────────────────────────
     private boolean  apexPlus           = false;
     private boolean  hasPlayed          = false;
+    private int      joinNumber         = 0;
     private boolean  nightVisionEnabled = false;
     private Location lastLocation;
 
@@ -442,6 +443,8 @@ public class PlayerData {
     public void     setApexPlus(boolean v)          { apexPlus = v; }
     public boolean  hasPlayed()                     { return hasPlayed; }
     public void     setHasPlayed(boolean v)         { hasPlayed = v; }
+    public int      getJoinNumber()                 { return joinNumber; }
+    public void     setJoinNumber(int v)            { joinNumber = Math.max(0, v); }
     public boolean  isNightVisionEnabled()          { return nightVisionEnabled; }
     public void     setNightVisionEnabled(boolean v){ nightVisionEnabled = v; }
     public Location getLastLocation()               { return lastLocation; }
@@ -467,6 +470,61 @@ public class PlayerData {
     public String getVaultHash(int id)               { return vaultHashes.get(id); }
     public void   setVaultHash(int id, String h)     { vaultHashes.put(id, h); }
     public void   setVaultLastAccess(int id, long t) { vaultLastAccess.put(id, t); }
+
+    /** Clears all personal vault slots (contents + integrity hashes). */
+    public void clearAllVaults() {
+        if (vaultContents != null) vaultContents.clear();
+        if (vaultHashes != null) vaultHashes.clear();
+        if (vaultLastAccess != null) vaultLastAccess.clear();
+    }
+
+    /** Nulls persisted inventory, ender chest, and jail/staff backup fields. */
+    public void clearAllStorageBackups() {
+        inventoryData = null;
+        armorData = null;
+        enderChestData = null;
+        jailInventoryBackup = null;
+        jailArmorBackup = null;
+        staffInventoryBackup = null;
+        staffArmorBackup = null;
+        staffModePersisted = false;
+    }
+
+    /** Resets combat, duel, coinflip, bounty, and profile progression fields for admin wipe. */
+    public void resetProgressForAdminWipe() {
+        kills = 0;
+        deaths = 0;
+        assists = 0;
+        currentStreak = 0;
+        bestStreak = 0;
+        duelWins = 0;
+        duelLosses = 0;
+        cfWins = 0;
+        cfLosses = 0;
+        cfProfit = 0;
+        bounty = 0;
+        bountiesClaimedCount = 0;
+        totalBountyEarned = 0;
+        profileXp = 0;
+        competitiveDailyMs = 0;
+        questDailyStreak = 0;
+        if (claimedFreeRewards != null) claimedFreeRewards.clear();
+        if (claimedPremiumRewards != null) claimedPremiumRewards.clear();
+    }
+
+    public void clearAwardedBalances() {
+        if (awardedBalances != null) awardedBalances.clear();
+    }
+
+    /** Returns how many vault slots have stored contents. */
+    public int countNonEmptyVaults() {
+        if (vaultContents == null || vaultContents.isEmpty()) return 0;
+        int count = 0;
+        for (String contents : vaultContents.values()) {
+            if (contents != null && !contents.isEmpty()) count++;
+        }
+        return count;
+    }
 
     // ─────────────────────────────────────────────────────────────────────────
     // Tags

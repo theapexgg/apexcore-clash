@@ -80,7 +80,7 @@ public class QuestGUI implements Listener {
                 "&e1. &7Complete objectives shown above.",
                 "&e2. &7Collect your rewards automatically.",
                 "",
-                "&eDailies &7reset every &f24 hours&7.",
+                "&eDailies &7— &a1 Easy &8+ &61 Normal &8+ &c1 Hard &7per day.",
                 "&eWeekly &7tracks the server-wide week.",
                 "&8▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬"));
 
@@ -97,8 +97,9 @@ public class QuestGUI implements Listener {
 
         List<String> lore = new ArrayList<>();
         lore.add("&8▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬");
-        lore.add("&7Objectives rotate by difficulty. Finish them to");
-        lore.add("&7bank &a$&7, earn &bApex Pass XP&7, and sometimes grab");
+        lore.add("&7You get &f3 dailies&7 — &a1 Easy&7, &61 Normal&7, &c1 Hard");
+        lore.add("&7(&dplus a weekly&7 when active). Finish them to bank");
+        lore.add("&a$&7, earn &bApex Pass XP&7, and sometimes grab");
         lore.add("&7extra &ditem drops&7 — rewards land as soon as you");
         lore.add("&7meet the goal (&fno claim button needed&7).");
         lore.add("");

@@ -402,7 +402,8 @@ public class TargetEventManager implements Listener {
             Clan clan = plugin.getClanManager().getClanByPlayer(killer);
             int clanPoints = getRewardClanPoints();
             if (clan != null && clanPoints > 0) {
-                plugin.getClanManager().addCompetitivePoints(clan, clanPoints, true);
+                plugin.getClanManager().modifyCompetitivePoints(clan, clanPoints, true,
+                        "target-event", killer.getName(), "target bounty kill");
             }
 
             broadcast("&6&lTARGET &8» &c" + victim.getName() + " &7was eliminated by &e"

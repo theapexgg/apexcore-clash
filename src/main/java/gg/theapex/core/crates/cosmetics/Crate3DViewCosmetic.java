@@ -5,6 +5,7 @@ import gg.theapex.core.crates.Crate;
 import gg.theapex.core.crates.CrateReward;
 import gg.theapex.core.gui.CrateOpenGUI;
 import gg.theapex.core.gui.CratePreviewGUI;
+import gg.theapex.core.utils.BroadcastUtil;
 
 import org.bukkit.*;
 import org.bukkit.block.Block;
@@ -435,12 +436,12 @@ public class Crate3DViewCosmetic {
 
                 boolean doBroadcast = winningRewards.stream().anyMatch(CrateReward::isBroadcast);
                 if (doBroadcast) {
-                    Bukkit.broadcastMessage(ChatColor.translateAlternateColorCodes('&',
-                            "&5[&d✦&5] &d" + player.getName()
-                                    + " &7opened an &5&lAPEX Crate &7and won &d"
-                                    + winningRewards.size() + " rewards&7!"));
+                    BroadcastUtil.inlineChannel("CRATES",
+                            "&f" + player.getName() + " &7opened an &d&lApex Crate &7and won &d"
+                                    + winningRewards.size() + " &7rewards");
                 }
 
+                CrateOpenGUI.recordOpen(player, crate, winningRewards);
                 ApexCore.getInstance().getCrateManager().awardCrateOpenXp(player);
                 ApexCore.getInstance().getCrateManager().removeOpener(player);
             }

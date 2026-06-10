@@ -2,8 +2,10 @@ package gg.theapex.core.managers;
 
 import com.mongodb.bulk.BulkWriteResult;
 import com.mongodb.client.MongoCollection;
+import com.mongodb.client.model.Filters;
 import com.mongodb.client.model.UpdateOneModel;
 import com.mongodb.client.model.UpdateOptions;
+import com.mongodb.client.model.Updates;
 import gg.theapex.core.ApexCore;
 import org.bukkit.Bukkit;
 import org.bukkit.OfflinePlayer;
@@ -240,6 +242,34 @@ public class StatsManager {
         } catch (Exception ex) {
             plugin.getLogger().warning("[Stats] Failed flushing stats to Mongo: " + ex.getMessage());
         }
+    }
+
+    /** Returns true if the player has any cached stats entries. */
+    public boolean hasStats(UUID uuid) {
+        if (uuid == null) return false;
+        Map<String, Integer> stats = statsCache.get(uuid);
+        return stats != null && !stats.isEmpty();
+    }
+
+    /** Clears cached stats for one player and removes the Mongo stats subdocument. */
+    public void clearStatsForPlayer(UUID uuid) {
+        if (uuid == null) return;
+        statsCache.remove(uuid);
+        pendingIncrements.remove(uuid);
+
+        Bukkit.getScheduler().runTaskAsynchronously(plugin, () -> {
+            if (plugin.isMongoWritesSuspended()) return;
+            MongoCollection<Document> players = playerCollection();
+            if (players == null) return;
+            try {
+                players.updateOne(
+                        Filters.eq("_id", uuid.toString()),
+                        Updates.unset("stats")
+                );
+            } catch (Exception ex) {
+                plugin.getLogger().warning("[Stats] Failed clearing stats for " + uuid + ": " + ex.getMessage());
+            }
+        });
     }
 
     public void clearForSeasonReset() {

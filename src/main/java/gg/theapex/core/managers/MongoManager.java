@@ -30,6 +30,8 @@ public class MongoManager {
     private MongoCollection<Document> punishmentCollection;
     private MongoCollection<Document> accountIpsCollection;
     private MongoCollection<Document> ipIndexCollection;
+    private MongoCollection<Document> serverMetaCollection;
+    private MongoCollection<Document> staffLogsCollection;
 
     public MongoManager(ApexCore plugin) {
         this.plugin = plugin;
@@ -57,6 +59,8 @@ public class MongoManager {
             this.punishmentCollection = database.getCollection("punishments");
             this.accountIpsCollection = database.getCollection("account_ips");
             this.ipIndexCollection = database.getCollection("ip_index");
+            this.serverMetaCollection = database.getCollection("server_meta");
+            this.staffLogsCollection = database.getCollection("staff_logs");
 
             plugin.getLogger().info("Successfully connected to MongoDB.");
         } catch (Exception e) {
@@ -83,6 +87,8 @@ public class MongoManager {
     public MongoCollection<Document> getPunishmentCollection() { return punishmentCollection; }
     public MongoCollection<Document> getAccountIpsCollection() { return accountIpsCollection; }
     public MongoCollection<Document> getIpIndexCollection() { return ipIndexCollection; }
+    public MongoCollection<Document> getServerMetaCollection() { return serverMetaCollection; }
+    public MongoCollection<Document> getStaffLogsCollection() { return staffLogsCollection; }
 
     private void startBackupTask() {
         String intervalStr = plugin.getConfig().getString("mongodb.backup-interval", "1h");

@@ -8,6 +8,7 @@ import gg.theapex.core.duels.DuelArena;
 import gg.theapex.core.duels.DuelBase;
 import gg.theapex.core.events.GameEvent;
 import gg.theapex.core.events.KothEvent;
+import gg.theapex.core.events.LMSEvent;
 import gg.theapex.core.events.OITCEvent;
 import gg.theapex.core.managers.DuelManager;
 import org.bukkit.Bukkit;
@@ -218,6 +219,16 @@ public class BoardTask extends BukkitRunnable {
                 && plugin.getEventManager().isPlayerInEvent(player)) {
             OITCEvent oitc = (OITCEvent) plugin.getEventManager().getCurrentEvent();
             addOitcScoreboardLeaderboard(lines, player, oitc);
+            specialEventShown = true;
+        }
+
+        // ── LMS server event sidebar ───────────────────────────────────────────
+        if (!specialEventShown && plugin.getEventManager() != null
+                && plugin.getEventManager().isEventRunning()
+                && plugin.getEventManager().getCurrentEvent() instanceof LMSEvent
+                && plugin.getEventManager().isPlayerInEvent(player)) {
+            LMSEvent lms = (LMSEvent) plugin.getEventManager().getCurrentEvent();
+            addLmsScoreboardLeaderboard(lines, player, lms);
             specialEventShown = true;
         }
 
@@ -442,6 +453,12 @@ public class BoardTask extends BukkitRunnable {
                 && plugin.getEventManager().isPlayerInEvent(player)) {
             return true;
         }
+        if (plugin.getEventManager() != null
+                && plugin.getEventManager().isEventRunning()
+                && plugin.getEventManager().getCurrentEvent() instanceof LMSEvent
+                && plugin.getEventManager().isPlayerInEvent(player)) {
+            return true;
+        }
         if (kothSnapshot != null && kothSnapshot.getState() == GameEvent.GameState.RUNNING) {
             return true;
         }
@@ -465,6 +482,10 @@ public class BoardTask extends BukkitRunnable {
             title = koth.getType() == KothEvent.KothType.STANDARD ? "KoTH" : "Conquest";
         }
         lines.add(titleColor + title);
+
+        if (koth.getType() == KothEvent.KothType.CONQUEST) {
+            lines.add(DETAIL + "&7Time: &f" + kothMmSs(koth.getConquestTimeRemaining()));
+        }
 
         Map<String, Integer> held;
         Map<String, String> names;
@@ -557,5 +578,34 @@ public class BoardTask extends BukkitRunnable {
 
         int myKills = snapshot.getOrDefault(viewer.getUniqueId(), 0);
         lines.add(DETAIL + "&7You: &e" + myKills + "&8/" + oitc.getTargetKills());
+    }
+
+    private void addLmsScoreboardLeaderboard(List<String> lines, Player viewer, LMSEvent lms) {
+        lines.add("&6&lLMS");
+        lines.add(DETAIL + "&7Alive: &f" + lms.getAliveCount());
+        lines.add(DETAIL + "&7Border: &f" + lms.getBorderRadius());
+        lines.add(DETAIL + "&7Time: &e" + LMSEvent.formatTimeDisplay(lms.getTimeLeftSeconds()));
+
+        java.util.Map<java.util.UUID, Integer> snapshot = lms.getKillSnapshot();
+        java.util.List<java.util.Map.Entry<java.util.UUID, Integer>> sorted = new java.util.ArrayList<>(snapshot.entrySet());
+        sorted.sort((a, b) -> Integer.compare(b.getValue(), a.getValue()));
+
+        if (!sorted.isEmpty()) {
+            java.util.Map.Entry<java.util.UUID, Integer> top = sorted.get(0);
+            Player topPlayer = Bukkit.getPlayer(top.getKey());
+            String name = topPlayer != null ? topPlayer.getName() : "?";
+            lines.add(DETAIL + "&7#1: &e" + name + " &8- &c" + top.getValue());
+        } else {
+            lines.add(DETAIL + "&7#1: &8---");
+        }
+
+        if (lms.isAlive(viewer.getUniqueId())) {
+            int myKills = snapshot.getOrDefault(viewer.getUniqueId(), 0);
+            lines.add(DETAIL + "&7You: &e" + myKills + " &7kills");
+        } else if (lms.isEliminated(viewer.getUniqueId())) {
+            lines.add(DETAIL + "&7You: &7Spectating");
+        } else {
+            lines.add(DETAIL + "&7You: &7Spectating");
+        }
     }
 }

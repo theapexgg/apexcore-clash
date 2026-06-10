@@ -48,6 +48,13 @@ public class InventoryManager {
         return inventoryContents.containsKey(p.getUniqueId());
     }
 
+    /** Discards any saved duel/spectator inventory backup without restoring. */
+    public void discardSavedInventory(UUID uuid) {
+        if (uuid == null) return;
+        inventoryContents.remove(uuid);
+        armorContents.remove(uuid);
+    }
+
     private ItemStack[] deepClone(ItemStack[] original) {
         if (original == null) return new ItemStack[0];
         ItemStack[] copy = new ItemStack[original.length];

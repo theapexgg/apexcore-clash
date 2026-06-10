@@ -3,6 +3,7 @@ package gg.theapex.core.managers;
 import gg.theapex.core.ApexCore;
 import gg.theapex.core.data.PlayerData;
 import gg.theapex.core.quests.*;
+import gg.theapex.core.utils.BroadcastUtil;
 import gg.theapex.core.utils.ChatUtil;
 import org.bson.Document;
 import org.bukkit.Bukkit;
@@ -28,16 +29,24 @@ public class CompetitiveQuestManager {
     private long lastWeeklyResetEpochMs;
     private BukkitTask resetTask;
     private final Map<UUID, Long> lastProgressSaveMs = new ConcurrentHashMap<>();
+    /** KoTH placement progress queued while solo winners were offline. */
+    private final Map<UUID, int[]> pendingKothQuestProgress = new ConcurrentHashMap<>();
 
-    private static final int DAILY_QUEST_COUNT = 3;
+    private static final int DAILY_QUEST_COUNT = 1;
     private static final long DAILY_RESET_INTERVAL = 24 * 60 * 60 * 1000L;
     private static final long WEEKLY_RESET_INTERVAL = 7 * 24 * 60 * 60 * 1000L;
     private static final long QUEST_SAVE_THROTTLE_MS = 25_000L;
 
     public CompetitiveQuestManager(ApexCore plugin) {
         this.plugin = plugin;
-        long cfg = plugin.getConfig().getLong("quests.last-weekly-reset-ms", 0L);
-        this.lastWeeklyResetEpochMs = cfg > 0 ? cfg : System.currentTimeMillis();
+        ServerMetaStore serverMeta = plugin.getServerMetaStore();
+        if (serverMeta != null) {
+            serverMeta.migrateFromConfigIfPresent();
+            long stored = serverMeta.loadLastWeeklyResetMs();
+            this.lastWeeklyResetEpochMs = stored > 0L ? stored : System.currentTimeMillis();
+        } else {
+            this.lastWeeklyResetEpochMs = System.currentTimeMillis();
+        }
         startResetChecker();
     }
 
@@ -135,14 +144,15 @@ public class CompetitiveQuestManager {
         }
 
         List<CompetitiveQuest> quests = new ArrayList<>();
-        addUniqueDailyQuests(quests, QuestDifficulty.EASY);
-        addUniqueDailyQuests(quests, QuestDifficulty.NORMAL);
-        addUniqueDailyQuests(quests, QuestDifficulty.HARD);
+        boolean inClan = isPlayerInClan(uuid);
+        addUniqueDailyQuests(quests, QuestDifficulty.EASY, inClan);
+        addUniqueDailyQuests(quests, QuestDifficulty.NORMAL, inClan);
+        addUniqueDailyQuests(quests, QuestDifficulty.HARD, inClan);
         quests.addAll(weeklyKeep);
 
         if (shouldOfferNewWeekly(quests)) {
             long weeklyExpiry = currentWeeklyPeriodEndMs();
-            quests.add(QuestTemplate.getRandom(QuestDifficulty.WEEKLY)
+            quests.add(QuestTemplate.getRandom(QuestDifficulty.WEEKLY, inClan)
                     .createQuest(QuestDifficulty.WEEKLY, weeklyExpiry));
         }
 
@@ -201,8 +211,13 @@ public class CompetitiveQuestManager {
         return d != null ? d.getQuestDailyStreak() : 0;
     }
 
-    private void addUniqueDailyQuests(List<CompetitiveQuest> quests, QuestDifficulty difficulty) {
-        List<QuestTemplate> templates = new ArrayList<>(Arrays.asList(QuestTemplate.getTemplates(difficulty)));
+    private boolean isPlayerInClan(UUID uuid) {
+        return plugin.getClanManager() != null && plugin.getClanManager().getClanByPlayer(uuid) != null;
+    }
+
+    private void addUniqueDailyQuests(List<CompetitiveQuest> quests, QuestDifficulty difficulty, boolean inClan) {
+        List<QuestTemplate> templates = filterTemplatesForPlayer(
+                new ArrayList<>(Arrays.asList(QuestTemplate.getTemplates(difficulty))), inClan);
         Collections.shuffle(templates);
         int count = Math.min(DAILY_QUEST_COUNT, templates.size());
         List<QuestTemplate> picked = new ArrayList<>(count);
@@ -214,6 +229,19 @@ public class CompetitiveQuestManager {
         for (QuestTemplate tpl : picked) {
             quests.add(tpl.createQuest(difficulty, 0));
         }
+    }
+
+    private static List<QuestTemplate> filterTemplatesForPlayer(List<QuestTemplate> templates, boolean inClan) {
+        List<QuestTemplate> filtered = new ArrayList<>();
+        for (QuestTemplate tpl : templates) {
+            if (!inClan && QuestTemplate.isClanGated(tpl.getType())) continue;
+            filtered.add(tpl);
+        }
+        if (!filtered.isEmpty()) return filtered;
+        for (QuestTemplate tpl : templates) {
+            if (!QuestTemplate.isClanGated(tpl.getType())) filtered.add(tpl);
+        }
+        return filtered.isEmpty() ? templates : filtered;
     }
 
     /** Same silverfish grind — only one of kill-count vs star-collect per daily tier. */
@@ -350,9 +378,8 @@ public class CompetitiveQuestManager {
         p.sendMessage("");
 
         if (quest.getDifficulty() == QuestDifficulty.HARD || quest.getDifficulty() == QuestDifficulty.WEEKLY) {
-            Bukkit.broadcastMessage(ChatColor.translateAlternateColorCodes('&',
-                    "&e&l✦ &6&lQUEST &8» &f" + p.getName() + " &7completed "
-                            + quest.getDifficulty().getColor() + quest.getName() + ChatColor.GRAY + "."));
+            BroadcastUtil.inline("&f" + p.getName() + " &7completed "
+                    + quest.getDifficulty().getColor() + quest.getName() + "&7.");
         }
 
         if (quest.getDifficulty() != QuestDifficulty.WEEKLY) {
@@ -405,8 +432,7 @@ public class CompetitiveQuestManager {
 
                 if (now - lastWeeklyResetEpochMs > WEEKLY_RESET_INTERVAL) {
                     lastWeeklyResetEpochMs = now;
-                    plugin.getConfig().set("quests.last-weekly-reset-ms", lastWeeklyResetEpochMs);
-                    plugin.saveConfig();
+                    saveWeeklyResetEpoch();
                     Bukkit.broadcastMessage(ChatColor.translateAlternateColorCodes('&',
                             "&e&l✦ &d&lWEEKLY QUESTS &8» &7New weekly quests are now available."));
                     for (List<CompetitiveQuest> quests : playerQuests.values()) {
@@ -442,7 +468,7 @@ public class CompetitiveQuestManager {
             return false;
         }
         plugin.getEconomyManager().withdraw(p, cost);
-        CompetitiveQuest newQuest = QuestTemplate.getRandom(quest.getDifficulty())
+        CompetitiveQuest newQuest = QuestTemplate.getRandom(quest.getDifficulty(), isPlayerInClan(p.getUniqueId()))
                 .createQuest(quest.getDifficulty(), quest.getExpiryTime());
         List<CompetitiveQuest> quests = getPlayerQuests(p);
         int index = quests.indexOf(quest);
@@ -453,6 +479,25 @@ public class CompetitiveQuestManager {
         p.playSound(p.getLocation(), Sound.CLICK, 1f, 1f);
         savePlayerQuestsNow(p.getUniqueId());
         return true;
+    }
+
+    /**
+     * Queues KoTH placement progress for an offline solo player (delivered on next login).
+     */
+    public void queuePendingKothQuestProgress(UUID uuid, boolean placeTop3, boolean winKoth) {
+        if (uuid == null || (!placeTop3 && !winKoth)) return;
+        pendingKothQuestProgress.merge(uuid, new int[]{
+                placeTop3 ? 1 : 0,
+                winKoth ? 1 : 0
+        }, (a, b) -> new int[]{a[0] + b[0], a[1] + b[1]});
+    }
+
+    public void applyPendingKothQuestProgress(Player p) {
+        if (p == null) return;
+        int[] pending = pendingKothQuestProgress.remove(p.getUniqueId());
+        if (pending == null) return;
+        if (pending[0] > 0) addProgress(p, QuestType.PLACE_TOP_3, pending[0]);
+        if (pending[1] > 0) addProgress(p, QuestType.WIN_KOTH, pending[1]);
     }
 
     public void unloadPlayer(UUID uuid) {
@@ -467,8 +512,7 @@ public class CompetitiveQuestManager {
         playerQuests.clear();
         lastProgressSaveMs.clear();
         lastWeeklyResetEpochMs = System.currentTimeMillis();
-        plugin.getConfig().set("quests.last-weekly-reset-ms", lastWeeklyResetEpochMs);
-        plugin.saveConfig();
+        saveWeeklyResetEpoch();
     }
 
     public void shutdown() {
@@ -476,9 +520,15 @@ public class CompetitiveQuestManager {
             resetTask.cancel();
             resetTask = null;
         }
-        plugin.getConfig().set("quests.last-weekly-reset-ms", lastWeeklyResetEpochMs);
-        plugin.saveConfig();
+        saveWeeklyResetEpoch();
         playerQuests.clear();
         lastProgressSaveMs.clear();
+    }
+
+    private void saveWeeklyResetEpoch() {
+        ServerMetaStore serverMeta = plugin.getServerMetaStore();
+        if (serverMeta != null) {
+            serverMeta.saveLastWeeklyResetMs(lastWeeklyResetEpochMs);
+        }
     }
 }

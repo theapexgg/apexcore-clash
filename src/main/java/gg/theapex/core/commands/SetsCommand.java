@@ -134,27 +134,7 @@ public class SetsCommand implements CommandExecutor, Listener {
         if (items == null) return;
         inv.setItem(slot, withCatalogFooter(
                 items.createSetPiece(set, Material.DIAMOND_CHESTPLATE),
-                describeSet(set)));
-    }
-
-    private static String describeSet(SetBonus set) {
-        int pct = set.getBasePercentPoints();
-        switch (set.getType()) {
-            case PVP_DAMAGE:
-                return "&7Full set: &c+" + pct + "% &7PvP damage dealt.";
-            case PVP_DAMAGE_COINS:
-                return "&7Full set: &c+" + pct + "% &7PvP damage &8+ &62x &7kill coins.";
-            case PVP_TUNING_MIRROR:
-                return "&7Full set: &c+" + pct + "% &7dealt &8| &9-" + pct + "% &7taken.";
-            case PVP_TAKEN_REDUCTION:
-                return "&7Full set: &9-" + pct + "% &7incoming PvP damage.";
-            case FISH_ECONOMY:
-                return "&7Full set: &b+" + pct + "% &7fishing sell price.";
-            case NETHERSTAR_ECONOMY:
-                return "&7Full set: &d+" + pct + "% &7nether star sell price.";
-            default:
-                return "&7See set lore in-game.";
-        }
+                set.describeBonus()));
     }
 
     private static ItemStack withCatalogFooter(ItemStack base, String summaryLine) {

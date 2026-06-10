@@ -13,6 +13,7 @@ import gg.theapex.core.duels.DuelKitSelectorGUI;
 import gg.theapex.core.gui.*;
 import gg.theapex.core.gui.TournamentSpectateGUI;
 import gg.theapex.core.gui.TournamentArenaGUI;
+import gg.theapex.core.gui.TournamentPrizeEditorGUI;
 import gg.theapex.core.gui.ClanWarAdminGUI;
 import gg.theapex.core.managers.ClanManager;
 import gg.theapex.core.managers.KitManager;
@@ -101,6 +102,7 @@ public class GUIListener implements Listener {
                 title.equals(LeaderboardGUI.TITLE_STREAK) ||
                 title.equals(LeaderboardGUI.TITLE_TARGET) ||
                 title.equals(GuideCommand.GUI_MENU_TITLE) ||
+                (plugin.getRulesGUI() != null && plugin.getRulesGUI().isRulesInventory(title)) ||
                 title.equals(SetsCommand.GUI_MENU_TITLE) ||
                 title.equals(KothGUI.TITLE) ||
                 title.equals(KothSetupGUI.TITLE) ||
@@ -141,6 +143,8 @@ public class GUIListener implements Listener {
                 title.equals(TournamentSpectateGUI.TITLE) ||
                 title.equals(TournamentArenaGUI.TITLE) ||
                 title.equals(TournamentKitEditorGUI.TITLE) ||
+                title.startsWith(TournamentPrizeEditorGUI.LIST_TITLE) ||
+                title.startsWith(TournamentPrizeEditorGUI.EDIT_TITLE_PREFIX) ||
                 title.startsWith(DuelKitSelectorGUI.TITLE_PREFIX) ||
                 title.equals(ClanWarAdminGUI.TITLE);
     }
@@ -218,6 +222,7 @@ public class GUIListener implements Listener {
         // Tournament kit editor: dedicated handler
         if (event.getView().getTopInventory().getHolder() instanceof TournamentKitEditorGUI) return;
         if (event.getView().getTopInventory().getHolder() instanceof TournamentKitLoadoutGUI) return;
+        if (event.getView().getTopInventory().getHolder() instanceof TournamentPrizeEditorGUI) return;
         if (event.getView().getTopInventory().getHolder() instanceof DuelKitSelectorGUI.SelectorHolder) return;
 
         // Coinflip roll animation: cancel ALL clicks (no own listener exists)

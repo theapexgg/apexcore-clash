@@ -45,6 +45,10 @@ public class ClanAdminGUI implements Listener {
     private static final int SLOT_STRIKE      = 12;
     private static final int SLOT_RMSTRIKE    = 14;
     private static final int SLOT_CLRSTRIKE   = 16;
+    private static final int SLOT_POINT_HIST  = 20;
+    private static final int SLOT_POINT_SUM   = 21;
+    private static final int SLOT_BANK_LOG    = 24;
+    private static final int SLOT_EDIT_BANK   = 26;
     private static final int SLOT_DISBAND     = 22;
     private static final int SLOT_POINTS      = 28;
     private static final int SLOT_ANNOUNCE    = 30;
@@ -86,7 +90,31 @@ public class ClanAdminGUI implements Listener {
         // ── Vault ─────────────────────────────────────────────────────────
         inv.setItem(SLOT_VAULT, makeItem(Material.CHEST,
                 cc("&6&lVIEW VAULT"),
-                Collections.singletonList(cc("&7Click to silently open the clan vault."))));
+                Collections.singletonList(cc("&7Click to silently open the clan item vault."))));
+
+        // ── Point History ─────────────────────────────────────────────────
+        inv.setItem(SLOT_POINT_HIST, makeItem(Material.BOOK,
+                cc("&6&lPOINT HISTORY"),
+                Arrays.asList(cc("&7View audited clan point changes."),
+                        cc("&7Sources, amounts, players, timestamps."))));
+
+        // ── Point Breakdown ───────────────────────────────────────────────
+        inv.setItem(SLOT_POINT_SUM, makeItem(Material.GOLD_NUGGET,
+                cc("&e&lPOINT BREAKDOWN"),
+                Arrays.asList(cc("&7Totals grouped by source."),
+                        cc("&7Useful for spotting farming patterns."))));
+
+        // ── Bank Log ──────────────────────────────────────────────────────
+        inv.setItem(SLOT_BANK_LOG, makeItem(Material.GOLD_INGOT,
+                cc("&a&lVIEW BANK LOG"),
+                Arrays.asList(cc("&7Balance: &a$" + df.format(clan.getBalance())),
+                        cc("&7Click to view recent bank transactions."))));
+
+        // ── Edit Bank ─────────────────────────────────────────────────────
+        inv.setItem(SLOT_EDIT_BANK, makeItem(Material.EMERALD_BLOCK,
+                cc("&2&lEDIT BANK"),
+                Arrays.asList(cc("&7Use chat command:"),
+                        cc("&e/clan admin bank " + clan.getName() + " <add/remove/set> <amount>"))));
 
         // ── Issue Strike ──────────────────────────────────────────────────
         inv.setItem(SLOT_STRIKE, makeItem(Material.REDSTONE,
@@ -160,8 +188,30 @@ public class ClanAdminGUI implements Listener {
             case SLOT_VAULT:
                 staff.closeInventory();
                 staff.openInventory(clan.getVault());
+                gg.theapex.core.utils.LogUtil.logAdminAction(staff.getName(), "clan vault open (gui)", clan.getName());
                 staff.sendMessage(ChatColor.GREEN + "✔ " + ChatColor.GRAY
                         + "Opened " + clan.getName() + "'s vault.");
+                break;
+
+            case SLOT_POINT_HIST:
+                staff.closeInventory();
+                new ClanPointHistoryGUI(plugin).open(staff, clan, 1);
+                break;
+
+            case SLOT_POINT_SUM:
+                staff.closeInventory();
+                new ClanPointHistoryGUI(plugin).openBreakdown(staff, clan);
+                break;
+
+            case SLOT_BANK_LOG:
+                staff.closeInventory();
+                staff.performCommand("clan admin bank " + clan.getName());
+                break;
+
+            case SLOT_EDIT_BANK:
+                staff.closeInventory();
+                staff.sendMessage(ChatColor.GRAY + "Use: " + ChatColor.YELLOW
+                        + "/clan admin bank " + clan.getName() + " <add/remove/set> <amount>");
                 break;
 
             case SLOT_STRIKE:

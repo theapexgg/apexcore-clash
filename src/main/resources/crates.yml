@@ -25,132 +25,155 @@ crates:
     - '&dVOTE &8» &7Vote Crate Key'
     rewards:
     - name: '&e&lVote Helmet'
-      chance: 4.02
+      chance: 3.81
       broadcast: true
       items:
       - IRON_HELMET 1 protection:5 name:&e&lVote_Helmet
     - name: '&e&lVote Chestplate'
-      chance: 4.02
+      chance: 3.81
       broadcast: true
       items:
       - IRON_CHESTPLATE 1 protection:5 name:&e&lVote_Chest
     - name: '&e&lVote Leggings'
-      chance: 4.02
+      chance: 3.81
       broadcast: true
       items:
       - IRON_LEGGINGS 1 protection:5 name:&e&lVote_Legs
     - name: '&e&lVote Boots'
-      chance: 4.02
+      chance: 3.81
       broadcast: true
       items:
       - IRON_BOOTS 1 protection:5 name:&e&lVote_Boots
     - name: Sharpness V Sword
-      chance: 12.01
+      chance: 11.4
       broadcast: true
       items:
       - DIAMOND_SWORD 1 sharpness:5
     - name: 4 Ender Pearls
-      chance: 13.61
+      chance: 12.92
       preview-material: ENDER_PEARL
       items:
       - ENDER_PEARL 4
     - name: '&e&lBard Kit'
-      chance: 1.19
+      chance: 1.13
       broadcast: true
       preview-material: MAGMA_CREAM
       commands:
       - giveitem kittokenbard %player%
     - name: '&b&lInvis I'
       preview-material: POTION 1 8270
-      chance: 2.17
+      chance: 2.06
       items:
       - POTION 1 8270
     - name: '&b&l+1 Private Vault Unlocker'
-      chance: 0.43
+      chance: 0.41
       broadcast: true
       preview-material: PAPER
       commands:
       - giveitem vault_unlocker %player%
     - name: '&4&lVote Key All!'
-      chance: 2.33
+      chance: 2.22
       broadcast: true
       preview-material: TRIPWIRE_HOOK
       commands:
       - keyall vote 1
     - name: '&6&lStatTrak Module'
-      chance: 2.01
+      chance: 1.91
       broadcast: true
       preview-material: NAME_TAG
       commands:
       - giveitem stattrak %player%
     - name: '&b&lRename Token'
-      chance: 5.59
+      chance: 5.31
       preview-material: PAPER
       commands:
       - giveitem rename %player%
     - name: '&c&lSupply Signal'
-      chance: 1.46
+      chance: 1.39
       broadcast: true
       preview-material: REDSTONE_TORCH_ON
       commands:
       - giveitem supplysignal %player%
     - name: '&4&lKoTH Starter'
-      chance: 0.12
+      chance: 0.2
       broadcast: true
       preview-material: REDSTONE_TORCH_ON
       commands:
       - giveitem flare %player%
     - name: '&c&lCombat Web x2'
-      chance: 2.33
+      chance: 2.22
       preview-material: WEB
       commands:
       - giveitem rarecombatweb %player%
     - name: '&c&lPoison Splash Potion (1:20)'
-      chance: 9.54
+      chance: 9.05
       preview-material: POTION 1 16452
       items:
       - POTION 1 16452
     - name: '&7&lSlowness Splash Potion (3:00)'
-      chance: 12.5
+      chance: 11.87
       preview-material: POTION 1 16458
       items:
       - POTION 1 16458
     - name: '&4&lRare Combat Web x4'
-      chance: 1.03
+      chance: 0.98
       broadcast: true
       preview-material: WEB
       commands:
       - giveitem rarecombatweb %player%
     - name: '&5&lAPEX Key'
-      chance: 0.21
+      chance: 0.2
       broadcast: false
       items:
       - TRIPWIRE_HOOK 1 name:&5&lAPEX_Key lore:&8|&5&l✦_&fTop_Tier_Rewards!|&5&l✦_&fPrestige_Loot!|&7&oRight-click_a_crate_to_open.||&5APEX_&8»_&7APEX_Crate_Key DURABILITY:1
     - name: '&e&lVote Helmet'
-      chance: 3.79
+      chance: 3.59
       broadcast: false
       items:
       - DIAMOND_HELMET 1 name:&e&lVote_Helmet PROTECTION_ENVIRONMENTAL:4 DURABILITY:3
     - name: '&e&lVote Chestplate'
-      chance: 3.02
+      chance: 2.87
       broadcast: false
       items:
       - DIAMOND_CHESTPLATE 1 name:&e&lVote_Chestplate PROTECTION_ENVIRONMENTAL:4 DURABILITY:3
     - name: '&e&lVote Leggings'
-      chance: 3.02
+      chance: 2.87
       broadcast: false
       items:
       - DIAMOND_LEGGINGS 1 name:&e&lVote_Leggings PROTECTION_ENVIRONMENTAL:4 DURABILITY:3
     - name: '&e&lVote Boots'
-      chance: 3.02
+      chance: 2.87
       broadcast: false
       items:
       - DIAMOND_BOOTS 1 name:&e&lVote_Boots PROTECTION_ENVIRONMENTAL:4 DURABILITY:3
     - name: '&e&lVote Bow'
-      chance: 2.89
+      chance: 2.75
       broadcast: false
       items:
       - BOW 1 name:&e&lVote_Bow ARROW_KNOCKBACK:2 ARROW_INFINITE:1
+    - name: '&a&lSmall Money Pouch'
+      chance: 3.22
+      broadcast: false
+      preview-material: ENDER_CHEST
+      commands:
+      - giveitem money_pouch_small %player%
+    - name: '&e&lMedium Money Pouch'
+      chance: 2.38
+      broadcast: false
+      preview-material: ENDER_CHEST
+      commands:
+      - giveitem money_pouch_medium %player%
+    - name: '&6&lLarge Money Pouch'
+      chance: 0.86
+      broadcast: false
+      preview-material: ENDER_CHEST
+      commands:
+      - giveitem money_pouch_large %player%
+    - name: '&4&lKoTH Starter'
+      chance: 0.1
+      broadcast: false
+      items:
+      - REDSTONE_TORCH_ON 3 name:&4&lKoTH_Starter lore:&7Consumable_Event_Starter.|&cRight-Click_to_force_start_a_KoTH!|
   parkour:
     name: '&e&lPARKOUR'
     preview-glass: 3
@@ -635,6 +658,12 @@ crates:
       preview-material: BLAZE_POWDER
       commands:
       - giveitem flare %player%
+    - name: '&6&lHardpoint Flare'
+      chance: 0.59
+      broadcast: true
+      preview-material: BLAZE_POWDER
+      commands:
+      - giveitem hardpointflare %player%
     - name: '&4&l3x Spring Keys!'
       chance: 1.1
       broadcast: true
@@ -782,6 +811,12 @@ crates:
       preview-material: BLAZE_POWDER
       commands:
       - giveitem flare %player%
+    - name: '&6&lHardpoint Flare'
+      chance: 0.61
+      broadcast: true
+      preview-material: BLAZE_POWDER
+      commands:
+      - giveitem hardpointflare %player%
     - name: '&a&lKoTH Key'
       chance: 1.2
       broadcast: true
@@ -913,7 +948,7 @@ crates:
       chance: 0.53
       broadcast: true
       commands:
-      - giveitem apex_damagesword_10 %player%
+      - giveitem damagesword_10 %player%
     - name: '&5&lArmando''s Sword'
       chance: 4.68
       broadcast: true
@@ -986,7 +1021,7 @@ crates:
       chance: 1.12
       broadcast: false
       items:
-      - BOW 1 name:&5&lA&d&lP&5&lE&d&lX_&5&lB&d&lo&5&lw lore:&6Explosive_III|&eWeb_III|&aCripple_III ARROW_KNOCKBACK:3 ARROW_FIRE:2 DURABILITY:5 ARROW_INFINITE:1
+      - BOW 1 name:&5&lA&d&lP&5&lE&d&lX_&5&lB&d&lo&5&lw ARROW_KNOCKBACK:3 ARROW_FIRE:2 DURABILITY:5 ARROW_INFINITE:1
     - name: '&6&lAPEX Battle Pass'
       chance: 3.03
       broadcast: false

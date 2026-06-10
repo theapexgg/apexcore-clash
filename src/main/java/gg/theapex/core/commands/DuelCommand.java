@@ -168,6 +168,12 @@ public class DuelCommand implements CommandExecutor {
                     player.sendMessage(cc("&a✔ Duel arenas reloaded. &7(" + dm.getAvailableArenas().size() + " loaded)"));
                     return true;
                 }
+
+                case "kiteditor":
+                case "editor": {
+                    plugin.getTournamentKitEditorGUIHandler().openList(player);
+                    return true;
+                }
             }
         }
 
@@ -338,6 +344,7 @@ public class DuelCommand implements CommandExecutor {
             sendHelp(player, "/duel forcestop <player>",          "Force-stop a duel");
             sendHelp(player, "/duel tp <player>",                 "Teleport to a duel");
             sendHelp(player, "/duel reload",                      "Reload arena config");
+            sendHelp(player, "/duel kiteditor",                   "Open duel kit editor");
         }
         player.sendMessage(cc(""));
     }

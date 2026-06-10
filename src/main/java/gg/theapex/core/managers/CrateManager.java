@@ -29,6 +29,7 @@ import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.meta.ItemMeta;
 
 import java.io.File;
+import java.text.SimpleDateFormat;
 import java.util.*;
 
 public class CrateManager {
@@ -45,6 +46,11 @@ public class CrateManager {
 
     private final Set<UUID>                            activeOpeners  = new HashSet<>();
     private final Map<Location, List<ArmorStand>>      crateHolograms = new HashMap<>();
+
+    private static final int MAX_OPEN_LOG = 200;
+    private static final int LOGS_PAGE_SIZE = 12;
+    private final LinkedList<CrateOpenLogEntry> recentOpens = new LinkedList<>();
+    private static final SimpleDateFormat OPEN_LOG_TIME = new SimpleDateFormat("HH:mm:ss");
 
     private File              cratesFile;
     private FileConfiguration cratesConfig;
@@ -248,7 +254,7 @@ public class CrateManager {
     private void trySetSetPreview(CrateReward reward) {
         if (reward.getPreviewItem() != null) return; // already set (e.g. pet)
         ItemManager itemManager = plugin.getItemManager();
-        if (itemManager == null) return;
+        if (itemManager == null || plugin.getSetBonusManager() == null) return;
         for (String cmd : reward.getCommands()) {
             String lower = cmd.trim().toLowerCase();
             // matches: giveitem set_blackbeard_random %player%
@@ -368,6 +374,7 @@ public class CrateManager {
         String upper = token.toUpperCase();
         // 1.8 compatibility aliases used by modern-style config names.
         if (upper.equals("SPLASH_POTION")) upper = "POTION";
+        if (upper.equals("ENDERCHEST")) upper = "ENDER_CHEST";
         Material mat = Material.matchMaterial(upper);
         if (mat != null) return mat;
         // Numeric ID support (legacy 1.8 IDs like "383" for MONSTER_EGG).
@@ -857,6 +864,96 @@ public class CrateManager {
         if (plugin.getCompetitiveQuestManager() != null) {
             plugin.getCompetitiveQuestManager().addProgress(player, QuestType.OPEN_CRATES, 1);
         }
+    }
+
+    /** Records a completed crate open for {@code /crate logs}. */
+    public void recordOpen(Player player, Crate crate, List<CrateReward> rewards) {
+        if (player == null || crate == null || rewards == null || rewards.isEmpty()) return;
+
+        List<String> rewardLabels = new ArrayList<>();
+        for (CrateReward reward : rewards) {
+            if (reward == null) continue;
+            String name = reward.getName();
+            if (name == null || name.isEmpty()) continue;
+            rewardLabels.add(ChatColor.stripColor(ChatColor.translateAlternateColorCodes('&', name)));
+        }
+        if (rewardLabels.isEmpty()) return;
+
+        synchronized (recentOpens) {
+            recentOpens.addFirst(new CrateOpenLogEntry(
+                    System.currentTimeMillis(),
+                    player.getUniqueId(),
+                    player.getName(),
+                    crate.getId(),
+                    crate.getDisplayName(),
+                    rewardLabels));
+            while (recentOpens.size() > MAX_OPEN_LOG) {
+                recentOpens.removeLast();
+            }
+        }
+
+        if (plugin.getStaffLogManager() != null) {
+            java.util.Map<String, Object> details = new java.util.LinkedHashMap<String, Object>();
+            details.put("crateId", crate.getId());
+            details.put("crateName", crate.getDisplayName());
+            details.put("rewards", String.join(", ", rewardLabels));
+            String summary = player.getName() + " opened " + crate.getDisplayName();
+            plugin.getStaffLogManager().append(
+                    gg.theapex.core.stafflogs.StaffLogType.CRATE_OPEN,
+                    player.getUniqueId(), player.getName(),
+                    null, null,
+                    summary, details);
+        }
+    }
+
+    public List<CrateOpenLogEntry> getRecentOpens() {
+        synchronized (recentOpens) {
+            return new ArrayList<>(recentOpens);
+        }
+    }
+
+    public int getOpenLogsPageSize() {
+        return LOGS_PAGE_SIZE;
+    }
+
+    public String formatOpenLogTime(long epochMs) {
+        return OPEN_LOG_TIME.format(new Date(epochMs));
+    }
+
+    public static String summarizeRewards(List<String> rewards) {
+        if (rewards == null || rewards.isEmpty()) return "Unknown";
+        if (rewards.size() == 1) return rewards.get(0);
+        if (rewards.size() <= 3) {
+            return rewards.size() + " rewards (" + String.join(", ", rewards) + ")";
+        }
+        return rewards.size() + " rewards (" + rewards.get(0) + ", " + rewards.get(1)
+                + ", +" + (rewards.size() - 2) + " more)";
+    }
+
+    public static final class CrateOpenLogEntry {
+        private final long timestampMs;
+        private final UUID playerUuid;
+        private final String playerName;
+        private final String crateId;
+        private final String crateDisplayName;
+        private final List<String> rewardNames;
+
+        public CrateOpenLogEntry(long timestampMs, UUID playerUuid, String playerName,
+                                 String crateId, String crateDisplayName, List<String> rewardNames) {
+            this.timestampMs = timestampMs;
+            this.playerUuid = playerUuid;
+            this.playerName = playerName;
+            this.crateId = crateId;
+            this.crateDisplayName = crateDisplayName;
+            this.rewardNames = Collections.unmodifiableList(new ArrayList<>(rewardNames));
+        }
+
+        public long getTimestampMs() { return timestampMs; }
+        public UUID getPlayerUuid() { return playerUuid; }
+        public String getPlayerName() { return playerName; }
+        public String getCrateId() { return crateId; }
+        public String getCrateDisplayName() { return crateDisplayName; }
+        public List<String> getRewardNames() { return rewardNames; }
     }
 
     /**

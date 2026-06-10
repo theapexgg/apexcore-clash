@@ -33,13 +33,18 @@ public class ClanListener implements Listener {
         Player victim = e.getEntity();
         Player killer = victim.getKiller();
 
+        if (plugin.getEventManager() != null && plugin.getEventManager().isPlayerInEvent(victim)) return;
+        if (plugin.getDuelManager() != null && plugin.getDuelManager().isActiveFightDeath(victim, killer)) return;
+        if (plugin.getTournamentManager() != null && plugin.getTournamentManager().isFighting(victim)) return;
+
         // Credit death to victim's clan
         Clan victimClan = plugin.getClanManager().getClanByPlayer(victim);
         if (victimClan != null) {
             victimClan.addDeath();
-            // Deduct points (skip if killer is a clan mate)
+            // Deduct points (skip if killer is a clan mate) — logged in KillListener for PvP kills
             if (killer == null || plugin.getClanManager().getClanByPlayer(killer) != victimClan) {
-                plugin.getClanManager().addCompetitivePoints(victimClan, -5, false);
+                plugin.getClanManager().modifyCompetitivePoints(victimClan, -5, false,
+                        "pvp-death", victim.getName(), "clan death penalty");
             }
             plugin.getClanManager().saveClan(victimClan);
         }

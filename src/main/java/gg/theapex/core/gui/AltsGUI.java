@@ -93,6 +93,13 @@ public class AltsGUI implements Listener {
         if (validPage < totalPages) {
             inv.setItem(53, createSimpleItem(Material.ARROW, "&e&lNext ->", (String[]) null));
         }
+        if (viewer.hasPermission("apex.admin")) {
+            inv.setItem(50, createSimpleItem(Material.HOPPER, "&6&lAudit Network",
+                    "&7Roll up gifts, AH bin, PV,",
+                    "&7balance across all linked accounts.",
+                    "",
+                    "&eClick to scan."));
+        }
 
         viewer.openInventory(inv);
         viewer.playSound(viewer.getLocation(), Sound.CHEST_OPEN, 1f, 1f);
@@ -193,6 +200,15 @@ public class AltsGUI implements Listener {
             open(viewer, report, next, 1);
         } else if (slot == 49) {
             viewer.closeInventory();
+        } else if (slot == 50 && viewer.hasPermission("apex.admin")
+                && e.getCurrentItem().getType() == Material.HOPPER) {
+            viewer.closeInventory();
+            viewer.sendMessage(ChatUtil.color("&7Scanning alt network for &f" + report.targetName + "&7..."));
+            plugin.getAltAuditManager().runAudit(report.targetUuid, report.targetName, viewer, auditReport -> {
+                if (viewer.isOnline()) {
+                    plugin.getAltAuditGUI().open(viewer, auditReport);
+                }
+            });
         } else if (mode == ViewMode.ALTS && isInteriorSlot(slot)) {
             int index = interiorIndex(slot);
             if (index < 0) return;

@@ -260,7 +260,8 @@ public class FishingManager {
         if (isFishingBonusActive()) {
             gg.theapex.core.data.Clan clan = plugin.getClanManager().getClanByPlayer(player);
             if (clan != null) {
-                plugin.getClanManager().addCompetitivePoints(clan, 1, false);
+                plugin.getClanManager().modifyCompetitivePoints(clan, 1, false,
+                        "fishing-bonus", player.getName(), "limited-time fishing bonus");
                 gg.theapex.core.utils.TitleUtils.sendActionBar(player,
                         ChatUtil.color("&a+1 Clan Point &7(Fishing Bonus)"));
             }

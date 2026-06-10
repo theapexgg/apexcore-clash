@@ -84,20 +84,25 @@ public class PunishmentGUI implements Listener {
                 37,38,39,40,41,42,43
         };
 
-        // Which categories to show
         Set<String> categories = new LinkedHashSet<>();
-        categories.addAll(manager.getCategories()); // ladders
-        if (type == Punishment.Type.BAN)  categories.addAll(manager.getBanTemplates().keySet());
-        if (type == Punishment.Type.MUTE) categories.addAll(manager.getMuteTemplates().keySet());
+        if (type == Punishment.Type.BAN) {
+            categories.addAll(manager.getCategories());
+            categories.addAll(manager.getBanTemplates().keySet());
+        } else if (type == Punishment.Type.MUTE) {
+            categories.addAll(manager.getMuteCategories());
+            categories.addAll(manager.getMuteTemplates().keySet());
+        }
 
         int idx = 0;
         for (String category : categories) {
             if (idx >= slots.length) break;
 
             long duration  = manager.getNextDuration(targetUUID, category, type);
-            int  nextTier  = manager.getNextTier(targetUUID, category);
-            int  maxTier   = manager.getLadderSize(category);
-            boolean isLadder = manager.getLadders().containsKey(category);
+            int  nextTier  = manager.getNextTier(targetUUID, category, type);
+            int  maxTier   = manager.getLadderSize(category, type);
+            boolean isLadder = type == Punishment.Type.MUTE
+                    ? manager.getMuteLadders().containsKey(category)
+                    : manager.getLadders().containsKey(category);
 
             short clayData = (type == Punishment.Type.BAN) ? (short) 14 : (short) 4;
             ItemStack item = new ItemStack(Material.STAINED_CLAY, 1, clayData);

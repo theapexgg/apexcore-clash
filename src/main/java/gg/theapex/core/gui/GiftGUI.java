@@ -402,6 +402,17 @@ public class GiftGUI implements Listener {
                             sender.closeInventory();
 
                             lastSuccessfulGiftSendMs.put(senderUuid, System.currentTimeMillis());
+                            if (plugin.getStaffLogManager() != null) {
+                                java.util.Map<String, Object> details = new java.util.LinkedHashMap<String, Object>();
+                                details.put("itemCount", arr.length);
+                                details.put("items", gg.theapex.core.managers.StaffLogManager.formatItemList(java.util.Arrays.asList(arr)));
+                                String summary = sender.getName() + " sent a gift to " + hh.targetName;
+                                plugin.getStaffLogManager().append(
+                                        gg.theapex.core.stafflogs.StaffLogType.GIFT_SEND,
+                                        sender.getUniqueId(), sender.getName(),
+                                        hh.targetUuid, hh.targetName,
+                                        summary, details);
+                            }
                             sender.sendMessage(ChatUtil.color("&aYour gift has been sent to " + hh.targetName + "!"));
 
                             OfflinePlayer target = Bukkit.getOfflinePlayer(hh.targetUuid);
@@ -499,6 +510,19 @@ public class GiftGUI implements Listener {
 
             plugin.getGiftManager().removeGiftAtYamlIndex(p.getUniqueId(), entry.getYamlLineIndex());
             p.getInventory().addItem(toGive);
+
+            if (plugin.getStaffLogManager() != null) {
+                java.util.Map<String, Object> details = new java.util.LinkedHashMap<String, Object>();
+                details.put("itemCount", toGive.length);
+                details.put("items", gg.theapex.core.managers.StaffLogManager.formatItemList(java.util.Arrays.asList(toGive)));
+                String senderName = entry.getSenderName() != null ? entry.getSenderName() : "Unknown";
+                String summary = p.getName() + " claimed a gift from " + senderName;
+                plugin.getStaffLogManager().append(
+                        gg.theapex.core.stafflogs.StaffLogType.GIFT_CLAIM,
+                        p.getUniqueId(), p.getName(),
+                        entry.getSenderUuid(), senderName,
+                        summary, details);
+            }
 
             p.playSound(p.getLocation(), Sound.LEVEL_UP, 1f, 2f);
             p.sendMessage(ChatUtil.color("&aYou claimed a gift!"));

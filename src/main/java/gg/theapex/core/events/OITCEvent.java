@@ -290,40 +290,6 @@ public class OITCEvent extends GameEvent implements Listener {
         }, (long) DeathRespawnUtil.getOitcAutoRespawnDelayTicks(plugin));
     }
 
-    /**
-     * Melee between participants is normally blocked so OITC stays bow-first.
-     * If the attacker has no arrows (and is not holding a bow), allow melee so
-     * players are not hard-stuck when they miss / run out of ammo.
-     */
-    @EventHandler
-    public void onMeleeDamage(EntityDamageByEntityEvent e) {
-        if (!(e.getEntity() instanceof Player) || !(e.getDamager() instanceof Player)) return;
-        Player attacker = (Player) e.getDamager();
-        Player victim = (Player) e.getEntity();
-        if (!alivePlayers.contains(victim.getUniqueId()) || !alivePlayers.contains(attacker.getUniqueId())) return;
-        if (gracePeriod) return;
-
-        if (countArrows(attacker) > 0 || isHoldingBow(attacker)) {
-            e.setCancelled(true);
-        }
-        // else: allow vanilla melee (iron sword / fist) — not one-shot like arrows
-    }
-
-    private static boolean isHoldingBow(Player p) {
-        ItemStack hand = p.getItemInHand();
-        return hand != null && hand.getType() == Material.BOW;
-    }
-
-    private static int countArrows(Player p) {
-        int total = 0;
-        for (ItemStack stack : p.getInventory().getContents()) {
-            if (stack != null && stack.getType() == Material.ARROW) {
-                total += stack.getAmount();
-            }
-        }
-        return total;
-    }
-
     @EventHandler
     public void onBowShoot(EntityShootBowEvent e) {
         if (!(e.getEntity() instanceof Player)) return;

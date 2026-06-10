@@ -5,7 +5,6 @@ import gg.theapex.core.managers.TournamentManager;
 import gg.theapex.core.tournament.TournamentMatch;
 import gg.theapex.core.tournament.TournamentMessages;
 import gg.theapex.core.tournament.TournamentTeam;
-import gg.theapex.core.utils.DeathRespawnUtil;
 import org.bukkit.GameMode;
 import org.bukkit.Location;
 import org.bukkit.entity.Player;
@@ -15,6 +14,7 @@ import org.bukkit.event.Listener;
 import org.bukkit.event.block.Action;
 import org.bukkit.event.block.BlockBreakEvent;
 import org.bukkit.event.block.BlockPlaceEvent;
+import org.bukkit.event.entity.EntityDamageByEntityEvent;
 import org.bukkit.event.entity.PlayerDeathEvent;
 import org.bukkit.event.player.PlayerCommandPreprocessEvent;
 import org.bukkit.event.player.PlayerDropItemEvent;
@@ -77,6 +77,26 @@ public class TournamentListener implements Listener {
         }
     }
 
+    @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
+    public void onFriendlyFire(EntityDamageByEntityEvent event) {
+        if (!(event.getEntity() instanceof Player)) return;
+        if (!(event.getDamager() instanceof Player)) return;
+
+        Player victim = (Player) event.getEntity();
+        Player attacker = (Player) event.getDamager();
+        TournamentManager tm = plugin.getTournamentManager();
+        if (!tm.isFighting(victim) || !tm.isFighting(attacker)) return;
+
+        TournamentMatch match = tm.getMatch(victim);
+        if (match == null || match != tm.getMatch(attacker)) return;
+
+        TournamentTeam victimTeam = match.getTeam(victim);
+        TournamentTeam attackerTeam = match.getTeam(attacker);
+        if (victimTeam != null && victimTeam.equals(attackerTeam)) {
+            event.setCancelled(true);
+        }
+    }
+
     @EventHandler(priority = EventPriority.HIGH)
     public void onDeath(PlayerDeathEvent event) {
         Player p = event.getEntity();
@@ -88,7 +108,6 @@ public class TournamentListener implements Listener {
         event.setDroppedExp(0);
         event.setDeathMessage(null);
         p.setFireTicks(0);
-        DeathRespawnUtil.playDeathAnimation(p);
 
         TournamentMatch match = tm.getMatch(p);
         if (match == null) return;

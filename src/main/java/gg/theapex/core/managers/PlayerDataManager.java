@@ -1,7 +1,10 @@
 package gg.theapex.core.managers;
 
+import com.mongodb.MongoWriteException;
 import com.mongodb.client.MongoCollection;
+import com.mongodb.client.model.FindOneAndUpdateOptions;
 import com.mongodb.client.model.Filters;
+import com.mongodb.client.model.ReturnDocument;
 import com.mongodb.client.model.UpdateOptions;
 import com.mongodb.client.model.Updates;
 import gg.theapex.core.ApexCore;
@@ -27,6 +30,10 @@ public class PlayerDataManager {
     private final Map<UUID, PlayerData>       playerDataMap      = new ConcurrentHashMap<>();
     // true = player has played before (doc found in Mongo); false = first join
     private final Map<UUID, Boolean>          returningPlayerCache = new ConcurrentHashMap<>();
+    // Allocated during loadProfile for brand-new players (async pre-login)
+    private final Map<UUID, Integer>          pendingFirstJoinNumbers = new ConcurrentHashMap<>();
+
+    private static final String COUNTERS_DOC_ID = "counters";
 
     // ── Separate hot maps ───────────────────────────────────────────────────
     private final Map<UUID, Integer>          tokensMap          = new ConcurrentHashMap<>();
@@ -153,6 +160,7 @@ public class PlayerDataManager {
 
                 // First-login gating
                 data.setHasPlayed(doc.getBoolean("hasPlayed", true));
+                data.setJoinNumber(getDocInt(doc, "joinNumber", 0));
 
                 // Apex Coins
                 data.setApexCoins(doc.getInteger("apexCoins", 0));
@@ -320,6 +328,11 @@ public class PlayerDataManager {
                 initEmpty(uuid, name);
                 returningPlayerCache.put(uuid, false);  // no doc = first join
                 data = playerDataMap.get(uuid);
+                int joinNum = allocateFirstJoinNumber();
+                if (joinNum > 0) {
+                    pendingFirstJoinNumbers.put(uuid, joinNum);
+                    data.setJoinNumber(joinNum);
+                }
             }
 
             playerDataMap.put(uuid, data);
@@ -388,6 +401,7 @@ public class PlayerDataManager {
         final int     bestStreak      = data.getBestStreak();
         final int     profileXp       = data.getProfileXp();
         final boolean hasPlayed       = data.hasPlayed();
+        final int     joinNumber      = data.getJoinNumber();
         // Apex Coins snapshot
         final int apexCoinsSnap = data.getApexCoins();
         final List<Document> awardedBalancesSnap = new ArrayList<>();
@@ -546,6 +560,7 @@ public class PlayerDataManager {
                         .append("vaultContents",   vcDoc)
                         .append("vaultHashes",     vhDoc);
 
+                if (joinNumber > 0)                     setFields.append("joinNumber", joinNumber);
                 if (activeTagSnap != null)              setFields.append("activeTag", activeTagSnap);
                 if (enderChestDataSnap != null)         setFields.append("enderChestData", enderChestDataSnap);
                 if (inventoryDataSnap != null)          setFields.append("inventoryDataPvp", inventoryDataSnap);
@@ -699,6 +714,7 @@ public class PlayerDataManager {
 
         playerDataMap.remove(uuid);
         returningPlayerCache.remove(uuid);
+        pendingFirstJoinNumbers.remove(uuid);
         tokensMap.remove(uuid);
         mobCoinsMap.remove(uuid);
         chatColorMap.remove(uuid);
@@ -724,6 +740,7 @@ public class PlayerDataManager {
         }
         playerDataMap.clear();
         returningPlayerCache.clear();
+        pendingFirstJoinNumbers.clear();
         tokensMap.clear();
         mobCoinsMap.clear();
         chatColorMap.clear();
@@ -806,6 +823,53 @@ public class PlayerDataManager {
      */
     public boolean hasPlayedBefore(UUID uuid) {
         return returningPlayerCache.getOrDefault(uuid, false);
+    }
+
+    /** Join number allocated at pre-login for a brand-new player, or -1 if unavailable. */
+    public int getPendingFirstJoinNumber(UUID uuid) {
+        Integer n = pendingFirstJoinNumbers.get(uuid);
+        return n != null ? n : -1;
+    }
+
+    public void clearPendingFirstJoinNumber(UUID uuid) {
+        pendingFirstJoinNumbers.remove(uuid);
+    }
+
+    /**
+     * Atomically increments the network-wide first-join counter in Mongo.
+     * Seeds from existing player count on first use.
+     */
+    private int allocateFirstJoinNumber() {
+        try {
+            MongoManager mongo = plugin.getMongoManager();
+            if (mongo == null || !mongo.isConnected()) return -1;
+
+            MongoCollection<Document> meta = mongo.getServerMetaCollection();
+            MongoCollection<Document> players = mongo.getPlayerCollection();
+            if (meta == null || players == null) return -1;
+
+            if (meta.find(Filters.eq("_id", COUNTERS_DOC_ID)).first() == null) {
+                int offset = plugin.getConfig().getInt("messages.first-join-counter-offset", 0);
+                long seed = players.countDocuments() + offset;
+                try {
+                    meta.insertOne(new Document("_id", COUNTERS_DOC_ID).append("firstJoinCounter", seed));
+                } catch (MongoWriteException ex) {
+                    if (ex.getError().getCode() != 11000) throw ex;
+                }
+            }
+
+            Document updated = meta.findOneAndUpdate(
+                    Filters.eq("_id", COUNTERS_DOC_ID),
+                    Updates.inc("firstJoinCounter", 1),
+                    new FindOneAndUpdateOptions().returnDocument(ReturnDocument.AFTER)
+            );
+            if (updated == null) return -1;
+            Object val = updated.get("firstJoinCounter");
+            return val instanceof Number ? ((Number) val).intValue() : -1;
+        } catch (Exception e) {
+            plugin.getLogger().warning("[PlayerData] Failed to allocate first-join number: " + e.getMessage());
+            return -1;
+        }
     }
 
     public void saveProfile(UUID uuid) { saveData(uuid); }
@@ -1100,5 +1164,28 @@ public class PlayerDataManager {
     public void setPremiumRewardClaimed(UUID uuid, int level) {
         premiumRewardsMap.computeIfAbsent(uuid, k -> new CopyOnWriteArrayList<>()).add(level);
         saveData(uuid);
+    }
+
+    /** Clears Battle Pass reward claim tracking for a player. */
+    public void clearPassRewardClaims(UUID uuid) {
+        if (uuid == null) return;
+        passRewardsMap.put(uuid, new CopyOnWriteArrayList<Integer>());
+        premiumRewardsMap.put(uuid, new CopyOnWriteArrayList<Integer>());
+    }
+
+    /** Clears kit cooldown hot-map entries for admin wipe. */
+    public void clearKitCooldowns(UUID uuid) {
+        if (uuid == null) return;
+        kitCooldownsMap.remove(uuid);
+        PlayerData data = getData(uuid);
+        if (data != null && data.getKitCooldowns() != null) {
+            data.getKitCooldowns().clear();
+        }
+    }
+
+    /** Clears legacy stored-inventory snapshot map entry. */
+    public void clearStoredInventorySnapshot(UUID uuid) {
+        if (uuid == null) return;
+        storedInventoryMap.remove(uuid);
     }
 }

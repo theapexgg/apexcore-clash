@@ -588,8 +588,10 @@ public class StaffListener implements Listener {
                 .setLore("&7Open rollback player picker", "&7restore death backup inventories").addGlow().build());
         inv.setItem(31, new ItemBuilder(Material.NAME_TAG).setName("&e&lQuick Utilities")
                 .setLore("&7- Random TP", "&7- Refresh Tools", "&7- Inspect / Invsee").addGlow().build());
-        inv.setItem(32, new ItemBuilder(Material.BOOK_AND_QUILL).setName("&6&lCommand Logs")
+        inv.setItem(32, new ItemBuilder(Material.BOOK_AND_QUILL).setName("&6&lCommand History")
                 .setLore("&7Open player command history", "&7for investigation").addGlow().build());
+        inv.setItem(33, new ItemBuilder(Material.BOOK).setName("&e&lAudit Logs")
+                .setLore("&7Browse trades, gifts, auctions,", "&7crates, vaults, and admin actions").addGlow().build());
         inv.setItem(49, StaffItems.EXIT_STAFF_MODE.build());
 
         staff.openInventory(inv);
@@ -611,10 +613,16 @@ public class StaffListener implements Listener {
 
         staff.closeInventory();
 
+        int clickedSlot = e.getRawSlot();
+
+        if (clickedSlot == 33 && item.getType() == Material.BOOK) {
+            plugin.getStaffLogHubGUI().open(staff);
+            return;
+        }
+
         switch (item.getType()) {
 
-            case BOOK: // Chat Controls
-                // Secondary click info — send menu
+            case BOOK: // Chat Controls (slot 10)
                 staff.sendMessage(ChatUtil.color("&8[&a&lCHAT&8] &7Use: &f/chat lock &8| &f/chat clear &8| &f/chat slow <s>"));
                 break;
 
@@ -904,7 +912,7 @@ public class StaffListener implements Listener {
         staff.performCommand("rollback " + target.getName());
     }
 
-    private void openCommandLogTargetGUI(Player staff) {
+    public void openCommandLogTargetGUI(Player staff) {
         List<Player> targets = new ArrayList<>();
         for (Player online : Bukkit.getOnlinePlayers()) {
             if (!online.equals(staff)) targets.add(online);

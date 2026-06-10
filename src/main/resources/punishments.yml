@@ -57,10 +57,10 @@ category-aliases:
 announce:
   enabled: true
   cheating:
-    - "&6%player% &7has been sent to the &e&llabour camp&c%duration_phrase%&7."
-    - "&8(&7Unfair Advantage &8| &7Tier %tier%&8)"
+    - "&6%player% &7has been sent to the mining camp &c%duration_phrase%&7."
+    - "&8(&7Unfair Advantage)"
   ban:
-    - "&6%player% &7has been sent to the &e&llabour camp&c%duration_phrase%&7."
+    - "&6%player% &7has been sent to the mining camp &c%duration_phrase%&7."
     - "&7Offence: &f%category%"
   mute:
     - "&6%player% &7has been &c&lmuted&c%duration_phrase%&7."

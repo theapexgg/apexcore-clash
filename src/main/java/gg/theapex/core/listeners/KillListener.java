@@ -9,11 +9,14 @@ import gg.theapex.core.managers.KothManager;
 import gg.theapex.core.sets.SetBonus;
 import gg.theapex.core.quests.QuestType;
 import gg.theapex.core.utils.DeathRespawnUtil;
-import gg.theapex.core.utils.ExperienceManager;
+import gg.theapex.core.utils.PlayerVisibilityUtil;
+import gg.theapex.core.utils.StackableItemUtil;
 import gg.theapex.core.utils.StatTrakKillMessages;
+import gg.theapex.core.utils.VanillaXpUtil;
 
 import org.bukkit.Bukkit;
 import org.bukkit.ChatColor;
+import org.bukkit.Material;
 import org.bukkit.entity.Arrow;
 import org.bukkit.entity.Player;
 import org.bukkit.entity.Projectile;
@@ -30,6 +33,7 @@ import org.bukkit.projectiles.ProjectileSource;
 
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ThreadLocalRandom;
@@ -38,6 +42,8 @@ public class KillListener implements Listener {
 
     private final ApexCore plugin;
     private final Map<UUID, Map<UUID, AssistRecord>> assistMap = new ConcurrentHashMap<>();
+    /** Players who already earned one WIN_KILLSTREAKS tick this life (first reach of 5). */
+    private final Set<UUID> killStreakQuestCredited = ConcurrentHashMap.newKeySet();
 
     public KillListener(ApexCore plugin) {
         this.plugin = plugin;
@@ -77,6 +83,7 @@ public class KillListener implements Listener {
     public void onQuit(PlayerQuitEvent event) {
         UUID uuid = event.getPlayer().getUniqueId();
         assistMap.remove(uuid);
+        killStreakQuestCredited.remove(uuid);
         if (plugin.getKillFarmGuard() != null) {
             plugin.getKillFarmGuard().onPlayerQuit(uuid);
         }
@@ -123,6 +130,15 @@ public class KillListener implements Listener {
         }
         // ─────────────────────────────────────────────────────
 
+        // ── DUEL GUARD ───────────────────────────────────────
+        // Duel fight deaths are fully sandboxed: no stats, killstreak, lightning, or KitPvP broadcast.
+        if (plugin.getDuelManager() != null && plugin.getDuelManager().isActiveFightDeath(victim, killer)) {
+            event.getDrops().clear();
+            assistMap.remove(victim.getUniqueId());
+            return;
+        }
+        // ─────────────────────────────────────────────────────
+
         // Lightning effect at death location (visual only — no fire/damage)
         // Only runs for live KitPvP deaths, not mini-game deaths.
         if (victim.getWorld() != null) {
@@ -143,7 +159,7 @@ public class KillListener implements Listener {
                 }
             }
 
-            handleExperienceLoss(victim, killer, event);
+            handleExperiencePreserve(victim, event);
             handleVictim(victim);
         }
 
@@ -156,9 +172,10 @@ public class KillListener implements Listener {
 
                 if (countKill) {
                     handleKillerStats(killer);
+                    int flatVanillaXp = handleVanillaKillRewards(killer);
                     handleCustomDrops(killer, victim, event);
                     double killerMoney = handleImmediateRewards(killer, victim);
-                    handleAssistPayout(killer, victim, killerMoney);
+                    handleAssistPayout(killer, victim, killerMoney, flatVanillaXp);
                     statTrakKills = handleStatTrakAndSetBonuses(killer, victim, killerMoney, true);
                     if (plugin.getKillFarmGuard() != null) {
                         plugin.getKillFarmGuard().recordCountedKill(killer.getUniqueId(), victim.getUniqueId());
@@ -196,7 +213,13 @@ public class KillListener implements Listener {
     /** Ensures nearby clients receive the death-fall pose (status packet). */
     @EventHandler(priority = EventPriority.MONITOR)
     public void onDeathPose(PlayerDeathEvent event) {
-        DeathRespawnUtil.playDeathAnimation(event.getEntity());
+        Player victim = event.getEntity();
+        if (plugin.getCombatManager() != null && plugin.getCombatManager().consumeCombatLogDeath(victim)) {
+            // Combat-log quit: skip fall pose and force-remove the model from nearby clients.
+            PlayerVisibilityUtil.forceDestroyEntity(victim, victim.getWorld().getPlayers());
+            return;
+        }
+        DeathRespawnUtil.playDeathAnimation(plugin, victim);
     }
 
     // ─────────────────────────────────────────────
@@ -226,83 +249,36 @@ public class KillListener implements Listener {
     }
 
     // ─────────────────────────────────────────────
-    // EXPERIENCE THEFT LOGIC
+    // VANILLA XP — preserve on death, grant on kill
     // ─────────────────────────────────────────────
 
-    private void handleExperienceLoss(Player victim, Player killer, PlayerDeathEvent event) {
-        event.setKeepLevel(false);
+    private void handleExperiencePreserve(Player victim, PlayerDeathEvent event) {
         event.setDroppedExp(0);
-        event.setNewLevel(0);
-        event.setNewExp(0);
-        event.setNewTotalExp(0);
-
-        int totalXp = ExperienceManager.getTotalExperience(victim);
-        if (totalXp <= 0) return;
-
-        boolean combatTagged = plugin.getCombatManager() != null
-                && plugin.getCombatManager().isTagged(victim);
-        int xpToTransfer = calculatePvPTheft(totalXp, combatTagged);
-
-        if (combatTagged) {
-            // Combat-tagged: victim loses all level XP; killer only receives capped theft
-            if (killer != null && xpToTransfer > 0) {
-                grantStolenXp(killer, victim, xpToTransfer);
-            }
-            return;
-        }
-
-        int remaining = Math.max(0, totalXp - xpToTransfer);
-        if (remaining > 0) {
-            int[] calc = ExperienceManager.calculateLevelAndProgress(remaining);
-            event.setNewLevel(calc[0]);
-            Bukkit.getScheduler().runTaskLater(plugin, () -> {
-                if (victim.isOnline()) ExperienceManager.setTotalExperience(victim, remaining);
-            }, 5L);
-        }
-
-        if (killer != null && xpToTransfer > 0) {
-            grantStolenXp(killer, victim, xpToTransfer);
-        }
+        event.setKeepLevel(plugin.getConfig().getBoolean("vanilla-xp.death-keep-xp", true));
     }
 
-    /** Steal a small % of victim level XP, capped so high-level victims cannot dump thousands per kill. */
-    private int calculatePvPTheft(int victimTotalXp, boolean combatTagged) {
-        if (victimTotalXp <= 0) return 0;
-
-        double pctMin = plugin.getConfig().getDouble("progression-xp.pvp-theft-percent-min", 0.02);
-        double pctMax = plugin.getConfig().getDouble("progression-xp.pvp-theft-percent-max", 0.04);
-        double combatPct = plugin.getConfig().getDouble("progression-xp.pvp-theft-combat-tag-percent", 0.05);
-        int cap = plugin.getConfig().getInt("progression-xp.pvp-theft-max-per-kill", 150);
-
-        if (pctMin > pctMax) {
-            double swap = pctMin;
-            pctMin = pctMax;
-            pctMax = swap;
-        }
-        pctMin = clamp(pctMin, 0.0, 1.0);
-        pctMax = clamp(pctMax, 0.0, 1.0);
-        combatPct = clamp(combatPct, 0.0, 1.0);
-        cap = Math.max(0, cap);
-
-        double pct;
-        if (combatTagged) {
-            pct = combatPct;
-        } else if (pctMax <= pctMin) {
-            pct = pctMin;
-        } else {
-            pct = ThreadLocalRandom.current().nextDouble(pctMin, pctMax);
-        }
-        int raw = (int) Math.round(victimTotalXp * pct);
-        return cap > 0 ? Math.min(raw, cap) : raw;
+    private int handleVanillaKillRewards(Player killer) {
+        int min = plugin.getConfig().getInt("vanilla-xp.pvp-kill.flat-min", 5);
+        int max = plugin.getConfig().getInt("vanilla-xp.pvp-kill.flat-max", 12);
+        return VanillaXpUtil.award(plugin, killer, min, max);
     }
 
-    private static double clamp(double value, double min, double max) {
-        return Math.max(min, Math.min(max, value));
-    }
+    private void maybeDropKillExpBottles(Player killer, PlayerDeathEvent event) {
+        if (!VanillaXpUtil.isEnabled(plugin)) return;
 
-    private void grantStolenXp(Player killer, Player victim, int amount) {
-        killer.giveExp(amount);
-        killer.sendMessage(ChatColor.GREEN + "\u2756 You got " + amount + " XP from " + victim.getName());
+        double chance = plugin.getConfig().getDouble("vanilla-xp.pvp-kill.exp-bottle-chance",
+                plugin.getConfig().getDouble("progression-xp.kill-exp-bottle-chance", 0.2));
+        if (chance <= 0 || ThreadLocalRandom.current().nextDouble() >= chance) return;
+
+        int min = plugin.getConfig().getInt("vanilla-xp.pvp-kill.exp-bottle-min",
+                plugin.getConfig().getInt("progression-xp.kill-exp-bottle-min", 2));
+        int max = plugin.getConfig().getInt("vanilla-xp.pvp-kill.exp-bottle-max",
+                plugin.getConfig().getInt("progression-xp.kill-exp-bottle-max", 4));
+        if (max < min) max = min;
+        int count = min >= max ? min : min + ThreadLocalRandom.current().nextInt(max - min + 1);
+        if (count <= 0) return;
+
+        event.getDrops().add(StackableItemUtil.createVanillaStack(Material.EXP_BOTTLE, count));
     }
 
     // ─────────────────────────────────────────────
@@ -311,6 +287,7 @@ public class KillListener implements Listener {
 
     private void handleVictim(Player victim) {
         if (plugin.getPlayerDataManager() == null) return;
+        killStreakQuestCredited.remove(victim.getUniqueId());
         plugin.getPlayerDataManager().addDeath(victim);
         plugin.getPlayerDataManager().setLastLocation(victim.getUniqueId(), victim.getLocation());
     }
@@ -334,6 +311,10 @@ public class KillListener implements Listener {
         PlayerData killerData = plugin.getPlayerDataManager().getData(killer);
         if (killerData != null) {
             int streak = killerData.getCurrentStreak();
+            if (streak == 5 && plugin.getCompetitiveQuestManager() != null
+                    && killStreakQuestCredited.add(killer.getUniqueId())) {
+                plugin.getCompetitiveQuestManager().addProgress(killer, QuestType.WIN_KILLSTREAKS, 1);
+            }
             int streakEvery = Math.max(1, plugin.getConfig().getInt("progression-xp.streak-bonus-every", 5));
             int streakBonus = Math.max(0, plugin.getConfig().getInt("progression-xp.streak-bonus-amount", 50));
             if (streak > 0 && streak % streakEvery == 0 && streakBonus > 0) {
@@ -363,6 +344,8 @@ public class KillListener implements Listener {
         if (plugin.getCrateManager() != null && ThreadLocalRandom.current().nextInt(100) < 6) {
             plugin.getCrateManager().giveKey(killer, "kill", 1);
         }
+
+        maybeDropKillExpBottles(killer, event);
     }
 
     // ─────────────────────────────────────────────
@@ -391,8 +374,13 @@ public class KillListener implements Listener {
         if (plugin.getClanManager() != null) {
             Clan kClan = plugin.getClanManager().getClanByPlayer(killer);
             if (kClan != null) {
-                kClan.addKill();
-                plugin.getClanManager().addCompetitivePoints(kClan, 4.0, true);
+                Clan vClan = plugin.getClanManager().getClanByPlayer(victim);
+                if (vClan == null || vClan != kClan) {
+                    kClan.addKill();
+                    plugin.getClanManager().modifyCompetitivePoints(kClan, 5.0, true,
+                            "pvp-kill", killer.getName(), "KitPvP kill");
+                    plugin.getClanManager().saveClan(kClan);
+                }
             }
         }
 
@@ -427,39 +415,24 @@ public class KillListener implements Listener {
         return s instanceof Player && killer.equals(s);
     }
 
-    private boolean isFullDiamondArmor(Player p) {
-        ItemStack[] armor = p.getInventory().getArmorContents();
-        for (ItemStack i : armor) {
-            if (i == null || !i.getType().name().contains("DIAMOND_")) return false;
-        }
-        return true;
-    }
-
     private void tryClanAssassinationQuest(Player killer, Player victim) {
-        if (!isFullDiamondArmor(victim) || plugin.getClanManager() == null) return;
+        if (plugin.getClanManager() == null || plugin.getCompetitiveQuestManager() == null) return;
+        Clan killerClan = plugin.getClanManager().getClanByPlayer(killer);
         Clan victimClan = plugin.getClanManager().getClanByPlayer(victim);
-        if (victimClan == null) return;
-        List<Clan> top = plugin.getClanManager().getTopClans();
-        boolean top5 = false;
-        for (int i = 0; i < Math.min(top.size(), 5); i++) {
-            if (top.get(i).getId().equals(victimClan.getId())) {
-                top5 = true;
-                break;
-            }
-        }
-        if (top5) {
-            plugin.getCompetitiveQuestManager().addProgress(killer, QuestType.CLAN_ASSASSINATION, 1);
-        }
+        if (killerClan == null || victimClan == null) return;
+        if (killerClan.getId().equals(victimClan.getId())) return;
+        plugin.getCompetitiveQuestManager().addProgress(killer, QuestType.CLAN_ASSASSINATION, 1);
     }
 
     // ─────────────────────────────────────────────
     // ASSIST PAYOUT (33% of killer reward)
     // ─────────────────────────────────────────────
 
-    private void handleAssistPayout(Player killer, Player victim, double killerMoney) {
+    private void handleAssistPayout(Player killer, Player victim, double killerMoney, int flatVanillaXp) {
         Map<UUID, AssistRecord> attackers = assistMap.get(victim.getUniqueId());
         if (attackers == null || plugin.getEconomyManager() == null) return;
 
+        double assistPercent = plugin.getConfig().getDouble("vanilla-xp.pvp-kill.assist-percent", 0.25);
         long now = System.currentTimeMillis();
         attackers.forEach((id, rec) -> {
             if (id.equals(killer.getUniqueId()) || (now - rec.lastHitAt) > 15000) return;
@@ -472,6 +445,11 @@ public class KillListener implements Listener {
                 }
                 assister.sendMessage(ChatColor.GRAY + "You received " + ChatColor.GREEN + "$" +
                         String.format("%.2f", assistReward) + ChatColor.GRAY + " for assisting in a kill.");
+
+                if (flatVanillaXp > 0 && assistPercent > 0) {
+                    int assistXp = Math.max(1, (int) Math.round(flatVanillaXp * assistPercent));
+                    VanillaXpUtil.awardFlat(plugin, assister, assistXp);
+                }
             }
         });
     }
@@ -617,10 +595,6 @@ public class KillListener implements Listener {
         killer.sendMessage(rewardLine.toString());
         killer.playSound(killer.getLocation(), org.bukkit.Sound.LEVEL_UP, 0.9f, 1.65f);
 
-        // Competitive quest progress on any milestone
-        if (plugin.getCompetitiveQuestManager() != null) {
-            plugin.getCompetitiveQuestManager().addProgress(killer, QuestType.WIN_KILLSTREAKS, 1);
-        }
     }
 
     private void broadcastKillMessage(Player victim, Player killer, int statTrakKills) {

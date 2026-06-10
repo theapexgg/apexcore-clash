@@ -2,6 +2,7 @@ package gg.theapex.core.listeners;
 
 import gg.theapex.core.ApexCore;
 import gg.theapex.core.managers.RollbackManager;
+import gg.theapex.core.managers.EventManager;
 import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.EventPriority;
@@ -22,10 +23,14 @@ public class DeathRollbackListener implements Listener {
         Player p = e.getEntity();
         RollbackManager rm = plugin.getRollbackManager();
 
-        if (plugin.getDuelManager() != null && plugin.getDuelManager().isInDuel(p)) return;
+        Player killer = p.getKiller();
+        if (plugin.getDuelManager() != null && plugin.getDuelManager().isActiveFightDeath(p, killer)) return;
         if (plugin.getTournamentManager() != null && plugin.getTournamentManager().isFighting(p)) return;
 
-        if (rm.isGlobalPreventDrops()) {
+        EventManager em = plugin.getEventManager();
+        boolean lmsDeath = em != null && em.isEventRunning() && em.isServerLmsEvent() && em.isPlayerInEvent(p);
+
+        if (!lmsDeath && rm.isGlobalPreventDrops()) {
             e.getDrops().clear();
         }
 

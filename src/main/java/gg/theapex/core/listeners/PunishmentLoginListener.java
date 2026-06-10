@@ -10,7 +10,7 @@ import org.bukkit.event.player.AsyncPlayerPreLoginEvent;
 import org.bukkit.event.player.PlayerJoinEvent;
 
 /**
- * Blocks blacklisted players at login — they cannot join the server at all.
+ * Blocks blacklisted players and known blacklisted IPs at login.
  * Bans (jail) are handled separately and allow rejoin to mine.
  */
 public class PunishmentLoginListener implements Listener {
@@ -27,12 +27,24 @@ public class PunishmentLoginListener implements Listener {
 
         Punishment bl = plugin.getPunishmentManager()
                 .getActivePunishment(e.getUniqueId(), Punishment.Type.BLACKLIST);
-        if (bl == null) return;
+        if (bl != null) {
+            e.disallow(
+                    AsyncPlayerPreLoginEvent.Result.KICK_BANNED,
+                    plugin.getPunishmentManager().getBlacklistDenyMessage(bl)
+            );
+            return;
+        }
 
-        e.disallow(
-                AsyncPlayerPreLoginEvent.Result.KICK_BANNED,
-                plugin.getPunishmentManager().getBlacklistDenyMessage(bl)
-        );
+        if (e.getAddress() != null) {
+            String ip = e.getAddress().getHostAddress();
+            if (plugin.getPunishmentManager().isIpBlacklisted(ip)) {
+                Punishment ipBl = plugin.getPunishmentManager().getBlacklistForIp(ip);
+                e.disallow(
+                        AsyncPlayerPreLoginEvent.Result.KICK_BANNED,
+                        plugin.getPunishmentManager().getBlacklistDenyMessage(ipBl)
+                );
+            }
+        }
     }
 
     /** Safety net if pre-login check was bypassed by another plugin. */

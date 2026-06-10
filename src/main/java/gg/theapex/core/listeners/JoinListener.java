@@ -5,6 +5,7 @@ import gg.theapex.core.data.Clan;
 import gg.theapex.core.data.PlayerData;
 import gg.theapex.core.hooks.NametagHook;
 import gg.theapex.core.utils.ChatUtil;
+import org.bukkit.Bukkit;
 import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.EventPriority;
@@ -13,6 +14,8 @@ import org.bukkit.event.player.AsyncPlayerPreLoginEvent;
 import org.bukkit.event.player.PlayerJoinEvent;
 import org.bukkit.event.player.PlayerQuitEvent;
 
+import java.text.NumberFormat;
+import java.util.Locale;
 import java.util.UUID;
 
 public class JoinListener implements Listener {
@@ -72,6 +75,7 @@ public class JoinListener implements Listener {
                 && !plugin.getPlayerDataManager().hasPlayedBefore(uuid);
 
         if (firstJoin) {
+            e.setJoinMessage("");
             data.setHasPlayed(true);
             // Persist the flag immediately so a crash before quit can't
             // retrigger the starter kit on the next login.
@@ -88,6 +92,9 @@ public class JoinListener implements Listener {
         // Flush any KoTH/event keys that were queued while this player was offline
         if (plugin.getEventManager() != null) {
             plugin.getEventManager().givePendingEventKeys(p);
+        }
+        if (plugin.getCompetitiveQuestManager() != null) {
+            plugin.getCompetitiveQuestManager().applyPendingKothQuestProgress(p);
         }
 
         // Weekly / monthly kit availability reminder (after profile + cooldowns are loaded)
@@ -126,9 +133,15 @@ public class JoinListener implements Listener {
         nametagTask.runTaskLater(plugin, 5L);
 
         if (firstJoin) {
+            if (plugin.getConfig().getBoolean("messages.first-join-broadcast-enabled", true)) {
+                broadcastFirstJoin(p);
+            }
             String welcome = plugin.getConfig().getString(
                     "messages.first-join-welcome", "&eWelcome to APEX, &f%player%");
             p.sendMessage(ChatUtil.color(welcome.replace("%player%", p.getName())));
+            if (plugin.getConfig().getBoolean("messages.first-join-rules-hint", true)) {
+                p.sendMessage(ChatUtil.color("&7Read the network rules: &e/rules"));
+            }
         } else {
             p.sendMessage(ChatUtil.color("&8"));
             p.sendMessage(ChatUtil.color("&8&l             &6&lThe APEX"));
@@ -141,6 +154,26 @@ public class JoinListener implements Listener {
         }
 
 
+    }
+
+    private void broadcastFirstJoin(Player p) {
+        UUID uuid = p.getUniqueId();
+        int joinNum = plugin.getPlayerDataManager().getPendingFirstJoinNumber(uuid);
+        String template = plugin.getConfig().getString(
+                "messages.first-join-broadcast",
+                "&7%player% &7has joined &6APEX &7for the first time! &8(#%number%)");
+        String msg = template.replace("%player%", p.getName());
+        if (joinNum > 0) {
+            msg = msg.replace("%number%", formatJoinNumber(joinNum));
+        } else {
+            msg = msg.replace(" (#%number%)", "").replace(" (#number)", "");
+        }
+        Bukkit.broadcastMessage(ChatUtil.color(msg));
+        plugin.getPlayerDataManager().clearPendingFirstJoinNumber(uuid);
+    }
+
+    private static String formatJoinNumber(int n) {
+        return NumberFormat.getIntegerInstance(Locale.US).format(n);
     }
 
     // ==========================================

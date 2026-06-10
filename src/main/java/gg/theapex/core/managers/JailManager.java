@@ -492,6 +492,9 @@ public class JailManager {
         jailedPlayers.add(u);
         Player p = Bukkit.getPlayer(u);
         if (p != null) {
+            if (plugin.getTournamentManager() != null) {
+                plugin.getTournamentManager().preparePlayerForPunishment(u, p);
+            }
             saveInventoryFromPlayer(p);
             applyJailLoadout(p);
             if (jailLocation != null) p.teleport(jailLocation);
@@ -499,9 +502,18 @@ public class JailManager {
             sendJailStatus(p);
         } else {
             OfflinePlayer offline = Bukkit.getOfflinePlayer(u);
-            saveInventoryForJail(u, offline.getName());
+            boolean transferred = plugin.getTournamentManager() != null
+                    && plugin.getTournamentManager().transferBackupToJailOffline(u, this);
+            if (!transferred) {
+                saveInventoryForJail(u, offline.getName());
+            }
         }
         saveData();
+    }
+
+    /** Tournament anticheat path — stores pre-tournament loot for unjail restore. */
+    public void persistTournamentBackup(UUID u, String content64, String armor64) {
+        persistBackup(u, content64, armor64);
     }
 
     public void unjailPlayer(UUID u) {

@@ -6,6 +6,7 @@ import gg.theapex.core.data.PlayerData;
 import gg.theapex.core.hooks.NametagHook;
 import gg.theapex.core.utils.BukkitSerialization;
 import gg.theapex.core.utils.ChatUtil;
+import gg.theapex.core.utils.PlayerVisibilityUtil;
 import me.neznamy.tab.api.TabAPI;
 import me.neznamy.tab.api.TabPlayer;
 import org.bukkit.Bukkit;
@@ -123,7 +124,7 @@ public class StaffManager {
         vanished.add(player.getUniqueId());
         player.setMetadata("vanished", new FixedMetadataValue(plugin, true));
         for (Player online : Bukkit.getOnlinePlayers()) {
-            if (!online.hasPermission("apex.staff.see")) online.hidePlayer(player);
+            if (!online.hasPermission("apex.staff.see")) PlayerVisibilityUtil.hide(online, player);
         }
         applyTabVanish(player, true);
         if (message) {
@@ -135,7 +136,7 @@ public class StaffManager {
     public void disableVanish(Player player, boolean message) {
         vanished.remove(player.getUniqueId());
         player.removeMetadata("vanished", plugin);
-        for (Player online : Bukkit.getOnlinePlayers()) online.showPlayer(player);
+        PlayerVisibilityUtil.showToAll(player);
         applyTabVanish(player, false);
         if (message) {
             player.sendMessage(ChatUtil.color("&8[&bVANISH&8] &cYou are now visible."));
@@ -146,7 +147,7 @@ public class StaffManager {
     public void applyVanishToNewPlayer(Player newPlayer) {
         for (UUID uuid : vanished) {
             Player v = Bukkit.getPlayer(uuid);
-            if (v != null && !newPlayer.hasPermission("apex.staff.see")) newPlayer.hidePlayer(v);
+            if (v != null && !newPlayer.hasPermission("apex.staff.see")) PlayerVisibilityUtil.hide(newPlayer, v);
         }
         // Also update this new player's TAB entry after a short delay (TAB needs to have registered them)
         Bukkit.getScheduler().runTaskLater(plugin, () -> {
@@ -310,7 +311,7 @@ public class StaffManager {
 
         if (vanished.contains(uuid)) {
             vanished.remove(uuid);
-            for (Player online : Bukkit.getOnlinePlayers()) online.showPlayer(player);
+            PlayerVisibilityUtil.showToAll(player);
         }
 
         // Frozen → Jail (not ban) on quit

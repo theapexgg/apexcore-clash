@@ -48,9 +48,15 @@ public class Clan {
     private double balance;
     private List<String> logs = new ArrayList<>();
 
+    /** Dedicated clan point audit trail — separate from bank logs. */
+    private List<String> pointHistory = new ArrayList<>();
+    public static final String POINT_HISTORY_DELIM = "|";
+
     // ─── Strikes ────────────────────────────────────────────────────────────
     private int strikes;
-    private List<String> strikeRecords = new ArrayList<>(); // "timestamp:admin:reason"
+    /** Delimiter for strike records: timestamp|admin|reason */
+    public static final String STRIKE_RECORD_DELIM = "|";
+    private List<String> strikeRecords = new ArrayList<>();
 
     // ─── Upgrades ────────────────────────────────────────────────────────────
     private int vaultLevel      = 1;
@@ -99,6 +105,7 @@ public class Clan {
     public void initCollections() {
         if (members         == null) members         = new LinkedHashMap<>();
         if (logs            == null) logs             = new ArrayList<>();
+        if (pointHistory    == null) pointHistory     = new ArrayList<>();
         if (strikeRecords   == null) strikeRecords    = new ArrayList<>();
         if (pendingRewards  == null) pendingRewards   = new ArrayList<>();
         if (memberNameCache == null) memberNameCache  = new LinkedHashMap<>();
@@ -301,6 +308,7 @@ public class Clan {
         balance += amount;
         addLog(ChatColor.GREEN + "+" + String.format("%.2f", amount)
                 + ChatColor.GRAY + " from " + source);
+        appendStaffBankLog(source, "+" + String.format("%.2f", amount) + " from " + source, "deposit", amount, source);
     }
 
     /** Convenience overload — used by OutpostManager and other internal systems. */
@@ -313,6 +321,7 @@ public class Clan {
         balance -= amount;
         addLog(org.bukkit.ChatColor.RED + "-" + String.format("%.2f", amount)
                 + org.bukkit.ChatColor.GRAY + " by " + playerName);
+        appendStaffBankLog(playerName, "-" + String.format("%.2f", amount) + " by " + playerName, "withdraw", amount, playerName);
         return true;
     }
 
@@ -322,12 +331,88 @@ public class Clan {
         if (logs.size() > 50) logs.remove(0);
     }
 
+    /**
+     * Appends a point history entry.
+     * Format: epochMillis|source|baseAmount|appliedAmount|player|detail
+     */
+    public void addPointHistoryEntry(String source, double baseAmount, double appliedAmount,
+                                     String playerName, String detail, int maxEntries) {
+        String safeSource = (source == null || source.trim().isEmpty()) ? "unknown" : source.trim();
+        String safePlayer = (playerName == null || playerName.trim().isEmpty()) ? "system" : playerName.trim();
+        String safeDetail = detail == null ? "" : detail.replace(POINT_HISTORY_DELIM, "/");
+        String entry = System.currentTimeMillis() + POINT_HISTORY_DELIM
+                + safeSource + POINT_HISTORY_DELIM
+                + String.format("%.4f", baseAmount) + POINT_HISTORY_DELIM
+                + String.format("%.4f", appliedAmount) + POINT_HISTORY_DELIM
+                + safePlayer + POINT_HISTORY_DELIM
+                + safeDetail;
+        pointHistory.add(entry);
+        int cap = Math.max(50, maxEntries);
+        while (pointHistory.size() > cap) {
+            pointHistory.remove(0);
+        }
+    }
+
+    /** @deprecated Use {@link #addPointHistoryEntry} via ClanManager.modifyCompetitivePoints. */
+    @Deprecated
     public void addContributionLog(String source, double amount, String playerName) {
-        String safeSource = (source == null || source.trim().isEmpty()) ? "unknown" : source;
-        String safePlayer = (playerName == null || playerName.trim().isEmpty()) ? "system" : playerName;
-        addLog(org.bukkit.ChatColor.GOLD + "+CP " + String.format("%.2f", amount)
-                + org.bukkit.ChatColor.GRAY + " source=" + safeSource
-                + " player=" + safePlayer);
+        addPointHistoryEntry(source, amount, amount, playerName, "", 200);
+        appendStaffBankLog(playerName, "+CP " + String.format("%.2f", amount) + " source=" + source,
+                "contribution", amount, playerName);
+    }
+
+    private void appendStaffBankLog(String actorName, String change, String action, double amount, String related) {
+        gg.theapex.core.ApexCore core = gg.theapex.core.ApexCore.getInstance();
+        if (core == null || core.getStaffLogManager() == null) return;
+        java.util.Map<String, Object> details = new java.util.LinkedHashMap<String, Object>();
+        details.put("action", action);
+        details.put("amount", amount);
+        details.put("related", related);
+        details.put("change", change);
+        String summary = name + " bank: " + change;
+        core.getStaffLogManager().append(
+                gg.theapex.core.stafflogs.StaffLogType.CLAN_BANK,
+                null, actorName,
+                null, name,
+                summary, details);
+    }
+
+    /** Parses a point history entry. Returns null if malformed. */
+    public static String[] parsePointHistoryEntry(String entry) {
+        if (entry == null) return null;
+        String[] parts = entry.split("\\" + POINT_HISTORY_DELIM, 6);
+        return parts.length >= 5 ? parts : null;
+    }
+
+    /** Bank transaction logs only — excludes legacy +CP lines mixed into logs. */
+    public List<String> getBankLogs() {
+        List<String> bankLogs = new ArrayList<>();
+        if (logs == null) return bankLogs;
+        for (String log : logs) {
+            if (log == null) continue;
+            String stripped = ChatColor.stripColor(log);
+            if (stripped != null && stripped.contains("+CP ")) continue;
+            bankLogs.add(log);
+        }
+        return bankLogs;
+    }
+
+    public void adminSetBalance(double newBalance, String staffName) {
+        balance = Math.max(0, newBalance);
+        addLog(ChatColor.YELLOW + "set to " + String.format("%.2f", balance)
+                + ChatColor.GRAY + " by admin " + staffName);
+    }
+
+    public void adminModifyBalance(double delta, String action, String staffName) {
+        if (delta >= 0) {
+            balance += delta;
+            addLog(ChatColor.GREEN + "+" + String.format("%.2f", delta)
+                    + ChatColor.GRAY + " admin-" + action + " by " + staffName);
+        } else {
+            balance = Math.max(0, balance + delta);
+            addLog(ChatColor.RED + "-" + String.format("%.2f", Math.abs(delta))
+                    + ChatColor.GRAY + " admin-" + action + " by " + staffName);
+        }
     }
 
     // ─────────────────────────────────────────────────────────────────────────
@@ -336,7 +421,18 @@ public class Clan {
 
     public void addStrike(String reason, String adminName) {
         strikes++;
-        strikeRecords.add(System.currentTimeMillis() + ":" + adminName + ":" + reason);
+        strikeRecords.add(System.currentTimeMillis() + STRIKE_RECORD_DELIM + adminName + STRIKE_RECORD_DELIM + reason);
+    }
+
+    /** Parses a strike record (supports legacy colon format). */
+    public static String[] parseStrikeRecord(String record) {
+        if (record == null) return null;
+        if (record.contains(STRIKE_RECORD_DELIM)) {
+            String[] parts = record.split("\\" + STRIKE_RECORD_DELIM, 3);
+            if (parts.length >= 2) return parts;
+        }
+        String[] legacy = record.split(":", 3);
+        return legacy.length >= 2 ? legacy : null;
     }
 
     public void removeLastStrike() {
@@ -394,6 +490,7 @@ public class Clan {
 
     public double getBalance()                { return balance; }
     public List<String> getLogs()             { return logs; }
+    public List<String> getPointHistory()     { return pointHistory; }
 
     public int    getStrikes()                { return strikes; }
     public List<String> getStrikeRecords()    { return strikeRecords; }

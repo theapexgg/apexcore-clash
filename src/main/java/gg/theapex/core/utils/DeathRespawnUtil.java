@@ -3,6 +3,7 @@ package gg.theapex.core.utils;
 import gg.theapex.core.ApexCore;
 import net.minecraft.server.v1_8_R3.EntityPlayer;
 import net.minecraft.server.v1_8_R3.PacketPlayOutEntityStatus;
+import org.bukkit.Bukkit;
 import org.bukkit.craftbukkit.v1_8_R3.entity.CraftPlayer;
 import org.bukkit.entity.Player;
 
@@ -19,10 +20,16 @@ public final class DeathRespawnUtil {
 
     /**
      * Re-broadcasts the vanilla death status packet so nearby clients play the fall pose.
+     * Scheduled 1 tick after death so the server finishes entity death sync first (1.8.9).
      * Safe to call from {@code PlayerDeathEvent} MONITOR.
      */
-    public static void playDeathAnimation(Player player) {
-        if (player == null || !player.isOnline()) return;
+    public static void playDeathAnimation(ApexCore plugin, Player player) {
+        if (plugin == null || player == null) return;
+        Bukkit.getScheduler().runTaskLater(plugin, () -> broadcastDeathAnimation(player), 1L);
+    }
+
+    private static void broadcastDeathAnimation(Player player) {
+        if (player == null || !player.isOnline() || !player.isDead()) return;
         try {
             EntityPlayer handle = ((CraftPlayer) player).getHandle();
             PacketPlayOutEntityStatus packet = new PacketPlayOutEntityStatus(handle, (byte) 3);

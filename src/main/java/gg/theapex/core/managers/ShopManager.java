@@ -65,6 +65,7 @@ public class ShopManager {
     private double priceMysteryRare = 2000;
     private double priceMysteryLegendary = 5000;
     private double priceKothStarter = 25000;
+    private double priceHardpointStarter = 25000;
     private double priceStatTrakModule = 7500;
     private double priceVaultUnlocker = 100000;
     private double priceRenameToken = 2000;
@@ -433,6 +434,7 @@ public class ShopManager {
 
         List<ShopItem> rotatingItems = new ArrayList<>();
         rotatingItems.add(new ShopItem(plugin.getItemManager().getKothFlare(), priceKothStarter));
+        rotatingItems.add(new ShopItem(plugin.getItemManager().getHardpointFlare(), priceHardpointStarter));
         rotatingItems.add(new ShopItem(plugin.getItemManager().getStatTrak(), priceStatTrakModule));
         rotatingItems.add(new ShopItem(plugin.getItemManager().createPrivateVaultUnlocker(), priceVaultUnlocker));
         rotatingItems.add(new ShopItem(plugin.getItemManager().getRenameToken(), priceRenameToken));
@@ -464,6 +466,7 @@ public class ShopManager {
         } else {
             priceKothStarter = Math.max(0, prices.getDouble("koth-key", priceKothStarter));
         }
+        priceHardpointStarter = Math.max(0, prices.getDouble("hardpoint-starter", priceHardpointStarter));
         priceStatTrakModule = Math.max(0, prices.getDouble("stattrak-module", priceStatTrakModule));
         priceVaultUnlocker = Math.max(0, prices.getDouble("vault-unlocker", priceVaultUnlocker));
         priceRenameToken = Math.max(0, prices.getDouble("rename-token", priceRenameToken));
@@ -875,6 +878,7 @@ public class ShopManager {
         prices.set("mystery-rare", priceMysteryRare);
         prices.set("mystery-legendary", priceMysteryLegendary);
         prices.set("koth-starter", priceKothStarter);
+        prices.set("hardpoint-starter", priceHardpointStarter);
         prices.set("stattrak-module", priceStatTrakModule);
         prices.set("vault-unlocker", priceVaultUnlocker);
         prices.set("rename-token", priceRenameToken);

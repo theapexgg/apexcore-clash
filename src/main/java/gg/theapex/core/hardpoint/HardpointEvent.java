@@ -342,7 +342,8 @@ public class HardpointEvent implements Listener {
         int clanPointsCfg = manager.getRewardClanPoints(tier);
         double clanPointsAwarded = 0;
         if (clanPointsCfg > 0 && plugin.getClanManager() != null) {
-            clanPointsAwarded = plugin.getClanManager().addCompetitivePoints(clan, clanPointsCfg, true);
+            clanPointsAwarded = plugin.getClanManager().modifyCompetitivePoints(clan, clanPointsCfg, true,
+                    "hardpoint-" + tier.toLowerCase(), "system", "Hardpoint " + tier);
         }
 
         for (UUID uid : clan.getMembers().keySet()) {

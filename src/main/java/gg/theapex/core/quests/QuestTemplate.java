@@ -10,6 +10,8 @@ import org.bukkit.inventory.ItemStack;
 
 
 
+import java.util.ArrayList;
+import java.util.List;
 import java.util.concurrent.ThreadLocalRandom;
 
 
@@ -60,17 +62,17 @@ public enum QuestTemplate {
 
     NORMAL_KILLS("Skilled Combatant", "Eliminate %d players", QuestType.KILL_PLAYERS, 15, 900, 45, createReward(Material.GOLDEN_APPLE, 8)),
 
-    NORMAL_KILLSTREAK("Streak Master", "Achieve %d killstreaks", QuestType.WIN_KILLSTREAKS, 5, 1250, 50, null),
+    NORMAL_KILLSTREAK("Streak Master", "Achieve %d killstreaks", QuestType.WIN_KILLSTREAKS, 4, 1250, 50, null),
 
     NORMAL_BOW("Sharpshooter", "Get %d bow kills", QuestType.BOW_KILLS, 10, 1000, 45, null),
 
     NORMAL_CLAN("Clan Warrior", "Get %d kills for your clan", QuestType.CLAN_KILLS, 20, 1500, 55, null),
 
-    NORMAL_FISH_SELL("Master Trader", "Sell fish worth $%d", QuestType.SELL_FISH, 18000, 1100, 50, null),
+    NORMAL_FISH_SELL("Master Trader", "Sell fish worth $%d", QuestType.SELL_FISH, 12000, 1100, 50, null),
 
-    NORMAL_STARS("Star Collector", "Collect %d nether stars", QuestType.COLLECT_NETHERSTARS, 55, 1150, 40, null),
+    NORMAL_STARS("Star Collector", "Collect %d nether stars", QuestType.COLLECT_NETHERSTARS, 40, 1150, 40, null),
 
-    NORMAL_SILVER("Silver Slayer", "Kill %d silvermites", QuestType.KILL_SILVERMITES, 55, 1150, 52, null),
+    NORMAL_SILVER("Silver Slayer", "Kill %d silvermites", QuestType.KILL_SILVERMITES, 40, 1150, 52, null),
 
     NORMAL_DAMAGE("Damage Dealer", "Deal %d hearts of damage", QuestType.DEAL_DAMAGE, 200, 1250, 50, null),
 
@@ -84,49 +86,49 @@ public enum QuestTemplate {
 
     // === HARD QUESTS (~25–45 min; $6k–$12k cash, Pass XP 210–315) ===
 
-    HARD_KILLS("Elite Assassin", "Eliminate %d enemies", QuestType.KILL_PLAYERS, 50, 6000 / 3.5, 70, createReward(Material.DIAMOND_SWORD, 1, Enchantment.DAMAGE_ALL, 5)),
+    HARD_KILLS("Elite Assassin", "Eliminate %d enemies", QuestType.KILL_PLAYERS, 30, 6000 / 3.5, 70, createReward(Material.DIAMOND_SWORD, 1, Enchantment.DAMAGE_ALL, 5)),
 
-    HARD_KILLSTREAKS("Unstoppable", "Achieve %d high killstreaks", QuestType.WIN_KILLSTREAKS, 15, 8000 / 3.5, 75, null),
+    HARD_KILLSTREAKS("Unstoppable", "Achieve %d high killstreaks", QuestType.WIN_KILLSTREAKS, 8, 8000 / 3.5, 75, null),
 
-    HARD_END_STREAKS("Streak Ender", "End %d enemy killstreaks", QuestType.END_KILLSTREAK, 10, 7000 / 3.5, 72, null),
+    HARD_END_STREAKS("Streak Ender", "End %d enemy killstreaks", QuestType.END_KILLSTREAK, 6, 7000 / 3.5, 72, null),
 
-    HARD_CLAN_ASSASSIN("Clan Hunter", "Assassinate %d rival clan members", QuestType.CLAN_ASSASSINATION, 25, 9500 / 3.5, 85, createReward(Material.NETHER_STAR, 3)),
+    HARD_CLAN_ASSASSIN("Rival Slayer", "Get %d rival clan kills", QuestType.CLAN_ASSASSINATION, 12, 9500 / 3.5, 85, createReward(Material.NETHER_STAR, 3)),
 
     HARD_KOTH("Hill Dominator", "Win %d KOTH events", QuestType.WIN_KOTH, 1, 12000 / 3.5, 80, null),
 
-    HARD_TOP_3("Champion", "Place top 3 in %d events", QuestType.PLACE_TOP_3, 3, 11000 / 3.5, 78, null),
+    HARD_TOP_3("Champion", "Place top 3 in %d events", QuestType.PLACE_TOP_3, 2, 11000 / 3.5, 78, null),
 
-    HARD_DAMAGE("Devastator", "Deal %d hearts of damage", QuestType.DEAL_DAMAGE, 1000, 8500 / 3.5, 75, createReward(Material.GOLDEN_APPLE, 16)),
+    HARD_DAMAGE("Devastator", "Deal %d hearts of damage", QuestType.DEAL_DAMAGE, 400, 8500 / 3.5, 75, createReward(Material.GOLDEN_APPLE, 16)),
 
-    HARD_STARS("Netherstar Hoarder", "Collect %d nether stars", QuestType.COLLECT_NETHERSTARS, 150, 8000 / 3.5, 70, null),
+    HARD_STARS("Netherstar Hoarder", "Collect %d nether stars", QuestType.COLLECT_NETHERSTARS, 80, 8000 / 3.5, 70, null),
 
-    HARD_SILVER("Silver Annihilator", "Kill %d silvermites", QuestType.KILL_SILVERMITES, 150, 8000 / 3.5, 70, createReward(Material.GOLDEN_APPLE, 6)),
+    HARD_SILVER("Silver Annihilator", "Kill %d silvermites", QuestType.KILL_SILVERMITES, 80, 8000 / 3.5, 70, createReward(Material.GOLDEN_APPLE, 6)),
 
-    HARD_ENCHANTS("Master Enchanter", "Apply %d custom enchants", QuestType.APPLY_ENCHANTS, 15, 8500 / 3.5, 80, createReward(Material.EXP_BOTTLE, 64)),
+    HARD_ENCHANTS("Master Enchanter", "Apply %d custom enchants", QuestType.APPLY_ENCHANTS, 10, 8500 / 3.5, 80, createReward(Material.EXP_BOTTLE, 64)),
 
-    HARD_CRATES("Reward Hunter", "Open %d crates", QuestType.OPEN_CRATES, 15, 7500 / 3.5, 72, createReward(Material.GOLDEN_APPLE, 8)),
+    HARD_CRATES("Reward Hunter", "Open %d crates", QuestType.OPEN_CRATES, 10, 7500 / 3.5, 72, createReward(Material.GOLDEN_APPLE, 8)),
 
 
 
     // === WEEKLY QUESTS (~4–8 hrs / week; $22k–$42k cash, Pass XP 2k–5k; targets not scaled) ===
 
-    WEEKLY_KILLS("Legendary Warrior", "Eliminate %d players this week", QuestType.KILL_PLAYERS, 200, 2200, 250, createReward(Material.DIAMOND_CHESTPLATE, 1, Enchantment.PROTECTION_ENVIRONMENTAL, 4)),
+    WEEKLY_KILLS("Legendary Warrior", "Eliminate %d players this week", QuestType.KILL_PLAYERS, 150, 2200, 250, createReward(Material.DIAMOND_CHESTPLATE, 1, Enchantment.PROTECTION_ENVIRONMENTAL, 4)),
 
-    WEEKLY_CLAN("Clan Champion", "Get %d clan kills this week", QuestType.CLAN_KILLS, 150, 2600, 300, createReward(Material.NETHER_STAR, 5)),
+    WEEKLY_CLAN("Clan Champion", "Get %d clan kills this week", QuestType.CLAN_KILLS, 100, 2600, 300, createReward(Material.NETHER_STAR, 5)),
 
-    WEEKLY_DAMAGE("Apex Predator", "Deal %d hearts this week", QuestType.DEAL_DAMAGE, 5000, 2800, 350, null),
+    WEEKLY_DAMAGE("Apex Predator", "Deal %d hearts this week", QuestType.DEAL_DAMAGE, 3500, 2800, 350, null),
 
     WEEKLY_STARS("Star Magnate", "Collect %d stars this week", QuestType.COLLECT_NETHERSTARS, 150, 2400, 250, createReward(Material.NETHER_STAR, 5)),
 
-    WEEKLY_EVENTS("Event Legend", "Win %d events this week", QuestType.WIN_KOTH, 10, 3500, 400, null),
+    WEEKLY_EVENTS("Event Legend", "Join %d events this week", QuestType.PARTICIPATE_EVENTS, 12, 3500, 400, null),
 
     WEEKLY_COINS("Tycoon", "Earn $%d this week", QuestType.EARN_COINS, 200000, 3800, 300, createReward(Material.GOLD_INGOT, 64)),
 
-    WEEKLY_COMPLETE("Completionist", "Complete %d quests this week", QuestType.COMPLETE_QUESTS, 25, 4200, 500, createReward(Material.DIAMOND, 32)),
+    WEEKLY_COMPLETE("Completionist", "Complete %d quests this week", QuestType.COMPLETE_QUESTS, 18, 4200, 500, createReward(Material.DIAMOND, 32)),
 
-    WEEKLY_VOTES("Apex Ambassador", "Vote %d times this week", QuestType.VOTE_SERVER, 20, 2400, 200, createReward(Material.EMERALD, 16)),
+    WEEKLY_VOTES("Apex Ambassador", "Vote %d times this week", QuestType.VOTE_SERVER, 14, 2400, 200, createReward(Material.EMERALD, 16)),
 
-    WEEKLY_CRATES("Vault Breaker", "Open %d crates this week", QuestType.OPEN_CRATES, 50, 2700, 250, createReward(Material.GOLDEN_APPLE, 16));
+    WEEKLY_CRATES("Vault Breaker", "Open %d crates this week", QuestType.OPEN_CRATES, 35, 2700, 250, createReward(Material.GOLDEN_APPLE, 16));
 
 
 
@@ -342,6 +344,10 @@ public enum QuestTemplate {
 
 
 
+    public static boolean isClanGated(QuestType type) {
+        return type == QuestType.CLAN_KILLS || type == QuestType.CLAN_ASSASSINATION;
+    }
+
     /**
 
      * Gets a random template for the given difficulty
@@ -349,11 +355,25 @@ public enum QuestTemplate {
      */
 
     public static QuestTemplate getRandom(QuestDifficulty difficulty) {
+        return getRandom(difficulty, true);
+    }
 
-        QuestTemplate[] templates = getTemplates(difficulty);
-
-        return templates[ThreadLocalRandom.current().nextInt(templates.length)];
-
+    public static QuestTemplate getRandom(QuestDifficulty difficulty, boolean inClan) {
+        QuestTemplate[] all = getTemplates(difficulty);
+        List<QuestTemplate> pool = new ArrayList<>();
+        for (QuestTemplate tpl : all) {
+            if (!inClan && isClanGated(tpl.getType())) continue;
+            pool.add(tpl);
+        }
+        if (pool.isEmpty()) {
+            for (QuestTemplate tpl : all) {
+                if (!isClanGated(tpl.getType())) pool.add(tpl);
+            }
+        }
+        if (pool.isEmpty()) {
+            return all[ThreadLocalRandom.current().nextInt(all.length)];
+        }
+        return pool.get(ThreadLocalRandom.current().nextInt(pool.size()));
     }
 
 

@@ -6,6 +6,7 @@ import gg.theapex.core.utils.ApexTheme;
 import gg.theapex.core.utils.BroadcastUtil;
 import gg.theapex.core.utils.ChatUtil;
 import gg.theapex.core.utils.TitleUtils;
+import gg.theapex.core.utils.VanillaXpUtil;
 import org.bukkit.*;
 import org.bukkit.block.BlockState;
 import org.bukkit.block.Chest;
@@ -1035,6 +1036,7 @@ public class BossEvent implements Listener {
 
         // Item rewards by tier + rank
         giveItemRewards(player, rank);
+        VanillaXpUtil.awardFromConfig(plugin, player, "vanilla-xp.boss-top-rank");
 
         String rankLabel = rankLabel(rank);
         player.sendMessage(barBoss("&7Reward " + rankLabel
@@ -1046,6 +1048,7 @@ public class BossEvent implements Listener {
         double money = manager.getTierRewardMoney(tier, "participation");
         if (money > 0) plugin.getEconomyManager().deposit(player, money);
         giveItemRewards(player, -1); // -1 = participation slot
+        VanillaXpUtil.awardFromConfig(plugin, player, "vanilla-xp.boss-participation");
         if (money > 0) {
             player.sendMessage(barBoss(cc("&7Participant &8| &a+$") + String.format("%,.0f", money)));
         }

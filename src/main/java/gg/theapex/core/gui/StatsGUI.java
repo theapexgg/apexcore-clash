@@ -7,6 +7,7 @@ import me.clip.placeholderapi.PlaceholderAPI;
 import org.bukkit.Bukkit;
 import org.bukkit.ChatColor;
 import org.bukkit.Material;
+import org.bukkit.OfflinePlayer;
 import org.bukkit.entity.Player;
 import org.bukkit.inventory.Inventory;
 import org.bukkit.inventory.ItemStack;
@@ -17,7 +18,6 @@ import gg.theapex.core.managers.StatsManager;
 
 import java.text.DecimalFormat;
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.List;
 import java.util.UUID;
 
@@ -88,10 +88,10 @@ public class StatsGUI {
     //  36 37 38 39 40 41 42 43 44     ← bottom border / close
     //  45 46 47 48 49 50 51 52 53     ← footer border
     // -----------------------------------------------------------------------
-    public void open(Player viewer, Player target) {
-        PlayerData data = plugin.getPlayerDataManager().getData(target);
+    public void open(Player viewer, UUID targetId, String targetName) {
+        PlayerData data = plugin.getPlayerDataManager().getOrLoadData(targetId, targetName);
         if (data == null) {
-            viewer.sendMessage(ChatColor.RED + "Could not load stats for " + target.getName() + ".");
+            viewer.sendMessage(ChatColor.RED + "Could not load stats for " + targetName + ".");
             return;
         }
 
@@ -105,7 +105,7 @@ public class StatsGUI {
         for (int slot : new int[]{0, 8, 45, 53}) inv.setItem(slot, FILLER_ACCENT);
 
         // ── Skull (centre top) ───────────────────────────────────────────────
-        inv.setItem(13, createSkull(viewer, target, data));
+        inv.setItem(13, createSkull(targetId, targetName, data));
 
         // ── Stat cards ───────────────────────────────────────────────────────
         //  Row 1:  20 · 22 · 24
@@ -114,9 +114,9 @@ public class StatsGUI {
         inv.setItem(24, createEventStats(data));
 
         //  Row 2:  29 · 31 · 33
-        inv.setItem(29, createEconomyStats(target, data));
+        inv.setItem(29, createEconomyStats(targetId, data));
         inv.setItem(31, createProgressionStats(data));
-        inv.setItem(33, createSocialStats(target, data));
+        inv.setItem(33, createSocialStats(targetId, data));
 
         viewer.openInventory(inv);
     }
@@ -130,17 +130,16 @@ public class StatsGUI {
     // -----------------------------------------------------------------------
     // SKULL
     // -----------------------------------------------------------------------
-    private ItemStack createSkull(Player viewer, Player target, PlayerData data) {
+    private ItemStack createSkull(UUID targetId, String targetName, PlayerData data) {
         ItemStack skull = new ItemStack(Material.SKULL_ITEM, 1, (short) 3);
         SkullMeta meta  = (SkullMeta) skull.getItemMeta();
-        meta.setOwner(target.getName());
+        meta.setOwner(targetName);
 
-        String rank    = getRankDisplay(target);
-        String expiry  = getTempRankExpiry(target);
-        Clan   clan    = plugin.getClanManager().getClanByPlayer(target);
-        String clanTag = clan != null ? ChatColor.GOLD + "[" + clan.getName() + "] " : "";
+        String rank    = getRankDisplay(targetId, targetName);
+        String expiry  = getTempRankExpiry(targetId, targetName);
+        Clan   clan    = plugin.getClanManager().getClanByPlayer(targetId);
 
-        meta.setDisplayName(C_TITLE + target.getName() + C_MUTED + " | " + rank);
+        meta.setDisplayName(C_TITLE + targetName + C_MUTED + " | " + rank);
 
         List<String> lore = new ArrayList<>();
         lore.add(DIV);
@@ -156,7 +155,7 @@ public class StatsGUI {
         lore.add(kv("XP", data.getXpIntoCurrentLevel() + C_MUTED + "/" + C_VAL + data.getXpForNextLevel()));
         lore.add(DIV);
         lore.add("");
-        lore.add(note("Viewing stats for " + ChatColor.WHITE + target.getName()));
+        lore.add(note("Viewing stats for " + ChatColor.WHITE + targetName));
 
         meta.setLore(lore);
         skull.setItemMeta(meta);
@@ -272,8 +271,8 @@ public class StatsGUI {
     }
 
     // ── Economy ─────────────────────────────────────────────────────────────
-    private ItemStack createEconomyStats(Player target, PlayerData data) {
-        double balance   = plugin.getEconomyManager().getBalance(target);
+    private ItemStack createEconomyStats(UUID targetId, PlayerData data) {
+        double balance   = plugin.getEconomyManager().getBalance(Bukkit.getOfflinePlayer(targetId));
         double cfProfit  = data.getCfProfit();
         String profitCol = cfProfit >= 0 ? C_POS : C_NEG;
 
@@ -302,10 +301,10 @@ public class StatsGUI {
     }
 
     // ── Social (clan detail card) ────────────────────────────────────────────
-    private ItemStack createSocialStats(Player target, PlayerData data) {
-        Clan   clan     = plugin.getClanManager().getClanByPlayer(target);
+    private ItemStack createSocialStats(UUID targetId, PlayerData data) {
+        Clan   clan     = plugin.getClanManager().getClanByPlayer(targetId);
         String clanName = clan != null ? clan.getName()                    : C_MUTED + "None";
-        String clanRole = clan != null ? getClanRole(clan, target)         : C_MUTED + "—";
+        String clanRole = clan != null ? getClanRole(clan, targetId)       : C_MUTED + "—";
         String clanSize = clan != null ? clan.getMembers().size() + " members" : C_MUTED + "—";
 
         List<String> l = new ArrayList<>();
@@ -318,28 +317,59 @@ public class StatsGUI {
     }
 
     /** Returns a formatted role string for the player within their clan. */
-    private String getClanRole(Clan clan, Player target) {
-        if (clan.getLeader().equals(target.getUniqueId()))   return C_ACCENT  + "Owner";
+    private String getClanRole(Clan clan, UUID targetId) {
+        if (clan.getLeader().equals(targetId)) return C_ACCENT + "Owner";
         return C_VAL + "Member";
     }
 
     // -----------------------------------------------------------------------
     // RANK HELPERS
     // -----------------------------------------------------------------------
-    private String getRankDisplay(Player player) {
-        if (HAS_PAPI) {
-            String highest = PlaceholderAPI.setPlaceholders(player, "%luckperms_highest_group_by_weight%");
+    private String getRankDisplay(UUID targetId, String targetName) {
+        Player online = Bukkit.getPlayer(targetId);
+        if (online != null && HAS_PAPI) {
+            String highest = PlaceholderAPI.setPlaceholders(online, "%luckperms_highest_group_by_weight%");
             if (highest != null && !highest.isEmpty()) return formatRank(highest);
         }
+
+        String primary = getPrimaryGroup(Bukkit.getOfflinePlayer(targetId));
+        if (primary != null && !primary.isEmpty()) return formatRank(primary);
         return ChatColor.GRAY + "Player";
     }
 
-    private String getTempRankExpiry(Player player) {
-        if (!HAS_PAPI) return null;
-        String group  = PlaceholderAPI.setPlaceholders(player, "%luckperms_highest_group_by_weight%");
+    private String getTempRankExpiry(UUID targetId, String targetName) {
+        Player online = Bukkit.getPlayer(targetId);
+        if (online == null || !HAS_PAPI) return null;
+        String group  = PlaceholderAPI.setPlaceholders(online, "%luckperms_highest_group_by_weight%");
         if (group.isEmpty()) return null;
-        String expiry = PlaceholderAPI.setPlaceholders(player, "%luckperms_inherited_group_expiry_time_" + group + "%");
+        String expiry = PlaceholderAPI.setPlaceholders(online, "%luckperms_inherited_group_expiry_time_" + group + "%");
         return !expiry.isEmpty() && !expiry.equals(group) ? expiry : null;
+    }
+
+    private String getPrimaryGroup(OfflinePlayer target) {
+        Object perm = permissionProvider();
+        if (perm == null) return null;
+        try {
+            return (String) perm.getClass().getMethod("getPrimaryGroup", String.class, OfflinePlayer.class).invoke(perm, null, target);
+        } catch (Throwable ignored) {}
+        Player p = target.getPlayer();
+        if (p != null) {
+            try {
+                return (String) perm.getClass().getMethod("getPrimaryGroup", Player.class).invoke(perm, p);
+            } catch (Throwable ignored) {}
+        }
+        return null;
+    }
+
+    private Object permissionProvider() {
+        try {
+            Class<?> permClass = Class.forName("net.milkbowl.vault.permission.Permission");
+            Object rsp = Bukkit.getServicesManager().getRegistration(permClass);
+            if (rsp == null) return null;
+            return rsp.getClass().getMethod("getProvider").invoke(rsp);
+        } catch (Throwable ignored) {
+            return null;
+        }
     }
 
     private String formatRank(String raw) {

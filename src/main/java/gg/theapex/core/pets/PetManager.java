@@ -9,7 +9,9 @@ import gg.theapex.core.utils.ChatUtil;
 import gg.theapex.core.utils.TitleUtils;
 import org.bukkit.*;
 import org.bukkit.block.Block;
+import org.bukkit.block.BlockFace;
 import org.bukkit.block.BlockState;
+import org.bukkit.entity.EnderPearl;
 import org.bukkit.entity.Entity;
 import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
@@ -17,6 +19,7 @@ import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
 import org.bukkit.event.block.Action;
 import org.bukkit.event.entity.EntityDamageByEntityEvent;
+import org.bukkit.event.entity.ProjectileLaunchEvent;
 import org.bukkit.event.player.PlayerInteractEvent;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.meta.ItemMeta;
@@ -139,9 +142,10 @@ public class PetManager implements Listener {
     private static final long   LAST_HIT_EXPIRY_MS       = 30_000L;
     private static final double CAGE_RANGE_BLOCKS         = 20.0;
     /** Cage footprint is 5×5×5; centers within this block gap share space. */
-    private static final int    CAGE_BOX_HALF_EXTENT      = 2;
-    private static final int    CAGE_BOX_HEIGHT           = 4;
-    private static final double DURABILITY_WARN_THRESHOLD = 0.25;
+    private static final int    CAGE_BOX_HALF_EXTENT          = 2;
+    private static final int    CAGE_BOX_HEIGHT               = 4;
+    private static final int    CAGE_CENTER_SEARCH_RADIUS     = 2;
+    private static final double DURABILITY_WARN_THRESHOLD     = 0.25;
 
     public PetManager(ApexCore plugin) {
         this.plugin = plugin;
@@ -307,6 +311,19 @@ public class PetManager implements Listener {
             consumeUse(player, type, level, uses - 1, held.offHand);
             player.sendMessage(ChatUtil.color(
                     "&6&lPET &8» &aActivated &l" + type.name() + " &apet!"));
+            playBuffPetActivationFx(player, type);
+        }
+    }
+
+    private void playBuffPetActivationFx(Player player, PetType type) {
+        if (plugin.getConfig().getBoolean("pets.activation-particles", true)) {
+            type.playActivationParticles(player);
+            player.playSound(
+                    player.getLocation(),
+                    type.getActivationSound(),
+                    type.getActivationSoundVolume(),
+                    type.getActivationSoundPitch());
+        } else {
             player.playSound(player.getLocation(), Sound.BAT_TAKEOFF, 1f, 1.2f);
         }
     }
@@ -522,15 +539,20 @@ public class PetManager implements Listener {
         Block floorBlock = target.getLocation().clone().subtract(0, 0.01, 0).getBlock();
         int floorY = floorBlock.getY();
 
-        Location center = target.getLocation().clone();
-        center.setY(floorY);
-        World world = center.getWorld();
-
-        if (wouldOverlapActiveCage(center)) {
+        Location center = findCageCenter(target.getLocation(), floorY);
+        if (center == null) {
             user.sendMessage(ChatUtil.color(
-                    "&c&lCAGE &8» &7Another cage is already active too close — wait for it to expire."));
+                    "&c&lCAGE &8» &7Not enough open space nearby — try a clearer area."));
             return false;
         }
+
+        World world = center.getWorld();
+        CageBlockPlan blockPlan = collectCageBlocks(world, center);
+
+        for (Map.Entry<Block, Material> entry : blockPlan.placements.entrySet()) {
+            entry.getKey().setType(entry.getValue());
+        }
+        List<BlockState> savedStates = blockPlan.savedStates;
 
         double cx = center.getBlockX() + 0.5;
         double cy = floorY + 1.05;
@@ -548,33 +570,6 @@ public class PetManager implements Listener {
             combat.allowNextTeleport(target);
         }
         target.teleport(targetDest);
-
-        List<BlockState> savedStates = new ArrayList<>();
-        List<Block>      toPlace     = new ArrayList<>();
-
-        for (int y = 0; y <= 4; y++) {
-            for (int x = -2; x <= 2; x++) {
-                for (int z = -2; z <= 2; z++) {
-                    Material mat = getMaterialForPos(x, y, z);
-                    if (mat == null) continue;
-                    Block b = world.getBlockAt(
-                            center.getBlockX() + x,
-                            center.getBlockY() + y,
-                            center.getBlockZ() + z);
-                    if (b.getType() == Material.BEDROCK) continue;
-                    savedStates.add(b.getState());
-                    toPlace.add(b);
-                }
-            }
-        }
-
-        for (Block b : toPlace) {
-            b.setType(getMaterialForPos(
-                    b.getX() - center.getBlockX(),
-                    b.getY() - center.getBlockY(),
-                    b.getZ() - center.getBlockZ()
-            ));
-        }
 
         world.playSound(center.clone().add(0.5, 1, 0.5), Sound.ANVIL_LAND, 1f, 0.8f);
         world.playEffect(center.clone().add(0, 2, 0), Effect.SMOKE, 4);
@@ -611,7 +606,7 @@ public class PetManager implements Listener {
     }
 
     @SuppressWarnings("deprecation")
-    private Material getMaterialForPos(int x, int y, int z) {
+    private static Material getMaterialForPos(int x, int y, int z) {
         boolean isFloor   = (y == 0);
         boolean isCeiling = (y == 4);
         boolean isOuter   = (Math.abs(x) == 2 || Math.abs(z) == 2);
@@ -621,9 +616,41 @@ public class PetManager implements Listener {
         return null;
     }
 
+    // ── Cage pearl containment ────────────────────────────────────────────────
+    // Block new pearls while caged; pearls already in flight (pre-pearls) still land normally.
+
+    @EventHandler(priority = EventPriority.HIGHEST)
+    public void onCagedPearlInteract(PlayerInteractEvent event) {
+        Action action = event.getAction();
+        if (action != Action.RIGHT_CLICK_AIR && action != Action.RIGHT_CLICK_BLOCK) return;
+
+        ItemStack item = event.getItem();
+        if (item == null || item.getType() != Material.ENDER_PEARL) return;
+
+        Player player = event.getPlayer();
+        if (getCageInvolvingPlayer(player.getUniqueId()) == null) return;
+
+        event.setCancelled(true);
+        plugin.getServer().getScheduler().runTask(plugin, player::updateInventory);
+    }
+
+    @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
+    public void onCagedPearlLaunch(ProjectileLaunchEvent event) {
+        if (!(event.getEntity() instanceof EnderPearl)) return;
+        if (!(event.getEntity().getShooter() instanceof Player)) return;
+
+        Player shooter = (Player) event.getEntity().getShooter();
+        if (getCageInvolvingPlayer(shooter.getUniqueId()) == null) return;
+
+        event.setCancelled(true);
+    }
+
     private void destroyCage(Player user, Player target, ActiveCage cage) {
         cage.restore();
         activeCages.remove(cage.ownerId);
+
+        ejectFromSolids(user, cage.center);
+        ejectFromSolids(target, cage.center);
 
         World world = cage.center.getWorld();
         if (world != null) {
@@ -668,6 +695,217 @@ public class PetManager implements Listener {
         return dx <= CAGE_BOX_HALF_EXTENT * 2
                 && dy <= CAGE_BOX_HEIGHT
                 && dz <= CAGE_BOX_HALF_EXTENT * 2;
+    }
+
+    /** True when every interior cell (3×3×3, y=1–3) is air or otherwise passable. */
+    private static boolean isCageInteriorClear(World world, Location center) {
+        int bx = center.getBlockX();
+        int by = center.getBlockY();
+        int bz = center.getBlockZ();
+        for (int y = 1; y <= 3; y++) {
+            for (int x = -1; x <= 1; x++) {
+                for (int z = -1; z <= 1; z++) {
+                    if (isCageObstructing(world.getBlockAt(bx + x, by + y, bz + z).getType())) {
+                        return false;
+                    }
+                }
+            }
+        }
+        return true;
+    }
+
+    /** Both duel stand spots (±1 on X at y=1–2) must not be bedrock. */
+    private static boolean isCageStandClear(World world, Location center) {
+        int bx = center.getBlockX();
+        int by = center.getBlockY();
+        int bz = center.getBlockZ();
+        for (int standX : new int[]{-1, 1}) {
+            for (int y = 1; y <= 2; y++) {
+                Material type = world.getBlockAt(bx + standX, by + y, bz).getType();
+                if (type == Material.BEDROCK || isCageObstructing(type)) {
+                    return false;
+                }
+            }
+        }
+        return true;
+    }
+
+    /** True when interior obstructions can be cleared and stand spots are usable after clearing. */
+    private static boolean canPlaceCageWithClearing(World world, Location center) {
+        int bx = center.getBlockX();
+        int by = center.getBlockY();
+        int bz = center.getBlockZ();
+
+        for (int y = 1; y <= 3; y++) {
+            for (int x = -1; x <= 1; x++) {
+                for (int z = -1; z <= 1; z++) {
+                    if (world.getBlockAt(bx + x, by + y, bz + z).getType() == Material.BEDROCK) {
+                        return false;
+                    }
+                }
+            }
+        }
+
+        for (int standX : new int[]{-1, 1}) {
+            for (int y = 1; y <= 2; y++) {
+                if (world.getBlockAt(bx + standX, by + y, bz).getType() == Material.BEDROCK) {
+                    return false;
+                }
+            }
+        }
+        return true;
+    }
+
+    /**
+     * Search near the target for a cage center: prefer naturally clear interiors,
+     * then fall back to centers where obstructions can be cleared.
+     */
+    private Location findCageCenter(Location targetLoc, int floorY) {
+        World world = targetLoc.getWorld();
+        if (world == null) return null;
+
+        int baseX = targetLoc.getBlockX();
+        int baseZ = targetLoc.getBlockZ();
+        List<int[]> offsets = buildCageCenterOffsets();
+
+        for (int[] off : offsets) {
+            Location center = new Location(world, baseX + off[0], floorY, baseZ + off[1]);
+            if (wouldOverlapActiveCage(center)) continue;
+            if (isCageInteriorClear(world, center) && isCageStandClear(world, center)) {
+                return center;
+            }
+        }
+
+        for (int[] off : offsets) {
+            Location center = new Location(world, baseX + off[0], floorY, baseZ + off[1]);
+            if (wouldOverlapActiveCage(center)) continue;
+            if (canPlaceCageWithClearing(world, center)) {
+                return center;
+            }
+        }
+        return null;
+    }
+
+    private static List<int[]> buildCageCenterOffsets() {
+        List<int[]> offsets = new ArrayList<int[]>();
+        offsets.add(new int[]{0, 0});
+        for (int r = 1; r <= CAGE_CENTER_SEARCH_RADIUS; r++) {
+            for (int dx = -r; dx <= r; dx++) {
+                for (int dz = -r; dz <= r; dz++) {
+                    if (Math.abs(dx) != r && Math.abs(dz) != r) continue;
+                    offsets.add(new int[]{dx, dz});
+                }
+            }
+        }
+        return offsets;
+    }
+
+    private static CageBlockPlan collectCageBlocks(World world, Location center) {
+        CageBlockPlan plan = new CageBlockPlan();
+        int bx = center.getBlockX();
+        int by = center.getBlockY();
+        int bz = center.getBlockZ();
+
+        for (int y = 0; y <= 4; y++) {
+            for (int x = -2; x <= 2; x++) {
+                for (int z = -2; z <= 2; z++) {
+                    Material mat = getMaterialForPos(x, y, z);
+                    if (mat == null) continue;
+                    Block block = world.getBlockAt(bx + x, by + y, bz + z);
+                    if (block.getType() == Material.BEDROCK) continue;
+                    plan.queue(block, mat);
+                }
+            }
+        }
+
+        for (int y = 1; y <= 3; y++) {
+            for (int x = -1; x <= 1; x++) {
+                for (int z = -1; z <= 1; z++) {
+                    Block block = world.getBlockAt(bx + x, by + y, bz + z);
+                    if (block.getType() == Material.BEDROCK) continue;
+                    if (isCageObstructing(block.getType())) {
+                        plan.queue(block, Material.AIR);
+                    }
+                }
+            }
+        }
+        return plan;
+    }
+
+    private static boolean isCageObstructing(Material type) {
+        if (type == null || type == Material.AIR) return false;
+        if (type == Material.IRON_FENCE || type == Material.FENCE || type == Material.NETHER_FENCE) {
+            return true;
+        }
+        String name = type.name();
+        if (name.contains("FENCE") || name.contains("WALL") || name.contains("VINE")) {
+            return true;
+        }
+        return type.isSolid();
+    }
+
+    private void ejectFromSolids(Player player, Location cageCenter) {
+        if (player == null || !player.isOnline() || cageCenter.getWorld() == null) return;
+        if (!isPlayerInsideSolid(player)) return;
+
+        World world = cageCenter.getWorld();
+        int cx = cageCenter.getBlockX();
+        int cy = cageCenter.getBlockY();
+        int cz = cageCenter.getBlockZ();
+
+        int[][] standOffsets = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}, {0, 0}};
+        for (int y = 1; y <= 3; y++) {
+            for (int[] offset : standOffsets) {
+                Location candidate = new Location(
+                        world, cx + offset[0] + 0.5, cy + y + 0.05, cz + offset[1] + 0.5,
+                        player.getLocation().getYaw(), 0f);
+                if (isSafeStand(candidate)) {
+                    safeTeleport(player, candidate);
+                    return;
+                }
+            }
+        }
+
+        Location above = new Location(
+                world, cx + 0.5, cy + 5, cz + 0.5, player.getLocation().getYaw(), 0f);
+        safeTeleport(player, above);
+    }
+
+    private void safeTeleport(Player player, Location destination) {
+        CombatManager combat = plugin.getCombatManager();
+        if (combat != null) {
+            combat.allowNextTeleport(player);
+        }
+        player.teleport(destination);
+    }
+
+    private static boolean isPlayerInsideSolid(Player player) {
+        Block feet = player.getLocation().getBlock();
+        Block head = feet.getRelative(BlockFace.UP);
+        return isCageObstructing(feet.getType()) || isCageObstructing(head.getType());
+    }
+
+    private static boolean isSafeStand(Location loc) {
+        Block feet = loc.getBlock();
+        Block head = feet.getRelative(BlockFace.UP);
+        Block below = feet.getRelative(BlockFace.DOWN);
+        return !isCageObstructing(feet.getType())
+                && !isCageObstructing(head.getType())
+                && below.getType().isSolid();
+    }
+
+    private static class CageBlockPlan {
+        final List<BlockState> savedStates = new ArrayList<BlockState>();
+        final Map<Block, Material> placements = new LinkedHashMap<Block, Material>();
+        final Set<Block> queued = new HashSet<Block>();
+
+        void queue(Block block, Material material) {
+            if (!queued.contains(block)) {
+                queued.add(block);
+                savedStates.add(block.getState());
+            }
+            placements.put(block, material);
+        }
     }
 
     // ── ActiveCage ────────────────────────────────────────────────────────────

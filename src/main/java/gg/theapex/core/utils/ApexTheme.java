@@ -43,17 +43,6 @@ public final class ApexTheme {
         return ChatUtil.color("&6&lAPEX &8| &6&lJuggernaut &8| " + detailWithAmpersands);
     }
 
-    /** Supply drop ticker (already translated). */
-    public static String barSupplyTicker(int cratesLeft, long mins, long secs) {
-        return ChatUtil.color("&6&lAPEX &8» &7Caches &f" + cratesLeft + " &8| &c"
-                + mins + ":" + String.format("%02d", secs));
-    }
-
-    /** Raw {@code &} suffix for merging into combat bar (CombatManager translates the full line). */
-    public static String envoyCombatSuffixRaw(int cratesLeft, long mins, long secs) {
-        return "&6&lAPEX &8» &f" + cratesLeft + " &7caches &8| &c" + mins + ":" + String.format("%02d", secs);
-    }
-
     // ── Season 2 broadcast helpers ────────────────────────────────────────────
 
     /** {@code &6&l» } prefix + translated body — for inline event/economy messages. */
@@ -154,7 +143,7 @@ public final class ApexTheme {
     public static void announceKothStart(String displayName, int maxTimeSeconds) {
         announce(
                 "&6&lKOTH &8| &aNow Live",
-                "&7Hold &f" + displayName + " &7in the &cWarzone &8· &f" + formatOgClock(maxTimeSeconds) + " &7total to win",
+                    "&7Hold &f" + displayName + " &7to win &8· &f" + formatOgClock(maxTimeSeconds) + " &7total to win",
                 "&7Only &6#1 &7gets paid &8· &7top &f3 &7on the board"
         );
     }
@@ -254,5 +243,137 @@ public final class ApexTheme {
     /** Lottery ticket buy / draw segment. */
     public static String lotteryLine(String detail) {
         return ChatUtil.color("&6&lLOTTERY &8| " + detail);
+    }
+
+    // ── Tournament chat broadcasts ────────────────────────────────────────────
+
+    private static final String[] TOURNAMENT_MEDALS = {"&6&l#1", "&e&l#2", "&f&l#3"};
+    private static final String[] TOURNAMENT_TIERS = {"first", "second", "third"};
+
+    public static void broadcastTournament(String body) {
+        Bukkit.broadcastMessage(ChatUtil.color("  &6&lTOURNAMENT &8| &r" + body));
+    }
+
+    public static void announceTournamentRegistration(String modeStr, String kitName, int maxTeams,
+                                                      List<String> prizeBodyLines, boolean teamMode) {
+        List<String> body = new ArrayList<>();
+        body.add("&aRegistration is open");
+        body.add("&7" + modeStr + " &8· &f" + kitName + " kit &8· &f" + maxTeams + " &7team cap");
+        if (prizeBodyLines != null && !prizeBodyLines.isEmpty()) {
+            body.add(null);
+            body.addAll(prizeBodyLines);
+        }
+        body.add(null);
+        if (teamMode) {
+            body.add("&7Captain &f/t join &8· &7Invite &f/t invite <player>");
+            body.add("&7Invited players &f/t accept");
+        } else {
+            body.add("&7Register with &f/t join");
+        }
+        announce("&6&lTOURNAMENT &8| &aRegistration Open", body.toArray(new String[0]));
+    }
+
+    public static void announceTournamentStart(String modeStr, int teamCount) {
+        announce(
+                "&6&lTOURNAMENT &8| &aBrackets Live",
+                "&7" + modeStr + " &8· &f" + teamCount + " &7teams",
+                "&7Matches start in &e5 &7seconds"
+        );
+    }
+
+    public static void announceTournamentRoundComplete(int teamsLeft) {
+        announce(
+                "&6&lTOURNAMENT &8| &eRound Complete",
+                "&f" + teamsLeft + " &7teams remain"
+        );
+    }
+
+    public static void announceTournamentMatchResult(String winnerName, String loserName) {
+        announce(
+                "&6&lTOURNAMENT &8| &aMatch Result",
+                "&a" + winnerName + " &7defeated &c" + loserName
+        );
+    }
+
+    public static void announceTournamentMatchTimeout() {
+        announce(
+                "&6&lTOURNAMENT &8| &eMatch Timeout",
+                "&7Resolving by total team health"
+        );
+    }
+
+    public static void announceTournamentForfeit(String playerName, String teamName, String reason) {
+        announce(
+                "&6&lTOURNAMENT &8| &cForfeit",
+                "&c" + playerName + " &7" + reason,
+                "&c" + teamName + " &7removed from the bracket"
+        );
+    }
+
+    public static void announceTournamentCancelled(String reason) {
+        announce(
+                "&6&lTOURNAMENT &8| &cCancelled",
+                reason != null && !reason.isEmpty() ? "&7" + reason : "&7Ended by staff"
+        );
+    }
+
+    public static void announceTournamentRegistrationClosed() {
+        announce(
+                "&6&lTOURNAMENT &8| &eRegistration Closed",
+                "&7Waiting for staff to start brackets",
+                "&7Use &f/t start &7when ready"
+        );
+    }
+
+    public static void announceTournamentRegistrationReminder(String modeStr, int teamCount, int maxTeams) {
+        announce(
+                "&6&lTOURNAMENT &8| &eStill Open",
+                "&7" + modeStr + " &8· &f" + teamCount + "&7/&f" + maxTeams + " &7teams registered",
+                "&7Captain &f/t join &8· &7Invite &f/t invite <player>"
+        );
+    }
+
+    public static void announceTournamentChampion(String teamName, List<String> prizeBodyLines) {
+        List<String> body = new ArrayList<>();
+        body.add("&6&l" + teamName);
+        if (prizeBodyLines != null && !prizeBodyLines.isEmpty()) {
+            body.add(null);
+            body.add("&7Prizes");
+            body.addAll(prizeBodyLines);
+        }
+        announce("&6&lTOURNAMENT &8| &6Champions", body.toArray(new String[0]));
+    }
+
+    /** Build Hardpoint-style prize section from tier maps. */
+    public static List<String> formatTournamentPrizeBody(
+            List<String> first, List<String> second, List<String> third) {
+        List<String> body = new ArrayList<>();
+        appendTournamentTier(body, 0, first);
+        appendTournamentTier(body, 1, second);
+        appendTournamentTier(body, 2, third);
+        return body;
+    }
+
+    private static void appendTournamentTier(List<String> body, int tierIndex, List<String> lines) {
+        if (lines == null || lines.isEmpty()) return;
+        if (!body.isEmpty() && body.get(body.size() - 1) != null) {
+            body.add(null);
+        }
+        String header = tierIndex == 0 ? "&7Winning Team" : (tierIndex == 1 ? "&7Runner-Up" : "&73rd Place");
+        body.add(TOURNAMENT_MEDALS[tierIndex] + " " + header);
+        for (String line : lines) {
+            if (line == null || line.trim().isEmpty()) continue;
+            String trimmed = line.trim();
+            if (trimmed.startsWith("&8-") || trimmed.startsWith("§8-")) {
+                body.add(trimmed.replace('§', '&'));
+            } else {
+                body.add("&8- " + trimmed.replace('§', '&'));
+            }
+        }
+    }
+
+    public static String tournamentTierKey(int rank) {
+        if (rank >= 1 && rank <= 3) return TOURNAMENT_TIERS[rank - 1];
+        return null;
     }
 }

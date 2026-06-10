@@ -32,11 +32,14 @@ public class DuelKitSelectorGUI implements Listener {
     /** Used by {@link gg.theapex.core.listeners.GUIListener} for title-based protection. */
     public static final String TITLE_PREFIX = ChatUtil.color("&8» &6DUEL &8— ");
 
-    private static final int[] KIT_SLOTS = {
-            10, 11, 12, 13, 14, 15, 16,
-            19, 20, 21, 22, 23, 24, 25,
-            28, 29, 30, 31, 32, 33, 34
-    };
+    private static final int INV_SIZE = 27;
+    private static final int HEADER_SLOT = 4;
+    private static final int CANCEL_SLOT = 22;
+    private static final int PREV_SLOT = 18;
+    private static final int NEXT_SLOT = 26;
+
+    /** Middle row of the 3-row invite menu. */
+    private static final int[] KIT_SLOTS = { 10, 11, 12, 13, 14, 15, 16 };
 
     private final ApexCore plugin;
     private final Map<UUID, UUID> pendingInvites = new HashMap<>();
@@ -71,7 +74,7 @@ public class DuelKitSelectorGUI implements Listener {
         int totalPages = Math.max(1, (int) Math.ceil(kitIds.size() / (double) perPage));
 
         SelectorHolder holder = new SelectorHolder(page, totalPages);
-        Inventory gui = Bukkit.createInventory(holder, 54, buildTitle(target));
+        Inventory gui = Bukkit.createInventory(holder, INV_SIZE, buildTitle(target));
         holder.setInventory(gui);
 
         fillBorders(gui);
@@ -85,17 +88,17 @@ public class DuelKitSelectorGUI implements Listener {
             }
         }
 
-        gui.setItem(4, buildHeaderItem(sender, target, page, totalPages));
-        gui.setItem(49, buildCancelItem());
+        gui.setItem(HEADER_SLOT, buildHeaderItem(sender, target, page, totalPages));
+        gui.setItem(CANCEL_SLOT, buildCancelItem());
 
         if (page > 0) {
-            gui.setItem(45, new ItemBuilder(Material.ARROW)
+            gui.setItem(PREV_SLOT, new ItemBuilder(Material.ARROW)
                     .setName("&e◄ Previous")
                     .setLore("&7Page " + page + "/" + totalPages)
                     .build());
         }
         if (page + 1 < totalPages) {
-            gui.setItem(53, new ItemBuilder(Material.ARROW)
+            gui.setItem(NEXT_SLOT, new ItemBuilder(Material.ARROW)
                     .setName("&eNext ►")
                     .setLore("&7Page " + (page + 2) + "/" + totalPages)
                     .build());
@@ -118,7 +121,7 @@ public class DuelKitSelectorGUI implements Listener {
         int topSize = event.getView().getTopInventory().getSize();
         if (slot < 0 || slot >= topSize) return;
 
-        if (slot == 45 && gui.getPage() > 0) {
+        if (slot == PREV_SLOT && gui.getPage() > 0) {
             UUID targetId = pendingInvites.get(sender.getUniqueId());
             if (targetId == null) return;
             Player target = Bukkit.getPlayer(targetId);
@@ -127,7 +130,7 @@ public class DuelKitSelectorGUI implements Listener {
             render(sender, target);
             return;
         }
-        if (slot == 53 && gui.getPage() + 1 < gui.getTotalPages()) {
+        if (slot == NEXT_SLOT && gui.getPage() + 1 < gui.getTotalPages()) {
             UUID targetId = pendingInvites.get(sender.getUniqueId());
             if (targetId == null) return;
             Player target = Bukkit.getPlayer(targetId);
@@ -137,7 +140,7 @@ public class DuelKitSelectorGUI implements Listener {
             return;
         }
 
-        if (slot == 49) {
+        if (slot == CANCEL_SLOT) {
             pendingInvites.remove(sender.getUniqueId());
             invitePages.remove(sender.getUniqueId());
             plugin.getDuelManager().clearPendingWager(sender);
@@ -275,8 +278,8 @@ public class DuelKitSelectorGUI implements Listener {
         ItemStack dark = glassPane((short) 15);
         ItemStack border = glassPane((short) 7);
         ItemStack accent = glassPane((short) 4);
-        int lastRow = 45;
-        for (int i = 0; i < 54; i++) {
+        int lastRow = 18;
+        for (int i = 0; i < INV_SIZE; i++) {
             if (i < 9 || i >= lastRow) {
                 boolean isCorner = (i == 0 || i == 8 || i == lastRow || i == lastRow + 8);
                 inv.setItem(i, isCorner ? accent : border);

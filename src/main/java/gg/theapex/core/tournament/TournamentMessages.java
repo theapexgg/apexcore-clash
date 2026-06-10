@@ -1,6 +1,6 @@
 package gg.theapex.core.tournament;
 
-import gg.theapex.core.utils.BroadcastUtil;
+import gg.theapex.core.utils.ApexTheme;
 import gg.theapex.core.utils.ChatUtil;
 import org.bukkit.command.CommandSender;
 import org.bukkit.entity.Player;
@@ -29,25 +29,12 @@ public final class TournamentMessages {
         p.sendMessage(ChatUtil.color("&c&l! &7" + body));
     }
 
-    public static void announceHost(String modeStr, String prizeKey, String kitName, List<String> prizeLines) {
-        BroadcastUtil.frame(
-                "&6&lTOURNAMENT &8| &e" + modeStr.toUpperCase(),
-                "&7Registration is open.",
-                "&7Kit: &f" + kitName + "  &8|  &7Prize: &f" + prizeKey
-        );
-        for (String line : prizeLines) {
-            BroadcastUtil.inline(line.startsWith("&") ? line : "&7" + line);
-        }
+    public static void announceHost(String modeStr, String kitName, int maxTeams,
+                                    List<String> prizeBodyLines, boolean teamMode) {
+        ApexTheme.announceTournamentRegistration(modeStr, kitName, maxTeams, prizeBodyLines, teamMode);
     }
 
-    public static void announceChampion(String teamName, List<String> prizeLines) {
-        BroadcastUtil.frame(
-                "&6&lTOURNAMENT CHAMPIONS",
-                "&e&l" + teamName
-        );
-        BroadcastUtil.inline("&7First place prizes:");
-        for (String line : prizeLines) {
-            BroadcastUtil.inline(line.startsWith("&") ? line : "&7" + line);
-        }
+    public static void announceChampion(String teamName, List<String> prizeBodyLines) {
+        ApexTheme.announceTournamentChampion(teamName, prizeBodyLines);
     }
 }

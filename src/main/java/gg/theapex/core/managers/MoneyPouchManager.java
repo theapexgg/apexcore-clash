@@ -70,10 +70,10 @@ public class MoneyPouchManager {
     private void loadDefaultTiers() {
         tiers.put("small", new Tier("small", "&a&lSmall Money Pouch", POUCH_MATERIAL,
                 250, 1000, true, false,
-                "&a&lMONEY POUCH &8» &f%player% &7received &a$%amount% &7from a &aSmall Money Pouch&7!"));
+                "&f%player% &7received &a$%amount% &7from a &aSmall Money Pouch&7!"));
         tiers.put("medium", new Tier("medium", "&e&lMedium Money Pouch", POUCH_MATERIAL,
                 1000, 5000, true, false,
-                "&e&lMONEY POUCH &8» &f%player% &7received &a$%amount% &7from a &eMedium Money Pouch&7!"));
+                "&f%player% &7received &a$%amount% &7from a &eMedium Money Pouch&7!"));
         tiers.put("large", new Tier("large", "&6&lLarge Money Pouch", POUCH_MATERIAL,
                 5000, 50000, true, true,
                 "&f%player% &7received &a&l$%amount% &7from a &6&lLarge Money Pouch&7!"));
@@ -250,6 +250,16 @@ public class MoneyPouchManager {
         if (pending.shouldBroadcast()) {
             MoneyPouchRevealUtil.broadcastOpen(plugin, pending.tier, pending.playerName, pending.amount);
         }
+    }
+
+    /** Forfeits a pending money-pouch reveal without paying out. Returns true if one was pending. */
+    public boolean forfeitPending(UUID uuid) {
+        if (uuid == null) return false;
+        return pendingOpens.remove(uuid) != null;
+    }
+
+    public boolean hasPendingOpen(UUID uuid) {
+        return uuid != null && pendingOpens.containsKey(uuid);
     }
 
     public void stripFromInventory(Player player) {

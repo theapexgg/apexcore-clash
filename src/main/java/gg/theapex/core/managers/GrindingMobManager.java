@@ -8,6 +8,7 @@ import gg.theapex.core.sets.SetBonus;
 import gg.theapex.core.utils.ChatUtil;
 import gg.theapex.core.utils.StackableItemUtil;
 import gg.theapex.core.utils.TitleUtils;
+import gg.theapex.core.utils.VanillaXpUtil;
 import com.sk89q.worldguard.bukkit.WorldGuardPlugin;
 import com.sk89q.worldguard.protection.regions.ProtectedRegion;
 import com.sk89q.worldguard.protection.managers.RegionManager;
@@ -356,6 +357,11 @@ public class GrindingMobManager implements Listener {
     }
 
     private boolean isValidSilvermite(Entity e) {
+        return isApexSilvermite(e);
+    }
+
+    /** Arena grinder silverfish (not boss adds or vanilla spawns). */
+    public static boolean isApexSilvermite(Entity e) {
         return e instanceof Silverfish && e.hasMetadata(METAKEY);
     }
 
@@ -432,12 +438,22 @@ public class GrindingMobManager implements Listener {
         if (!activeMobs.remove(e.getEntity().getUniqueId())) return;
         spawnedAtMs.remove(e.getEntity().getUniqueId());
 
-        // Vanilla-style EXP drop: small but grindable (1-4 XP per kill)
-        e.setDroppedExp(1 + ThreadLocalRandom.current().nextInt(4));
+        boolean dropOrbs = plugin.getConfig().getBoolean("vanilla-xp.silvermite-kill.drop-orbs", false);
+        if (dropOrbs) {
+            e.setDroppedExp(1 + ThreadLocalRandom.current().nextInt(4));
+        } else {
+            e.setDroppedExp(0);
+        }
         e.getDrops().clear();
 
         Player killer = e.getEntity().getKiller();
         if (killer == null) return;
+
+        if (!dropOrbs) {
+            int min = plugin.getConfig().getInt("vanilla-xp.silvermite-kill.min", 3);
+            int max = plugin.getConfig().getInt("vanilla-xp.silvermite-kill.max", 8);
+            VanillaXpUtil.award(plugin, killer, min, max);
+        }
 
         // Profile / progression XP
         int profileXp = plugin.getConfig().getInt("progression-xp.silvermite-kill", 8);

@@ -33,6 +33,8 @@ public class CombatManager implements Listener {
     private final Set<String> blockedCommands = new HashSet<>();
     // FIX: ConcurrentHashMap.newKeySet() is faster + safer than Collections.synchronizedSet
     private final Set<UUID> kickedPlayers = ConcurrentHashMap.newKeySet();
+    /** Set when a disconnect triggers combat-log death processing (skip fall pose). */
+    private final Set<UUID> combatLogDeaths = ConcurrentHashMap.newKeySet();
     /** One-shot bypass for forced teleports (e.g. parkour finish → spawn). */
     private final Set<UUID> bypassNextTeleport = ConcurrentHashMap.newKeySet();
 
@@ -65,6 +67,7 @@ public class CombatManager implements Listener {
         combatTags.clear();
         actionBarPauseUntil.clear();
         kickedPlayers.clear();
+        combatLogDeaths.clear();
     }
 
     public void pushActionBarPriority(Player p, String msg, int durationTicks) {
@@ -208,6 +211,7 @@ public class CombatManager implements Listener {
 
         if (isTagged(p) && !inProtectedMatch) {
             Bukkit.broadcastMessage(ChatColor.RED + p.getName() + " logged out in combat");
+            combatLogDeaths.add(uuid);
             p.setHealth(0.0);
         }
 
@@ -310,6 +314,13 @@ public class CombatManager implements Listener {
         lastAttackerMap.remove(p.getUniqueId());
         actionBarPauseUntil.remove(p.getUniqueId());
         actionBarOverrideMsg.remove(p.getUniqueId());
+    }
+
+    /**
+     * @return true if this death was caused by combat-logging on disconnect; clears the flag.
+     */
+    public boolean consumeCombatLogDeath(Player p) {
+        return p != null && combatLogDeaths.remove(p.getUniqueId());
     }
 
     private void loadBlockedCommands() {

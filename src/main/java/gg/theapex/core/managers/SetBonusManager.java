@@ -54,8 +54,39 @@ public class SetBonusManager implements Listener {
     public double getEffectivePercentBonus(Player p) {
         ActiveSetData data = getActiveSetData(p);
         if (data == null) return 0.0D;
-        // L1 = base; every extra level adds +1 percentage point
-        return data.getSet().getBasePercentPoints() + (data.getLevel() - 1);
+        return getConfiguredSetPercent(data.getSet(), data.getLevel());
+    }
+
+    /** Base + level scaling from combat-balance.set-bonuses (PvP sets only). */
+    public double getConfiguredSetPercent(SetBonus set, int level) {
+        int safeLevel = Math.max(1, Math.min(3, level));
+        double base = getConfiguredBasePercent(set);
+        double perLevel = plugin.getConfig().getDouble(
+                "combat-balance.set-bonuses.level-bonus-percent-per-level", 0.5D);
+        return base + (safeLevel - 1) * perLevel;
+    }
+
+    public double getConfiguredBasePercent(SetBonus set) {
+        if (set == null) return 0.0D;
+        switch (set.getType()) {
+            case PVP_DAMAGE:
+            case PVP_DAMAGE_COINS:
+            case PVP_TAKEN_REDUCTION:
+            case PVP_TUNING_MIRROR:
+                String key = "combat-balance.set-bonuses." + set.name().toLowerCase() + "-percent";
+                if (plugin.getConfig().contains(key)) {
+                    return plugin.getConfig().getDouble(key);
+                }
+                break;
+            default:
+                break;
+        }
+        return set.getBasePercentPoints();
+    }
+
+    public double getDrCapMultiplier() {
+        double pct = plugin.getConfig().getDouble("combat-balance.set-bonuses.dr-cap-percent", 10.0D);
+        return Math.max(0.0D, pct) / 100.0D;
     }
 
     public double getEffectiveMultiplier(Player p) {

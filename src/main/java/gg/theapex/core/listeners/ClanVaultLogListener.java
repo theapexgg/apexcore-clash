@@ -1,0 +1,143 @@
+package gg.theapex.core.listeners;
+
+import gg.theapex.core.ApexCore;
+import gg.theapex.core.data.Clan;
+import gg.theapex.core.managers.StaffLogManager;
+import gg.theapex.core.stafflogs.StaffLogType;
+import org.bukkit.ChatColor;
+import org.bukkit.entity.Player;
+import org.bukkit.event.EventHandler;
+import org.bukkit.event.EventPriority;
+import org.bukkit.event.Listener;
+import org.bukkit.event.inventory.InventoryCloseEvent;
+import org.bukkit.event.inventory.InventoryOpenEvent;
+import org.bukkit.inventory.Inventory;
+import org.bukkit.inventory.ItemStack;
+
+import java.util.HashMap;
+import java.util.LinkedHashMap;
+import java.util.Map;
+import java.util.UUID;
+
+public class ClanVaultLogListener implements Listener {
+
+    private final ApexCore plugin;
+    private final Map<String, ItemStack[]> openSnapshots = new HashMap<String, ItemStack[]>();
+
+    public ClanVaultLogListener(ApexCore plugin) {
+        this.plugin = plugin;
+    }
+
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
+    public void onOpen(InventoryOpenEvent event) {
+        if (!(event.getPlayer() instanceof Player)) return;
+        Player player = (Player) event.getPlayer();
+        Clan clan = resolveClanFromTitle(event.getView().getTitle());
+        if (clan == null) return;
+
+        Inventory inv = event.getInventory();
+        openSnapshots.put(snapshotKey(player.getUniqueId(), clan.getId()), cloneContents(inv));
+    }
+
+    @EventHandler(priority = EventPriority.MONITOR)
+    public void onClose(InventoryCloseEvent event) {
+        if (!(event.getPlayer() instanceof Player)) return;
+        Player player = (Player) event.getPlayer();
+        String title = event.getView().getTitle();
+        Clan clan = resolveClanFromTitle(title);
+        if (clan == null) return;
+
+        String key = snapshotKey(player.getUniqueId(), clan.getId());
+        ItemStack[] before = openSnapshots.remove(key);
+        if (before == null) return;
+
+        ItemStack[] after = cloneContents(event.getInventory());
+        Map<String, Integer> deposited = diff(before, after, true);
+        Map<String, Integer> withdrawn = diff(before, after, false);
+
+        if (deposited.isEmpty() && withdrawn.isEmpty()) {
+            return;
+        }
+
+        clan.saveVaultState();
+        plugin.getClanManager().saveClan(clan);
+
+        String summary = player.getName() + " modified clan vault " + clan.getName();
+        Map<String, Object> details = new LinkedHashMap<String, Object>();
+        details.put("clanId", clan.getId());
+        details.put("clanName", clan.getName());
+        if (!deposited.isEmpty()) details.put("deposited", formatMap(deposited));
+        if (!withdrawn.isEmpty()) details.put("withdrawn", formatMap(withdrawn));
+
+        StaffLogManager logs = plugin.getStaffLogManager();
+        if (logs != null) {
+            logs.append(StaffLogType.CLAN_VAULT,
+                    player.getUniqueId(), player.getName(),
+                    null, clan.getName(),
+                    summary, details);
+        }
+    }
+
+    private Clan resolveClanFromTitle(String title) {
+        if (title == null) return null;
+        String prefix = ChatColor.DARK_GRAY + "Clan Vault: ";
+        if (!title.startsWith(prefix)) return null;
+        String clanName = title.substring(prefix.length());
+        return plugin.getClanManager().getClanByName(clanName);
+    }
+
+    private static String snapshotKey(UUID player, String clanId) {
+        return player.toString() + ":" + clanId;
+    }
+
+    private static ItemStack[] cloneContents(Inventory inv) {
+        ItemStack[] out = new ItemStack[inv.getSize()];
+        for (int i = 0; i < inv.getSize(); i++) {
+            ItemStack item = inv.getItem(i);
+            out[i] = item == null ? null : item.clone();
+        }
+        return out;
+    }
+
+    private static Map<String, Integer> diff(ItemStack[] before, ItemStack[] after, boolean deposits) {
+        Map<String, Integer> beforeCounts = countStacks(before);
+        Map<String, Integer> afterCounts = countStacks(after);
+        Map<String, Integer> result = new LinkedHashMap<String, Integer>();
+
+        for (Map.Entry<String, Integer> entry : beforeCounts.entrySet()) {
+            String key = entry.getKey();
+            int delta = afterCounts.getOrDefault(key, 0) - entry.getValue();
+            if (deposits && delta > 0) result.put(key, delta);
+            if (!deposits && delta < 0) result.put(key, -delta);
+        }
+
+        if (deposits) {
+            for (Map.Entry<String, Integer> entry : afterCounts.entrySet()) {
+                if (!beforeCounts.containsKey(entry.getKey())) {
+                    result.put(entry.getKey(), entry.getValue());
+                }
+            }
+        }
+
+        return result;
+    }
+
+    private static Map<String, Integer> countStacks(ItemStack[] stacks) {
+        Map<String, Integer> counts = new LinkedHashMap<String, Integer>();
+        for (ItemStack stack : stacks) {
+            if (stack == null || stack.getType() == org.bukkit.Material.AIR) continue;
+            String materialKey = stack.getType().name();
+            counts.put(materialKey, counts.getOrDefault(materialKey, 0) + stack.getAmount());
+        }
+        return counts;
+    }
+
+    private static String formatMap(Map<String, Integer> map) {
+        StringBuilder sb = new StringBuilder();
+        for (Map.Entry<String, Integer> entry : map.entrySet()) {
+            if (sb.length() > 0) sb.append(", ");
+            sb.append(entry.getValue()).append("x ").append(entry.getKey());
+        }
+        return sb.toString();
+    }
+}

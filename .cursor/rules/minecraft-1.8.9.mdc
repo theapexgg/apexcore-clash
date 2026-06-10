@@ -12,7 +12,33 @@ This project is **Spigot/Paper 1.8.9 only**. Treat every change as 1.8.9 KitPvP 
 - **Single hand only** — no off-hand slot, no `PlayerInteractEvent.getHand()`, no `getItemInOffHand()` / `setItemInOffHand()`.
 - **NMS package:** `v1_8_R3` when touching NMS/CraftBukkit.
 - **Build:** `pom.xml` uses `spigot 1.8.8-R0.1-SNAPSHOT` (1.8.8/1.8.9 compatible).
+- **Java language level:** compile target is **Java 8** — do not use Java 9+ syntax.
 - **Do not** add 1.9+ APIs: dual wield, shields, attack cooldown, off-hand interact events, etc.
+
+## Java 8 language level
+
+The project compiles with `javac` target **1.8**. Never use modern Java syntax.
+
+### `instanceof` — always use classic form
+
+Pattern matching (`instanceof Type var`) requires Java 16+ and **will not compile**.
+
+```java
+// BAD — Java 16+
+if (sender instanceof Player player && player.isOnline()) {
+    plugin.openGui(player);
+}
+
+// GOOD — Java 8
+if (sender instanceof Player) {
+    Player player = (Player) sender;
+    if (player.isOnline()) {
+        plugin.openGui(player);
+    }
+}
+```
+
+Also avoid other post-Java-8 features: `var`, text blocks, `switch` expressions, records, sealed classes, etc.
 
 ## Common 1.8.9 patterns in this codebase
 

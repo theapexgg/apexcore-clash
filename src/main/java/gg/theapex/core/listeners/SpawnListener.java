@@ -9,7 +9,6 @@ import org.bukkit.event.Listener;
 import org.bukkit.event.player.AsyncPlayerPreLoginEvent;
 import org.bukkit.scheduler.BukkitRunnable;
 import org.bukkit.event.player.PlayerJoinEvent;
-import org.bukkit.event.player.PlayerQuitEvent;
 import org.spigotmc.event.player.PlayerSpawnLocationEvent;
 
 public class SpawnListener implements Listener {
@@ -62,10 +61,5 @@ public class SpawnListener implements Listener {
         Location spawn = plugin.getSpawnManager().getSpawnLocation();
         if (spawn == null || spawn.getWorld() == null) return null;
         return spawn.clone();
-    }
-
-    @EventHandler
-    public void onQuit(PlayerQuitEvent e) {
-        plugin.getPlayerDataManager().unloadData(e.getPlayer().getUniqueId());
     }
 }

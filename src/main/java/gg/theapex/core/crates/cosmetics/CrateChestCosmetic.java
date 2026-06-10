@@ -114,6 +114,7 @@ public class CrateChestCosmetic {
 
             private void doFinish() {
                 CrateOpenGUI.giveReward(player, winningReward, crate);
+                CrateOpenGUI.recordOpen(player, crate, winningReward);
                 ApexCore.getInstance().getCrateManager().awardCrateOpenXp(player);
                 ApexCore.getInstance().getCrateManager().removeOpener(player); // FIX: was missing
             }

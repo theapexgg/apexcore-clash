@@ -102,15 +102,14 @@ public class LMSEvent extends GameEvent implements Listener {
             Player p = Bukkit.getPlayer(uuid);
             if (p == null) continue;
             p.setGameMode(GameMode.SURVIVAL);
-            p.setHealth(20.0D);
+            p.setHealth(p.getMaxHealth());
             p.setFoodLevel(20);
             p.setFireTicks(0);
-            EventKits.applyStandardPvpKit(p);
             p.teleport(randomSpawn());
-            p.sendMessage(ChatUtil.color("&6&lLMS &8» &7Survive until you are the last player alive."));
+            p.sendMessage(ChatUtil.color("&6&lLMS &8» &7Fight with your gear. &cDeath drops your items.&7 Last alive wins."));
         }
 
-        Bukkit.broadcastMessage(ChatUtil.color("&6&lLMS &8» &eLast Man Standing has started! &7Border: &f" + (int) currentRadius + " blocks"));
+        Bukkit.broadcastMessage(ChatUtil.color("&6&lLMS &8» &eLast Man Standing has begun! &7Border: &f" + (int) currentRadius + " blocks &8| &7Alive: &f" + alivePlayers.size()));
         startTimerTask();
         startBorderTask();
         startVisualTask();
@@ -144,7 +143,6 @@ public class LMSEvent extends GameEvent implements Listener {
         if (!alivePlayers.contains(victim.getUniqueId())) return;
 
         e.setDeathMessage(null);
-        e.getDrops().clear();
         e.setDroppedExp(0);
 
         Player killer = victim.getKiller();
@@ -244,7 +242,7 @@ public class LMSEvent extends GameEvent implements Listener {
             EventManager.MinigameWinReward reward = manager.giveToken(winner, 1);
             manager.announceMinigameWinner(
                     "&6&l★ LMS WINNER ★",
-                    "&f" + winner.getName() + " &7survived the warzone and won Last Man Standing!",
+                    "&f" + winner.getName() + " &7is the last player standing!",
                     1,
                     reward,
                     formatKillLine(winner));
@@ -267,7 +265,7 @@ public class LMSEvent extends GameEvent implements Listener {
                     return;
                 }
                 if (timeLeft == 600 || timeLeft == 300 || timeLeft == 120 || timeLeft == 60 || timeLeft == 30 || timeLeft == 10 || timeLeft <= 5) {
-                    manager.broadcast("&6&lLMS &8» &7Time left: &f" + formatTime(timeLeft) + " &8| &7Alive: &f" + alivePlayers.size());
+                    Bukkit.broadcastMessage(ChatUtil.color("&6&lLMS &8» &7Time left: &f" + formatTime(timeLeft) + " &8| &7Alive: &f" + alivePlayers.size()));
                 }
                 timeLeft--;
             }
@@ -438,5 +436,35 @@ public class LMSEvent extends GameEvent implements Listener {
             Player p = Bukkit.getPlayer(uuid);
             if (p != null) p.playSound(p.getLocation(), sound, 0.8F, pitch);
         }
+    }
+
+    // ── Accessors for BoardTask sidebar ──────────────────────────────────────
+
+    public int getAliveCount() {
+        return alivePlayers.size();
+    }
+
+    public int getBorderRadius() {
+        return (int) currentRadius;
+    }
+
+    public int getTimeLeftSeconds() {
+        return timeLeft;
+    }
+
+    public Map<UUID, Integer> getKillSnapshot() {
+        return new HashMap<>(kills);
+    }
+
+    public boolean isAlive(UUID uuid) {
+        return alivePlayers.contains(uuid);
+    }
+
+    public boolean isEliminated(UUID uuid) {
+        return eliminatedSpectators.contains(uuid);
+    }
+
+    public static String formatTimeDisplay(int seconds) {
+        return formatTime(seconds);
     }
 }

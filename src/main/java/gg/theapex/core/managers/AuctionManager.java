@@ -102,6 +102,19 @@ public class AuctionManager {
         activeAuctions.add(0, auction); // Add to top of list
         // Note: Item removal is handled by the calling command to prevent desync
         saveAuction(auction);
+
+        if (plugin.getStaffLogManager() != null) {
+            java.util.Map<String, Object> details = new java.util.LinkedHashMap<String, Object>();
+            details.put("listingId", auction.getId().toString());
+            details.put("price", auction.getPrice());
+            details.put("item", gg.theapex.core.managers.StaffLogManager.formatItemStack(auction.getItem()));
+            String summary = p.getName() + " listed " + details.get("item") + " for $" + formatCurrency(auction.getPrice());
+            plugin.getStaffLogManager().append(
+                    gg.theapex.core.stafflogs.StaffLogType.AUCTION_LIST,
+                    p.getUniqueId(), p.getName(),
+                    null, null,
+                    summary, details);
+        }
         return true;
     }
 
@@ -188,6 +201,23 @@ public class AuctionManager {
                 seller.sendMessage(ChatColor.GREEN + buyer.getName() + " bought your auction for $" + formatCurrency(sellerPayout));
             }
         }
+
+        if (plugin.getStaffLogManager() != null) {
+            java.util.Map<String, Object> details = new java.util.LinkedHashMap<String, Object>();
+            details.put("listingId", auction.getId().toString());
+            details.put("price", price);
+            details.put("fee", saleFee);
+            details.put("sellerPayout", sellerPayout);
+            details.put("item", gg.theapex.core.managers.StaffLogManager.formatItemStack(auction.getItem()));
+            String sellerName = auction.getSellerName() != null ? auction.getSellerName() : "Unknown";
+            String summary = buyer.getName() + " bought " + details.get("item") + " from " + sellerName
+                    + " for $" + formatCurrency(price);
+            plugin.getStaffLogManager().append(
+                    gg.theapex.core.stafflogs.StaffLogType.AUCTION_BUY,
+                    buyer.getUniqueId(), buyer.getName(),
+                    auction.getSeller(), sellerName,
+                    summary, details);
+        }
     }
 
     /**
@@ -204,6 +234,20 @@ public class AuctionManager {
             Player seller = Bukkit.getPlayer(auction.getSeller());
             if (seller != null) {
                 seller.sendMessage(ChatColor.YELLOW + "Your auction for " + auction.getItem().getType() + " has ended/cancelled.");
+            }
+
+            if (plugin.getStaffLogManager() != null) {
+                java.util.Map<String, Object> details = new java.util.LinkedHashMap<String, Object>();
+                details.put("listingId", auction.getId().toString());
+                details.put("price", auction.getPrice());
+                details.put("item", gg.theapex.core.managers.StaffLogManager.formatItemStack(auction.getItem()));
+                String sellerName = auction.getSellerName() != null ? auction.getSellerName() : "Unknown";
+                String summary = "Auction expired for " + sellerName + ": " + details.get("item");
+                plugin.getStaffLogManager().append(
+                        gg.theapex.core.stafflogs.StaffLogType.AUCTION_EXPIRE,
+                        auction.getSeller(), sellerName,
+                        null, null,
+                        summary, details);
             }
         }
     }
@@ -295,6 +339,55 @@ public class AuctionManager {
 
     public List<AuctionItem> getActiveAuctions() {
         return activeAuctions;
+    }
+
+    /** Empties a player's AH collection bin and persists to Mongo. Returns items removed. */
+    public int clearCollectionBin(UUID uuid) {
+        if (uuid == null) return 0;
+        List<ItemStack> bin = collectionBin.get(uuid);
+        int count = bin != null ? bin.size() : 0;
+        if (count == 0) return 0;
+        collectionBin.put(uuid, new ArrayList<ItemStack>());
+        saveBin(uuid);
+        return count;
+    }
+
+    /** Counts active listings owned by a player. */
+    public int countListingsForSeller(UUID seller) {
+        if (seller == null) return 0;
+        int count = 0;
+        synchronized (activeAuctions) {
+            for (AuctionItem auction : activeAuctions) {
+                if (seller.equals(auction.getSeller())) count++;
+            }
+        }
+        return count;
+    }
+
+    /**
+     * Removes all active listings for a seller.
+     *
+     * @param destroyItems when true, listing items are discarded instead of moved to the collection bin
+     * @return number of listings removed
+     */
+    public int purgeListingsForSeller(UUID seller, boolean destroyItems) {
+        if (seller == null) return 0;
+        int removed = 0;
+        synchronized (activeAuctions) {
+            Iterator<AuctionItem> it = activeAuctions.iterator();
+            while (it.hasNext()) {
+                AuctionItem auction = it.next();
+                if (!seller.equals(auction.getSeller())) continue;
+                it.remove();
+                removed++;
+                if (!destroyItems) {
+                    addToCollectionBin(seller, auction.getItem());
+                }
+                CompletableFuture.runAsync(() -> plugin.getMongoManager().getAuctionCollection()
+                        .deleteOne(new Document("_id", auction.getId().toString())));
+            }
+        }
+        return removed;
     }
 
     /** Clears runtime listings and collection bins (Mongo already wiped server-side). */

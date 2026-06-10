@@ -8,6 +8,8 @@ import com.mongodb.client.model.ReplaceOptions;
 import gg.theapex.core.ApexCore;
 import gg.theapex.core.data.InventoryBackup;
 import gg.theapex.core.utils.BukkitSerialization;
+import gg.theapex.core.utils.StackableItemUtil;
+import org.bukkit.Material;
 import org.bson.Document;
 import org.bukkit.Bukkit;
 import org.bukkit.ChatColor;
@@ -35,6 +37,7 @@ public class RollbackManager {
     public static final String TYPE_PLAYER_SNAPSHOT = "PLAYER_SNAPSHOT";
     public static final String TYPE_SERVER_SNAPSHOT = "SERVER_SNAPSHOT";
     public static final int MAX_ROLLBACK_HOURS = 12;
+    public static final int MAX_SERVER_ROLLBACK_HOURS = 24;
 
     private final ApexCore plugin;
     private final Gson gson;
@@ -212,6 +215,18 @@ public class RollbackManager {
         return v;
     }
 
+    /** Counts rollback snapshots owned by a player. */
+    public long countBackupsForPlayer(UUID uuid) {
+        if (uuid == null || backups() == null) return 0;
+        return backups().countDocuments(Filters.eq("owner", uuid.toString()));
+    }
+
+    /** Deletes all rollback snapshots for a player. Returns deleted count. */
+    public long deleteAllBackupsForPlayer(UUID uuid) {
+        if (uuid == null || backups() == null) return 0;
+        return backups().deleteMany(Filters.eq("owner", uuid.toString())).getDeletedCount();
+    }
+
     private void trimPlayerBackups(UUID uuid, int max) {
         long count = backups().countDocuments(Filters.eq("owner", uuid.toString()));
         while (count > max) {
@@ -242,6 +257,56 @@ public class RollbackManager {
 
     public void restoreBackup(Player staff, Player target, String backupId) {
         restoreBackupAdvanced(staff, target, backupId, true, true, true, true);
+    }
+
+    public void giveBackupItemsToStaff(Player staff, OfflinePlayer target, String backupId) {
+        CompletableFuture.runAsync(() -> {
+            Document doc = backups().find(Filters.eq("_id", backupId)).first();
+            if (doc == null) {
+                syncMsg(staff, ChatColor.RED + "Backup data not found.");
+                return;
+            }
+            if (!target.getUniqueId().toString().equals(doc.getString("owner"))) {
+                syncMsg(staff, ChatColor.RED + "That backup does not belong to " + targetName(target) + ".");
+                return;
+            }
+
+            ItemStack[] contents = BukkitSerialization.itemStackArrayFromBase64(doc.getString("inventoryData"));
+            ItemStack[] armor = BukkitSerialization.itemStackArrayFromBase64(doc.getString("armorData"));
+
+            Bukkit.getScheduler().runTask(plugin, () -> {
+                if (!staff.isOnline()) return;
+
+                int given = 0;
+                if (contents != null) {
+                    for (ItemStack item : contents) {
+                        if (item != null && item.getType() != Material.AIR) {
+                            StackableItemUtil.giveToPlayer(staff, item.clone());
+                            given++;
+                        }
+                    }
+                }
+                if (armor != null) {
+                    for (ItemStack item : armor) {
+                        if (item != null && item.getType() != Material.AIR) {
+                            StackableItemUtil.giveToPlayer(staff, item.clone());
+                            given++;
+                        }
+                    }
+                }
+
+                if (given == 0) {
+                    staff.sendMessage(ChatColor.RED + "That backup has no items to give.");
+                    staff.playSound(staff.getLocation(), Sound.VILLAGER_NO, 1f, 1f);
+                    return;
+                }
+
+                String name = targetName(target);
+                logAction(staff.getName(), "claimed backup " + backupId + " items from " + name + " to self");
+                staff.sendMessage(ChatColor.GREEN + "Received " + given + " item stack(s) from backup #" + backupId + " (" + name + ").");
+                staff.playSound(staff.getLocation(), Sound.LEVEL_UP, 1f, 1.5f);
+            });
+        });
     }
 
     public void restoreBackupAdvanced(CommandSender staff, OfflinePlayer target, String backupId,
@@ -285,7 +350,7 @@ public class RollbackManager {
 
     public CompletableFuture<Integer> rollbackServerToHours(CommandSender staff, int hours) {
         return CompletableFuture.supplyAsync(() -> {
-            int safeHours = clampHours(hours);
+            int safeHours = clampServerHours(hours);
             long cutoff = System.currentTimeMillis() - safeHours * 60L * 60L * 1000L;
             String safetyBatch = "pre-server-rollback-" + System.currentTimeMillis();
             createServerSnapshot("PRE_SERVER_ROLLBACK_SAFETY", staff.getName()).join();
@@ -409,6 +474,10 @@ public class RollbackManager {
         return Math.max(1, Math.min(MAX_ROLLBACK_HOURS, hours));
     }
 
+    private int clampServerHours(int hours) {
+        return Math.max(1, Math.min(MAX_SERVER_ROLLBACK_HOURS, hours));
+    }
+
     private String shortId() {
         return UUID.randomUUID().toString().replace("-", "").substring(0, 8);
     }
@@ -528,6 +597,9 @@ public class RollbackManager {
                     .append("staff", actor)
                     .append("action", action));
         } catch (Exception ignored) {}
+        if (plugin.getStaffLogManager() != null) {
+            plugin.getStaffLogManager().appendRollback(actor, action);
+        }
         if (!notifyStaff) return;
         for (Player p : Bukkit.getOnlinePlayers()) {
             if (p.hasPermission("apex.rollback.alerts") || p.hasPermission("apex.admin.rollback")) {

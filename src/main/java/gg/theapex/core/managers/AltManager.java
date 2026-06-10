@@ -166,6 +166,28 @@ public class AltManager {
         );
     }
 
+    /** All IPs ever recorded for this account (Mongo account_ips). Safe on async thread. */
+    public List<String> getKnownIps(UUID targetUuid, String targetName) {
+        if (plugin.getMongoManager() == null || !plugin.getMongoManager().isConnected()) {
+            return Collections.emptyList();
+        }
+        MongoCollection<Document> accountCol = plugin.getMongoManager().getAccountIpsCollection();
+        if (accountCol == null) return Collections.emptyList();
+
+        Document accountDoc = accountCol.find(Filters.eq("_id", targetUuid.toString())).first();
+        if (accountDoc == null || !(accountDoc.get("ips") instanceof List)) {
+            return Collections.emptyList();
+        }
+
+        List<String> ips = new ArrayList<>();
+        for (Object o : (List<?>) accountDoc.get("ips")) {
+            if (!(o instanceof Document)) continue;
+            String ip = ((Document) o).getString("ip");
+            if (ip != null && !ip.isEmpty()) ips.add(ip);
+        }
+        return ips;
+    }
+
     public AltReport lookup(UUID targetUuid, String targetName) {
         if (plugin.getMongoManager() == null || !plugin.getMongoManager().isConnected()) {
             return emptyReport(targetUuid, targetName, null);

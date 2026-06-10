@@ -35,8 +35,6 @@ import java.util.concurrent.ThreadLocalRandom;
 public class CombatEnchantListener implements Listener {
 
     private final ApexCore plugin;
-    /** Cap combined weapon + set PvP damage bonus at +18%. */
-    private static final double MAX_COMBINED_PVP_DAMAGE_BONUS = 0.18;
 
     // key = playerUUID + enchantKey, value = expiry timestamp
     private final Map<String, Long> cooldowns = new ConcurrentHashMap<>();
@@ -44,14 +42,53 @@ public class CombatEnchantListener implements Listener {
     // Combo tracker per attacker
     private final Map<UUID, ComboTracker> combos = new ConcurrentHashMap<>();
 
+    private double pvpMeleeDamageMultiplier = 1.28D;
+    private double maxCombinedOffensePercent = 12.0D;
+    private int weaponDamageCapPercent = 7;
+    private double offenseSetInsulationEffectiveness = 0.5D;
+    private double maxTotalCustomDrPercent = 15.0D;
+    private int drSetMaxWeaponBonusPercent = 5;
+    private double executeFlatHeartsPerLevel = 1.0D;
+    private double executeHpThreshold = 0.20D;
+    private double plasmaProcChanceBase = 0.04D;
+    private double plasmaProcChancePerLevel = 0.015D;
+    private double plasmaTrueDamageLevel1 = 0.5D;
+    private double plasmaTrueDamageLevel2 = 0.75D;
+    private double lifeLeechProcChanceBase = 0.05D;
+    private double lifeLeechProcChancePerLevel = 0.015D;
+    private double lifeLeechHealLevel1 = 0.4D;
+    private double lifeLeechHealLevel2 = 0.75D;
+    private long lifeLeechCooldownMs = 3000L;
+    private double poisonProcChanceBase = 0.12D;
+    private double poisonProcChancePerLevel = 0.025D;
+    private int poisonDurationTicksPerLevel = 20;
+    private long poisonCooldownMs = 5000L;
+    private double witherProcChanceBase = 0.06D;
+    private double witherProcChancePerLevel = 0.015D;
+    private int witherDurationTicksPerLevel = 15;
+    private long witherCooldownMs = 5000L;
+    private double thunderProcChanceBase = 0.04D;
+    private double thunderProcChancePerLevel = 0.015D;
+    private int thunderBlindTicksPerLevel = 20;
+    private long thunderCooldownMs = 8000L;
+    private double repulseProcChanceBase = 0.08D;
+    private double repulseProcChancePerLevel = 0.02D;
+    private double repulseKnockbackBase = 1.0D;
+    private double repulseKnockbackPerLevel = 0.15D;
+    private double repulseKnockbackY = 0.35D;
+    private long repulseCooldownMs = 8000L;
+    private double insulationMaxPercent = 5.5D;
+    private double insulationFullSetMultiplier = 1.10D;
+
     private int comboWindowMs = 2500;
     private int comboStartHits = 3;
-    private double comboBonusPerLevel = 0.25;
-    private double comboMaxBonusPerLevel = 1.5;
+    private double comboBonusPerLevel = 0.15;
+    private double comboMaxBonusPerLevel = 0.75;
     // Snapshot bow used for each projectile so enchants remain accurate
     // even if shooter swaps hotbar item before arrow lands.
     private final Map<UUID, ItemStack> projectileBowSnapshot = new ConcurrentHashMap<>();
     private final Map<UUID, BerserkerTracker> berserkerStreaks = new ConcurrentHashMap<>();
+    private final Set<UUID> combatDebugPlayers = ConcurrentHashMap.newKeySet();
 
     private static class ComboTracker {
         UUID target;
@@ -78,7 +115,7 @@ public class CombatEnchantListener implements Listener {
 
     public CombatEnchantListener(ApexCore plugin) {
         this.plugin = plugin;
-        reloadComboSettings();
+        reloadCombatBalanceSettings();
         // Purge expired cooldowns every 60 s
         new BukkitRunnable() {
             @Override public void run() {
@@ -125,6 +162,7 @@ public class CombatEnchantListener implements Listener {
         }
 
         double finalDamage = e.getDamage();
+        double vanillaBaseDamage = finalDamage;
         int weaponDamageBonus = 0;
 
         // ═══════════════════════════════════════════════════════════════════
@@ -135,20 +173,22 @@ public class CombatEnchantListener implements Listener {
             if (weapon == null || weapon.getType() == Material.AIR) return;
 
             weaponDamageBonus = getWeaponDamageBonus(weapon);
+            if (isDefenseLaneSet(attacker)) {
+                weaponDamageBonus = Math.min(weaponDamageBonus, drSetMaxWeaponBonusPercent);
+            }
             if (weaponDamageBonus > 0) {
                 finalDamage *= (1.0 + weaponDamageBonus / 100.0D);
             }
 
             // ── LIFE LEECH ──────────────────────────────────────────────────
-            // Chance: 8%/10% | Heals: 0.25/0.5 hearts | Cooldown: 2.5s
             int leech = getEnchantLevel(weapon, ApexEnchant.LIFE_LEECH);
             if (leech > 0 && !onCooldown(attacker, "leech")) {
-                double chance = 0.06 + leech * 0.02;
+                double chance = lifeLeechProcChanceBase + leech * lifeLeechProcChancePerLevel;
                 if (roll(chance)) {
-                    double halfHearts = leech == 1 ? 0.5 : 1.0;
+                    double halfHearts = leech == 1 ? lifeLeechHealLevel1 : lifeLeechHealLevel2;
                     healSafe(attacker, halfHearts);
                     attacker.playSound(attacker.getLocation(), Sound.ORB_PICKUP, 0.6f, 1.6f);
-                    setCooldown(attacker, "leech", 2500);
+                    setCooldown(attacker, "leech", lifeLeechCooldownMs);
                     notifyEnchantProc(attacker, "&6Used Life Leech");
                 }
             }
@@ -157,9 +197,9 @@ public class CombatEnchantListener implements Listener {
             // Chance: 5.5%/7% | True dmg: 0.5/0.75 hearts | Victim CD: 6s
             int plasma = getEnchantLevel(weapon, ApexEnchant.PLASMA);
             if (plasma > 0 && !onCooldown(victim, "plasma")) {
-                double chance = 0.04 + plasma * 0.015;
+                double chance = plasmaProcChanceBase + plasma * plasmaProcChancePerLevel;
                 if (roll(chance)) {
-                    double trueDmg = plasma == 1 ? 1.0 : 1.5;
+                    double trueDmg = plasma == 1 ? plasmaTrueDamageLevel1 : plasmaTrueDamageLevel2;
                     setCooldown(victim, "plasmaprocessing", 100);
                     victim.damage(trueDmg, attacker);
                     victim.getWorld().spigot().playEffect(
@@ -176,11 +216,11 @@ public class CombatEnchantListener implements Listener {
             // Cooldown on VICTIM: 5000ms — prevents perma-poison
             int poison = getEnchantLevel(weapon, ApexEnchant.POISON);
             if (poison > 0 && !onCooldown(victim, "poison")) {
-                double chance = 0.15 + poison * 0.03;
+                double chance = poisonProcChanceBase + poison * poisonProcChancePerLevel;
                 if (roll(chance)) {
-                    int ticks = poison * 20; // 20/40/60 ticks = 1s/2s/3s
+                    int ticks = poison * poisonDurationTicksPerLevel;
                     victim.addPotionEffect(new PotionEffect(PotionEffectType.POISON, ticks, 1, true));
-                    setCooldown(victim, "poison", 5000);
+                    setCooldown(victim, "poison", poisonCooldownMs);
                     notifyEnchantProc(attacker, "&6Used Poison");
                 }
             }
@@ -190,11 +230,11 @@ public class CombatEnchantListener implements Listener {
             // Cooldown on VICTIM: 5000ms
             int wither = getEnchantLevel(weapon, ApexEnchant.WITHER);
             if (wither > 0 && !onCooldown(victim, "wither")) {
-                double chance = 0.08 + wither * 0.02;
+                double chance = witherProcChanceBase + wither * witherProcChancePerLevel;
                 if (roll(chance)) {
-                    int ticks = wither * 15; // 15/30/45 ticks
+                    int ticks = wither * witherDurationTicksPerLevel;
                     victim.addPotionEffect(new PotionEffect(PotionEffectType.WITHER, ticks, 1, true));
-                    setCooldown(victim, "wither", 5000);
+                    setCooldown(victim, "wither", witherCooldownMs);
                     notifyEnchantProc(attacker, "&6Used Wither");
                 }
             }
@@ -202,8 +242,8 @@ public class CombatEnchantListener implements Listener {
             // ── EXECUTE (passive — fires unconditionally below 20% HP) ─────
             // Flat bonus: +1.5/3.0 half-hearts
             int execute = getEnchantLevel(weapon, ApexEnchant.EXECUTE);
-            if (execute > 0 && victim.getHealth() < victim.getMaxHealth() * 0.20) {
-                finalDamage += 1.5 * execute;
+            if (execute > 0 && victim.getHealth() < victim.getMaxHealth() * executeHpThreshold) {
+                finalDamage += executeFlatHeartsPerLevel * execute;
                 attacker.getWorld().spigot().playEffect(
                         victim.getLocation().add(0, 1, 0),
                         Effect.CRIT, 0, 0, 0.3f, 0.3f, 0.3f, 0.1f, 12, 20);
@@ -215,15 +255,12 @@ public class CombatEnchantListener implements Listener {
             int thunder = getEnchantLevel(weapon, ApexEnchant.THUNDERSTRIKE);
 
             if (thunder > 0 && !onCooldown(victim, "thunder")) {
-                double chance = 0.05 + thunder * 0.02;
-
+                double chance = thunderProcChanceBase + thunder * thunderProcChancePerLevel;
                 if (roll(chance)) {
                     fakeLightning(victim.getLocation());
-
-                    int blindTicks = thunder * 20;
+                    int blindTicks = thunder * thunderBlindTicksPerLevel;
                     victim.addPotionEffect(new PotionEffect(PotionEffectType.BLINDNESS, blindTicks, 0, true));
-
-                    setCooldown(victim, "thunder", 8000);
+                    setCooldown(victim, "thunder", thunderCooldownMs);
                     notifyEnchantProc(attacker, "&6Used Thunderstrike");
                 }
             }
@@ -381,13 +418,13 @@ public class CombatEnchantListener implements Listener {
         // ARMOR / DEFENSIVE ENCHANTS — checked on VICTIM
         // ═══════════════════════════════════════════════════════════════════
 
-        // ── INSULATION (per armor piece; full-set bonus when all 4 pieces have it) ─
+        // ── INSULATION + DR set (capped combined custom DR) ─
         double insulationPct = getInsulationDamageReductionPercent(victim);
-        if (insulationPct > 0) {
-            finalDamage *= (1.0 - (insulationPct / 100.0));
+        if (insulationPct > 0 && isOffenseSet(plugin.getSetBonusManager().getActiveSet(victim))) {
+            insulationPct *= offenseSetInsulationEffectiveness;
         }
 
-        // ── SET: incoming damage reduction (Aether / Oblivion / Immortal DR half) ─
+        double setDrPct = 0.0D;
         SetBonus victimArmorSet = plugin.getSetBonusManager().getActiveSet(victim);
         if (victimArmorSet != null) {
             SetBonus.SetType vt = victimArmorSet.getType();
@@ -396,10 +433,16 @@ public class CombatEnchantListener implements Listener {
                         && victimArmorSet == SetBonus.IMMORTAL
                         && plugin.getItemManager().isImmortalSynergyWeapon(victim.getItemInHand());
                 if (!immortalOffenseMode) {
-                    double m = Math.min(plugin.getSetBonusManager().getEffectiveMultiplier(victim), 0.45);
-                    finalDamage *= (1.0 - m);
+                    setDrPct = Math.min(
+                            plugin.getSetBonusManager().getEffectiveMultiplier(victim),
+                            plugin.getSetBonusManager().getDrCapMultiplier()) * 100.0D;
                 }
             }
+        }
+
+        double totalCustomDrPct = Math.min(maxTotalCustomDrPercent, insulationPct + setDrPct);
+        if (totalCustomDrPct > 0.0D) {
+            finalDamage *= (1.0 - (totalCustomDrPct / 100.0D));
         }
 
         // ── BERSERKER (full set required) ───────────────────────────────────
@@ -421,15 +464,15 @@ public class CombatEnchantListener implements Listener {
         // Cooldown on VICTIM: 5000ms
         int repulse = getArmorEnchantMax(victim, ApexEnchant.REPULSE);
         if (repulse > 0 && !onCooldown(victim, "repulse")) {
-            double chance = 0.12 + repulse * 0.03;
+            double chance = repulseProcChanceBase + repulse * repulseProcChancePerLevel;
             if (roll(chance)) {
                 Vector push = attacker.getLocation().subtract(victim.getLocation())
                         .toVector().normalize()
-                        .multiply(1.2 + repulse * 0.3)
-                        .setY(0.4);
+                        .multiply(repulseKnockbackBase + repulse * repulseKnockbackPerLevel)
+                        .setY(repulseKnockbackY);
                 attacker.setVelocity(push);
                 victim.getWorld().playSound(victim.getLocation(), Sound.IRONGOLEM_THROW, 0.8f, 1f);
-                setCooldown(victim, "repulse", 5000);
+                setCooldown(victim, "repulse", repulseCooldownMs);
             }
         }
 
@@ -443,7 +486,9 @@ public class CombatEnchantListener implements Listener {
             if (type == SetBonus.SetType.PVP_DAMAGE || type == SetBonus.SetType.PVP_DAMAGE_COINS) {
                 rawSetMultiplier = plugin.getSetBonusManager().getEffectiveMultiplier(attacker);
             } else if (type == SetBonus.SetType.PVP_TUNING_MIRROR) {
-                rawSetMultiplier = Math.min(plugin.getSetBonusManager().getEffectiveMultiplier(attacker), 0.45);
+                rawSetMultiplier = Math.min(
+                        plugin.getSetBonusManager().getEffectiveMultiplier(attacker),
+                        plugin.getSetBonusManager().getDrCapMultiplier());
             }
             if (rawSetMultiplier > 0.0D) {
                 double weaponBonusMultiplier = weaponDamageBonus / 100.0D;
@@ -460,8 +505,49 @@ public class CombatEnchantListener implements Listener {
             finalDamage *= (1.0D + prestigeDmgPct / 100.0D);
         }
 
-        // Always write finalDamage back — previously was inside the set-bonus block only
+        if (!isBow && pvpMeleeDamageMultiplier > 1.0D) {
+            finalDamage *= pvpMeleeDamageMultiplier;
+        }
+
         e.setDamage(finalDamage);
+        maybeSendCombatDebug(attacker, victim, vanillaBaseDamage, finalDamage, weaponDamageBonus, isBow);
+    }
+
+    public boolean toggleCombatDebug(UUID playerId) {
+        if (combatDebugPlayers.contains(playerId)) {
+            combatDebugPlayers.remove(playerId);
+            return false;
+        }
+        combatDebugPlayers.add(playerId);
+        return true;
+    }
+
+    private void maybeSendCombatDebug(Player attacker, Player victim, double vanillaBase,
+                                      double finalPreArmor, int weaponBonus, boolean isBow) {
+        boolean debugAttacker = combatDebugPlayers.contains(attacker.getUniqueId());
+        boolean debugVictim = combatDebugPlayers.contains(victim.getUniqueId());
+        if (!debugAttacker && !debugVictim) return;
+
+        int strAmp = -1;
+        for (PotionEffect pe : attacker.getActivePotionEffects()) {
+            if (pe.getType().equals(PotionEffectType.INCREASE_DAMAGE)) {
+                strAmp = pe.getAmplifier();
+                break;
+            }
+        }
+        String strLabel = strAmp < 0 ? "none" : strAmp == 0 ? "Str I" : "Str II+";
+        double hearts = finalPreArmor / 2.0D;
+        String line = ChatUtil.color("&6Combat &8» &7pre-armor &f" + String.format("%.2f", finalPreArmor)
+                + " &7(~" + String.format("%.2f", hearts) + " hearts) &8| &7vanilla base &f"
+                + String.format("%.2f", vanillaBase)
+                + " &8| &7wpn% &f" + weaponBonus
+                + " &8| &7" + strLabel
+                + (isBow ? " &8(bow)" : " &8(x" + String.format("%.2f", pvpMeleeDamageMultiplier) + " melee)"));
+
+        if (debugAttacker) attacker.sendMessage(line);
+        if (debugVictim && !attacker.getUniqueId().equals(victim.getUniqueId())) {
+            victim.sendMessage(line);
+        }
     }
 
     private void fakeLightning(Location location) {
@@ -492,7 +578,7 @@ public class CombatEnchantListener implements Listener {
             NBTItem nbt = new NBTItem(weapon);
             if (nbt.hasKey("apex_pvp_damage_bonus")) {
                 int bonus = nbt.getInteger("apex_pvp_damage_bonus");
-                if (bonus > 0) return Math.min(10, bonus);
+                if (bonus > 0) return Math.min(weaponDamageCapPercent, bonus);
             }
         } catch (Throwable ignored) {}
 
@@ -503,7 +589,7 @@ public class CombatEnchantListener implements Listener {
             try {
                 String digits = stripped.replaceAll(".*?(\\d+)%.*", "$1");
                 int bonus = Integer.parseInt(digits);
-                return (bonus > 0) ? Math.min(10, bonus) : 0;
+                return (bonus > 0) ? Math.min(weaponDamageCapPercent, bonus) : 0;
             } catch (Exception ignored) {
                 return 0;
             }
@@ -514,7 +600,7 @@ public class CombatEnchantListener implements Listener {
     private double getCappedSetDamageMultiplier(double weaponBonusMultiplier, double rawSetMultiplier) {
         double weaponBonus = Math.max(0.0D, weaponBonusMultiplier);
         double setBonus = Math.max(0.0D, rawSetMultiplier);
-        double maxCombined = 1.0D + MAX_COMBINED_PVP_DAMAGE_BONUS;
+        double maxCombined = 1.0D + (maxCombinedOffensePercent / 100.0D);
         double maxSetAllowed = (maxCombined / (1.0D + weaponBonus)) - 1.0D;
         return Math.max(0.0D, Math.min(setBonus, maxSetAllowed));
     }
@@ -657,10 +743,6 @@ public class CombatEnchantListener implements Listener {
         return true;
     }
 
-    /** Total PvP damage reduction % from Insulation (max 5.5% with full set). */
-    private static final double INSULATION_MAX_PERCENT = 5.5;
-    private static final double INSULATION_FULL_SET_MULTIPLIER = 1.10;
-
     public double getInsulationDamageReductionPercent(Player p) {
         if (p == null) return 0.0;
         ItemStack[] armor = p.getInventory().getArmorContents();
@@ -677,9 +759,23 @@ public class CombatEnchantListener implements Listener {
         if (total <= 0) return 0.0;
 
         if (hasFullSet(p, ApexEnchant.INSULATION)) {
-            total *= INSULATION_FULL_SET_MULTIPLIER;
+            total *= insulationFullSetMultiplier;
         }
-        return Math.min(total, INSULATION_MAX_PERCENT);
+        return Math.min(total, insulationMaxPercent);
+    }
+
+    private static boolean isOffenseSet(SetBonus set) {
+        if (set == null) return false;
+        SetBonus.SetType type = set.getType();
+        return type == SetBonus.SetType.PVP_DAMAGE || type == SetBonus.SetType.PVP_DAMAGE_COINS;
+    }
+
+    private boolean isDefenseLaneSet(Player player) {
+        SetBonus set = plugin.getSetBonusManager().getActiveSet(player);
+        if (set == null) return false;
+        if (set.getType() == SetBonus.SetType.PVP_TAKEN_REDUCTION) return true;
+        return set == SetBonus.IMMORTAL
+                && !plugin.getItemManager().isImmortalSynergyWeapon(player.getItemInHand());
     }
 
     private int getBootsEnchant(Player p, ApexEnchant enchant) {
@@ -734,13 +830,59 @@ public class CombatEnchantListener implements Listener {
         }
     }
 
-    public void reloadComboSettings() {
-        comboWindowMs = plugin.getConfig().getInt("combo.window-ms", 2500);
-        comboStartHits = plugin.getConfig().getInt("combo.start-hits", 3);
-        comboBonusPerLevel = plugin.getConfig().getDouble("combo.bonus-per-level", 0.25);
-        comboMaxBonusPerLevel = plugin.getConfig().getDouble("combo.max-bonus-per-level", 1.5);
+    public void reloadCombatBalanceSettings() {
+        String root = "combat-balance.";
+        pvpMeleeDamageMultiplier = plugin.getConfig().getDouble(root + "pvp-melee-damage-multiplier", 1.28D);
+        maxCombinedOffensePercent = plugin.getConfig().getDouble(root + "max-combined-offense-percent", 8.0D);
+        weaponDamageCapPercent = plugin.getConfig().getInt(root + "weapon-damage-cap-percent", 5);
+        offenseSetInsulationEffectiveness = plugin.getConfig().getDouble(root + "offense-set-insulation-effectiveness", 0.5D);
+        maxTotalCustomDrPercent = plugin.getConfig().getDouble(root + "max-total-custom-dr-percent", 10.0D);
+        drSetMaxWeaponBonusPercent = plugin.getConfig().getInt(root + "dr-set-max-weapon-bonus-percent", 3);
+        executeFlatHeartsPerLevel = plugin.getConfig().getDouble(root + "execute.flat-hearts-per-level", 0.75D);
+        executeHpThreshold = plugin.getConfig().getDouble(root + "execute.hp-threshold", 0.20D);
+        plasmaProcChanceBase = plugin.getConfig().getDouble(root + "plasma.proc-chance-base", 0.04D);
+        plasmaProcChancePerLevel = plugin.getConfig().getDouble(root + "plasma.proc-chance-per-level", 0.015D);
+        plasmaTrueDamageLevel1 = plugin.getConfig().getDouble(root + "plasma.true-damage-hearts-level-1", 0.5D);
+        plasmaTrueDamageLevel2 = plugin.getConfig().getDouble(root + "plasma.true-damage-hearts-level-2", 0.75D);
+        lifeLeechProcChanceBase = plugin.getConfig().getDouble(root + "life-leech.proc-chance-base", 0.05D);
+        lifeLeechProcChancePerLevel = plugin.getConfig().getDouble(root + "life-leech.proc-chance-per-level", 0.015D);
+        lifeLeechHealLevel1 = plugin.getConfig().getDouble(root + "life-leech.heal-half-hearts-level-1", 0.4D);
+        lifeLeechHealLevel2 = plugin.getConfig().getDouble(root + "life-leech.heal-half-hearts-level-2", 0.75D);
+        lifeLeechCooldownMs = plugin.getConfig().getLong(root + "life-leech.cooldown-ms", 3000L);
+        poisonProcChanceBase = plugin.getConfig().getDouble(root + "poison.proc-chance-base", 0.12D);
+        poisonProcChancePerLevel = plugin.getConfig().getDouble(root + "poison.proc-chance-per-level", 0.025D);
+        poisonDurationTicksPerLevel = plugin.getConfig().getInt(root + "poison.duration-ticks-per-level", 20);
+        poisonCooldownMs = plugin.getConfig().getLong(root + "poison.cooldown-ms", 5000L);
+        witherProcChanceBase = plugin.getConfig().getDouble(root + "wither.proc-chance-base", 0.06D);
+        witherProcChancePerLevel = plugin.getConfig().getDouble(root + "wither.proc-chance-per-level", 0.015D);
+        witherDurationTicksPerLevel = plugin.getConfig().getInt(root + "wither.duration-ticks-per-level", 15);
+        witherCooldownMs = plugin.getConfig().getLong(root + "wither.cooldown-ms", 5000L);
+        thunderProcChanceBase = plugin.getConfig().getDouble(root + "thunderstrike.proc-chance-base", 0.04D);
+        thunderProcChancePerLevel = plugin.getConfig().getDouble(root + "thunderstrike.proc-chance-per-level", 0.015D);
+        thunderBlindTicksPerLevel = plugin.getConfig().getInt(root + "thunderstrike.blind-ticks-per-level", 20);
+        thunderCooldownMs = plugin.getConfig().getLong(root + "thunderstrike.cooldown-ms", 8000L);
+        repulseProcChanceBase = plugin.getConfig().getDouble(root + "repulse.proc-chance-base", 0.08D);
+        repulseProcChancePerLevel = plugin.getConfig().getDouble(root + "repulse.proc-chance-per-level", 0.02D);
+        repulseKnockbackBase = plugin.getConfig().getDouble(root + "repulse.knockback-base", 1.0D);
+        repulseKnockbackPerLevel = plugin.getConfig().getDouble(root + "repulse.knockback-per-level", 0.15D);
+        repulseKnockbackY = plugin.getConfig().getDouble(root + "repulse.knockback-y", 0.35D);
+        repulseCooldownMs = plugin.getConfig().getLong(root + "repulse.cooldown-ms", 8000L);
+        insulationMaxPercent = plugin.getConfig().getDouble(root + "insulation.max-percent", 4.0D);
+        insulationFullSetMultiplier = plugin.getConfig().getDouble(root + "insulation.full-set-multiplier", 1.10D);
+        comboWindowMs = plugin.getConfig().getInt(root + "combo.window-ms", 2500);
+        comboStartHits = plugin.getConfig().getInt(root + "combo.start-hits", 3);
+        comboBonusPerLevel = plugin.getConfig().getDouble(root + "combo.bonus-per-level", 0.12D);
+        comboMaxBonusPerLevel = plugin.getConfig().getDouble(root + "combo.max-bonus-per-level", 0.6D);
         comboStartHits = Math.max(1, comboStartHits);
         comboWindowMs = Math.max(500, comboWindowMs);
+        weaponDamageCapPercent = Math.max(1, weaponDamageCapPercent);
+        maxCombinedOffensePercent = Math.max(0.0D, maxCombinedOffensePercent);
+        pvpMeleeDamageMultiplier = Math.max(1.0D, pvpMeleeDamageMultiplier);
+    }
+
+    /** @deprecated use {@link #reloadCombatBalanceSettings()} */
+    public void reloadComboSettings() {
+        reloadCombatBalanceSettings();
     }
 
     public void shutdown() {
@@ -748,5 +890,6 @@ public class CombatEnchantListener implements Listener {
         combos.clear();
         berserkerStreaks.clear();
         projectileBowSnapshot.clear();
+        combatDebugPlayers.clear();
     }
 }

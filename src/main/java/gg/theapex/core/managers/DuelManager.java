@@ -111,6 +111,7 @@ public class DuelManager implements Listener {
             sender.sendMessage(ChatColor.RED + "✖ Cannot send a duel invite while a previous duel is still clearing.");
             return;
         }
+        if (isDuelBlockedByTournament(sender, receiver)) return;
         if (isDuelBlockedByCombat(sender, receiver)) return;
 
         DuelKitManager kits = plugin.getDuelKitManager();
@@ -192,6 +193,7 @@ public class DuelManager implements Listener {
             return false;
         }
 
+        if (isDuelBlockedByTournament(sender, receiver, true)) return false;
         if (isDuelBlockedByCombat(sender, receiver, true)) return false;
 
         String kitId   = plugin.getDuelKitManager().normalizeDuelKitId(
@@ -225,6 +227,14 @@ public class DuelManager implements Listener {
 
         DuelArena duelArena = arena.activate(sender, receiver, kitId);
         duelArena.setWager(wager);
+        if (wager > 0 && !duelArena.holdWagers()) {
+            duelArena.stop();
+            String msg = ChatColor.RED + "✖ Duel cancelled — a player no longer has enough for the $"
+                    + String.format("%.0f", wager) + " wager.";
+            sender.sendMessage(msg);
+            receiver.sendMessage(msg);
+            return false;
+        }
         duelArena.start();
         return true;
     }
@@ -236,6 +246,39 @@ public class DuelManager implements Listener {
             if (!occupied) return arena;
         }
         return null;
+    }
+
+    private boolean isDuelBlockedByTournament(Player a, Player b) {
+        return isDuelBlockedByTournament(a, b, false);
+    }
+
+    private boolean isDuelBlockedByTournament(Player a, Player b, boolean onAccept) {
+        if (plugin.getTournamentManager() == null) return false;
+        boolean inA = plugin.getTournamentManager().isInTournament(a);
+        boolean inB = plugin.getTournamentManager().isInTournament(b);
+        if (!inA && !inB) return false;
+
+        if (onAccept) {
+            if (inA && inB) {
+                String both = ChatColor.RED + "✖ Duel cancelled — both players are in a tournament.";
+                a.sendMessage(both);
+                b.sendMessage(both);
+            } else if (inA) {
+                a.sendMessage(ChatColor.RED + "✖ You cannot duel while in a tournament.");
+                b.sendMessage(ChatColor.RED + "✖ Duel cancelled — " + a.getName() + " is in a tournament.");
+            } else {
+                b.sendMessage(ChatColor.RED + "✖ You cannot accept a duel while in a tournament.");
+                a.sendMessage(ChatColor.RED + "✖ " + b.getName() + " is in a tournament.");
+            }
+        } else {
+            if (inA) {
+                a.sendMessage(ChatColor.RED + "✖ You cannot duel while in a tournament.");
+            }
+            if (inB) {
+                a.sendMessage(ChatColor.RED + "✖ " + b.getName() + " is in a tournament.");
+            }
+        }
+        return true;
     }
 
     private boolean isDuelBlockedByCombat(Player a, Player b) {
@@ -293,6 +336,21 @@ public class DuelManager implements Listener {
         if (arena == null || !arena.isParticipant(player)) return false;
         DuelState state = arena.getState();
         return state == DuelState.FIGHTING || state == DuelState.WAITING || state == DuelState.STARTING;
+    }
+
+    /** True when this death should be handled entirely by the duel system (no KitPvP stats). */
+    public boolean isActiveFightDeath(Player victim, Player killer) {
+        DuelArena arena = getPlayerArena(victim);
+        if (arena != null && arena.getState() == DuelState.FIGHTING && arena.isParticipant(victim)) {
+            return true;
+        }
+        if (killer != null) {
+            arena = getPlayerArena(killer);
+            if (arena != null && arena.getState() == DuelState.FIGHTING && arena.isParticipant(killer)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /** Participant or spectator still associated with any non-idle arena phase (incl. LOOTING cleanup). */
@@ -828,19 +886,14 @@ public class DuelManager implements Listener {
     }
 
     /**
-     * Cancel ender pearl launches when a player has a pending invite, is in
-     * WAITING, or is in STARTING — removes the pre-pearl race condition entirely.
+     * Cancel ender pearl launches for duel participants in WAITING or STARTING
+     * — removes the pre-pearl race condition during the arena countdown.
      */
     @EventHandler(priority = EventPriority.HIGH)
     public void onProjectileLaunch(ProjectileLaunchEvent e) {
         if (!(e.getEntity() instanceof EnderPearl)) return;
         if (!(e.getEntity().getShooter() instanceof Player)) return;
         Player player = (Player) e.getEntity().getShooter();
-        if (isSentRequest(player) || isHaveRequest(player)) {
-            e.setCancelled(true);
-            player.updateInventory();
-            return;
-        }
         DuelArena arena = getPlayerArena(player);
         if (arena == null) return;
         DuelState state = arena.getState();

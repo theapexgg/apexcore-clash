@@ -28,13 +28,15 @@ import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
 
 public class DuelArena {
-    private static final String PREFIX = "&6&l⚔ DUEL &8» &r";
+    private static final String PREFIX = "&6&lDUELS &8» &r";
 
     private final List<Player> spectators = new ArrayList<>();
     private final DuelBase firstBase;
     private final DuelBase secondBase;
     private DuelState state = DuelState.AVAILABLE;
     private double wager = 0;
+    /** Total held from both duelists when the fight starts (2 * wager in 1v1). */
+    private double wagerPot = 0;
     private BukkitTask waitingTask;
     private BukkitTask startingTask;
     private BukkitTask lootingTask;
@@ -175,19 +177,24 @@ public class DuelArena {
         DuelBase winnerBase = getWinner();
         DuelBase loserBase  = getLoser();
 
-        // ── Wager payout ──────────────────────────────────────────────────────
-        if (wager > 0 && winnerBase != null && loserBase != null) {
-            gg.theapex.core.managers.EconomyManager eco = ApexCore.getInstance().getEconomyManager();
-            for (Player loser : loserBase.getPlayers()) {
-                double available = Math.min(eco.getBalance(loser), wager);
-                if (available > 0) eco.withdraw(loser, available);
+        settleWagerPayout(winnerBase, loserBase);
+
+        // ── Duel W/L stats (separate from KitPvP K/D) ─────────────────────────
+        ApexCore core = ApexCore.getInstance();
+        if (core.getPlayerDataManager() != null) {
+            if (winnerBase != null) {
+                for (Player winner : winnerBase.getPlayers()) {
+                    if (core.getPlayerDataManager().getData(winner) != null) {
+                        core.getPlayerDataManager().getData(winner).addDuelWin();
+                    }
+                }
             }
-            for (Player winner : winnerBase.getPlayers()) {
-                eco.deposit(winner, wager, false);
-                winner.sendMessage(ChatUtil.color("&6&l✦ WAGER WIN &8» &a+$" + String.format("%.0f", wager) + " &7added to your balance!"));
-            }
-            for (Player loser : loserBase.getPlayers()) {
-                loser.sendMessage(ChatUtil.color("&c&l✦ WAGER LOSS &8» &c-$" + String.format("%.0f", wager) + " &7deducted from your balance."));
+            if (loserBase != null) {
+                for (Player loser : loserBase.getPlayers()) {
+                    if (core.getPlayerDataManager().getData(loser) != null) {
+                        core.getPlayerDataManager().getData(loser).addDuelLoss();
+                    }
+                }
             }
         }
 
@@ -202,7 +209,6 @@ public class DuelArena {
         }
 
         // Fight is over — clear combat tags so spawn TP at duel end is not blocked.
-        ApexCore core = ApexCore.getInstance();
         CombatManager combat = core.getCombatManager();
         if (combat != null) {
             allPlayers().forEach(combat::clearTag);
@@ -210,7 +216,7 @@ public class DuelArena {
 
         if (winnerBase != null) {
             final String winSubtitle = ChatUtil.color(
-                    wager > 0 ? "&a+$" + String.format("%.0f", wager) + " earned!" : "&7Well played!");
+                    wager > 0 ? "&a+$" + String.format("%.0f", getWagerPayoutDisplay()) + " earned!" : "&7Well played!");
             winnerBase.getPlayers().forEach(w -> {
                 preparePlayer(w);
                 w.sendTitle(ChatUtil.color("&6&lVICTORY"), winSubtitle);
@@ -233,7 +239,7 @@ public class DuelArena {
                 && !winnerBase.getPlayers().isEmpty() && !loserBase.getPlayers().isEmpty()) {
             String winnerName = winnerBase.getPlayers().get(0).getName();
             String loserName  = loserBase.getPlayers().get(0).getName();
-            String wagerStr   = wager > 0 ? " &8(&a$" + String.format("%.0f", wager) + "&8)" : "";
+            String wagerStr   = wager > 0 ? " &8(&a$" + String.format("%.0f", getWagerPayoutDisplay()) + "&8)" : "";
             Bukkit.broadcastMessage(ChatUtil.color(PREFIX + "&f" + winnerName
                     + " &7defeated &f" + loserName + " &7in a duel" + wagerStr));
 
@@ -294,6 +300,10 @@ public class DuelArena {
     // ── Stop / cleanup ────────────────────────────────────────────────────────
 
     public void forceStop() {
+        if (wagerPot > 0) {
+            refundHeldWagers();
+        }
+
         Set<Player> processed = new HashSet<>();
 
         DuelBase winner = getWinner();
@@ -394,6 +404,13 @@ public class DuelArena {
 
         if (triggerStop) {
             if (base != null) base.setLost(true);
+            if (wagerPot > 0) {
+                if (state == DuelState.FIGHTING) {
+                    settleWagerPayout(getWinner(), getLoser());
+                } else {
+                    refundHeldWagers();
+                }
+            }
             stop();
             return;
         }
@@ -552,6 +569,61 @@ public class DuelArena {
         all.addAll(firstBase.getPlayers());
         all.addAll(secondBase.getPlayers());
         return all;
+    }
+
+    /**
+     * Escrows the wager from every participant before the fight begins.
+     * @return false if any duelist cannot cover the wager (duel must not start)
+     */
+    public boolean holdWagers() {
+        if (wager <= 0) return true;
+
+        gg.theapex.core.managers.EconomyManager eco = ApexCore.getInstance().getEconomyManager();
+        List<Player> participants = allPlayers();
+        for (Player p : participants) {
+            if (!eco.has(p, wager)) return false;
+        }
+
+        wagerPot = 0;
+        for (Player p : participants) {
+            eco.withdraw(p, wager);
+            wagerPot += wager;
+        }
+        return true;
+    }
+
+    private void settleWagerPayout(DuelBase winnerBase, DuelBase loserBase) {
+        if (wagerPot <= 0 || winnerBase == null || loserBase == null) return;
+
+        gg.theapex.core.managers.EconomyManager eco = ApexCore.getInstance().getEconomyManager();
+        double payout = wagerPot;
+        wagerPot = 0;
+
+        for (Player winner : winnerBase.getPlayers()) {
+            eco.deposit(winner, payout, false);
+            winner.sendMessage(ChatUtil.color("&6&l✦ WAGER WIN &8» &a+$" + String.format("%.0f", payout)
+                    + " &7added to your balance!"));
+        }
+        for (Player loser : loserBase.getPlayers()) {
+            loser.sendMessage(ChatUtil.color("&c&l✦ WAGER LOSS &8» &c-$" + String.format("%.0f", wager)
+                    + " &7deducted from your balance."));
+        }
+    }
+
+    private void refundHeldWagers() {
+        if (wagerPot <= 0 || wager <= 0) return;
+
+        gg.theapex.core.managers.EconomyManager eco = ApexCore.getInstance().getEconomyManager();
+        for (Player p : allPlayers()) {
+            eco.deposit(p, wager, false);
+        }
+        wagerPot = 0;
+    }
+
+    /** Pot size for titles/broadcasts (held pot, or 2x per-player stake if not yet settled). */
+    private double getWagerPayoutDisplay() {
+        if (wagerPot > 0) return wagerPot;
+        return wager > 0 ? wager * 2 : 0;
     }
 
     public DuelBase getWinner() {

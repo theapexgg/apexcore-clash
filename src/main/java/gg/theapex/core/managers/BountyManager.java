@@ -166,6 +166,15 @@ public class BountyManager {
         }
     }
 
+    /** Removes a player's active bounty pool entry. Returns amount removed. */
+    public double removeBounty(UUID uuid) {
+        if (uuid == null) return 0.0;
+        Double removed = bounties.remove(uuid);
+        if (removed == null || removed <= 0) return 0.0;
+        saveBounties();
+        return removed;
+    }
+
     public void clearAllForSeasonReset() {
         bounties.clear();
         saveBounties();

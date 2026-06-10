@@ -73,6 +73,10 @@ public class CooldownManager {
             }
         }.runTaskLater(plugin, 105L * 20L);
     }
+
+    public void clearGodAppleCooldown(Player p) {
+        if (p != null) godAppleCooldowns.remove(p.getUniqueId());
+    }
     public void applyCooldown(Player player, String identifier, int cooldownSeconds) {
         UUID uuid = player.getUniqueId();
         long expiryTime = System.currentTimeMillis() + (cooldownSeconds * 1000L);

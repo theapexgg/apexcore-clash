@@ -1,6 +1,9 @@
 package gg.theapex.core.gui;
 
 import gg.theapex.core.ApexCore;
+import gg.theapex.core.commands.GiveItemCommand;
+import gg.theapex.core.managers.MoneyPouchManager;
+import gg.theapex.core.utils.BroadcastUtil;
 import gg.theapex.core.utils.StackableItemUtil;
 import gg.theapex.core.crates.Crate;
 import gg.theapex.core.crates.CrateReward;
@@ -195,6 +198,7 @@ public class CrateOpenGUI implements Listener {
                 if (winner != null) {
                     ApexCore.getInstance().getLogger().info("[CRATE-WIN] " + p.getName() + " won " + winner.getName());
                     giveReward(p, winner, crate);
+                    recordOpen(p, crate, winner);
                 } else {
                     p.sendMessage(ChatColor.RED + "Crate roll failed — contact staff if this persists.");
                     ApexCore.getInstance().getLogger().warning("[CRATE] No winner for " + p.getName() + " on " + crate.getId());
@@ -231,6 +235,7 @@ public class CrateOpenGUI implements Listener {
                 if (winner != null) {
                     ApexCore.getInstance().getLogger().info("[CRATE-FORCE] " + p.getName() + " force-won " + winner.getName());
                     giveReward(p, winner, crate);
+                    recordOpen(p, crate, winner);
                 } else {
                     ApexCore.getInstance().getLogger().warning("[CRATE-FORCE] No winner for " + p.getName() + " on " + crate.getId());
                 }
@@ -263,9 +268,10 @@ public class CrateOpenGUI implements Listener {
 
             boolean shouldBroadcast = apexWinners.stream().anyMatch(CrateReward::isBroadcast);
             if (shouldBroadcast) {
-                Bukkit.broadcastMessage(ChatColor.translateAlternateColorCodes('&',
-                        "&d[✦] &e" + p.getName() + " &7opened an &d&lAPEX CRATE &7and won &d" + rewardCount + " legendary rewards&7!"));
+                BroadcastUtil.inlineChannel("CRATES",
+                        "&f" + p.getName() + " &7opened an &d&lApex Crate &7and won &d" + rewardCount + " &7rewards");
             }
+            recordOpen(p, crate, apexWinners);
         }
 
         private CrateReward pickDisplayWinner() {
@@ -348,7 +354,7 @@ public class CrateOpenGUI implements Listener {
         if (reward.getItems() != null && !reward.getItems().isEmpty()) {
             int multiplier = reward.getAmount();
             for (String itemStr : reward.getItems()) {
-                ItemStack baseItem = ApexCore.getInstance().getCrateManager().parseItem(itemStr);
+                ItemStack baseItem = resolveCrateRewardItem(itemStr);
                 // Skip items that failed to parse (BEDROCK fallback or null) — log for admin review.
                 if (baseItem == null || baseItem.getType() == Material.BEDROCK) {
                     Bukkit.getLogger().warning("[Crates] Failed to parse item '" + itemStr
@@ -370,12 +376,47 @@ public class CrateOpenGUI implements Listener {
             }
         }
         if (reward.getCommands() != null) {
+            GiveItemCommand giveItem = ApexCore.getInstance().getGiveItemCommand();
             for (String cmd : reward.getCommands()) {
                 for (String resolved : resolveCrateCommand(cmd, p.getName())) {
+                    if (giveItem != null && GiveItemCommand.isSilentGiveItemCommand(resolved)) {
+                        String itemId = GiveItemCommand.extractGiveItemIdFromCommand(resolved);
+                        if (itemId != null && giveItem.giveToPlayerSilent(p, itemId)) {
+                            continue;
+                        }
+                        Bukkit.getLogger().warning("[Crates] Failed silent giveitem '"
+                                + itemId + "' for " + p.getName() + " — falling back to dispatch.");
+                    }
                     Bukkit.dispatchCommand(Bukkit.getConsoleSender(), resolved);
                 }
             }
         }
+    }
+
+    /** Parses crate item strings; upgrades legacy serialized money pouches to real NBT pouches. */
+    private static ItemStack resolveCrateRewardItem(String itemStr) {
+        ItemStack parsed = ApexCore.getInstance().getCrateManager().parseItem(itemStr);
+        if (parsed == null) return null;
+
+        MoneyPouchManager pouches = ApexCore.getInstance().getMoneyPouchManager();
+        if (pouches != null && parsed.getType() == Material.ENDER_CHEST && parsed.hasItemMeta()
+                && parsed.getItemMeta().hasDisplayName()) {
+            String tierId = moneyPouchTierFromDisplayName(parsed.getItemMeta().getDisplayName());
+            if (tierId != null) {
+                ItemStack real = pouches.createPouch(tierId);
+                if (real != null) return real;
+            }
+        }
+        return parsed;
+    }
+
+    private static String moneyPouchTierFromDisplayName(String displayName) {
+        if (displayName == null) return null;
+        String plain = ChatColor.stripColor(displayName).trim().toLowerCase();
+        if (plain.contains("small") && plain.contains("money pouch")) return "small";
+        if (plain.contains("medium") && plain.contains("money pouch")) return "medium";
+        if (plain.contains("large") && plain.contains("money pouch")) return "large";
+        return null;
     }
 
     private static List<String> resolveCrateCommand(String raw, String playerName) {
@@ -492,9 +533,19 @@ public class CrateOpenGUI implements Listener {
         p.sendMessage("");
 
         if (reward.isBroadcast()) {
-            Bukkit.broadcastMessage(ChatColor.translateAlternateColorCodes('&',
-                    "&6[!] &e" + p.getName() + " &7won &f" + reward.getName() + " &7from &6" + crate.getDisplayName()));
+            BroadcastUtil.inlineChannel("CRATES",
+                    "&f" + p.getName() + " &7won " + reward.getName()
+                            + " &7from a " + crate.getDisplayName() + " &7crate");
         }
+    }
+
+    public static void recordOpen(Player player, Crate crate, CrateReward reward) {
+        if (reward == null) return;
+        recordOpen(player, crate, Collections.singletonList(reward));
+    }
+
+    public static void recordOpen(Player player, Crate crate, List<CrateReward> rewards) {
+        ApexCore.getInstance().getCrateManager().recordOpen(player, crate, rewards);
     }
 
     /**
@@ -524,14 +575,16 @@ public class CrateOpenGUI implements Listener {
 
             boolean shouldBroadcast = apexWinners.stream().anyMatch(CrateReward::isBroadcast);
             if (shouldBroadcast) {
-                Bukkit.broadcastMessage(ChatColor.translateAlternateColorCodes('&',
-                        "&d[✦] &e" + p.getName() + " &7opened an &d&lAPEX CRATE &7and won &d" + rewardCount + " legendary rewards&7!"));
+                BroadcastUtil.inlineChannel("CRATES",
+                        "&f" + p.getName() + " &7opened an &d&lApex Crate &7and won &d" + rewardCount + " &7rewards");
             }
+            recordOpen(p, crate, apexWinners);
         } else {
             CrateReward winner = pickWeightedReward(crate);
             if (winner != null) {
                 ApexCore.getInstance().getLogger().info("[CRATE-INSTANT] " + p.getName() + " won " + winner.getName());
                 giveReward(p, winner, crate);
+                recordOpen(p, crate, winner);
             }
         }
 

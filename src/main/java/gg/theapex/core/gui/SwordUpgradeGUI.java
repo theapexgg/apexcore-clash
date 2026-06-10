@@ -22,7 +22,7 @@ import org.bukkit.inventory.meta.ItemMeta;
 import java.util.*;
 
 /**
- * Sword Upgrade Forge — upgrades eligible swords by +1% PvP damage per level.
+ * Sword Upgrade Forge — upgrades eligible diamond swords and axes by +1% PvP damage per level.
  *
  * Layout (27 slots, 3 rows):
  *   Row 0: decorative frame
@@ -88,7 +88,7 @@ public class SwordUpgradeGUI implements Listener {
         // Preview slot
         if (canUpgrade) {
             int current = getDamageBonus(inputItem);
-            int target = Math.min(10, current + 1);
+            int target = Math.min(getWeaponDamageCap(), current + 1);
             ItemStack preview = inputItem.clone();
             ItemMeta m = preview.getItemMeta();
             List<String> l = new ArrayList<>(m != null && m.getLore() != null ? m.getLore() : new ArrayList<>());
@@ -102,9 +102,9 @@ public class SwordUpgradeGUI implements Listener {
             inv.setItem(SLOT_PREVIEW, preview);
         } else if (hasInput) {
             inv.setItem(SLOT_PREVIEW, pane((short) 14, "&cInvalid item",
-                    "&7This sword cannot be upgraded."));
+                    "&7This weapon cannot be upgraded."));
         } else {
-            inv.setItem(SLOT_PREVIEW, pane((short) 8, "&7Place your sword",
+            inv.setItem(SLOT_PREVIEW, pane((short) 8, "&7Place your sword or axe",
                     "&7Each upgrade adds &a+1% PvP damage",
                     "&7up to the configured hard cap."));
         }
@@ -112,7 +112,7 @@ public class SwordUpgradeGUI implements Listener {
         // Confirm button
         if (canUpgrade) {
             int current = getDamageBonus(inputItem);
-            int target = Math.min(10, current + 1);
+            int target = Math.min(getWeaponDamageCap(), current + 1);
             inv.setItem(SLOT_CONFIRM, pane((short) 5, "&a&lCONFIRM UPGRADE",
                     "&7PvP Damage &8(+" + current + "%) &8→ &6(+" + target + "%)",
                     "&7Cost: &6$" + String.format("%,.0f", upgradeCost),
@@ -120,7 +120,7 @@ public class SwordUpgradeGUI implements Listener {
                     "&eClick to upgrade!"));
         } else {
             inv.setItem(SLOT_CONFIRM, pane((short) 8, "&7&lUPGRADE",
-                    "&8Place an eligible sword first."));
+                    "&8Place an eligible weapon first."));
         }
 
         // Cancel / close button
@@ -214,12 +214,12 @@ public class SwordUpgradeGUI implements Listener {
     private void handleConfirm(Player player, Inventory inv, SwordUpgradeHolder holder) {
         ItemStack input = inv.getItem(SLOT_INPUT);
         if (input == null || input.getType() == Material.AIR) {
-            player.sendMessage(ChatUtil.color("&cPlace an eligible sword in the input slot first."));
+            player.sendMessage(ChatUtil.color("&cPlace an eligible weapon in the input slot first."));
             return;
         }
         if (!isUpgradeable(input)) {
             returnInputItem(player, inv, holder);
-            player.sendMessage(ChatUtil.color("&cThat sword cannot be upgraded here."));
+            player.sendMessage(ChatUtil.color("&cThat weapon cannot be upgraded here."));
             return;
         }
 
@@ -228,21 +228,21 @@ public class SwordUpgradeGUI implements Listener {
 
         if (plugin.getEconomy() == null || !plugin.getEconomy().has(player, upgradeCost)) {
             player.sendMessage(ChatUtil.color("&cYou need &6$" + String.format("%,.0f", upgradeCost)
-                    + " &cto upgrade your sword."));
+                    + " &cto upgrade your weapon."));
             player.playSound(player.getLocation(), Sound.VILLAGER_NO, 1f, 1f);
             return;
         }
 
         plugin.getEconomy().withdrawPlayer(player, upgradeCost);
         int current = getDamageBonus(input);
-        int target = Math.min(10, current + 1);
+        int target = Math.min(getWeaponDamageCap(), current + 1);
         ItemStack upgraded = applyDamageBonus(input.clone(), target);
 
         inv.setItem(SLOT_INPUT, upgraded);
         holder.setInputItem(upgraded);
 
         player.playSound(player.getLocation(), Sound.ANVIL_USE, 1f, 1.3f);
-        player.sendMessage(ChatUtil.color("&6&lFORGE &8» &aSword upgraded to &6(+" + target + "%)&a!"));
+        player.sendMessage(ChatUtil.color("&6&lFORGE &8» &aWeapon upgraded to &6(+" + target + "%)&a!"));
         player.sendMessage(ChatUtil.color("&7Cost: &6$" + String.format("%,.0f", upgradeCost)));
 
         refreshGui(player, inv, holder);
@@ -269,16 +269,20 @@ public class SwordUpgradeGUI implements Listener {
         leftOver.values().forEach(stack -> player.getWorld().dropItemNaturally(player.getLocation(), stack));
     }
 
+    private boolean isEligibleWeapon(ItemStack item) {
+        if (item == null) return false;
+        Material type = item.getType();
+        return type == Material.DIAMOND_SWORD || type == Material.DIAMOND_AXE;
+    }
+
     private boolean isUpgradeable(ItemStack item) {
-        if (item == null || item.getType() != Material.DIAMOND_SWORD) return false;
+        if (!isEligibleWeapon(item)) return false;
         String name = "";
         if (item.hasItemMeta() && item.getItemMeta().hasDisplayName()) {
             name = ChatColor.stripColor(item.getItemMeta().getDisplayName());
         }
         int bonus = getDamageBonus(item);
-        if (name != null && name.toLowerCase().contains("immortal")) return false;
-        if (bonus >= 10) return false;
-        if (name != null && name.toLowerCase().contains("berserker") && bonus >= 8) return false;
+        if (bonus >= getWeaponDamageCap()) return false;
         if (bonus == 0 && (name == null || !name.toLowerCase().contains("armando"))) {
             return false;
         }
@@ -297,8 +301,12 @@ public class SwordUpgradeGUI implements Listener {
 
     private ItemStack applyDamageBonus(ItemStack item, int bonus) {
         NBTItem nbt = new NBTItem(item);
-        nbt.setInteger("apex_pvp_damage_bonus", bonus);
+        nbt.setInteger("apex_pvp_damage_bonus", Math.min(getWeaponDamageCap(), bonus));
         return nbt.getItem();
+    }
+
+    private int getWeaponDamageCap() {
+        return Math.max(1, plugin.getConfig().getInt("combat-balance.weapon-damage-cap-percent", 7));
     }
 
     private static ItemStack pane(short data, String name, String... lore) {

@@ -327,24 +327,34 @@ public class EnchantListener implements Listener {
 
     /**
      * 1.8 drag-drop can consume the cursor book even when the click is cancelled — refund explicitly.
+     * Delayed addItem is a fallback only when the book is missing from both cursor and inventory.
      */
     private void denyApply(Player p, InventoryClickEvent e, ItemStack bookRefund) {
         e.setCancelled(true);
         ItemStack refund = bookRefund.clone();
         e.setCursor(refund);
         Bukkit.getScheduler().runTask(plugin, () -> {
-            ItemStack cursor = p.getItemOnCursor();
-            boolean bookMissing = cursor == null
-                    || cursor.getType() == Material.AIR
-                    || cursor.getType() != Material.ENCHANTED_BOOK;
-            if (bookMissing) {
-                HashMap<Integer, ItemStack> leftover = p.getInventory().addItem(refund);
-                for (ItemStack drop : leftover.values()) {
-                    p.getWorld().dropItemNaturally(p.getLocation(), drop);
-                }
+            if (hasSimilarBook(p.getItemOnCursor(), refund) || hasSimilarBookInInventory(p, refund)) {
+                p.updateInventory();
+                return;
+            }
+            HashMap<Integer, ItemStack> leftover = p.getInventory().addItem(refund.clone());
+            for (ItemStack drop : leftover.values()) {
+                p.getWorld().dropItemNaturally(p.getLocation(), drop);
             }
             p.updateInventory();
         });
+    }
+
+    private boolean hasSimilarBook(ItemStack stack, ItemStack refund) {
+        return stack != null && stack.getType() == Material.ENCHANTED_BOOK && stack.isSimilar(refund);
+    }
+
+    private boolean hasSimilarBookInInventory(Player p, ItemStack refund) {
+        for (ItemStack slot : p.getInventory().getContents()) {
+            if (hasSimilarBook(slot, refund)) return true;
+        }
+        return false;
     }
 
     /** Max custom enchants per gear piece (must match {@link AnvilListener}). */

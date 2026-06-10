@@ -37,6 +37,42 @@ public enum SetBonus {
     public SetType getType() { return type; }
     public int getBasePercentPoints() { return (int) Math.round(multiplier * 100.0D); }
 
+    /** Catalog / crate preview summary — keep in sync with {@link gg.theapex.core.commands.SetsCommand}. */
+    public String describeBonus() {
+        int pct = getBasePercentPoints();
+        switch (type) {
+            case PVP_DAMAGE:
+                return "&7Full set: &c+" + pct + "% &7PvP damage dealt.";
+            case PVP_DAMAGE_COINS:
+                return "&7Full set: &c+" + pct + "% &7PvP damage &8+ &62x &7kill coins.";
+            case PVP_TUNING_MIRROR:
+                return "&7Full set: &c+" + pct + "% &7dealt &8| &9-" + pct + "% &7taken.";
+            case PVP_TAKEN_REDUCTION:
+                return "&7Full set: &9-" + pct + "% &7incoming PvP damage.";
+            case FISH_ECONOMY:
+                return "&7Full set: &b+" + pct + "% &7fishing sell price.";
+            case NETHERSTAR_ECONOMY:
+                return "&7Full set: &d+" + pct + "% &7nether star sell price.";
+            default:
+                return "&7See set lore in-game.";
+        }
+    }
+
+    /** Parses set id from {@code giveitem set_blackbeard_random %player%} style commands. */
+    public static SetBonus fromRandomSetCommand(String command) {
+        if (command == null) return null;
+        String lower = command.trim().toLowerCase();
+        if (!lower.startsWith("giveitem set_") || !lower.contains("_random")) return null;
+        int start = "giveitem set_".length();
+        int end = lower.indexOf("_random");
+        if (end <= start) return null;
+        try {
+            return SetBonus.valueOf(lower.substring(start, end).toUpperCase());
+        } catch (IllegalArgumentException e) {
+            return null;
+        }
+    }
+
     /**
      * Detects which set bonus the player has active (if any).
      * Returns null if no full set is worn or pieces are mismatched.

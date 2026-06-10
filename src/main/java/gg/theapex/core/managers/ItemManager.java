@@ -149,9 +149,18 @@ public class ItemManager implements Listener {
         return createSetPieceInternal(set, armorType, level, 5, 5);
     }
 
-    /** Blackbeard set piece at Protection IV / Unbreaking III (MobShop mid-tier). */
+    /** Standard spawn tier — Protection IV / Unbreaking III. */
+    public ItemStack createSetPieceP4U3(SetBonus set, Material armorType) {
+        return createSetPieceP4U3(set, armorType, 1);
+    }
+
+    public ItemStack createSetPieceP4U3(SetBonus set, Material armorType, int level) {
+        return createSetPieceInternal(set, armorType, level, 4, 3);
+    }
+
+    /** Blackbeard set piece at P4U3 (MobShop standard tier). */
     public ItemStack createBlackbeardSetPieceP4U3(Material armorType) {
-        return createSetPieceInternal(SetBonus.BLACKBEARD, armorType, 1, 4, 3);
+        return createSetPieceP4U3(SetBonus.BLACKBEARD, armorType, 1);
     }
 
     private ItemStack createSetPieceInternal(SetBonus set, Material armorType, int level,
@@ -173,7 +182,8 @@ public class ItemManager implements Listener {
         meta.setDisplayName(ChatColor.translateAlternateColorCodes('&',
                 primary + "&l" + set.getName() + pieceSuffix));
 
-        int effectivePercent = set.getBasePercentPoints() + (safeLevel - 1);
+        int effectivePercent = (int) Math.round(
+                plugin.getSetBonusManager().getConfiguredSetPercent(set, safeLevel));
 
         List<String> lore = new ArrayList<>();
         lore.add(ChatColor.translateAlternateColorCodes('&', "&7Part of the " + primary + set.getName() + " &7Series"));
@@ -591,6 +601,28 @@ public class ItemManager implements Listener {
                 && meta.getLore().contains(ChatColor.GRAY + "Consumable Event Starter.");
     }
 
+    public ItemStack getHardpointFlare() {
+        ItemStack item = new ItemStack(Material.BLAZE_POWDER);
+        ItemMeta meta = item.getItemMeta();
+        meta.setDisplayName(ChatColor.GOLD + "" + ChatColor.BOLD + "Hardpoint Starter");
+        List<String> lore = new ArrayList<>();
+        lore.add(ChatColor.GRAY + "Consumable Event Starter.");
+        lore.add(ChatColor.GOLD + "Right-Click to force start Hardpoint!");
+        meta.setLore(lore);
+        item.setItemMeta(meta);
+        return item;
+    }
+
+    /** Hardpoint Starter consumable — not Supply Signal flares. */
+    public boolean isHardpointFlare(ItemStack item) {
+        if (item == null || item.getType() != Material.BLAZE_POWDER || !item.hasItemMeta()) {
+            return false;
+        }
+        ItemMeta meta = item.getItemMeta();
+        return meta.hasLore()
+                && meta.getLore().contains(ChatColor.GOLD + "Right-Click to force start Hardpoint!");
+    }
+
     /** Splash Instant Health II (1.8 data value). */
     public ItemStack createInstantHealthSplash(int amount) {
         int amt = Math.max(1, Math.min(64, amount));
@@ -935,14 +967,33 @@ public class ItemManager implements Listener {
         return createP5U5Armor(piece);
     }
 
+    public ItemStack createRandomP4U3Piece() {
+        Material piece = SEASONAL_ARMOR_PIECES[ThreadLocalRandom.current().nextInt(SEASONAL_ARMOR_PIECES.length)];
+        return createP4U3Armor(piece);
+    }
+
+    public ItemStack createP4U3Armor(Material type) {
+        ItemStack piece = new ItemStack(type);
+        piece.addUnsafeEnchantment(Enchantment.PROTECTION_ENVIRONMENTAL, 4);
+        piece.addUnsafeEnchantment(Enchantment.DURABILITY, 3);
+        ItemMeta meta = piece.getItemMeta();
+        if (meta != null) {
+            meta.setDisplayName(ChatColor.AQUA + "" + ChatColor.BOLD
+                    + type.name().replace("DIAMOND_", "").replace("_", " ") + " P4U3");
+            piece.setItemMeta(meta);
+        }
+        return piece;
+    }
+
     public ItemStack createP5U5Armor(Material type) {
         ItemStack piece = new ItemStack(type);
         piece.addUnsafeEnchantment(Enchantment.PROTECTION_ENVIRONMENTAL, 5);
         piece.addUnsafeEnchantment(Enchantment.DURABILITY, 5);
         ItemMeta meta = piece.getItemMeta();
         if (meta != null) {
-            meta.setDisplayName(ChatColor.AQUA + "" + ChatColor.BOLD
-                    + type.name().replace("DIAMOND_", "").replace("_", " ") + " P5U5");
+            String pieceLabel = type.name().replace("DIAMOND_", "").toLowerCase(Locale.ROOT).replace('_', ' ');
+            meta.setDisplayName(ChatColor.translateAlternateColorCodes('&',
+                    "&b&lP5U5 " + capitalizeWords(pieceLabel)));
             piece.setItemMeta(meta);
         }
         return piece;
@@ -1028,6 +1079,7 @@ public class ItemManager implements Listener {
     }
 
     public ItemStack createDamageSword(int percentBonus) {
+        percentBonus = Math.min(getWeaponDamageCapPercent(), Math.max(0, percentBonus));
         ItemStack sword = new ItemStack(Material.DIAMOND_SWORD);
         sword.addUnsafeEnchantment(org.bukkit.enchantments.Enchantment.DAMAGE_ALL, 5);
         sword.addUnsafeEnchantment(org.bukkit.enchantments.Enchantment.DURABILITY, 3);
@@ -1046,6 +1098,7 @@ public class ItemManager implements Listener {
     }
 
     public ItemStack createDamageAxe(int percentBonus) {
+        percentBonus = Math.min(getWeaponDamageCapPercent(), Math.max(0, percentBonus));
         ItemStack axe = new ItemStack(Material.DIAMOND_AXE);
         axe.addUnsafeEnchantment(org.bukkit.enchantments.Enchantment.DAMAGE_ALL, 5);
         axe.addUnsafeEnchantment(org.bukkit.enchantments.Enchantment.DURABILITY, 3);
@@ -1064,16 +1117,18 @@ public class ItemManager implements Listener {
         return nbt.getItem();
     }
 
-    /** Standalone +5% PvP damage blade; pairs with {@link SetBonus#BLACKBEARD}. */
+    /** Synergy blade for {@link SetBonus#BLACKBEARD} — percent from combat-balance.synergy-weapons. */
     public ItemStack createBlackbeardSword() {
+        int pct = plugin.getConfig().getInt("combat-balance.synergy-weapons.blackbeard-percent", 3);
         return createSetSynergyDamageSword(
-                "&4&lBlackbeard's Blade", "&c", 5, "Blackbeard's Set");
+                "&4&lBlackbeard's Blade", "&c", pct, "Blackbeard's Set");
     }
 
-    /** Standalone +7% PvP damage blade; pairs with {@link SetBonus#IMMORTAL}. */
+    /** Synergy blade for {@link SetBonus#IMMORTAL} — percent from combat-balance.synergy-weapons. */
     public ItemStack createImmortalSword() {
+        int pct = plugin.getConfig().getInt("combat-balance.synergy-weapons.immortal-percent", 4);
         ItemStack sword = createSetSynergyDamageSword(
-                "&d&lImmortal Sword", "&5", 7, "Immortal Set");
+                "&d&lImmortal Sword", "&5", pct, "Immortal Set");
         NBTItem nbt = new NBTItem(sword);
         nbt.setString("apex_set_synergy", SetBonus.IMMORTAL.name());
         return nbt.getItem();
@@ -1092,6 +1147,7 @@ public class ItemManager implements Listener {
 
     private ItemStack createSetSynergyDamageSword(String displayName, String accentColor,
                                                   int percentBonus, String synergySetName) {
+        percentBonus = Math.min(getWeaponDamageCapPercent(), Math.max(0, percentBonus));
         ItemStack sword = new ItemStack(Material.DIAMOND_SWORD);
         sword.addUnsafeEnchantment(org.bukkit.enchantments.Enchantment.DAMAGE_ALL, 5);
         sword.addUnsafeEnchantment(org.bukkit.enchantments.Enchantment.DURABILITY, 3);
@@ -1329,16 +1385,33 @@ public class ItemManager implements Listener {
         }
 
         // KoTH Flare
-        if (hand.getType() == Material.REDSTONE_TORCH_ON && meta.hasLore() && meta.getLore().contains(ChatColor.GRAY + "Consumable Event Starter.")) {
+        if (isKothFlare(hand)) {
             e.setCancelled(true);
             if (plugin.getKothManager().isRunning()) {
                 p.sendMessage(ChatColor.RED + "A KoTH is already running!");
                 return;
             }
             consumeItem(p, hand);
-            // FIX: Use the new method name
             plugin.getKothManager().startKoth();
             Bukkit.broadcastMessage(ChatColor.translateAlternateColorCodes('&', "&6&lKing of The Hill &8» &e" + p.getName() + " &7used a &6KoTH Starter &7to force start KoTH!"));
+            p.playSound(p.getLocation(), Sound.FIREWORK_LAUNCH, 1f, 1f);
+            return;
+        }
+
+        // Hardpoint Flare
+        if (isHardpointFlare(hand)) {
+            e.setCancelled(true);
+            if (plugin.getHardpointManager() == null) {
+                p.sendMessage(ChatColor.RED + "Hardpoint is unavailable right now.");
+                return;
+            }
+            if (plugin.getHardpointManager().isActive()) {
+                p.sendMessage(ChatColor.RED + "A Hardpoint is already running!");
+                return;
+            }
+            consumeItem(p, hand);
+            plugin.getHardpointManager().startEvent(p);
+            Bukkit.broadcastMessage(ChatColor.translateAlternateColorCodes('&', "&6&lHardpoint &8» &e" + p.getName() + " &7used a &6Hardpoint Starter &7to force start Hardpoint!"));
             p.playSound(p.getLocation(), Sound.FIREWORK_LAUNCH, 1f, 1f);
             return;
         }
@@ -2143,5 +2216,9 @@ public class ItemManager implements Listener {
             }
         }
         return null;
+    }
+
+    public int getWeaponDamageCapPercent() {
+        return Math.max(1, plugin.getConfig().getInt("combat-balance.weapon-damage-cap-percent", 7));
     }
 }

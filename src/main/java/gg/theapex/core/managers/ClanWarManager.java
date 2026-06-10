@@ -220,7 +220,7 @@ public class ClanWarManager {
             // Award bye win
             bracketWins.put(opponent, bracketWins.getOrDefault(opponent, 0) + 1);
             seasonPoints.put(opponent, seasonPoints.getOrDefault(opponent, 0) + POINTS_PER_WIN);
-            awardClanPoints(opponent, POINTS_PER_WIN);
+            awardClanPoints(opponent, POINTS_PER_WIN, "clanwar-win");
             broadcastAll(PREFIX + " §e§l" + opponent.toUpperCase()
                     + " §7receives a BYE — §a+" + POINTS_PER_WIN + " Clan Points");
         }
@@ -252,7 +252,7 @@ public class ClanWarManager {
 
         bracketWins.put(w, bracketWins.getOrDefault(w, 0) + 1);
         seasonPoints.put(w, seasonPoints.getOrDefault(w, 0) + POINTS_PER_WIN);
-        awardClanPoints(w, POINTS_PER_WIN);
+        awardClanPoints(w, POINTS_PER_WIN, "clanwar-win");
 
         Bukkit.broadcastMessage(HEADER);
         Bukkit.broadcastMessage("");
@@ -306,7 +306,7 @@ public class ClanWarManager {
         state = CWState.ENDED;
 
         if (championTag != null) {
-            awardClanPoints(championTag, POINTS_CHAMPION);
+            awardClanPoints(championTag, POINTS_CHAMPION, "clanwar-champion");
             seasonPoints.put(championTag.toLowerCase(),
                     seasonPoints.getOrDefault(championTag.toLowerCase(), 0) + POINTS_CHAMPION);
         }
@@ -476,9 +476,11 @@ public class ClanWarManager {
 
     // ── Helpers ───────────────────────────────────────────────────────────────
 
-    private void awardClanPoints(String clanTag, int pts) {
+    private void awardClanPoints(String clanTag, int pts, String source) {
         gg.theapex.core.data.Clan clan = plugin.getClanManager().getClanByName(clanTag);
-        if (clan != null) plugin.getClanManager().addCompetitivePoints(clan, pts, false);
+        if (clan != null) {
+            plugin.getClanManager().modifyCompetitivePoints(clan, pts, false, source, "system", "Clan War Series");
+        }
     }
 
     private void broadcastAll(String msg) { Bukkit.broadcastMessage(msg); }

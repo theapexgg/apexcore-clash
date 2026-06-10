@@ -210,11 +210,10 @@ public class ApexExpansion extends PlaceholderExpansion {
                     KothEvent koth = km.getActiveKoth();
                     if (koth == null || koth.getType() != KothEvent.KothType.CONQUEST)
                         return "&8[&7::::::::::::::::::::&8]";
-                    int winPts = koth.getConquestWinPoints();
-                    if (winPts <= 0) return "&8[&7::::::::::::::::::::&8]";
-                    int topPts = koth.getConquestPoints().values().stream()
-                            .mapToInt(Integer::intValue).max().orElse(0);
-                    return ChatColor.translateAlternateColorCodes('&', "&8[" + buildBar(topPts, winPts) + "&8]");
+                    int maxTime = Math.max(koth.getMaxTime(), 60);
+                    int remaining = koth.getConquestTimeRemaining();
+                    int elapsed = Math.max(0, maxTime - remaining);
+                    return ChatColor.translateAlternateColorCodes('&', "&8[" + buildBar(elapsed, maxTime) + "&8]");
                 } catch (Exception e) {
                     return "&8[&7::::::::::::::::::::&8]";
                 }

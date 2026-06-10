@@ -2,6 +2,7 @@ package gg.theapex.core.managers;
 
 import gg.theapex.core.ApexCore;
 import gg.theapex.core.data.PlayerData;
+import gg.theapex.core.utils.VanillaXpUtil;
 import org.bukkit.Bukkit;
 import org.bukkit.ChatColor;
 import org.bukkit.Sound;
@@ -100,6 +101,8 @@ public class RetentionManager {
                         if (data.getPlaytimeSeconds() > 0 && data.getPlaytimeSeconds() % 3600 == 0) {
                             int hourlyXp = plugin.getConfig().getInt("progression-xp.playtime-hour", 15);
                             plugin.getPlayerDataManager().addPassiveProgressionXp(p, hourlyXp);
+                            int vanillaHourly = plugin.getConfig().getInt("vanilla-xp.playtime-hour", 8);
+                            VanillaXpUtil.awardFlat(plugin, p, vanillaHourly);
                             p.sendMessage(ChatColor.translateAlternateColorCodes('&',
                                     "&e&l✦ &6&lPLAYTIME &8» &7Hourly bonus: &a+" + hourlyXp + " progression XP"));
                         }

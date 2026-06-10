@@ -181,6 +181,41 @@ public class GiveItemCommand implements CommandExecutor {
     }
 
     /**
+     * Gives an item to a player without admin permission checks or chat feedback.
+     * Used by crate rewards and other automated payouts.
+     *
+     * @return true if the item id resolved and was given (or dropped at feet)
+     */
+    public boolean giveToPlayerSilent(Player target, String itemId) {
+        if (target == null || itemId == null || itemId.trim().isEmpty()) return false;
+        ItemStack item = resolveItem(itemId.toLowerCase().trim());
+        if (item == null) return false;
+        if (target.getInventory().firstEmpty() != -1) {
+            target.getInventory().addItem(item);
+        } else {
+            target.getWorld().dropItemNaturally(target.getLocation(), item);
+        }
+        return true;
+    }
+
+    /** True when {@code giveitem <id> %player%} should use {@link #giveToPlayerSilent}. */
+    public static boolean isSilentGiveItemCommand(String command) {
+        if (command == null) return false;
+        String trimmed = command.trim().toLowerCase();
+        return trimmed.startsWith("giveitem ");
+    }
+
+    /** Extracts item id from {@code giveitem <id> %player%} (player arg ignored). */
+    public static String extractGiveItemIdFromCommand(String command) {
+        if (command == null) return null;
+        String trimmed = command.trim().toLowerCase();
+        if (!trimmed.startsWith("giveitem ")) return null;
+        String[] parts = trimmed.split("\\s+");
+        if (parts.length < 2) return null;
+        return parts[1];
+    }
+
+    /**
      * Resolves an item ID string to an actual ItemStack.
      *
      * Priority:
@@ -222,7 +257,14 @@ public class GiveItemCommand implements CommandExecutor {
             return guiItem;
         }
 
-        // ─── Priority 2: Set Items ───────────────────────────────────────────
+        // ─── Priority 2: Set Items (P5U5 default, setp4u3_ = standard P4U3) ─
+        if (type.startsWith("setp4u3_")) {
+            ItemStack randomP4 = resolveSetP4U3RandomItem(type);
+            if (randomP4 != null) {
+                return randomP4;
+            }
+            return resolveSetP4U3Item(type);
+        }
         if (type.startsWith("set_")) {
             ItemStack randomItem = resolveSetRandomItem(type);
             if (randomItem != null) {
@@ -237,6 +279,10 @@ public class GiveItemCommand implements CommandExecutor {
             case "flare":
             case "koth":
                 return plugin.getItemManager().getKothFlare();
+            case "hardpointflare":
+            case "hpflare":
+            case "hardpoint_starter":
+                return plugin.getItemManager().getHardpointFlare();
             case "stattrak":
                 return plugin.getItemManager().getStatTrak();
             case "supplysignal":
@@ -280,9 +326,12 @@ public class GiveItemCommand implements CommandExecutor {
             case "rarecombatweb":
                 return plugin.getItemManager().getRareCombatWeb(2);
             case "damagesword":
+                return plugin.getItemManager().createDamageSword(3);
+            case "damagesword_5":
                 return plugin.getItemManager().createDamageSword(5);
             case "damagesword_10":
-                return plugin.getItemManager().createDamageSword(10);
+                return plugin.getItemManager().createDamageSword(
+                        plugin.getItemManager().getWeaponDamageCapPercent());
             case "blackbeardsword":
                 return plugin.getItemManager().createBlackbeardSword();
             case "immortalsword":
@@ -313,6 +362,16 @@ public class GiveItemCommand implements CommandExecutor {
             // ── God Armor & Weapons ───────────────────────────────────────
             case "p5_iron_piece":
                 return createRandomP5IronPiece();
+            case "p4u3_piece":
+                return plugin.getItemManager().createRandomP4U3Piece();
+            case "p4u3_helmet":
+                return plugin.getItemManager().createP4U3Armor(Material.DIAMOND_HELMET);
+            case "p4u3_chestplate":
+                return plugin.getItemManager().createP4U3Armor(Material.DIAMOND_CHESTPLATE);
+            case "p4u3_leggings":
+                return plugin.getItemManager().createP4U3Armor(Material.DIAMOND_LEGGINGS);
+            case "p4u3_boots":
+                return plugin.getItemManager().createP4U3Armor(Material.DIAMOND_BOOTS);
             case "p5u5_piece":
                 return plugin.getItemManager().createRandomP5U5Piece();
             case "p5u5_helmet":
@@ -401,6 +460,60 @@ public class GiveItemCommand implements CommandExecutor {
         }
         meta.setLore(cleaned);
         item.setItemMeta(meta);
+    }
+
+    private ItemStack resolveSetP4U3Item(String type) {
+        String remainder = type.substring("setp4u3_".length());
+        SetBonus matchedSet = null;
+        String materialPart = null;
+
+        for (SetBonus set : SetBonus.values()) {
+            String enumKey = set.name().toLowerCase();
+            if (remainder.startsWith(enumKey + "_")) {
+                matchedSet = set;
+                materialPart = remainder.substring(enumKey.length() + 1).toUpperCase();
+                break;
+            }
+        }
+
+        if (matchedSet == null || materialPart == null) {
+            return null;
+        }
+
+        Material mat = Material.matchMaterial(materialPart);
+        if (mat == null) {
+            mat = Material.matchMaterial("DIAMOND_" + materialPart);
+        }
+        if (mat == null) {
+            return null;
+        }
+
+        return plugin.getItemManager().createSetPieceP4U3(matchedSet, mat);
+    }
+
+    private ItemStack resolveSetP4U3RandomItem(String type) {
+        String remainder = type.substring("setp4u3_".length());
+        SetBonus matchedSet = null;
+
+        for (SetBonus set : SetBonus.values()) {
+            String enumKey = set.name().toLowerCase();
+            if (remainder.startsWith(enumKey + "_random")) {
+                matchedSet = set;
+                break;
+            }
+        }
+
+        if (matchedSet == null) {
+            return null;
+        }
+
+        List<Material> validPieces = gui.getValidSetPieces(matchedSet);
+        if (validPieces.isEmpty()) {
+            return null;
+        }
+
+        Material randomPiece = validPieces.get(new Random().nextInt(validPieces.size()));
+        return plugin.getItemManager().createSetPieceP4U3(matchedSet, randomPiece);
     }
 
     private ItemStack resolveSetItem(String type) {

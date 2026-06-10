@@ -135,7 +135,9 @@ public class TournamentCommand implements CommandExecutor {
                     return true;
                 }
                 if (!plugin.getTournamentArenaGUIHandler().confirmPendingDelete(p)) {
-                    plugin.getTournamentKitEditorGUIHandler().confirmPendingDelete(p);
+                    if (!plugin.getTournamentKitEditorGUIHandler().confirmPendingDelete(p)) {
+                        plugin.getTournamentPrizeEditorGUIHandler().confirmPendingDelete(p);
+                    }
                 }
                 break;
 
@@ -146,6 +148,9 @@ public class TournamentCommand implements CommandExecutor {
                     return true;
                 }
                 if (plugin.getTournamentKitEditorGUIHandler().cancelPendingAction(p)) {
+                    break;
+                }
+                if (plugin.getTournamentPrizeEditorGUIHandler().cancelPendingAction(p)) {
                     break;
                 }
                 if (plugin.getTournamentArenaGUIHandler().hasPendingAction(p.getUniqueId())) {
@@ -164,7 +169,38 @@ public class TournamentCommand implements CommandExecutor {
                     TournamentMessages.error(p, "No permission.");
                     return true;
                 }
-                TournamentMessages.send(p, "&7Prize presets: &f" + String.join("&7, &f", tm.getPrizeKeys()));
+                plugin.getTournamentPrizeEditorGUIHandler().openList(p);
+                break;
+
+            case "setlobby":
+                if (!p.hasPermission("apex.admin")) {
+                    TournamentMessages.error(p, "No permission.");
+                    return true;
+                }
+                tm.setLobby(p.getLocation());
+                TournamentMessages.send(p, "&aTournament lobby set to your location.");
+                break;
+
+            case "invite": {
+                if (args.length < 2) {
+                    TournamentMessages.error(p, "Usage: /t invite <player>");
+                    return true;
+                }
+                Player target = Bukkit.getPlayer(args[1]);
+                if (target == null) {
+                    TournamentMessages.error(p, "Player not found.");
+                    return true;
+                }
+                tm.inviteTeammate(p, target);
+                break;
+            }
+
+            case "accept":
+                tm.acceptInvite(p);
+                break;
+
+            case "deny":
+                tm.denyInvite(p);
                 break;
 
             case "kits":
@@ -194,20 +230,11 @@ public class TournamentCommand implements CommandExecutor {
             }
 
             case "join":
-                if (tm.is1v1Mode()) {
-                    tm.requestTeam(p, null);
-                } else {
-                    if (args.length > 1) {
-                        Player target = Bukkit.getPlayer(args[1]);
-                        if (target == null) {
-                            TournamentMessages.error(p, "Player not found.");
-                            return true;
-                        }
-                        tm.requestTeam(p, target);
-                    } else {
-                        tm.requestTeam(p, null);
-                    }
+                if (args.length > 1 && !tm.is1v1Mode()) {
+                    TournamentMessages.error(p, "You need an invite. Use &f/t accept &7after &f/t invite&7.");
+                    break;
                 }
+                tm.requestTeam(p, null);
                 break;
 
             case "leave":
@@ -273,7 +300,8 @@ public class TournamentCommand implements CommandExecutor {
             p.sendMessage(ChatUtil.color(" "));
         }
         p.sendMessage(ChatUtil.color("  &e/t join &8— &71v1 register or create team (captain)"));
-        p.sendMessage(ChatUtil.color("  &e/t join <captain> &8— &7Join a team"));
+        p.sendMessage(ChatUtil.color("  &e/t invite <player> &8— &7Captain invites teammate"));
+        p.sendMessage(ChatUtil.color("  &e/t accept &8| &e/t deny &8— &7Respond to invite"));
         p.sendMessage(ChatUtil.color("  &e/t leave &8— &7Leave during registration"));
         p.sendMessage(ChatUtil.color("  &e/t spectate &8— &7Watch a match"));
         p.sendMessage(ChatUtil.color("  &e/t teams &8| &e/t status"));
@@ -285,6 +313,7 @@ public class TournamentCommand implements CommandExecutor {
             p.sendMessage(ChatUtil.color("  &c/t arenas &8| &c/t delarena <name>"));
             p.sendMessage(ChatUtil.color("  &c/t yes &8| &c/t cancel &8— &7confirm GUI deletes"));
             p.sendMessage(ChatUtil.color("  &c/t kits &8— &7kit editor &8| &c/t prizes"));
+            p.sendMessage(ChatUtil.color("  &c/t setlobby &8— &7set waiting lobby"));
             p.sendMessage(ChatUtil.color("  &c/t restore <player>"));
         }
         p.sendMessage(ChatUtil.color("&8&m━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"));

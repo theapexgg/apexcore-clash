@@ -466,9 +466,17 @@ public class KingOfTheLadderManager implements Listener {
         lastAutoStartSlot = null;
         lastAutoStartDayOfYear = -1;
         dailySchedule.clear();
-        int count = ThreadLocalRandom.current().nextInt(5, 9);
+
+        int dailyMin = Math.max(1, plugin.getConfig().getInt("events.kotl.schedule.daily-min", 8));
+        int dailyMax = Math.max(dailyMin, plugin.getConfig().getInt("events.kotl.schedule.daily-max", 12));
+        int hourStart = plugin.getConfig().getInt("events.kotl.schedule.hour-start", 9);
+        int hourEnd = plugin.getConfig().getInt("events.kotl.schedule.hour-end", 24);
+        hourStart = Math.max(0, Math.min(23, hourStart));
+        hourEnd = Math.max(hourStart + 1, Math.min(24, hourEnd));
+
+        int count = ThreadLocalRandom.current().nextInt(dailyMin, dailyMax + 1);
         for (int i = 0; i < count; i++) {
-            int hour = ThreadLocalRandom.current().nextInt(12, 24);
+            int hour = ThreadLocalRandom.current().nextInt(hourStart, hourEnd);
             int minute = ThreadLocalRandom.current().nextInt(0, 60);
             dailySchedule.add(LocalTime.of(hour, minute).withSecond(0).withNano(0));
         }

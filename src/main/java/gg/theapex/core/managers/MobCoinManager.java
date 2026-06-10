@@ -621,6 +621,8 @@ public class MobCoinManager implements Listener {
                 220, "Bulk splash heals", items.createInstantHealthSplash(1), 16));
         rotatingPool.add(new ShopEntry("KoTH Starter",
                 19200, "Force-start a KoTH event", items.getKothFlare()));
+        rotatingPool.add(new ShopEntry("Hardpoint Starter",
+                19200, "Force-start a Hardpoint event", items.getHardpointFlare()));
 
         if (pets != null) {
             rotatingPool.add(new ShopEntry("Pet Lion (Lv1)",

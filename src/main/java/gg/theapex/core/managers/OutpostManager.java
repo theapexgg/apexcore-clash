@@ -968,7 +968,8 @@ public class OutpostManager {
             case CLAN_POINTS_DRIP: {
                 Double preview = nextClanPointsDripPreview.remove(outpost.getId());
                 double points = preview != null ? preview : rollClanPointsDripAmount(config);
-                plugin.getClanManager().addCompetitivePoints(owner, points, true);
+                plugin.getClanManager().modifyCompetitivePoints(owner, points, true,
+                        "outpost-drip", "system", outpost.getId());
                 // Roll the *following* payout so holos show "12 Clan Points in 7m …" until it fires
                 nextClanPointsDripPreview.put(outpost.getId(), rollClanPointsDripAmount(config));
                 break;
@@ -1177,7 +1178,8 @@ public class OutpostManager {
                 }
             }
         }
-        return boost;
+        double cap = plugin.getConfig().getDouble("combat-balance.outpost-max-damage-boost-percent", 4.0D);
+        return Math.min(boost, Math.max(0.0D, cap));
     }
 
     public double getDamageReduction(Player p) {
@@ -1194,7 +1196,8 @@ public class OutpostManager {
                 }
             }
         }
-        return Math.min(reduction, 50.0); // Cap at 50%
+        double cap = plugin.getConfig().getDouble("combat-balance.outpost-max-damage-reduction-percent", 8.0D);
+        return Math.min(reduction, Math.max(0.0D, cap));
     }
 
     public double getCoinBoost(Player p) {

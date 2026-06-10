@@ -2,6 +2,7 @@ package gg.theapex.core.commands;
 
 import gg.theapex.core.ApexCore;
 import gg.theapex.core.gui.RollbackGUI;
+import gg.theapex.core.managers.RollbackManager;
 import org.bson.Document;
 import org.bukkit.Bukkit;
 import org.bukkit.ChatColor;
@@ -21,6 +22,11 @@ import java.util.Locale;
 import java.util.UUID;
 
 public class RollbackCommand implements CommandExecutor, TabCompleter {
+
+    private static final List<String> PLAYER_HOUR_SUGGESTIONS = Arrays.asList(
+            "1h", "2h", "3h", "4h", "5h", "6h", "12h");
+    private static final List<String> SERVER_HOUR_SUGGESTIONS = Arrays.asList(
+            "1h", "2h", "3h", "4h", "6h", "8h", "12h", "18h", "24h");
 
     private final ApexCore plugin;
     private final RollbackGUI gui;
@@ -111,13 +117,13 @@ public class RollbackCommand implements CommandExecutor, TabCompleter {
         if (sub.equals("server")) {
             if (!has(sender, "apex.rollback.server")) return no(sender);
             if (args.length < 3 || !args[2].equalsIgnoreCase("confirm")) {
-                sender.sendMessage(ChatColor.RED + "Usage: /" + label + " server <1h-12h> confirm");
+                sender.sendMessage(ChatColor.RED + "Usage: /" + label + " server <1h-24h> confirm");
                 sender.sendMessage(ChatColor.GRAY + "This restores ApexCore player profiles, inventories, ender chests, balances and ranks from snapshots. It does not rewrite world region files.");
                 return true;
             }
             int hours = parseHours(args[1]);
-            if (hours < 1 || hours > 12) {
-                sender.sendMessage(ChatColor.RED + "Hours must be between 1h and 12h.");
+            if (hours < 1 || hours > RollbackManager.MAX_SERVER_ROLLBACK_HOURS) {
+                sender.sendMessage(ChatColor.RED + "Hours must be between 1h and 24h.");
                 return true;
             }
             sender.sendMessage(ChatColor.YELLOW + "Starting confirmed server data rollback to " + hours + "h ago. Current state is snapshotted first.");
@@ -159,7 +165,7 @@ public class RollbackCommand implements CommandExecutor, TabCompleter {
         sender.sendMessage(ChatColor.RED + "/" + label + " snapshot <player|all>" + ChatColor.GRAY + " - Create manual snapshot");
         sender.sendMessage(ChatColor.RED + "/" + label + " restore <player> <backupId>" + ChatColor.GRAY + " - Restore exact snapshot");
         sender.sendMessage(ChatColor.RED + "/" + label + " restoretime <player> <1h-12h>" + ChatColor.GRAY + " - Single player rollback");
-        sender.sendMessage(ChatColor.RED + "/" + label + " server <1h-12h> confirm" + ChatColor.GRAY + " - Server data rollback");
+        sender.sendMessage(ChatColor.RED + "/" + label + " server <1h-24h> confirm" + ChatColor.GRAY + " - Server data rollback");
         sender.sendMessage(ChatColor.RED + "/" + label + " logs" + ChatColor.GRAY + " - Show latest rollback logs");
     }
 
@@ -215,13 +221,13 @@ public class RollbackCommand implements CommandExecutor, TabCompleter {
             return filter(out, args[1]);
         }
         if (args.length == 2 && args[0].equalsIgnoreCase("server")) {
-            return filter(Arrays.asList("1h", "2h", "3h", "4h", "5h", "6h", "12h"), args[1]);
+            return filter(SERVER_HOUR_SUGGESTIONS, args[1]);
         }
         if (args.length == 3 && args[0].equalsIgnoreCase("server")) {
             return filter(Arrays.asList("confirm"), args[2]);
         }
         if (args.length == 3 && args[0].equalsIgnoreCase("restoretime")) {
-            return filter(Arrays.asList("1h", "2h", "3h", "4h", "5h", "6h", "12h"), args[2]);
+            return filter(PLAYER_HOUR_SUGGESTIONS, args[2]);
         }
         return new ArrayList<>();
     }

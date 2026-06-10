@@ -74,9 +74,14 @@ public final class BroadcastUtil {
 
     /**
      * Single-line follow-up message (no dividers) — use for inline status updates.
-     * Matches core chat branding ({@code &6&lAPEX &8|}).
+     * Matches core chat branding ({@code &6&lAPEX &8»}).
      */
     public static void inline(String message) {
-        Bukkit.broadcastMessage(ChatUtil.channel("APEX") + ChatUtil.color(message));
+        inlineChannel("APEX", message);
+    }
+
+    /** Single-line broadcast on a named channel, e.g. {@code CRATES »}. */
+    public static void inlineChannel(String channel, String message) {
+        Bukkit.broadcastMessage(ChatUtil.channel(channel) + ChatUtil.color(message));
     }
 }

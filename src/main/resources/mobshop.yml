@@ -402,9 +402,9 @@ mobshop:
   rotating-show: 10
   armor:
     '0':
-      name: Prot IV Helmet
-      cost: 180
-      description: Starter armor piece
+      name: P4U3 Helmet
+      cost: 450
+      description: Standard spawn armor — prot IV / unbreaking III
       item-base64: |
         rO0ABXcEAAAAAXNyABpvcmcuYnVra2l0LnV0aWwuaW8uV3JhcHBlcvJQR+zxEm8FAgABTAADbWFw
         dAAPTGphdmEvdXRpbC9NYXA7eHBzcgA1Y29tLmdvb2dsZS5jb21tb24uY29sbGVjdC5JbW11dGFi
@@ -417,9 +417,9 @@ mobshop:
         AAACc3IAEWphdmEubGFuZy5JbnRlZ2VyEuKgpPeBhzgCAAFJAAV2YWx1ZXhyABBqYXZhLmxhbmcu
         TnVtYmVyhqyVHQuU4IsCAAB4cAAAAARzcQB+ABsAAAAD
     '1':
-      name: Prot IV Chestplate
-      cost: 220
-      description: Starter armor piece
+      name: P4U3 Chestplate
+      cost: 550
+      description: Standard spawn armor — prot IV / unbreaking III
       item-base64: |
         rO0ABXcEAAAAAXNyABpvcmcuYnVra2l0LnV0aWwuaW8uV3JhcHBlcvJQR+zxEm8FAgABTAADbWFw
         dAAPTGphdmEvdXRpbC9NYXA7eHBzcgA1Y29tLmdvb2dsZS5jb21tb24uY29sbGVjdC5JbW11dGFi
@@ -432,9 +432,9 @@ mobshop:
         fgAGAAAAAnNyABFqYXZhLmxhbmcuSW50ZWdlchLioKT3gYc4AgABSQAFdmFsdWV4cgAQamF2YS5s
         YW5nLk51bWJlcoaslR0LlOCLAgAAeHAAAAAEc3EAfgAbAAAAAw==
     '2':
-      name: Prot IV Leggings
-      cost: 200
-      description: Starter armor piece
+      name: P4U3 Leggings
+      cost: 500
+      description: Standard spawn armor — prot IV / unbreaking III
       item-base64: |
         rO0ABXcEAAAAAXNyABpvcmcuYnVra2l0LnV0aWwuaW8uV3JhcHBlcvJQR+zxEm8FAgABTAADbWFw
         dAAPTGphdmEvdXRpbC9NYXA7eHBzcgA1Y29tLmdvb2dsZS5jb21tb24uY29sbGVjdC5JbW11dGFi
@@ -447,9 +447,9 @@ mobshop:
         BgAAAAJzcgARamF2YS5sYW5nLkludGVnZXIS4qCk94GHOAIAAUkABXZhbHVleHIAEGphdmEubGFu
         Zy5OdW1iZXKGrJUdC5TgiwIAAHhwAAAABHNxAH4AGwAAAAM=
     '3':
-      name: Prot IV Boots
-      cost: 170
-      description: Starter armor piece
+      name: P4U3 Boots
+      cost: 420
+      description: Standard spawn armor — prot IV / unbreaking III
       item-base64: |
         rO0ABXcEAAAAAXNyABpvcmcuYnVra2l0LnV0aWwuaW8uV3JhcHBlcvJQR+zxEm8FAgABTAADbWFw
         dAAPTGphdmEvdXRpbC9NYXA7eHBzcgA1Y29tLmdvb2dsZS5jb21tb24uY29sbGVjdC5JbW11dGFi
@@ -551,8 +551,8 @@ mobshop:
         Q1RGd09mazRPbnM3dVRvR3VUQUFBSEJMOXlNdUFBQUE=
     '8':
       name: P5U5 Helmet
-      cost: 20000
-      description: Rare prot V / unbreaking V
+      cost: 85000
+      description: Extremely rare chase gear — prot V / unbreaking V
       item-base64: |
         rO0ABXcEAAAAAXNyABpvcmcuYnVra2l0LnV0aWwuaW8uV3JhcHBlcvJQR+zxEm8FAgABTAADbWFw
         dAAPTGphdmEvdXRpbC9NYXA7eHBzcgA1Y29tLmdvb2dsZS5jb21tb24uY29sbGVjdC5JbW11dGFi
@@ -567,8 +567,8 @@ mobshop:
         BXEAfgAf
     '9':
       name: P5U5 Chestplate
-      cost: 17500
-      description: Rare prot V / unbreaking V
+      cost: 95000
+      description: Extremely rare chase gear — prot V / unbreaking V
       item-base64: |
         rO0ABXcEAAAAAXNyABpvcmcuYnVra2l0LnV0aWwuaW8uV3JhcHBlcvJQR+zxEm8FAgABTAADbWFw
         dAAPTGphdmEvdXRpbC9NYXA7eHBzcgA1Y29tLmdvb2dsZS5jb21tb24uY29sbGVjdC5JbW11dGFi
@@ -583,8 +583,8 @@ mobshop:
         AgAAeHAAAAAFcQB+AB8=
     '10':
       name: P5U5 Leggings
-      cost: 17500
-      description: Rare prot V / unbreaking V
+      cost: 90000
+      description: Extremely rare chase gear — prot V / unbreaking V
       item-base64: |
         rO0ABXcEAAAAAXNyABpvcmcuYnVra2l0LnV0aWwuaW8uV3JhcHBlcvJQR+zxEm8FAgABTAADbWFw
         dAAPTGphdmEvdXRpbC9NYXA7eHBzcgA1Y29tLmdvb2dsZS5jb21tb24uY29sbGVjdC5JbW11dGFi
@@ -599,8 +599,8 @@ mobshop:
         cAAAAAVxAH4AHw==
     '11':
       name: P5U5 Boots
-      cost: 20000
-      description: Rare prot V / unbreaking V
+      cost: 85000
+      description: Extremely rare chase gear — prot V / unbreaking V
       item-base64: |
         rO0ABXcEAAAAAXNyABpvcmcuYnVra2l0LnV0aWwuaW8uV3JhcHBlcvJQR+zxEm8FAgABTAADbWFw
         dAAPTGphdmEvdXRpbC9NYXA7eHBzcgA1Y29tLmdvb2dsZS5jb21tb24uY29sbGVjdC5JbW11dGFi
@@ -1019,7 +1019,7 @@ mobshop:
     '7':
       name: Random P5U5 Armor
       cost: 0
-      description: Helm/Boots 15k · Chest/Legs 12.5k
+      description: Extremely rare lottery — chase god piece only
       random-p5u5: true
       item-base64: |
         rO0ABXcEAAAAAXNyABpvcmcuYnVra2l0LnV0aWwuaW8uV3JhcHBlcvJQR+zxEm8FAgABTAADbWFw

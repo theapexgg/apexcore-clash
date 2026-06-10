@@ -170,6 +170,24 @@ public class EventCommand implements CommandExecutor, TabCompleter {
                 }
                 reviewSetup(p, args[1].toUpperCase(), args[2].toLowerCase(), manager);
                 break;
+            case "lms":
+                if (!p.hasPermission("apex.admin")) return true;
+                if (args.length < 2 || !args[1].equalsIgnoreCase("start")) {
+                    p.sendMessage(ChatUtil.color("&cUsage: /event lms start <map>"));
+                    return true;
+                }
+                if (args.length < 3) {
+                    p.sendMessage(ChatUtil.color("&cUsage: /event lms start <map>"));
+                    p.sendMessage(ChatUtil.color("&7Maps: &f" + String.join(", ", manager.getMaps("LMS"))));
+                    return true;
+                }
+                String lmsErr = manager.startServerLms(args[2]);
+                if (lmsErr != null) {
+                    p.sendMessage(ChatUtil.color("&c&l! &7" + lmsErr));
+                } else {
+                    p.sendMessage(ChatUtil.color("&6&lAPEX &8» &fServer LMS countdown started on map &e" + args[2] + "&f."));
+                }
+                break;
             default: sendHelp(p); break;
         }
         return true;
@@ -185,6 +203,7 @@ public class EventCommand implements CommandExecutor, TabCompleter {
             p.sendMessage(ChatUtil.color(" &c/event manage &8- &7Edit Maps"));
             p.sendMessage(ChatUtil.color(" &c/event setlocation &8- &7Setup"));
             p.sendMessage(ChatUtil.color(" &c/event review <mode> <map> &8- &7Check setup"));
+            p.sendMessage(ChatUtil.color(" &c/event lms start <map> &8- &7Start server LMS"));
         }
         p.sendMessage(ChatUtil.color("&8&m------------------------------------"));
     }
@@ -245,8 +264,18 @@ public class EventCommand implements CommandExecutor, TabCompleter {
 
         if (args.length == 1) {
             List<String> list = new ArrayList<>(Arrays.asList("join", "leave", "stats", "spectate"));
-            if (sender.hasPermission("apex.admin")) list.addAll(Arrays.asList("admin", "manage", "setlocation", "setspawn", "review"));
+            if (sender.hasPermission("apex.admin")) {
+                list.addAll(Arrays.asList("admin", "manage", "setlocation", "setspawn", "review", "lms"));
+            }
             return StringUtil.copyPartialMatches(args[0], list, new ArrayList<>());
+        }
+
+        if (args.length == 2 && args[0].equalsIgnoreCase("lms") && sender.hasPermission("apex.admin")) {
+            return StringUtil.copyPartialMatches(args[1], Collections.singletonList("start"), new ArrayList<>());
+        }
+
+        if (args.length == 3 && args[0].equalsIgnoreCase("lms") && args[1].equalsIgnoreCase("start") && sender.hasPermission("apex.admin")) {
+            return StringUtil.copyPartialMatches(args[2], new ArrayList<>(manager.getMaps("LMS")), new ArrayList<>());
         }
 
         if (args.length == 2 && args[0].equalsIgnoreCase("review")) {

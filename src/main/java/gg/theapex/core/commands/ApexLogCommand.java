@@ -30,6 +30,7 @@ public class ApexLogCommand implements CommandExecutor {
 
         if (args.length < 1) {
             p.sendMessage(ChatUtil.color("&cUsage: /apexlog <player> [page]"));
+            p.sendMessage(ChatUtil.color("&7Tip: Use &f/stafflogs <player> command &7for persisted command history."));
             return true;
         }
 

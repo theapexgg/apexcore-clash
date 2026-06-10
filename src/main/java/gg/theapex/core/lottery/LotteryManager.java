@@ -289,6 +289,15 @@ public class LotteryManager {
     public double getLastWinnerAmount()    { return lastWinnerAmount; }
     public void   shutdown()               { if (task != null) task.cancel(); }
 
+    /** Removes a player's lottery tickets without refund. Returns tickets removed. */
+    public int removeTickets(UUID uuid) {
+        if (uuid == null) return 0;
+        Integer removed = ticketsByPlayer.remove(uuid);
+        playerNameCache.remove(uuid);
+        buyCooldowns.remove(uuid);
+        return removed != null ? removed : 0;
+    }
+
     /** Clears ticket state and pot after a map season reset (no economy refunds). */
     public void resetForMapSeason() {
         ticketsByPlayer.clear();

@@ -31,6 +31,8 @@ public class KothManager {
     private String kothRegion = "koth1_cap";
     private String endRegion = "koth1_cap";
     private String conquestRegion = "conquest_cap";
+    private final List<String> conquestCaps = new ArrayList<>();
+    private int conquestDurationMinutes = 30;
     /** If null/empty after load, fall back to {@link KothEvent#buildDisplayName(String)}. */
     private String kothDisplayNameOverride = "Snow KoTH";
     private String endDisplayNameOverride;
@@ -41,7 +43,7 @@ public class KothManager {
     private KothRewards.Set endRewardSet = KothRewards.Set.defaultsEnd(6500);
     private KothRewards.Set conquestRewardSet = KothRewards.Set.defaultsConquest();
 
-    private final List<Location> spawnPoints = new ArrayList<>();
+    private final List<Location> conquestSpawnPoints = new ArrayList<>();
     private final Map<UUID, BukkitTask> pendingTeleports = new HashMap<>();
 
     public KothManager(ApexCore plugin) {
@@ -52,46 +54,81 @@ public class KothManager {
     }
 
     // -----------------------------------------------------------------------
-    // Spawn points â€” load from config, fall back to hardcoded defaults
+    // Conquest menu-TP spawn points — load from config, fall back to defaults
     // -----------------------------------------------------------------------
 
     private void loadSpawnPoints() {
-        spawnPoints.clear();
-        List<String> saved = plugin.getConfig().getStringList("koth.spawn-points");
+        conquestSpawnPoints.clear();
+        List<String> saved = plugin.getConfig().getStringList("koth.conquest-spawn-points");
+        if (saved.isEmpty()) {
+            saved = plugin.getConfig().getStringList("koth.spawn-points");
+        }
         if (!saved.isEmpty()) {
             for (String entry : saved) {
                 Location loc = parseLocationString(entry);
-                if (loc != null) spawnPoints.add(loc);
+                if (loc != null) conquestSpawnPoints.add(loc);
             }
             return;
         }
-        // Default hardcoded spawn points (used until admin configures via /koth setspawn)
         World w = Bukkit.getWorld("world");
         if (w != null) {
-            spawnPoints.add(new Location(w, 792.5, 33, 2177.5, 90, 0));
-            spawnPoints.add(new Location(w, 613.5, 33, 2357.5, -180, 0));
-            spawnPoints.add(new Location(w, 434.5, 33, 2176.5, -94, 0));
-            spawnPoints.add(new Location(w, 613.5, 33, 1997.5, -180, 0));
+            conquestSpawnPoints.add(new Location(w, 792.5, 33, 2177.5, 90, 0));
+            conquestSpawnPoints.add(new Location(w, 613.5, 33, 2357.5, -180, 0));
+            conquestSpawnPoints.add(new Location(w, 434.5, 33, 2176.5, -94, 0));
+            conquestSpawnPoints.add(new Location(w, 613.5, 33, 1997.5, -180, 0));
         }
     }
 
-    public void addSpawnPoint(Location loc) {
-        spawnPoints.add(loc.clone());
-        saveSpawnPoints();
+    public void addConquestSpawnPoint(Location loc) {
+        conquestSpawnPoints.add(loc.clone());
+        saveConquestSpawnPoints();
     }
 
-    public void clearSpawnPoints() {
-        spawnPoints.clear();
-        plugin.getConfig().set("koth.spawn-points", new ArrayList<>());
+    public void clearConquestSpawnPoints() {
+        conquestSpawnPoints.clear();
+        plugin.getConfig().set("koth.conquest-spawn-points", new ArrayList<>());
+        plugin.getConfig().set("koth.spawn-points", null);
         plugin.saveConfig();
     }
 
-    /** 1-based index, same as {@code /koth setspawn list}. */
-    public void removeSpawnPoint(int oneBasedIndex) {
+    /** 1-based index, same as {@code /koth setconquestspawn list}. */
+    public void removeConquestSpawnPoint(int oneBasedIndex) {
         int i = oneBasedIndex - 1;
-        if (i < 0 || i >= spawnPoints.size()) return;
-        spawnPoints.remove(i);
-        saveSpawnPoints();
+        if (i < 0 || i >= conquestSpawnPoints.size()) return;
+        conquestSpawnPoints.remove(i);
+        saveConquestSpawnPoints();
+    }
+
+    /** @deprecated use {@link #getConquestSpawnPoints()} */
+    public List<Location> getSpawnPoints() {
+        return getConquestSpawnPoints();
+    }
+
+    /** @deprecated use {@link #addConquestSpawnPoint(Location)} */
+    public void addSpawnPoint(Location loc) {
+        addConquestSpawnPoint(loc);
+    }
+
+    /** @deprecated use {@link #clearConquestSpawnPoints()} */
+    public void clearSpawnPoints() {
+        clearConquestSpawnPoints();
+    }
+
+    /** @deprecated use {@link #removeConquestSpawnPoint(int)} */
+    public void removeSpawnPoint(int oneBasedIndex) {
+        removeConquestSpawnPoint(oneBasedIndex);
+    }
+
+    public List<Location> getConquestSpawnPoints() {
+        return conquestSpawnPoints;
+    }
+
+    private void saveConquestSpawnPoints() {
+        List<String> serialized = new ArrayList<>();
+        for (Location loc : conquestSpawnPoints) serialized.add(serializeLocation(loc));
+        plugin.getConfig().set("koth.conquest-spawn-points", serialized);
+        plugin.getConfig().set("koth.spawn-points", null);
+        plugin.saveConfig();
     }
 
     /**
@@ -105,12 +142,27 @@ public class KothManager {
             return false;
         }
         setKothRegion(id);
-        p.sendMessage(ChatColor.GREEN + "KoTH capture zone set to " + ChatColor.WHITE + id);
+        p.sendMessage(ChatColor.GREEN + "Snow KoTH capture zone set to " + ChatColor.WHITE + id);
         return true;
     }
 
     /**
-     * Sets {@code koth.conquest-region} from WG at feet (single Conquest zone).
+     * Sets {@code koth.end-region} from the highest-priority WG region at the player's block.
+     * @return false if no usable region
+     */
+    public boolean setEndRegionFromFeet(Player p) {
+        String id = KothRegionUtil.highestPriorityRegionIdAt(p.getLocation());
+        if (id == null) {
+            p.sendMessage(ChatColor.RED + "No WorldGuard region here (excluding __global__). Stand inside the End capture poly.");
+            return false;
+        }
+        setEndRegion(id);
+        p.sendMessage(ChatColor.AQUA + "End KoTH capture zone set to " + ChatColor.WHITE + id);
+        return true;
+    }
+
+    /**
+     * Sets {@code koth.conquest-region} from WG at feet (main / big Conquest zone).
      */
     public boolean setConquestRegionFromFeet(Player p) {
         String id = KothRegionUtil.highestPriorityRegionIdAt(p.getLocation());
@@ -119,17 +171,83 @@ public class KothManager {
             return false;
         }
         setConquestRegion(id);
-        p.sendMessage(ChatColor.DARK_PURPLE + "Conquest capture zone set to " + ChatColor.WHITE + id);
+        p.sendMessage(ChatColor.DARK_PURPLE + "Conquest main zone set to " + ChatColor.WHITE + id);
         return true;
     }
 
-    public List<Location> getSpawnPoints() { return spawnPoints; }
+    /** Appends a small Conquest cap WG region at the player's feet. */
+    public boolean addConquestCapFromFeet(Player p) {
+        String id = KothRegionUtil.highestPriorityRegionIdAt(p.getLocation());
+        if (id == null) {
+            p.sendMessage(ChatColor.RED + "No WorldGuard region here (excluding __global__).");
+            return false;
+        }
+        if (addConquestCap(id)) {
+            p.sendMessage(ChatColor.DARK_PURPLE + "Added Conquest cap " + ChatColor.WHITE + "#"
+                    + conquestCaps.size() + " " + ChatColor.DARK_PURPLE + "(" + id + ")");
+            return true;
+        }
+        p.sendMessage(ChatColor.RED + "That region is already a Conquest cap.");
+        return false;
+    }
 
-    private void saveSpawnPoints() {
-        List<String> serialized = new ArrayList<>();
-        for (Location loc : spawnPoints) serialized.add(serializeLocation(loc));
-        plugin.getConfig().set("koth.spawn-points", serialized);
+    public boolean addConquestCap(String regionId) {
+        if (regionId == null || regionId.isEmpty()) return false;
+        String lower = regionId.toLowerCase();
+        String main = getConquestRegion();
+        if (main != null && main.equalsIgnoreCase(regionId)) return false;
+        for (String existing : conquestCaps) {
+            if (existing != null && existing.equalsIgnoreCase(regionId)) return false;
+        }
+        conquestCaps.add(regionId);
+        saveConquestCaps();
+        return true;
+    }
+
+    /** Removes from {@code conquest-caps} only (1-based index). Main zone is not in this list. */
+    public void removeConquestCap(int oneBasedIndex) {
+        int i = oneBasedIndex - 1;
+        if (i < 0 || i >= conquestCaps.size()) return;
+        conquestCaps.remove(i);
+        saveConquestCaps();
+    }
+
+    public void clearConquestCaps() {
+        conquestCaps.clear();
+        saveConquestCaps();
+    }
+
+    private void saveConquestCaps() {
+        plugin.getConfig().set("koth.conquest-caps", new ArrayList<>(conquestCaps));
         plugin.saveConfig();
+    }
+
+    /** Main zone first, then {@code conquest-caps} (deduped). */
+    public List<String> getConquestCapRegions() {
+        List<String> regions = new ArrayList<>();
+        Set<String> seen = new LinkedHashSet<>();
+        String main = getConquestRegion();
+        if (main != null && !main.isEmpty()) {
+            if (seen.add(main.toLowerCase())) regions.add(main);
+        }
+        for (String cap : conquestCaps) {
+            if (cap != null && !cap.isEmpty() && seen.add(cap.toLowerCase())) {
+                regions.add(cap);
+            }
+        }
+        return regions;
+    }
+
+    public List<String> getConquestCaps() {
+        return conquestCaps;
+    }
+
+    public int getConquestDurationMinutes() {
+        return conquestDurationMinutes;
+    }
+
+    public int getConquestDurationSeconds() {
+        return Math.max(60, conquestDurationMinutes * 60);
     }
 
     private String serializeLocation(Location loc) {
@@ -167,8 +285,8 @@ public class KothManager {
             player.sendMessage(ChatColor.RED + "Conquest is not active right now.");
             return;
         }
-        if (spawnPoints.isEmpty()) {
-            player.sendMessage(ChatColor.RED + "No Conquest spawn points configured. Ask staff to use /koth setspawn add.");
+        if (conquestSpawnPoints.isEmpty()) {
+            player.sendMessage(ChatColor.RED + "No Conquest spawn points configured. Ask staff to use /koth setconquestspawn add.");
             return;
         }
 
@@ -209,7 +327,8 @@ public class KothManager {
                 }
 
                 if (secondsLeft <= 0) {
-                    Location randomSpawn = spawnPoints.get(ThreadLocalRandom.current().nextInt(spawnPoints.size()));
+                    Location randomSpawn = conquestSpawnPoints.get(
+                            ThreadLocalRandom.current().nextInt(conquestSpawnPoints.size()));
                     player.teleport(randomSpawn);
                     player.playSound(player.getLocation(), Sound.ENDERMAN_TELEPORT, 1f, 1f);
                     player.sendMessage(ChatColor.GREEN + "Teleported to Conquest!");
@@ -235,7 +354,7 @@ public class KothManager {
     public void startEvent(KothEvent.KothType type, KothHill hill) {
         if (isRunning()) stopKoth();
 
-        int time = (type == KothEvent.KothType.CONQUEST) ? 35 * 60 : captureTime;
+        int time = (type == KothEvent.KothType.CONQUEST) ? getConquestDurationSeconds() : captureTime;
         KothHill useHill = type == KothEvent.KothType.STANDARD
                 ? (hill != null ? hill : KothHill.SNOW) : null;
         activeKoth = new KothEvent(plugin, time, type, useHill);
@@ -383,7 +502,16 @@ public class KothManager {
         this.kothRegion     = section.getString("region", "koth1_cap");
         this.endRegion      = section.getString("end-region", kothRegion);
         this.conquestRegion = section.getString("conquest-region", kothRegion);
+        this.conquestDurationMinutes = section.getInt("conquest-duration-minutes", 30);
         this.captureTime    = section.getInt("capture-time", 300);
+
+        conquestCaps.clear();
+        List<String> capList = section.getStringList("conquest-caps");
+        if (capList != null) {
+            for (String cap : capList) {
+                if (cap != null && !cap.trim().isEmpty()) conquestCaps.add(cap.trim());
+            }
+        }
         String dn = section.getString("display-name", "Snow KoTH");
         if (dn != null) dn = dn.trim();
         this.kothDisplayNameOverride = (dn == null || dn.isEmpty()) ? null : dn;
@@ -562,6 +690,11 @@ public class KothManager {
         plugin.saveConfig();
     }
 
+    public void setEndRegion(String region) {
+        this.endRegion = region;
+        plugin.getConfig().set("koth.end-region", region);
+        plugin.saveConfig();
+    }
 
     public boolean saveScheduleDraft(int index, KothScheduleDraft draft) {
         if (draft == null || !draft.isValid()) return false;

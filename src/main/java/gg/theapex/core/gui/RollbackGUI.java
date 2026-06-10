@@ -223,8 +223,14 @@ public class RollbackGUI implements Listener {
 
                 inv.setItem(45, createItem(Material.ARROW, 0, "&e&lBack",
                         "&7Return to backup list"));
+                inv.setItem(47, createItem(Material.STAINED_GLASS_PANE, 5, "&a&lGive to Me",
+                        "&7Copy this backup's inventory",
+                        "&7and armor into &fyour&7 inventory.",
+                        "&7" + targetName + "'s inventory is unchanged.",
+                        "",
+                        "&7Overflow drops at your feet."));
                 inv.setItem(49, createPreviewInfoItem(backup, targetName));
-                inv.setItem(53, createItem(Material.STAINED_GLASS_PANE, 5, "&a&lConfirm Restore",
+                inv.setItem(53, createItem(Material.STAINED_GLASS_PANE, 13, "&b&lConfirm Restore",
                         "&7Replace &f" + targetName + "&7's inventory",
                         "&7with this backup.",
                         "",
@@ -321,6 +327,11 @@ public class RollbackGUI implements Listener {
             if (e.getRawSlot() == 45) {
                 openPlayerBackups(staff, target, page);
                 staff.playSound(staff.getLocation(), Sound.CLICK, 1f, 1.2f);
+                return;
+            }
+
+            if (e.getRawSlot() == 47) {
+                plugin.getRollbackManager().giveBackupItemsToStaff(staff, target, holder.backupId);
                 return;
             }
 

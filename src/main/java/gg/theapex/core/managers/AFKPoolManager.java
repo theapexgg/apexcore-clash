@@ -6,6 +6,7 @@ import com.sk89q.worldguard.protection.managers.RegionManager;
 import com.sk89q.worldguard.protection.regions.ProtectedRegion;
 import gg.theapex.core.ApexCore;
 import gg.theapex.core.data.PlayerData;
+import gg.theapex.core.utils.VanillaXpUtil;
 import org.bukkit.Bukkit;
 import org.bukkit.ChatColor;
 import org.bukkit.Sound;
@@ -91,6 +92,8 @@ public class AFKPoolManager implements Listener {
                 if (hoursInside > alreadyAwarded) {
                     int hourlyXp = plugin.getConfig().getInt("afk-pool.hourly-progression-xp", 12);
                     plugin.getPlayerDataManager().addPassiveProgressionXp(p, hourlyXp);
+                    int vanillaHourly = plugin.getConfig().getInt("vanilla-xp.afk-pool-hour", 5);
+                    VanillaXpUtil.awardFlat(plugin, p, vanillaHourly);
                     afkXpHoursAwarded.put(uuid, hoursInside);
                     p.sendMessage(ChatColor.translateAlternateColorCodes('&',
                             "&6&lAFK POOL &8» &7Hourly AFK XP: &a+" + hourlyXp));

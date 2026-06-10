@@ -42,22 +42,27 @@ public class EventAdminGUI implements Listener {
         if (manager.getCurrentEvent() != null) {
             GameEvent current = manager.getCurrentEvent();
             boolean isRunning = manager.isEventRunning();
+            boolean isLms = current instanceof LMSEvent;
             String statusColor = isRunning ? "&a" : "&6";
-            String statusText = isRunning ? "LIVE" : "STARTING";
+            String statusText = isRunning ? "LIVE" : (isLms ? "COUNTDOWN" : "STARTING");
 
-            inv.setItem(13, createItem(Material.WATCH, "&6&lMINIGAME STATUS", true,
+            inv.setItem(13, createItem(Material.WATCH, isLms ? "&6&lLMS STATUS" : "&6&lMINIGAME STATUS", true,
                     "&7Mode: &f" + current.getName(),
                     "&7Status: " + statusColor + statusText,
                     "&7Players: &e" + manager.getPlayers().size(),
                     "",
-                    "&8Match control options active."));
+                    isLms ? "&7Server-wide Last Man Standing." : "&8Match control options active."));
 
-            if (!isRunning) {
+            if (!isRunning && !isLms) {
                 inv.setItem(29, createItem(Material.EMERALD, "&a&lFORCE START", false, "&7Skip wait timer.", "", "&e» Click to start"));
-            } else {
+            } else if (isRunning) {
                 inv.setItem(29, createItem(Material.BARRIER, "&c&lMATCH ACTIVE", false, "&7Match is running."));
+            } else {
+                inv.setItem(29, createItem(Material.BARRIER, "&6&lCOUNTDOWN", false, "&7LMS starts automatically."));
             }
-            inv.setItem(31, createItem(Material.BEACON, "&b&lRE-BROADCAST", false, "&7Announce event again.", "", "&e» Click to broadcast"));
+            if (!isLms) {
+                inv.setItem(31, createItem(Material.BEACON, "&b&lRE-BROADCAST", false, "&7Announce event again.", "", "&e» Click to broadcast"));
+            }
             inv.setItem(33, createItem(Material.TNT, "&c&lTERMINATE", false, "&7Shutdown match.", "", "&4&l» Shift-Click to Stop"));
 
         } else {
@@ -67,7 +72,7 @@ public class EventAdminGUI implements Listener {
             inv.setItem(22, createItem(Material.DIAMOND_SPADE, "&b&lSPLEEF", true, "&8Spleef Arena", "", "&7Break blocks to win.", "", "&e» Click to config"));
             inv.setItem(23, createItem(Material.BOW, "&c&lOITC", true, "&8One In The Chamber", "", "&7One shot bow kills.", "&7Configurable limits.", "", "&e» Click to config"));
             inv.setItem(24, createItem(Material.WOOL, "&d&lBLOCK PARTY", true, (short) 6, "&8Color matching", "", "&7Stand on the right color.", "", "&e» Click to config"));
-            inv.setItem(25, createItem(Material.GOLD_SWORD, "&6&lLMS", true, "&8Last Man Standing", "", "&7Warzone elimination event.", "&7Shrinking border over time.", "", "&e» Click to config"));
+            inv.setItem(25, createItem(Material.GOLD_SWORD, "&6&lLMS", true, "&8Last Man Standing", "", "&7Server-wide warzone event.", "&7All online &8| &7own gear &8| &7real drops", "", "&e» Click to start"));
         }
 
         boolean autoOn = manager.isAutoScheduleEnabled();
@@ -123,7 +128,11 @@ public class EventAdminGUI implements Listener {
 
         inv.setItem(20, createItem(Material.EMPTY_MAP, "&e&lMap Select", false, "&7Selected: &f" + session.map, "", "&6L-Click &7Next", "&6R-Click &7Prev"));
 
-        if (session.type.equalsIgnoreCase("SUMO")) {
+        if (session.type.equalsIgnoreCase("LMS")) {
+            int warning = plugin.getConfig().getInt("events.lms.warning-seconds", 60);
+            inv.setItem(22, createItem(Material.WATCH, "&e&lWarning Countdown", false, "&7All online players teleported", "&7with their own gear after &f" + warning + "s", "", "&7Edit in &fconfig.yml"));
+            inv.setItem(40, createItem(Material.STAINED_CLAY, "&6&lSTART SERVER LMS", false, (short) 1, "&7Pull in all online players.", "&7Death drops inventory.", "", "&c» Click to begin countdown"));
+        } else if (session.type.equalsIgnoreCase("SUMO")) {
             inv.setItem(22, createItem(Material.SIGN, "&e&lMin Players", false, "&7Required: &f" + session.min, "", "&6L-Click &7+2 | &6R-Click &7-2"));
             inv.setItem(24, createItem(Material.SKULL_ITEM, "&e&lMax Players", false, (short)3, "&7Limit: &f" + session.max, "", "&6L-Click &7+2 | &6R-Click &7-2"));
         } else {
@@ -133,9 +142,10 @@ public class EventAdminGUI implements Listener {
             if (session.type.equalsIgnoreCase("OITC")) {
                 inv.setItem(31, createItem(Material.ARROW, "&e&lTarget Kills", false, "&7Required: &f" + session.targetKills, "", "&6L-Click &7+5 | &6R-Click &7-5"));
             }
+
+            inv.setItem(40, createItem(Material.STAINED_CLAY, "&a&lHOST MATCH", false, (short)13, "&7Open lobby."));
         }
 
-        inv.setItem(40, createItem(Material.STAINED_CLAY, "&a&lHOST MATCH", false, (short)13, "&7Open lobby."));
         inv.setItem(49, createItem(Material.ARROW, "&c&lBACK", false));
 
         player.openInventory(inv);
@@ -169,7 +179,9 @@ public class EventAdminGUI implements Listener {
             else if (type == Material.GOLD_SWORD) openConfig(p, "LMS");
             else if (type == Material.TNT && e.isShiftClick()) { manager.endEvent("Terminated by Admin"); p.closeInventory(); }
             else if (type == Material.EMERALD && slot == 29) { plugin.getQueueManager().forceStart(); p.closeInventory(); }
-            else if (type == Material.BEACON && slot == 31) { manager.broadcastJoinMessage(); p.closeInventory(); } else if (type == Material.WATCH && slot == 40) {
+            else if (type == Material.BEACON && slot == 31 && !(manager.getCurrentEvent() instanceof LMSEvent)) {
+                manager.broadcastJoinMessage(); p.closeInventory();
+            } else if (type == Material.WATCH && slot == 40) {
                 if (e.isLeftClick()) {
                     manager.toggleAutoScheduler();
                     p.sendMessage(ChatUtil.color("&6&lAPEX &8» &7Auto Scheduler " + (manager.isAutoScheduleEnabled() ? "&aENABLED" : "&cDISABLED")));
@@ -214,6 +226,19 @@ public class EventAdminGUI implements Listener {
                 updateConfigInv(p, session);
             }
             else if (slot == 40) {
+                if (session.type.equalsIgnoreCase("LMS")) {
+                    String err = manager.startServerLms(session.map);
+                    if (err != null) {
+                        p.sendMessage(ChatUtil.color("&c&l! &7" + err));
+                        p.playSound(p.getLocation(), Sound.VILLAGER_NO, 1f, 1f);
+                    } else {
+                        p.sendMessage(ChatUtil.color("&6&lAPEX &8» &fServer LMS countdown started on map &e" + session.map + "&f."));
+                        p.playSound(p.getLocation(), Sound.LEVEL_UP, 1f, 1.2f);
+                    }
+                    p.closeInventory();
+                    return;
+                }
+
                 GameEvent event;
                 String msg;
 
@@ -232,9 +257,6 @@ public class EventAdminGUI implements Listener {
                 } else if (session.type.equalsIgnoreCase("OITC")) {
                     event = new OITCEvent(plugin, manager, session.map, session.targetKills);
                     msg = "&6&lAPEX &8» &fOne In The Chamber initialized.";
-                } else if (session.type.equalsIgnoreCase("LMS")) {
-                    event = new LMSEvent(plugin, manager, session.map);
-                    msg = "&6&lAPEX &8» &fLast Man Standing initialized.";
                 } else {
                     event = new SumoEvent(plugin, manager, session.map);
                     msg = "&6&lAPEX &8» &fSumo Tournament initialized.";

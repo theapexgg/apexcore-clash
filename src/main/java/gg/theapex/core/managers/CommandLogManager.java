@@ -36,7 +36,8 @@ public class CommandLogManager implements Listener {
         String rawCommand = e.getMessage();
 
         if (rawCommand == null || rawCommand.isEmpty()) return;
-        if (rawCommand.toLowerCase().startsWith("/apexlog")) return;
+        String lower = rawCommand.toLowerCase();
+        if (lower.startsWith("/apexlog") || lower.startsWith("/stafflogs") || lower.startsWith("/logs")) return;
 
         LinkedList<CommandLogEntry> history = commandHistory.computeIfAbsent(p.getUniqueId(), k -> new LinkedList<>());
         String sanitized = sanitize(rawCommand);
@@ -48,6 +49,10 @@ public class CommandLogManager implements Listener {
         if (history.size() > MAX_HISTORY) {
             history.removeLast();
         }
+
+        if (plugin.getStaffLogManager() != null) {
+            plugin.getStaffLogManager().appendCommand(p.getUniqueId(), p.getName(), sanitized, cancelled);
+        }
     }
 
     /**
@@ -57,8 +62,12 @@ public class CommandLogManager implements Listener {
      */
     public void appendSynthetic(Player p, String action) {
         LinkedList<CommandLogEntry> history = commandHistory.computeIfAbsent(p.getUniqueId(), k -> new LinkedList<>());
-        history.addFirst(new CommandLogEntry(System.currentTimeMillis(), "/[economy] " + action, false));
+        String command = "/[economy] " + action;
+        history.addFirst(new CommandLogEntry(System.currentTimeMillis(), command, false));
         if (history.size() > MAX_HISTORY) history.removeLast();
+        if (plugin.getStaffLogManager() != null) {
+            plugin.getStaffLogManager().appendCommand(p.getUniqueId(), p.getName(), command, false);
+        }
     }
 
     public List<CommandLogEntry> getHistory(UUID uuid) {

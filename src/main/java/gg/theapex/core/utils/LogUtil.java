@@ -22,6 +22,9 @@ public class LogUtil {
                 p2Name, formatItemList(p2Items)
         );
         writeToFile("trades.log", log);
+        if (ApexCore.getInstance() != null && ApexCore.getInstance().getStaffLogManager() != null) {
+            ApexCore.getInstance().getStaffLogManager().appendTrade(p1Name, p1Items, p2Name, p2Items);
+        }
     }
 
     public static void logVault(String playerName, int vaultId, String action) {
@@ -30,6 +33,9 @@ public class LogUtil {
                 playerName, vaultId, action
         );
         writeToFile("vaults.log", log);
+        if (ApexCore.getInstance() != null && ApexCore.getInstance().getStaffLogManager() != null) {
+            ApexCore.getInstance().getStaffLogManager().appendVault(playerName, vaultId, action);
+        }
     }
 
     public static void logAdminAction(String admin, String action, String target) {
@@ -38,6 +44,20 @@ public class LogUtil {
                 admin, action, target
         );
         writeToFile("admin.log", log);
+        if (ApexCore.getInstance() != null && ApexCore.getInstance().getStaffLogManager() != null) {
+            ApexCore.getInstance().getStaffLogManager().appendAdmin(admin, action, target);
+        }
+    }
+
+    public static void logClanPoints(String clanName, String source, double baseAmount,
+                                     double appliedAmount, String player, String detail) {
+        String log = String.format("[%s] CLAN_POINTS: clan=%s source=%s base=%.4f applied=%.4f player=%s detail=%s",
+                DATE_FORMAT.format(new Date()),
+                clanName, source, baseAmount, appliedAmount,
+                player != null ? player : "system",
+                detail != null ? detail : ""
+        );
+        writeToFile("clan-points.log", log);
     }
 
     private static String formatItemList(List<ItemStack> items) {

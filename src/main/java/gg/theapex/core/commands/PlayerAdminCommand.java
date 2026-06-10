@@ -4,6 +4,7 @@ import gg.theapex.core.ApexCore;
 import gg.theapex.core.data.PlayerData;
 import gg.theapex.core.gui.GiftGUI;
 import gg.theapex.core.managers.GiftManager.GiftEntry;
+import gg.theapex.core.managers.PlayerWipeManager;
 import gg.theapex.core.utils.ChatUtil;
 import gg.theapex.core.utils.LogUtil;
 import org.bukkit.Bukkit;
@@ -48,11 +49,14 @@ public class PlayerAdminCommand implements CommandExecutor {
         String targetName = args[0];
         String action = args[1].toLowerCase(Locale.ROOT);
 
-        if (isStorageInspectAction(action)) {
+        if (isStorageInspectAction(action) || isOfflineInfoAction(action)) {
             ResolvedTarget resolved = resolveTarget(targetName);
             if (resolved == null) {
                 sender.sendMessage(ChatUtil.color("&cPlayer &f" + targetName + " &cwas not found."));
                 return true;
+            }
+            if (isOfflineInfoAction(action)) {
+                return handleInfo(sender, resolved);
             }
             switch (action) {
                 case "gifts":
@@ -72,6 +76,11 @@ public class PlayerAdminCommand implements CommandExecutor {
                 case "pending":
                 case "storage":
                     return handleInspectPending(sender, resolved);
+                case "clearall":
+                case "cleareverything":
+                case "wipe":
+                case "clearstorage":
+                    return handleClearAll(sender, resolved, args);
                 default:
                     break;
             }
@@ -126,7 +135,7 @@ public class PlayerAdminCommand implements CommandExecutor {
                 return handleResetStats(sender, target);
             case "info":
             case "stats":
-                return handleInfo(sender, target);
+                return handleInfo(sender, new ResolvedTarget(target.getUniqueId(), target.getName()));
             default:
                 sender.sendMessage(ChatUtil.color("&cUnknown action: &f" + action));
                 sendHelp(sender);
@@ -152,10 +161,13 @@ public class PlayerAdminCommand implements CommandExecutor {
         sender.sendMessage(ChatUtil.color("&e/player <target> heal &7- Full health + hunger"));
         sender.sendMessage(ChatUtil.color("&e/player <target> feed &7- Full hunger"));
         sender.sendMessage(ChatUtil.color("&e/player <target> kill &7- Instantly kill"));
-        sender.sendMessage(ChatUtil.color("&e/player <target> info &7- Show player stats"));
+        sender.sendMessage(ChatUtil.color("&e/player <target> info &7- Show player stats (offline OK)"));
         sender.sendMessage(ChatUtil.color("&e/player <target> pending &7- Gifts + AH bin summary (offline OK)"));
         sender.sendMessage(ChatUtil.color("&e/player <target> gifts &7- Open gift inbox GUI (click to remove)"));
+        sender.sendMessage(ChatUtil.color("&e/player <target> cleargifts &7- Clear all pending gifts (offline OK)"));
         sender.sendMessage(ChatUtil.color("&e/player <target> ahbin &7- View AH collection bin (offline OK)"));
+        sender.sendMessage(ChatUtil.color("&e/player <target> clearall &7- Preview full wipe (offline OK)"));
+        sender.sendMessage(ChatUtil.color("&e/player <target> clearall confirm &7- Wipe everything"));
         sender.sendMessage(ChatUtil.color("&8&m━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"));
     }
 
@@ -173,10 +185,18 @@ public class PlayerAdminCommand implements CommandExecutor {
             case "bin":
             case "pending":
             case "storage":
+            case "clearall":
+            case "cleareverything":
+            case "wipe":
+            case "clearstorage":
                 return true;
             default:
                 return false;
         }
+    }
+
+    private static boolean isOfflineInfoAction(String action) {
+        return "info".equals(action) || "stats".equals(action);
     }
 
     private static final class ResolvedTarget {
@@ -201,6 +221,30 @@ public class PlayerAdminCommand implements CommandExecutor {
         OfflinePlayer offline = Bukkit.getOfflinePlayer(stored);
         String name = offline.getName() != null ? offline.getName() : query;
         return new ResolvedTarget(stored, name);
+    }
+
+    private boolean handleClearAll(CommandSender sender, ResolvedTarget target, String[] args) {
+        PlayerWipeManager wipeManager = plugin.getPlayerWipeManager();
+        if (wipeManager == null) {
+            sender.sendMessage(ChatUtil.color("&cPlayer wipe manager is not available."));
+            return true;
+        }
+
+        boolean confirmed = args.length >= 3 && "confirm".equalsIgnoreCase(args[2]);
+        if (!confirmed) {
+            PlayerWipeManager.WipeReport report = wipeManager.preview(target.uuid, target.name);
+            wipeManager.sendPreview(sender, target.name, report);
+            return true;
+        }
+
+        PlayerWipeManager.WipeReport report = wipeManager.wipe(target.uuid, target.name, sender);
+        if (report == null) {
+            sender.sendMessage(ChatUtil.color("&cNo profile found for &f" + target.name + "&c."));
+            return true;
+        }
+
+        wipeManager.sendWipeResult(sender, target.name, report);
+        return true;
     }
 
     private boolean handleClearGifts(CommandSender sender, ResolvedTarget target) {
@@ -644,14 +688,15 @@ public class PlayerAdminCommand implements CommandExecutor {
         return true;
     }
 
-    private boolean handleInfo(CommandSender sender, Player target) {
-        PlayerData data = plugin.getPlayerDataManager().getData(target);
+    private boolean handleInfo(CommandSender sender, ResolvedTarget target) {
+        PlayerData data = plugin.getPlayerDataManager().getOrLoadData(target.uuid, target.name);
         if (data == null) {
-            sender.sendMessage(ChatUtil.color("&cPlayerData not loaded for &f" + target.getName()));
+            sender.sendMessage(ChatUtil.color("&cPlayerData not loaded for &f" + target.name));
             return true;
         }
 
-        double balance = plugin.getEconomyManager().getBalance(target);
+        OfflinePlayer offline = Bukkit.getOfflinePlayer(target.uuid);
+        double balance = plugin.getEconomyManager().getBalance(offline);
         int profileXp = data.getProfileXp();
         int profileLevel = data.getProfileLevel();
         int kills = data.getKills();
@@ -663,12 +708,12 @@ public class PlayerAdminCommand implements CommandExecutor {
         double hpBonus = data.getPrestigeHealthBonusHearts();
 
         sender.sendMessage(ChatUtil.color("&8&m━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"));
-        sender.sendMessage(ChatUtil.color("&6&lPLAYER INFO &8» &f" + target.getName()));
+        sender.sendMessage(ChatUtil.color("&6&lPLAYER INFO &8» &f" + target.name));
         sender.sendMessage(ChatUtil.color("&8&m━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"));
         sender.sendMessage(ChatUtil.color("&7Balance: &a$" + String.format("%,.2f", balance)));
         sender.sendMessage(ChatUtil.color("&7Profile: &fLevel " + profileLevel + " &8(&f" + profileXp + " XP&8)"));
-        int bpLevel = plugin.getPlayerDataManager().getApexLevel(target.getUniqueId());
-        int bpXp = plugin.getPlayerDataManager().getApexXP(target.getUniqueId());
+        int bpLevel = plugin.getPlayerDataManager().getApexLevel(target.uuid);
+        int bpXp = plugin.getPlayerDataManager().getApexXP(target.uuid);
         sender.sendMessage(ChatUtil.color("&7Battle Pass: &6Tier " + bpLevel + " &8(&f" + bpXp + "/1000 XP&8)"));
         sender.sendMessage(ChatUtil.color("&7Prestige: &e+" + String.format("%.0f", dmgBonus) + "% dmg &8| &c+" +
                 String.format("%.0f", hpBonus) + " hearts"));

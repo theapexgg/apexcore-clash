@@ -77,6 +77,10 @@ public class EventManager {
     private int autoScheduleInterval = 60;
     private BukkitTask autoScheduleTask;
     private BukkitTask idleCancelTask;
+    private BukkitTask lmsCountdownTask;
+
+    /** LMS participants: gamemode snapshot only — inventory is never restored after LMS. */
+    private final Set<UUID> lmsParticipants = new HashSet<>();
 
     /** Wall-clock estimate for the next auto-scheduler tick (mini game queue). */
     private volatile long nextAutoScheduleEpochMs = 0L;
@@ -85,8 +89,10 @@ public class EventManager {
     private volatile String nextScheduledMinigameMode = null;
 
     private static final String[] ALL_MINIGAME_MODES = {
-            "TDM", "FFA", "SUMO", "SPLEEF", "OITC", "BLOCKPARTY", "REDROVER", "LMS"
+            "TDM", "FFA", "SUMO", "SPLEEF", "OITC", "BLOCKPARTY", "REDROVER"
     };
+
+    private static final int[] LMS_COUNTDOWN_MARKS = {60, 30, 15, 10, 5, 4, 3, 2, 1};
 
     public EventManager(ApexCore plugin) {
         this.plugin = plugin;
@@ -198,7 +204,6 @@ public class EventManager {
                         plugin.getConfig().getInt("events.oitc.target_kills", 20));
             case "BLOCKPARTY": return new BlockPartyEvent(plugin, this, selectedMap);
             case "REDROVER": return new RedRoverEvent(plugin, this, selectedMap);
-            case "LMS": return new LMSEvent(plugin, this, selectedMap);
             default: return null;
         }
     }
@@ -277,12 +282,15 @@ public class EventManager {
         String mapName = event.getMapName() == null ? "Global" : event.getMapName();
         int minP = event.getMinPlayers();
         int maxP = event.getMaxPlayers();
-        ApexTheme.announce(
-                "&6&lMINIGAME &8| &e&l" + event.getName(),
-                "&8| &7Map &f" + mapName + " &8| &7Need &f" + minP + "+ &7to start &8| &7Max &f" + maxP,
-                formatHostRewardPreviewLine(event),
-                "&8| &7Stand at spawn, then join below"
-        );
+        List<String> hostBody = new ArrayList<>();
+        hostBody.add("&7Map &f" + mapName);
+        hostBody.add("&7Players needed &f" + minP + "+ &8· &7Lobby cap &f" + maxP);
+        hostBody.add(null);
+        hostBody.add(isTeamMinigame(event) ? "&7Each winner" : "&7Winner reward");
+        hostBody.addAll(formatHostRewardBullets(event));
+        hostBody.add(null);
+        hostBody.add("&7Stand at spawn, then join below");
+        ApexTheme.announce("&6&lMINIGAME &8| &e&l" + event.getName(), hostBody.toArray(new String[0]));
 
         TextComponent join = new TextComponent("");
         String joinLegacy = ChatUtil.color("  &8[&6&lJOIN&8] &7Click here or type &f/event join");
@@ -304,11 +312,156 @@ public class EventManager {
         }
     }
 
+    public boolean isServerLmsEvent() {
+        return currentEvent instanceof LMSEvent;
+    }
+
+    public boolean isLmsCountdownActive() {
+        return lmsCountdownTask != null;
+    }
+
+    /**
+     * Starts the server-wide Last Man Standing event: warning countdown, then all online players
+     * are enrolled with their own gear. Not part of the random minigame scheduler.
+     *
+     * @return null on success, or an error message if the start was blocked
+     */
+    public String startServerLms(String mapName) {
+        if (mapName == null || mapName.isEmpty()) {
+            return "No LMS map selected.";
+        }
+        List<String> maps = getMaps("LMS");
+        String resolvedMap = null;
+        for (String m : maps) {
+            if (m.equalsIgnoreCase(mapName)) {
+                resolvedMap = m;
+                break;
+            }
+        }
+        if (resolvedMap == null) {
+            return "LMS map '" + mapName + "' is not configured.";
+        }
+        if (currentEvent != null) {
+            return "An event is already active.";
+        }
+
+        String blockReason = validateLmsStart();
+        if (blockReason != null) return blockReason;
+
+        if (Bukkit.getOnlinePlayers().size() < 2) {
+            return "At least 2 players must be online to start LMS.";
+        }
+
+        LMSEvent event = new LMSEvent(plugin, this, resolvedMap);
+        this.currentEvent = event;
+        this.isRunning = false;
+        this.players.clear();
+        this.lmsParticipants.clear();
+        cancelIdleTask();
+        cancelLmsCountdown();
+
+        int warningSeconds = plugin.getConfig().getInt("events.lms.warning-seconds", 60);
+        ApexTheme.announce(
+                "&6&lLMS &8| &e&lLAST MAN STANDING",
+                "&8| &7Map &f" + resolvedMap,
+                "&8| &7All online players will be teleported with &ftheir own gear",
+                "&8| &cDeath drops your inventory &8— &7last alive wins"
+        );
+        Bukkit.broadcastMessage(ChatUtil.color("&6&lLMS &8» &eStarting in &f" + warningSeconds + " &7seconds. Prepare your loadout."));
+
+        final int[] secondsLeft = {warningSeconds};
+        lmsCountdownTask = new BukkitRunnable() {
+            @Override
+            public void run() {
+                if (currentEvent == null || !(currentEvent instanceof LMSEvent) || isRunning) {
+                    cancelLmsCountdown();
+                    return;
+                }
+
+                if (secondsLeft[0] <= 0) {
+                    cancelLmsCountdown();
+                    enrollAllOnlineForLms();
+                    if (players.size() < 2) {
+                        endEvent("Not enough players online.");
+                        return;
+                    }
+                    startEvent();
+                    return;
+                }
+
+                if (shouldAnnounceLmsCountdown(secondsLeft[0])) {
+                    Bukkit.broadcastMessage(ChatUtil.color(
+                            "&6&lLMS &8» &eStarting in &f" + formatCountdownTime(secondsLeft[0])
+                                    + " &8— &7you will be teleported with your gear."));
+                    playMinigameCountdownSound(secondsLeft[0]);
+                }
+                secondsLeft[0]--;
+            }
+        }.runTaskTimer(plugin, 0L, 20L);
+
+        return null;
+    }
+
+    private static boolean shouldAnnounceLmsCountdown(int seconds) {
+        for (int mark : LMS_COUNTDOWN_MARKS) {
+            if (seconds == mark) return true;
+        }
+        return false;
+    }
+
+    private String validateLmsStart() {
+        if (plugin.getDuelManager() != null) {
+            for (Player p : Bukkit.getOnlinePlayers()) {
+                if (plugin.getDuelManager().isInDuel(p)) {
+                    return "Cannot start LMS while duels are active.";
+                }
+            }
+        }
+        if (plugin.getTournamentManager() != null) {
+            for (Player p : Bukkit.getOnlinePlayers()) {
+                if (plugin.getTournamentManager().isInTournament(p)) {
+                    return "Cannot start LMS while tournaments are active.";
+                }
+            }
+        }
+        return null;
+    }
+
+    private void enrollAllOnlineForLms() {
+        for (Player p : Bukkit.getOnlinePlayers()) {
+            UUID uuid = p.getUniqueId();
+            if (players.contains(uuid)) continue;
+
+            lmsParticipants.add(uuid);
+            savePreviousGamemodeOnly(p);
+            players.add(uuid);
+
+            if (plugin.getCombatManager() != null) {
+                plugin.getCombatManager().clearTag(p);
+            }
+            if (plugin.getCompetitiveQuestManager() != null) {
+                plugin.getCompetitiveQuestManager().addProgress(p, QuestType.PARTICIPATE_EVENTS, 1);
+            }
+        }
+    }
+
+    private void cancelLmsCountdown() {
+        if (lmsCountdownTask != null) {
+            lmsCountdownTask.cancel();
+            lmsCountdownTask = null;
+        }
+    }
+
     public void startEvent() {
         if (currentEvent == null || isRunning) return;
         cancelIdleTask();
+        cancelLmsCountdown();
         this.isRunning = true;
-        announceMinigameStarting();
+        if (currentEvent instanceof LMSEvent) {
+            announceLmsStarting();
+        } else {
+            announceMinigameStarting();
+        }
         plugin.getLogger().info("[EventManager] Starting event " + currentEvent.getName() + " on map " + currentEvent.getMapName());
         currentEvent.onStart();
 
@@ -338,6 +491,7 @@ public class EventManager {
 
     public void endEvent(String reason) {
         cancelIdleTask();
+        cancelLmsCountdown();
         if (currentEvent == null) return;
         String name = currentEvent.getName();
 
@@ -356,6 +510,7 @@ public class EventManager {
 
         players.clear();
         spectators.clear();
+        lmsParticipants.clear();
         stopScheduler();
 
         if (isMinigameCancellationReason(reason)) {
@@ -368,28 +523,52 @@ public class EventManager {
 
     /** Server-wide countdown tick — e.g. {@code STARTS IN 1 MINUTE}. */
     public void announceMinigameCountdown(int secondsLeft) {
-        ApexTheme.line("&6&lMINIGAME &8| &e&lSTARTS IN " + formatCountdownTime(secondsLeft));
+        if (isCountdownJoinReminder(secondsLeft)) {
+            int current = players.size();
+            int max = currentEvent != null ? currentEvent.getMaxPlayers() : 100;
+            ApexTheme.announce(
+                    "&6&lMINIGAME &8| &eStarts in " + formatCountdownTime(secondsLeft),
+                    "&7Lobby &f" + current + "&7/&f" + max + " &7players",
+                    null,
+                    "&7Stand at spawn and type &f/event join"
+            );
+        } else {
+            ApexTheme.line("&6&lMINIGAME &8| &e&lSTARTS IN " + formatCountdownTime(secondsLeft));
+        }
         playMinigameCountdownSound(secondsLeft);
     }
 
     /** Server-wide when lobby countdown stops but the mini game stays open. */
     public void announceMinigameCountdownCancelled(String detail) {
-        ApexTheme.line("&6&lMINIGAME &8| &cCountdown cancelled &8— &7" + detail);
+        ApexTheme.announce(
+                "&6&lMINIGAME &8| &cCountdown cancelled",
+                "&7" + detail
+        );
     }
 
     /** Server-wide cancellation block when the lobby expires or is fully cancelled. */
     public void announceMinigameCancelled(String eventName, String detail) {
         ApexTheme.announce(
-                "&6&lMINIGAME &8| &c&lCANCELLED",
-                "&8| &7" + eventName,
-                "&8| &c" + formatCancellationDetail(detail)
+                "&6&lMINIGAME &8| &c&lCancelled",
+                "&7" + eventName,
+                null,
+                "&c" + formatCancellationDetail(detail)
         );
     }
 
     /** Server-wide message when the match actually begins. */
     public void announceMinigameStarting() {
         if (currentEvent == null) return;
-        ApexTheme.line("&6&lMINIGAME &8| &a&lNOW STARTING! &7" + currentEvent.getName());
+        String mapName = currentEvent.getMapName() == null ? "Global" : currentEvent.getMapName();
+        ApexTheme.announce(
+                "&6&lMINIGAME &8| &aNow Starting",
+                "&7" + currentEvent.getName() + " &7on &f" + mapName
+        );
+    }
+
+    /** Server-wide message when the LMS warzone begins. */
+    public void announceLmsStarting() {
+        ApexTheme.line("&6&lLMS &8| &a&lNOW STARTING! &7Last Man Standing &8— &fown loadout, real drops");
     }
 
     /** Lobby-only chat for players already in the queue. */
@@ -425,6 +604,13 @@ public class EventManager {
         return "No players joined in time.".equals(reason);
     }
 
+    private static boolean isCountdownJoinReminder(int seconds) {
+        for (int mark : COUNTDOWN_JOIN_REMINDER_SECONDS) {
+            if (seconds == mark) return true;
+        }
+        return false;
+    }
+
     private void playMinigameCountdownSound(int secondsLeft) {
         Sound sound = secondsLeft <= 5 ? Sound.NOTE_PLING : Sound.NOTE_STICKS;
         float pitch = secondsLeft <= 5 ? 1.2f : 0.8f + (0.4f * Math.min(1f, secondsLeft / 60f));
@@ -435,6 +621,14 @@ public class EventManager {
 
     public void joinEvent(Player p) {
         if (currentEvent == null) { p.sendMessage(ChatUtil.color("&c&l! &7No mini game running.")); return; }
+        if (currentEvent instanceof LMSEvent) {
+            if (isLmsCountdownActive()) {
+                p.sendMessage(ChatUtil.color("&6&lLMS &8| &7You will be teleported automatically when the countdown ends."));
+            } else {
+                p.sendMessage(ChatUtil.color("&6&lLMS &8| &7This is a server-wide event — manual join is disabled."));
+            }
+            return;
+        }
         if (plugin.getTournamentManager() != null && plugin.getTournamentManager().isInTournament(p)) {
             p.sendMessage(ChatUtil.color("&c&l! &7You cannot join a mini game while in a tournament."));
             return;
@@ -512,6 +706,10 @@ public class EventManager {
         if (p.getGameMode() == GameMode.SPECTATOR) {
             p.setGameMode(GameMode.SURVIVAL);
         }
+
+        p.setHealth(p.getMaxHealth());
+        p.setFoodLevel(20);
+        p.setFireTicks(0);
 
         Location spawn = getSpawn();
         if (spawn != null) p.teleport(spawn);
@@ -620,20 +818,34 @@ public class EventManager {
             p.removePotionEffect(effect.getType());
         }
         if (previousGamemodes.containsKey(p.getUniqueId())) p.setGameMode(previousGamemodes.remove(p.getUniqueId()));
-        if (previousInventory.containsKey(p.getUniqueId())) {
-            ItemStack[] saved = previousInventory.remove(p.getUniqueId());
-            // Deep-clone on restore so the stored array cannot be mutated by future inventoryops
-            ItemStack[] restore = new ItemStack[saved.length];
-            for (int i = 0; i < saved.length; i++) restore[i] = saved[i] != null ? saved[i].clone() : null;
-            p.getInventory().setContents(restore);
-        }
-        if (previousArmor.containsKey(p.getUniqueId())) {
-            ItemStack[] savedArmor = previousArmor.remove(p.getUniqueId());
-            ItemStack[] restoreArmor = new ItemStack[savedArmor.length];
-            for (int i = 0; i < savedArmor.length; i++) restoreArmor[i] = savedArmor[i] != null ? savedArmor[i].clone() : null;
-            p.getInventory().setArmorContents(restoreArmor);
+
+        boolean skipInventory = lmsParticipants.remove(p.getUniqueId());
+        if (skipInventory) {
+            previousInventory.remove(p.getUniqueId());
+            previousArmor.remove(p.getUniqueId());
+        } else {
+            if (previousInventory.containsKey(p.getUniqueId())) {
+                ItemStack[] saved = previousInventory.remove(p.getUniqueId());
+                ItemStack[] restore = new ItemStack[saved.length];
+                for (int i = 0; i < saved.length; i++) restore[i] = saved[i] != null ? saved[i].clone() : null;
+                p.getInventory().setContents(restore);
+            }
+            if (previousArmor.containsKey(p.getUniqueId())) {
+                ItemStack[] savedArmor = previousArmor.remove(p.getUniqueId());
+                ItemStack[] restoreArmor = new ItemStack[savedArmor.length];
+                for (int i = 0; i < savedArmor.length; i++) {
+                    restoreArmor[i] = savedArmor[i] != null ? savedArmor[i].clone() : null;
+                }
+                p.getInventory().setArmorContents(restoreArmor);
+            }
         }
         p.updateInventory();
+    }
+
+    private void savePreviousGamemodeOnly(Player p) {
+        if (!previousGamemodes.containsKey(p.getUniqueId())) {
+            previousGamemodes.put(p.getUniqueId(), p.getGameMode());
+        }
     }
 
     public void setLocation(String mode, String mapName, String type, Location loc) {
@@ -711,13 +923,37 @@ public class EventManager {
         return event instanceof TDMEvent || event instanceof RedRoverEvent;
     }
 
-    private String formatHostRewardPreviewLine(GameEvent event) {
+    private List<String> formatHostRewardBullets(GameEvent event) {
         int keys = 1;
         double clanPts = plugin.getConfig().getDouble("clan-points.minigame-win", DEFAULT_MINIGAME_WIN_CLAN_POINTS);
         int mobCoins = plugin.getConfig().getInt("events.settings.win-mobcoins", DEFAULT_WIN_MOBCOINS) * keys;
-        String core = formatWinRewardLine(keys, clanPts, mobCoins);
-        String label = isTeamMinigame(event) ? "&7Each winner &8» " : "&7Winner reward &8» ";
-        return "&8| " + label + core.replace("&7Reward: ", "");
+        return formatWinRewardBullets(keys, clanPts, mobCoins);
+    }
+
+    private List<String> formatWinRewardBullets(int keys, MinigameWinReward reward, String... extraParts) {
+        return formatWinRewardBullets(keys,
+                reward != null ? reward.clanPoints : 0,
+                reward != null ? reward.mobCoins : 0,
+                extraParts);
+    }
+
+    private List<String> formatWinRewardBullets(int keys, double clanPointsApplied, int mobCoinsApplied, String... extraParts) {
+        List<String> lines = new ArrayList<>();
+        for (String part : extraParts) {
+            if (part != null && !part.isEmpty()) {
+                lines.add("&8- " + part);
+            }
+        }
+        if (keys > 0) {
+            lines.add("&8- &6×" + keys + (keys == 1 ? " Event Key" : " Event Keys"));
+        }
+        if (mobCoinsApplied > 0) {
+            lines.add("&8- &6" + mobCoinsApplied + (mobCoinsApplied == 1 ? " MobCoin" : " MobCoins"));
+        }
+        if (clanPointsApplied > 0) {
+            lines.add("&8- &6" + ClanManager.formatClanPoints(clanPointsApplied) + " Clan Points");
+        }
+        return lines;
     }
 
     private int grantWinMobCoins(Player player, int keyAmount) {
@@ -773,25 +1009,50 @@ public class EventManager {
     public void announceMinigameWinner(String headline, String detailLine, int keys, MinigameWinReward reward, String... extraRewardParts) {
         List<String> body = new ArrayList<>();
         if (detailLine != null && !detailLine.isEmpty()) body.add(detailLine);
-        body.add(formatWinRewardLine(keys, reward, extraRewardParts));
-        BroadcastUtil.spaced(headline, body.toArray(new String[0]));
+        body.add(null);
+        body.add("&7Reward");
+        body.addAll(formatWinRewardBullets(keys, reward, extraRewardParts));
+        ApexTheme.announce(headline, body.toArray(new String[0]));
     }
 
     /** Server-wide win announcement for team minigames (TDM, Red Rover, etc.). */
     public void announceTeamMinigameWin(String headline, String detailLine, int keysPerPlayer, MinigameWinReward rewardPerPlayer, String... extraBodyLines) {
         List<String> body = new ArrayList<>();
         if (detailLine != null && !detailLine.isEmpty()) body.add(detailLine);
-        body.add(formatPerPlayerWinRewardLine(keysPerPlayer, rewardPerPlayer));
+        body.add(null);
+        body.add("&7Each winner");
+        body.addAll(formatWinRewardBullets(keysPerPlayer, rewardPerPlayer));
+        boolean hasExtra = false;
         for (String line : extraBodyLines) {
-            if (line != null && !line.isEmpty()) body.add(line);
+            if (line != null && !line.isEmpty()) hasExtra = true;
         }
-        BroadcastUtil.spaced(headline, body.toArray(new String[0]));
+        if (hasExtra) {
+            body.add(null);
+            for (String line : extraBodyLines) {
+                if (line != null && !line.isEmpty()) body.add(line);
+            }
+        }
+        ApexTheme.announce(headline, body.toArray(new String[0]));
     }
 
     /** Queue event keys for an offline player; delivered when they next log in. */
     public void queuePendingKeys(UUID uuid, int amount) {
         if (amount <= 0) return;
         pendingEventKeys.merge(uuid, amount, Integer::sum);
+    }
+
+    /** Returns queued event keys without delivering them. */
+    public int peekPendingEventKeys(UUID uuid) {
+        if (uuid == null) return 0;
+        Integer amount = pendingEventKeys.get(uuid);
+        return amount != null ? amount : 0;
+    }
+
+    /** Discards queued event keys without delivering. Returns keys removed. */
+    public int clearPendingEventKeys(UUID uuid) {
+        if (uuid == null) return 0;
+        Integer amount = pendingEventKeys.remove(uuid);
+        return amount != null ? amount : 0;
     }
 
     public void givePendingEventKeys(Player p) {

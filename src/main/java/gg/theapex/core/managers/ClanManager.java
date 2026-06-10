@@ -8,6 +8,7 @@ import gg.theapex.core.data.Clan;
 import gg.theapex.core.hooks.NametagHook;
 import gg.theapex.core.utils.BukkitSerialization;
 import gg.theapex.core.utils.ChatUtil;
+import gg.theapex.core.utils.LogUtil;
 import gg.theapex.core.utils.TitleUtils;
 import org.bson.Document;
 import org.bukkit.Bukkit;
@@ -323,12 +324,45 @@ public class ClanManager {
 
     public void awardKothWin(Clan clan) {
         clan.addKothWin();
-        clan.addPoints(50);
-        updateLeaderboard();
-        saveClan(clan);
+        modifyCompetitivePoints(clan, 50, false, "koth-win", "system", "legacy koth win bonus");
+    }
+
+    public int getStrikeMax() {
+        return Math.max(1, plugin.getConfig().getInt("clans.strikes.max", 3));
+    }
+
+    public int getStrikeDisbandAt() {
+        return Math.max(1, plugin.getConfig().getInt("clans.strikes.disband-at", getStrikeMax()));
+    }
+
+    public int getStrikePenaltyPercent(int strikeNumber) {
+        if (strikeNumber <= 0) return 0;
+        List<Integer> penalties = plugin.getConfig().getIntegerList("clans.strikes.penalties");
+        if (penalties == null || penalties.isEmpty()) {
+            if (strikeNumber == 1) return 10;
+            if (strikeNumber == 2) return 20;
+            return 0;
+        }
+        int idx = strikeNumber - 1;
+        if (idx < penalties.size()) return Math.max(0, penalties.get(idx));
+        return Math.max(0, penalties.get(penalties.size() - 1));
+    }
+
+    /** Deducts configured % of current clan points for this strike tier. Returns amount removed. */
+    public double applyStrikePointPenalty(Clan clan, int strikeNumber) {
+        if (clan == null || strikeNumber <= 0) return 0;
+        int percent = getStrikePenaltyPercent(strikeNumber);
+        if (percent <= 0) return 0;
+        double currentPoints = clan.getPoints();
+        if (currentPoints <= 0) return 0;
+        double penalty = currentPoints * (percent / 100.0);
+        modifyCompetitivePoints(clan, -penalty, false, "strike-penalty", "system",
+                "strike " + strikeNumber + " (-" + percent + "%)");
+        return penalty;
     }
 
     public void broadcastStrike(Clan clan, String reason, int currentStrikes, String adminName) {
+        int max = getStrikeMax();
         String bar = ChatColor.DARK_RED + "" + ChatColor.STRIKETHROUGH
                 + "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━";
         for (Player online : Bukkit.getOnlinePlayers()) {
@@ -338,8 +372,8 @@ public class ClanManager {
                     + ChatColor.GRAY + " received a strike!");
             online.sendMessage(ChatColor.GRAY + "  Reason: " + ChatColor.WHITE + reason);
             online.sendMessage(ChatColor.GRAY + "  Strikes: "
-                    + (currentStrikes >= 3 ? ChatColor.RED : ChatColor.YELLOW)
-                    + currentStrikes + "/3");
+                    + (currentStrikes >= max ? ChatColor.RED : ChatColor.YELLOW)
+                    + currentStrikes + "/" + max);
             online.sendMessage(ChatColor.GRAY + "  Issued by: " + ChatColor.RED + adminName);
             online.sendMessage(bar);
         }
@@ -367,18 +401,40 @@ public class ClanManager {
         Player p = Bukkit.getPlayer(uuid);
         if (p != null) NametagHook.update(p, (Clan) null);
     }
-    public double addCompetitivePoints(Clan clan, double points, boolean applyMultiplier) {
-        if (clan == null) return 0;
-        double finalPoints = points;
+    public int getPointHistoryLimit() {
+        return Math.max(50, plugin.getConfig().getInt("clan-points.history-limit", 200));
+    }
+
+    /**
+     * Single audited entry point for all clan competitive point changes.
+     * @return amount actually applied after outpost multiplier
+     */
+    public double modifyCompetitivePoints(Clan clan, double baseAmount, boolean applyMultiplier,
+                                          String source, String playerName, String detail) {
+        if (clan == null || baseAmount == 0) return 0;
+        double finalPoints = baseAmount;
         if (applyMultiplier && plugin.getOutpostManager() != null) {
             double boost = plugin.getOutpostManager().getPointsBoost(clan);
             if (boost > 0) finalPoints *= (1.0 + boost / 100.0);
         }
-        clan.addPoints(finalPoints);
+        double before = clan.getPoints();
+        double after = before + finalPoints;
+        if (after < 0) {
+            finalPoints = -before;
+            after = 0;
+        }
+        clan.setPoints(after);
+        clan.addPointHistoryEntry(source, baseAmount, finalPoints, playerName, detail, getPointHistoryLimit());
+        LogUtil.logClanPoints(clan.getName(), source, baseAmount, finalPoints, playerName, detail);
         saveClan(clan);
-        // Keep in-memory/top lists responsive after score events (KoTH/Conquest/etc).
         updateLeaderboard();
         return finalPoints;
+    }
+
+    /** @deprecated Use {@link #modifyCompetitivePoints} with source metadata. */
+    @Deprecated
+    public double addCompetitivePoints(Clan clan, double points, boolean applyMultiplier) {
+        return modifyCompetitivePoints(clan, points, applyMultiplier, "legacy", "system", "");
     }
 
     /** Reads {@code clan-points.<key>} from config (e.g. {@code fishing-catch}). */
@@ -410,13 +466,101 @@ public class ClanManager {
         if (player == null || amount <= 0) return 0;
         Clan clan = getClanByPlayer(player);
         if (clan == null) return 0;
-        double applied = addCompetitivePoints(clan, amount, applyMultiplier);
-        clan.addContributionLog(source, applied, player.getName());
-        saveClan(clan);
+        double applied = modifyCompetitivePoints(clan, amount, applyMultiplier, source, player.getName(), "");
         if (notifyPlayer && applied > 0) {
             TitleUtils.sendActionBar(player, ChatUtil.color("&6+" + formatClanPoints(applied) + " Clan Points"));
         }
         return applied;
+    }
+
+    /**
+     * Admin bank balance edits with audit logging.
+     * @param action add, remove, or set
+     */
+    public void modifyBankBalance(Clan clan, String action, double amount, String staffName) {
+        if (clan == null || action == null) return;
+        String lower = action.toLowerCase();
+        if ("set".equals(lower)) {
+            clan.adminSetBalance(amount, staffName);
+        } else if ("add".equals(lower)) {
+            clan.adminModifyBalance(amount, "add", staffName);
+        } else if ("remove".equals(lower)) {
+            clan.adminModifyBalance(-amount, "remove", staffName);
+        } else {
+            return;
+        }
+        saveClan(clan);
+    }
+
+    /** Totals applied clan points grouped by source key. */
+    public Map<String, Double> summarizePointHistory(Clan clan) {
+        Map<String, Double> totals = new LinkedHashMap<>();
+        if (clan == null || clan.getPointHistory() == null) return totals;
+        for (String entry : clan.getPointHistory()) {
+            String[] parts = Clan.parsePointHistoryEntry(entry);
+            if (parts == null || parts.length < 4) continue;
+            String source = parts[1];
+            try {
+                double applied = Double.parseDouble(parts[3]);
+                totals.put(source, totals.getOrDefault(source, 0.0) + applied);
+            } catch (NumberFormatException ignored) {}
+        }
+        return totals;
+    }
+
+    /** Paginated point history entries, newest first. */
+    public List<String> getPointHistoryPage(Clan clan, int page, int pageSize, String sourceFilter) {
+        List<String> all = new ArrayList<>();
+        if (clan == null || clan.getPointHistory() == null) return all;
+        for (int i = clan.getPointHistory().size() - 1; i >= 0; i--) {
+            String entry = clan.getPointHistory().get(i);
+            if (sourceFilter != null && !sourceFilter.isEmpty()) {
+                String[] parts = Clan.parsePointHistoryEntry(entry);
+                if (parts == null || !sourceFilter.equalsIgnoreCase(parts[1])) continue;
+            }
+            all.add(entry);
+        }
+        int from = Math.max(0, (page - 1) * pageSize);
+        if (from >= all.size()) return Collections.emptyList();
+        int to = Math.min(all.size(), from + pageSize);
+        return all.subList(from, to);
+    }
+
+    public int getPointHistoryPageCount(Clan clan, int pageSize, String sourceFilter) {
+        List<String> all = getPointHistoryPage(clan, 1, Integer.MAX_VALUE, sourceFilter);
+        if (all.isEmpty()) return 1;
+        return (all.size() + pageSize - 1) / pageSize;
+    }
+
+    public List<Clan> getAllClansSortedByPoints() {
+        List<Clan> sorted = new ArrayList<>(clansById.values());
+        sorted.sort((a, b) -> Double.compare(b.getPoints(), a.getPoints()));
+        return sorted;
+    }
+
+    public static String formatPointHistoryLine(String entry) {
+        String[] parts = Clan.parsePointHistoryEntry(entry);
+        if (parts == null) return ChatColor.GRAY + entry;
+        long epoch;
+        try {
+            epoch = Long.parseLong(parts[0]);
+        } catch (NumberFormatException e) {
+            epoch = 0;
+        }
+        String time = new java.text.SimpleDateFormat("MM/dd HH:mm").format(new Date(epoch));
+        String source = parts[1];
+        String applied = parts[3];
+        String player = parts.length > 4 ? parts[4] : "system";
+        String detail = parts.length > 5 ? parts[5] : "";
+        ChatColor amtColor = applied.startsWith("-") ? ChatColor.RED : ChatColor.GOLD;
+        String line = ChatColor.DARK_GRAY + "[" + time + "] "
+                + ChatColor.YELLOW + source + " "
+                + amtColor + applied + " CP"
+                + ChatColor.GRAY + " (" + player + ")";
+        if (detail != null && !detail.isEmpty()) {
+            line += ChatColor.DARK_GRAY + " — " + detail;
+        }
+        return line;
     }
 
     public static String formatClanPoints(double points) {

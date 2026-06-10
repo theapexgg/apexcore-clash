@@ -33,6 +33,7 @@ public class GuideCommand implements CommandExecutor, Listener {
 
     /** Must match {@link gg.theapex.core.listeners.GUIListener} protection entry. */
     public static final String GUI_MENU_TITLE = ChatUtil.color("&8▎ &6&lTHE APEX &8▎ &7Guide");
+    private static final int SLOT_RULES = 41;
 
     private final ApexCore plugin;
     private static final DecimalFormat MONEY = new DecimalFormat("#,##0.00");
@@ -62,12 +63,17 @@ public class GuideCommand implements CommandExecutor, Listener {
     @EventHandler
     public void onInventoryClick(InventoryClickEvent e) {
         if (!(e.getWhoClicked() instanceof Player)) return;
-        if (e.getView().getTopInventory().getHolder() instanceof GuideMenuHolder
-                || GUI_MENU_TITLE.equals(e.getView().getTitle())) {
-            e.setCancelled(true);
-            if (e.getCurrentItem() != null && e.getCurrentItem().getType() != Material.AIR) {
-                ((Player) e.getWhoClicked()).playSound(e.getWhoClicked().getLocation(), Sound.CLICK, 0.4f, 1.25f);
-            }
+        if (!(e.getView().getTopInventory().getHolder() instanceof GuideMenuHolder
+                || GUI_MENU_TITLE.equals(e.getView().getTitle()))) {
+            return;
+        }
+        e.setCancelled(true);
+        Player player = (Player) e.getWhoClicked();
+        if (e.getCurrentItem() == null || e.getCurrentItem().getType() == Material.AIR) return;
+
+        player.playSound(player.getLocation(), Sound.CLICK, 0.4f, 1.25f);
+        if (e.getSlot() == SLOT_RULES && plugin.getRulesGUI() != null) {
+            plugin.getRulesGUI().openHub(player);
         }
     }
 
@@ -181,6 +187,14 @@ public class GuideCommand implements CommandExecutor, Listener {
                 "&8┃ &e/quests &7— dailies & clan missions",
                 "&8┃ &e/lottery &7· &e/itemfilter &7· &e/nightvision",
                 "&8┃ &e/vote &7· &e/namemc &7(reward) · &e/outpost"));
+
+        inv.setItem(SLOT_RULES, icon(Material.BOOK, "&c&lNetwork Rules",
+                "&7Server policies & punishments.",
+                "",
+                "&8┃ &7Combat, exploits, chat, clans…",
+                "&8┃ &7Clan strike system explained",
+                "",
+                "&8▸ &7Click to open &e/rules"));
 
         inv.setItem(40, icon(Material.BOOK, "&6&lLinks",
                 "&9Discord &8┃ &fdiscord.gg/theapex",

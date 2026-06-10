@@ -15,7 +15,7 @@ commands:
 
   shop:
     description: Opens the shop GUI
-    usage: /<command> [reload]
+    usage: /<command> [reload|editor]
     aliases: [market]
 
   mobcoins:
@@ -298,6 +298,11 @@ commands:
     usage: /<command>
     permission: apex.admin
 
+  combatdebug:
+    description: Toggle PvP damage breakdown on your next hits (staff)
+    usage: /<command>
+    permission: apex.admin
+
   trash:
     description: Open a disposal bin to delete unwanted items
     usage: /<command>
@@ -312,6 +317,11 @@ commands:
     description: Server Guide and Wiki
     usage: /<command>
     aliases: [guide, wiki, info]
+
+  rules:
+    description: Network rules and policies
+    usage: /<command> [section]
+    aliases: [networkrules, serverrules]
 
   sets:
     description: Browse legendary armor sets and synergy weapons
@@ -409,7 +419,7 @@ commands:
     permission: apex.staff
   alts:
     description: View IP history and linked accounts for a player
-    usage: /alts <player>
+    usage: /alts <player> | audit <player>
     permission: apex.staff
   ban:
     description: Ban a player
@@ -472,6 +482,12 @@ commands:
     description: View the recent command history of a player
     usage: /apexlog <player>
     permission: apex.admin
+
+  stafflogs:
+    description: Browse unified staff audit logs in-game
+    usage: /stafflogs [recent|player|type] [page]
+    aliases: [logs]
+    permission: apex.staff
 
   player:
     description: Admin player management (set levels, balance, stats, pending gifts/AH bin)

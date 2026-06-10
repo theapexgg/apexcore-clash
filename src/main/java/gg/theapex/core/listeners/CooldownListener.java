@@ -4,6 +4,7 @@ import gg.theapex.core.ApexCore;
 import gg.theapex.core.utils.AbsorptionUtil;
 import gg.theapex.core.utils.StackableItemUtil;
 import org.bukkit.Material;
+import org.bukkit.block.Block;
 import org.bukkit.entity.EnderPearl;
 import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
@@ -79,7 +80,21 @@ public class CooldownListener implements Listener {
         Action action = e.getAction();
         if (action != Action.RIGHT_CLICK_AIR && action != Action.RIGHT_CLICK_BLOCK) return;
 
-        ItemStack item = e.getItem();
+        ItemStack item = resolveHeldItem(e);
+        if (!StackableItemUtil.isEnchantedGoldenApple(item)) return;
+
+        Player player = e.getPlayer();
+        if (!plugin.getCooldownManager().isGodAppleOnCooldown(player)) return;
+        if (!wouldStartEating(e)) return;
+
+        e.setCancelled(true);
+        plugin.getServer().getScheduler().runTask(plugin, player::updateInventory);
+        sendGodAppleCooldownMessage(player);
+    }
+
+    @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
+    public void onGodAppleConsumeBlock(PlayerItemConsumeEvent e) {
+        ItemStack item = resolveConsumedItem(e);
         if (!StackableItemUtil.isEnchantedGoldenApple(item)) return;
 
         Player player = e.getPlayer();
@@ -92,11 +107,65 @@ public class CooldownListener implements Listener {
 
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
     public void onGodAppleConsume(PlayerItemConsumeEvent e) {
-        ItemStack item = e.getItem();
+        ItemStack item = resolveConsumedItem(e);
         if (!StackableItemUtil.isEnchantedGoldenApple(item)) return;
 
         // Interact handler blocks starts while on CD; apply CD only when vanilla consume succeeds.
         plugin.getCooldownManager().applyGodAppleCooldown(e.getPlayer());
+    }
+
+    private ItemStack resolveHeldItem(PlayerInteractEvent e) {
+        ItemStack item = e.getItem();
+        if (item != null) return item;
+        return e.getPlayer().getItemInHand();
+    }
+
+    private ItemStack resolveConsumedItem(PlayerItemConsumeEvent e) {
+        ItemStack item = e.getItem();
+        if (item != null) return item;
+        return e.getPlayer().getItemInHand();
+    }
+
+    /** True when vanilla would start the eat animation (not open a block UI). */
+    private boolean wouldStartEating(PlayerInteractEvent e) {
+        Action action = e.getAction();
+        if (action == Action.RIGHT_CLICK_AIR) return true;
+        if (action != Action.RIGHT_CLICK_BLOCK) return false;
+
+        Block block = e.getClickedBlock();
+        if (block == null) return true;
+        return !isInteractableBlock(block.getType());
+    }
+
+    /** Blocks that consume right-click instead of starting to eat food. */
+    private static boolean isInteractableBlock(Material material) {
+        switch (material) {
+            case CHEST:
+            case TRAPPED_CHEST:
+            case ENDER_CHEST:
+            case WOODEN_DOOR:
+            case IRON_DOOR_BLOCK:
+            case FENCE_GATE:
+            case TRAP_DOOR:
+            case WOOD_BUTTON:
+            case STONE_BUTTON:
+            case LEVER:
+            case ANVIL:
+            case WORKBENCH:
+            case ENCHANTMENT_TABLE:
+            case FURNACE:
+            case BURNING_FURNACE:
+            case BREWING_STAND:
+            case HOPPER:
+            case DROPPER:
+            case DISPENSER:
+            case BEACON:
+            case NOTE_BLOCK:
+            case BED_BLOCK:
+                return true;
+            default:
+                return false;
+        }
     }
 
     /**

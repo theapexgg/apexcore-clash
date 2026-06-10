@@ -23,6 +23,10 @@ public class BountyListener implements Listener {
         Player victim = event.getEntity();
         Player killer = victim.getKiller();
 
+        if (plugin.getEventManager() != null && plugin.getEventManager().isPlayerInEvent(victim)) return;
+        if (plugin.getDuelManager() != null && plugin.getDuelManager().isActiveFightDeath(victim, killer)) return;
+        if (plugin.getTournamentManager() != null && plugin.getTournamentManager().isFighting(victim)) return;
+
         // 1. Validation: Killer must exist and not be the victim (suicide)
         if (killer == null || killer.equals(victim)) return;
 
