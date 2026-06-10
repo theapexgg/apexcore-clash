@@ -8,6 +8,7 @@ import gg.theapex.core.data.PlayerData;
 import gg.theapex.core.data.Punishment;
 import gg.theapex.core.envoy.ApexEnvoy;
 import gg.theapex.core.events.KothEvent;
+import gg.theapex.core.hardpoint.HardpointEvent;
 import gg.theapex.core.managers.EventManager;
 import gg.theapex.core.managers.KothManager;
 import gg.theapex.core.managers.KothHill;
@@ -222,12 +223,79 @@ public class ApexExpansion extends PlaceholderExpansion {
         }
 
         // ------------------------------------------------------------------ //
-        //  hardpoint_next                                                      //
+        //  hardpoint_*  (zone holos: %apex_hardpoint_zone_status_hp_ice%, etc.) //
         // ------------------------------------------------------------------ //
-        if (params.equalsIgnoreCase("hardpoint_next")) {
-            if (plugin.getHardpointManager() == null) return "Not scheduled";
-            if (plugin.getHardpointManager().isActive()) return "&aACTIVE NOW";
-            return formatEtaFromSeconds(getNextScheduleSeconds(plugin.getHardpointManager().getScheduledTimes()));
+        if (lowerParams.startsWith("hardpoint_")) {
+            if (params.equalsIgnoreCase("hardpoint_next")) {
+                if (plugin.getHardpointManager() == null) return "&7Disabled";
+                if (plugin.getHardpointManager().isActive()) return "&aACTIVE NOW";
+                return formatEtaFromSeconds(getNextScheduleSeconds(plugin.getHardpointManager().getScheduledTimes()));
+            }
+
+            if (plugin.getHardpointManager() == null) {
+                if (params.equalsIgnoreCase("hardpoint_active")) return "&cfalse";
+                if (params.equalsIgnoreCase("hardpoint_name")) return "&7None";
+                if (params.equalsIgnoreCase("hardpoint_state")) return "&7Inactive";
+                if (params.equalsIgnoreCase("hardpoint_controller")) return "&7None";
+                if (params.equalsIgnoreCase("hardpoint_event_time")) return "0:00";
+                if (params.equalsIgnoreCase("hardpoint_zone_time")) return "0:00";
+                if (lowerParams.startsWith("hardpoint_zone_")) return "&7Disabled";
+                return "&7Disabled";
+            }
+
+            HardpointEvent hp = plugin.getHardpointManager().getActiveEvent();
+            boolean active = hp != null && hp.isActive();
+
+            if (params.equalsIgnoreCase("hardpoint_active")) {
+                return active ? "&atrue" : "&cfalse";
+            }
+            if (params.equalsIgnoreCase("hardpoint_name")) {
+                return active && hp != null ? "&6" + hp.getActiveZoneDisplayName() : "&7None";
+            }
+            if (params.equalsIgnoreCase("hardpoint_state")) {
+                if (!active || hp == null) return "&7Inactive";
+                if (hp.isContested()) return "&cContested";
+                if (!hp.getControllingClanName().isEmpty()) return "&aControlled";
+                return "&eOpen";
+            }
+            if (params.equalsIgnoreCase("hardpoint_controller")) {
+                if (!active || hp == null) return "&7None";
+                String clanName = hp.getControllingClanName();
+                return clanName.isEmpty() ? "&7None" : "&6" + clanName;
+            }
+            if (params.equalsIgnoreCase("hardpoint_event_time")) {
+                return active && hp != null ? formatClockMmSs(hp.getEventTimeRemainingSeconds()) : "0:00";
+            }
+            if (params.equalsIgnoreCase("hardpoint_zone_time")) {
+                return active && hp != null ? formatClockMmSs(hp.getZoneTimeRemainingSeconds()) : "0:00";
+            }
+            if (params.equalsIgnoreCase("hardpoint_zone_id")) {
+                return active && hp != null ? hp.getActiveZoneId() : "none";
+            }
+
+            if (lowerParams.startsWith("hardpoint_zone_name_")) {
+                String zoneId = normalizeHardpointZoneKey(lowerParams.substring("hardpoint_zone_name_".length()));
+                return plugin.getHardpointManager().getZoneDisplayName(zoneId);
+            }
+            if (lowerParams.startsWith("hardpoint_zone_active_")) {
+                String zoneId = normalizeHardpointZoneKey(lowerParams.substring("hardpoint_zone_active_".length()));
+                return active && hp != null && hp.isZoneActive(zoneId) ? "&atrue" : "&cfalse";
+            }
+            if (lowerParams.startsWith("hardpoint_zone_status_")) {
+                String zoneId = normalizeHardpointZoneKey(lowerParams.substring("hardpoint_zone_status_".length()));
+                String label = plugin.getHardpointManager().getZoneDisplayName(zoneId);
+                if (active && hp != null && hp.isZoneActive(zoneId)) {
+                    return "&a" + label + " &8- &aACTIVE";
+                }
+                return "&7" + label + " &8- &7Inactive";
+            }
+            if (lowerParams.startsWith("hardpoint_zone_time_")) {
+                String zoneId = normalizeHardpointZoneKey(lowerParams.substring("hardpoint_zone_time_".length()));
+                if (active && hp != null && hp.isZoneActive(zoneId)) {
+                    return formatClockMmSs(hp.getZoneTimeRemainingSeconds());
+                }
+                return "0:00";
+            }
         }
 
         // ------------------------------------------------------------------ //
@@ -853,6 +921,18 @@ public class ApexExpansion extends PlaceholderExpansion {
         if (hours > 0) return "&e" + hours + "h " + minutes + "m";
         if (minutes > 0) return "&e" + minutes + "m";
         return "&e<1m";
+    }
+
+    private String normalizeHardpointZoneKey(String raw) {
+        if (raw == null) return "";
+        return raw.trim().toLowerCase();
+    }
+
+    private String formatClockMmSs(int seconds) {
+        int safe = Math.max(0, seconds);
+        int min = safe / 60;
+        int sec = safe % 60;
+        return String.format("%d:%02d", min, sec);
     }
 
     /** Short value for holos: {@code &a&lFREE &8(&f3&8/&f6&7)} or {@code &6&l$450}. */

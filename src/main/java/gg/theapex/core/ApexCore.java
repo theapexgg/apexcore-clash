@@ -147,8 +147,11 @@ public class ApexCore extends JavaPlugin {
     private StaffChatManager staffChatManager;
 
     private WarpGUI warpGUI;
+    private KothFlareScanner kothFlareScanner;
     private KothGUI kothGUI;
     private KothSetupGUI kothSetupGUI;
+    private KothScheduleGUI kothScheduleGUI;
+    private KothRewardsGUI kothRewardsGUI;
     private PetUpgradeGUI petUpgradeGUI;
     private SetUpgradeGUI setUpgradeGUI;
     private SwordUpgradeGUI swordUpgradeGUI;
@@ -211,6 +214,13 @@ public class ApexCore extends JavaPlugin {
     @Override
     public void onDisable() {
         if (eventManager != null) eventManager.endEvent("Plugin Disabled");
+        if (playerDataManager != null && !mongoWritesSuspended) {
+            for (Player p : Bukkit.getOnlinePlayers()) {
+                if (playerDataManager.getData(p) != null) {
+                    playerDataManager.saveInventoryToData(p);
+                }
+            }
+        }
         if (clanManager != null && !mongoWritesSuspended) clanManager.saveAll();
         if (playerDataManager != null && !mongoWritesSuspended) playerDataManager.saveAll();
         if (competitiveQuestManager != null) competitiveQuestManager.shutdown();
@@ -379,8 +389,11 @@ public class ApexCore extends JavaPlugin {
         this.adminItemGUI   = new AdminItemGUI(this);
         getServer().getPluginManager().registerEvents(this.adminItemGUI, this);
         this.vaultHubGUI    = new VaultHubGUI(this);
+        this.kothFlareScanner = new KothFlareScanner(this);
         this.kothGUI        = new KothGUI(this);
         this.kothSetupGUI   = new KothSetupGUI(this);
+        this.kothScheduleGUI = new KothScheduleGUI(this);
+        this.kothRewardsGUI = new KothRewardsGUI(this);
         this.reportGUI      = new ReportGUI(this);
         this.rankChatColorGUI = new RankChatColorGUI(this);
         this.filterGUI = new gg.theapex.core.gui.FilterGUI(this);
@@ -505,6 +518,7 @@ public class ApexCore extends JavaPlugin {
                 new PunishmentLoginListener(this),
                 new ChatListener(this),
                 new KillListener(this),
+                new PlayerQuitVisibilityListener(),
                 new RespawnListener(this),
                 new GUIListener(this),
                 new BlockListener(this),
@@ -559,6 +573,8 @@ public class ApexCore extends JavaPlugin {
                 this.staffListener = new StaffListener(this),
                 kothGUI,
                 kothSetupGUI,
+                kothScheduleGUI,
+                kothRewardsGUI,
                 new CrateOpenGUI(),
                 enderChestCommand,
                 new BackLocationListener(this)
@@ -634,6 +650,7 @@ public class ApexCore extends JavaPlugin {
         reg("store", new StoreCommand());
         reg("discord", new LinkCommand(discordLinkManager, "Discord", "discord.gg/theapex", false));
         reg("ndt", new NdtCommand(this));
+        reg("combatdebug", new CombatDebugCommand(this));
         reg("help", new GuideCommand(this));
         reg("sets", new SetsCommand(this));
         reg("vote", new VoteCommand(this));
@@ -960,8 +977,11 @@ public class ApexCore extends JavaPlugin {
     public ClanTopNPCManager getClanTopNPCManager() { return clanTopNPCManager; }
     public PetManager getPetManager() { return petManager; }
     public VaultHubGUI getVaultHubGUI() { return vaultHubGUI; }
+    public KothFlareScanner getKothFlareScanner() { return kothFlareScanner; }
     public KothGUI getKothGUI() { return kothGUI; }
     public KothSetupGUI getKothSetupGUI() { return kothSetupGUI; }
+    public KothScheduleGUI getKothScheduleGUI() { return kothScheduleGUI; }
+    public KothRewardsGUI getKothRewardsGUI() { return kothRewardsGUI; }
     public PetUpgradeGUI getPetUpgradeGUI() { return petUpgradeGUI; }
     public SetUpgradeGUI getSetUpgradeGUI() { return setUpgradeGUI; }
     public SwordUpgradeGUI getSwordUpgradeGUI() { return swordUpgradeGUI; }
@@ -1020,6 +1040,9 @@ public class ApexCore extends JavaPlugin {
         }
         if (killFarmGuard != null) {
             killFarmGuard.reload();
+        }
+        if (combatEnchantListener != null) {
+            combatEnchantListener.reloadCombatBalanceSettings();
         }
     }
 
