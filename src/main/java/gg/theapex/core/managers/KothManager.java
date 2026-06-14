@@ -30,20 +30,24 @@ public class KothManager {
 
     private String kothRegion = "koth1_cap";
     private String endRegion = "koth1_cap";
+    private String dinosaurRegion = "koth_dinosaur_cap";
     private String conquestRegion = "conquest_cap";
     private final List<String> conquestCaps = new ArrayList<>();
     private int conquestDurationMinutes = 30;
     /** If null/empty after load, fall back to {@link KothEvent#buildDisplayName(String)}. */
     private String kothDisplayNameOverride = "Snow KoTH";
     private String endDisplayNameOverride;
+    private String dinosaurDisplayNameOverride;
     private String conquestDisplayNameOverride;
     private int captureTime = 300;
 
     private KothRewards.Set snowRewardSet = KothRewards.Set.defaultsSnow(6500);
     private KothRewards.Set endRewardSet = KothRewards.Set.defaultsEnd(6500);
+    private KothRewards.Set dinosaurRewardSet = KothRewards.Set.defaultsDinosaur(6500);
     private KothRewards.Set conquestRewardSet = KothRewards.Set.defaultsConquest();
 
     private final List<Location> conquestSpawnPoints = new ArrayList<>();
+    private final List<Location> dinosaurSpawnPoints = new ArrayList<>();
     private final Map<UUID, BukkitTask> pendingTeleports = new HashMap<>();
 
     public KothManager(ApexCore plugin) {
@@ -68,14 +72,20 @@ public class KothManager {
                 Location loc = parseLocationString(entry);
                 if (loc != null) conquestSpawnPoints.add(loc);
             }
-            return;
+        } else {
+            World w = Bukkit.getWorld("world");
+            if (w != null) {
+                conquestSpawnPoints.add(new Location(w, 792.5, 33, 2177.5, 90, 0));
+                conquestSpawnPoints.add(new Location(w, 613.5, 33, 2357.5, -180, 0));
+                conquestSpawnPoints.add(new Location(w, 434.5, 33, 2176.5, -94, 0));
+                conquestSpawnPoints.add(new Location(w, 613.5, 33, 1997.5, -180, 0));
+            }
         }
-        World w = Bukkit.getWorld("world");
-        if (w != null) {
-            conquestSpawnPoints.add(new Location(w, 792.5, 33, 2177.5, 90, 0));
-            conquestSpawnPoints.add(new Location(w, 613.5, 33, 2357.5, -180, 0));
-            conquestSpawnPoints.add(new Location(w, 434.5, 33, 2176.5, -94, 0));
-            conquestSpawnPoints.add(new Location(w, 613.5, 33, 1997.5, -180, 0));
+
+        dinosaurSpawnPoints.clear();
+        for (String entry : plugin.getConfig().getStringList("koth.dinosaur-spawn-points")) {
+            Location loc = parseLocationString(entry);
+            if (loc != null) dinosaurSpawnPoints.add(loc);
         }
     }
 
@@ -131,6 +141,36 @@ public class KothManager {
         plugin.saveConfig();
     }
 
+    public void addDinosaurSpawnPoint(Location loc) {
+        dinosaurSpawnPoints.add(loc.clone());
+        saveDinosaurSpawnPoints();
+    }
+
+    public void clearDinosaurSpawnPoints() {
+        dinosaurSpawnPoints.clear();
+        plugin.getConfig().set("koth.dinosaur-spawn-points", new ArrayList<>());
+        plugin.saveConfig();
+    }
+
+    /** 1-based index, same as {@code /koth setdinosaurspawn list}. */
+    public void removeDinosaurSpawnPoint(int oneBasedIndex) {
+        int i = oneBasedIndex - 1;
+        if (i < 0 || i >= dinosaurSpawnPoints.size()) return;
+        dinosaurSpawnPoints.remove(i);
+        saveDinosaurSpawnPoints();
+    }
+
+    public List<Location> getDinosaurSpawnPoints() {
+        return dinosaurSpawnPoints;
+    }
+
+    private void saveDinosaurSpawnPoints() {
+        List<String> serialized = new ArrayList<>();
+        for (Location loc : dinosaurSpawnPoints) serialized.add(serializeLocation(loc));
+        plugin.getConfig().set("koth.dinosaur-spawn-points", serialized);
+        plugin.saveConfig();
+    }
+
     /**
      * Sets {@code koth.region} from the highest-priority WG region at the player's block.
      * @return false if no usable region
@@ -158,6 +198,20 @@ public class KothManager {
         }
         setEndRegion(id);
         p.sendMessage(ChatColor.AQUA + "End KoTH capture zone set to " + ChatColor.WHITE + id);
+        return true;
+    }
+
+    /**
+     * Sets {@code koth.dinosaur-region} from the highest-priority WG region at the player's block.
+     */
+    public boolean setDinosaurRegionFromFeet(Player p) {
+        String id = KothRegionUtil.highestPriorityRegionIdAt(p.getLocation());
+        if (id == null) {
+            p.sendMessage(ChatColor.RED + "No WorldGuard region here (excluding __global__). Stand inside the Dinosaur capture poly.");
+            return false;
+        }
+        setDinosaurRegion(id);
+        p.sendMessage(ChatColor.GREEN + "Dinosaur KoTH capture zone set to " + ChatColor.WHITE + id);
         return true;
     }
 
@@ -289,13 +343,35 @@ public class KothManager {
             player.sendMessage(ChatColor.RED + "No Conquest spawn points configured. Ask staff to use /koth setconquestspawn add.");
             return;
         }
+        teleportWithWarmup(player, conquestSpawnPoints, "Conquest");
+    }
 
+    /** Dinosaur KoTH-only: warmup teleport while that standard hill is live. */
+    public void teleportToDinosaur(Player player) {
+        if (plugin.getCombatManager() != null && plugin.getCombatManager().blockCombatTeleport(player)) {
+            return;
+        }
+        if (!isRunning() || activeKoth == null
+                || activeKoth.getType() != KothEvent.KothType.STANDARD
+                || activeKoth.getHill() != KothHill.DINOSAUR) {
+            player.sendMessage(ChatColor.RED + "Dinosaur KoTH is not active right now.");
+            return;
+        }
+        if (dinosaurSpawnPoints.isEmpty()) {
+            player.sendMessage(ChatColor.RED + "No Dinosaur KoTH spawn points configured. Ask staff to use /koth setdinosaurspawn add.");
+            return;
+        }
+        teleportWithWarmup(player, dinosaurSpawnPoints, "Dinosaur KoTH");
+    }
+
+    private void teleportWithWarmup(Player player, List<Location> spawnPoints, String eventLabel) {
         if (pendingTeleports.containsKey(player.getUniqueId())) {
             pendingTeleports.get(player.getUniqueId()).cancel();
             pendingTeleports.remove(player.getUniqueId());
         }
 
-        player.sendMessage(ChatColor.YELLOW + "Teleporting to Conquest in " + ChatColor.RED + "5 seconds" + ChatColor.YELLOW + "... Do not move!");
+        player.sendMessage(ChatColor.YELLOW + "Teleporting to " + eventLabel + " in "
+                + ChatColor.RED + "5 seconds" + ChatColor.YELLOW + "... Do not move!");
 
         final Location startLoc = player.getLocation();
         final UUID uuid = player.getUniqueId();
@@ -327,11 +403,11 @@ public class KothManager {
                 }
 
                 if (secondsLeft <= 0) {
-                    Location randomSpawn = conquestSpawnPoints.get(
-                            ThreadLocalRandom.current().nextInt(conquestSpawnPoints.size()));
+                    Location randomSpawn = spawnPoints.get(
+                            ThreadLocalRandom.current().nextInt(spawnPoints.size()));
                     player.teleport(randomSpawn);
                     player.playSound(player.getLocation(), Sound.ENDERMAN_TELEPORT, 1f, 1f);
-                    player.sendMessage(ChatColor.GREEN + "Teleported to Conquest!");
+                    player.sendMessage(ChatColor.GREEN + "Teleported to " + eventLabel + "!");
                     pendingTeleports.remove(uuid);
                     this.cancel();
                     return;
@@ -501,6 +577,7 @@ public class KothManager {
 
         this.kothRegion     = section.getString("region", "koth1_cap");
         this.endRegion      = section.getString("end-region", kothRegion);
+        this.dinosaurRegion = section.getString("dinosaur-region", "koth_dinosaur_cap");
         this.conquestRegion = section.getString("conquest-region", kothRegion);
         this.conquestDurationMinutes = section.getInt("conquest-duration-minutes", 30);
         this.captureTime    = section.getInt("capture-time", 300);
@@ -518,6 +595,9 @@ public class KothManager {
         String endDn = section.getString("end-display-name", "End KoTH");
         if (endDn != null) endDn = endDn.trim();
         this.endDisplayNameOverride = (endDn == null || endDn.isEmpty()) ? null : endDn;
+        String dinoDn = section.getString("dinosaur-display-name", "Dinosaur KoTH");
+        if (dinoDn != null) dinoDn = dinoDn.trim();
+        this.dinosaurDisplayNameOverride = (dinoDn == null || dinoDn.isEmpty()) ? null : dinoDn;
         String conqDn = section.getString("conquest-display-name", null);
         if (conqDn != null) conqDn = conqDn.trim();
         this.conquestDisplayNameOverride = (conqDn == null || conqDn.isEmpty()) ? null : conqDn;
@@ -567,9 +647,12 @@ public class KothManager {
         KothRewards.Set conquestDefaults = KothRewards.Set.defaultsConquest();
 
         ConfigurationSection rewardsRoot = section != null ? section.getConfigurationSection("rewards") : null;
+        KothRewards.Set dinosaurDefaults = KothRewards.Set.defaultsDinosaur(legacyFirst);
+
         if (rewardsRoot == null) {
             snowRewardSet = snowDefaults;
             endRewardSet = endDefaults;
+            dinosaurRewardSet = dinosaurDefaults;
             conquestRewardSet = conquestDefaults;
             return;
         }
@@ -583,6 +666,9 @@ public class KothManager {
 
         ConfigurationSection endSection = rewardsRoot.getConfigurationSection("end");
         endRewardSet = KothRewards.Set.load(endSection, endDefaults);
+
+        ConfigurationSection dinosaurSection = rewardsRoot.getConfigurationSection("dinosaur");
+        dinosaurRewardSet = KothRewards.Set.load(dinosaurSection, dinosaurDefaults);
 
         conquestRewardSet = KothRewards.Set.load(rewardsRoot.getConfigurationSection("conquest"), conquestDefaults);
     }
@@ -604,13 +690,20 @@ public class KothManager {
         return conquestRewardSet;
     }
 
+    public KothRewards.Set getDinosaurRewards() {
+        return dinosaurRewardSet;
+    }
+
     public KothRewards.Set getRewardsForHill(KothHill hill) {
-        return hill == KothHill.END ? endRewardSet : snowRewardSet;
+        if (hill == KothHill.END) return endRewardSet;
+        if (hill == KothHill.DINOSAUR) return dinosaurRewardSet;
+        return snowRewardSet;
     }
 
     public KothRewards.Set getRewards(KothRewards.Mode mode) {
         if (mode == KothRewards.Mode.CONQUEST) return conquestRewardSet;
         if (mode == KothRewards.Mode.END) return endRewardSet;
+        if (mode == KothRewards.Mode.DINOSAUR) return dinosaurRewardSet;
         return snowRewardSet;
     }
 
@@ -623,6 +716,9 @@ public class KothManager {
                 break;
             case END:
                 endRewardSet = copy;
+                break;
+            case DINOSAUR:
+                dinosaurRewardSet = copy;
                 break;
             default:
                 snowRewardSet = copy;
@@ -644,6 +740,9 @@ public class KothManager {
                 break;
             case END:
                 key = "end";
+                break;
+            case DINOSAUR:
+                key = "dinosaur";
                 break;
             default:
                 key = "snow";
@@ -696,6 +795,12 @@ public class KothManager {
         plugin.saveConfig();
     }
 
+    public void setDinosaurRegion(String region) {
+        this.dinosaurRegion = region;
+        plugin.getConfig().set("koth.dinosaur-region", region);
+        plugin.saveConfig();
+    }
+
     public boolean saveScheduleDraft(int index, KothScheduleDraft draft) {
         if (draft == null || !draft.isValid()) return false;
         try {
@@ -736,6 +841,8 @@ public class KothManager {
                 entry.put("type", "CONQUEST");
             } else if (schedule.getHill() == KothHill.END) {
                 entry.put("hill", "end");
+            } else if (schedule.getHill() == KothHill.DINOSAUR) {
+                entry.put("hill", "dinosaur");
             }
             serialized.add(entry);
         }
@@ -746,10 +853,13 @@ public class KothManager {
     public int getCaptureTimeSeconds() { return captureTime; }
     public String getKothRegion() { return kothRegion; }
     public String getEndRegion() { return (endRegion != null && !endRegion.isEmpty()) ? endRegion : kothRegion; }
+    public String getDinosaurRegion() { return (dinosaurRegion != null && !dinosaurRegion.isEmpty()) ? dinosaurRegion : kothRegion; }
     public String getConquestRegion() { return (conquestRegion != null && !conquestRegion.isEmpty()) ? conquestRegion : kothRegion; }
 
     public String getRegionForHill(KothHill hill) {
-        return hill == KothHill.END ? getEndRegion() : kothRegion;
+        if (hill == KothHill.END) return getEndRegion();
+        if (hill == KothHill.DINOSAUR) return getDinosaurRegion();
+        return kothRegion;
     }
 
     /** Clean player-facing label for the configured KoTH region. Admin-safe (no WG IDs leaked). */
@@ -763,6 +873,12 @@ public class KothManager {
                 return ChatUtil.color(endDisplayNameOverride);
             }
             return KothEvent.buildDisplayName(getEndRegion());
+        }
+        if (hill == KothHill.DINOSAUR) {
+            if (dinosaurDisplayNameOverride != null && !dinosaurDisplayNameOverride.isEmpty()) {
+                return ChatUtil.color(dinosaurDisplayNameOverride);
+            }
+            return KothEvent.buildDisplayName(getDinosaurRegion());
         }
         if (kothDisplayNameOverride != null && !kothDisplayNameOverride.isEmpty()) {
             return ChatUtil.color(kothDisplayNameOverride);
@@ -904,6 +1020,8 @@ public class KothManager {
                 hill = KothHill.SNOW;
             } else if (hill == KothHill.SNOW) {
                 hill = KothHill.END;
+            } else if (hill == KothHill.END) {
+                hill = KothHill.DINOSAUR;
             } else {
                 type = KothEvent.KothType.CONQUEST;
             }
@@ -911,7 +1029,9 @@ public class KothManager {
 
         public String eventLabel() {
             if (type == KothEvent.KothType.CONQUEST) return "Conquest";
-            return hill == KothHill.END ? "End KoTH" : "Snow KoTH";
+            if (hill == KothHill.END) return "End KoTH";
+            if (hill == KothHill.DINOSAUR) return "Dinosaur KoTH";
+            return "Snow KoTH";
         }
 
         public String daysLabel() {

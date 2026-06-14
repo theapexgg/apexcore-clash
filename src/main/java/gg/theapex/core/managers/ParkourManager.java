@@ -2,6 +2,7 @@ package gg.theapex.core.managers;
 
 import gg.theapex.core.ApexCore;
 import gg.theapex.core.data.PlayerData;
+import gg.theapex.core.utils.BroadcastUtil;
 import gg.theapex.core.utils.TitleUtils;
 import org.bukkit.Bukkit;
 import org.bukkit.ChatColor;
@@ -129,14 +130,16 @@ public class ParkourManager implements Listener, CommandExecutor {
         if (now - lastClaim < COOLDOWN) {
             long remaining = COOLDOWN - (now - lastClaim);
             long hours = TimeUnit.MILLISECONDS.toHours(remaining);
-            p.sendMessage(ChatColor.RED + "✖ You already finished today! Come back in " + hours + "h.");
+            p.sendMessage(ChatColor.RED + "You already finished today! Come back in " + hours + "h.");
         } else {
             // SUCCESS!
             data.setLastParkourClaim(now);
 
             // Reward: 1 Daily Key
             Bukkit.dispatchCommand(Bukkit.getConsoleSender(), "crate key " + p.getName() + " parkour 1");
-            p.sendMessage(ChatColor.GREEN + "✔ Parkour Complete!");
+            BroadcastUtil.inlineChannel("&e&lPARKOUR",
+                    "&f" + p.getName() + " &7has finished parkour (&a/parkour&7).");
+            p.sendMessage(ChatColor.GREEN + "&a&lParkour Completed!");
             TitleUtils.sendTitle(p, "&a&lCOMPLETED!", "&7Reward: &eParkour Key", 10, 40, 10);
             p.playSound(p.getLocation(), Sound.LEVEL_UP, 1f, 1f);
         }

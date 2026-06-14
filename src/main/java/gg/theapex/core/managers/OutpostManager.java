@@ -13,6 +13,7 @@ import gg.theapex.core.utils.ChatUtil;
 import gg.theapex.core.utils.TitleUtils;
 import org.bukkit.*;
 import org.bukkit.configuration.ConfigurationSection;
+import org.bukkit.configuration.file.YamlConfiguration;
 import org.bukkit.entity.Player;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.meta.ItemMeta;
@@ -20,6 +21,8 @@ import org.bukkit.plugin.Plugin;
 import org.bukkit.scheduler.BukkitRunnable;
 import org.bukkit.scheduler.BukkitTask;
 
+import java.io.File;
+import java.io.IOException;
 import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ThreadLocalRandom;
@@ -84,11 +87,17 @@ public class OutpostManager {
     private BukkitRunnable tickTask;
     private WorldGuardPlugin wg;
 
+    private static final String STATE_FILE = "outposts_state.yml";
+    private File outpostStateFile;
+    private YamlConfiguration outpostState;
+
     public OutpostManager(ApexCore plugin) {
         this.plugin = plugin;
         instance = this;
         setupWorldGuard();
+        loadOutpostStateFile();
         loadOutpostsFromConfig();
+        migrateOwnersToStateFile();
         rebuildRegionIndex();
         startTickTask();
         startBuffTask();
@@ -125,6 +134,7 @@ public class OutpostManager {
         lockActionbarThrottle.clear();
         soloOutpostHintThrottle.clear();
         rewardUpcomingWarnSentForCycle.clear();
+        loadOutpostStateFile();
         loadOutpostsFromConfig();
         rebuildRegionIndex();
     }
@@ -1200,6 +1210,27 @@ public class OutpostManager {
         return Math.min(reduction, Math.max(0.0D, cap));
     }
 
+    /**
+     * Outpost {@code DAMAGE_BOOST} / {@code DAMAGE_REDUCTION} must not apply during
+     * scheduled minigames ({@link gg.theapex.core.managers.EventManager}) or tournament matches.
+     */
+    public boolean shouldApplyCombatBuffs(Player attacker, Player victim) {
+        if (isInNeutralizedCombatContext(attacker)) return false;
+        if (victim != null && isInNeutralizedCombatContext(victim)) return false;
+        return true;
+    }
+
+    private boolean isInNeutralizedCombatContext(Player p) {
+        if (p == null) return false;
+        if (plugin.getEventManager() != null
+                && plugin.getEventManager().isEventRunning()
+                && plugin.getEventManager().isPlayerInEvent(p)) {
+            return true;
+        }
+        return plugin.getTournamentManager() != null
+                && plugin.getTournamentManager().shouldNeutralizeCombat(p);
+    }
+
     public double getCoinBoost(Player p) {
         Clan clan = plugin.getClanManager().getClanByPlayer(p);
         if (clan == null) return 0.0;
@@ -1280,14 +1311,9 @@ public class OutpostManager {
 
             Outpost outpost = new Outpost(key, displayName, capTime);
             outpost.setRegionName(opSec.getString("region"));
-            if (opSec.contains("center.world")) {
-                World world = Bukkit.getWorld(opSec.getString("center.world"));
-                if (world != null) {
-                    double x = opSec.getDouble("center.x");
-                    double y = opSec.getDouble("center.y");
-                    double z = opSec.getDouble("center.z");
-                    outpost.setCenterEffectLocation(new Location(world, x, y, z));
-                }
+            Location center = resolveCenterLocation(key, opSec);
+            if (center != null) {
+                outpost.setCenterEffectLocation(center);
             }
             outpost.setHidden(opSec.getBoolean("hidden", false));
             if (opSec.contains("lock-duration-ms")) {
@@ -1359,53 +1385,132 @@ public class OutpostManager {
                 }
             }
 
-            // Load controller
-            String ownerStr = opSec.getString("owner");
-            if (ownerStr != null && !ownerStr.equalsIgnoreCase("None") && !ownerStr.isEmpty()) {
-                try {
-                    UUID ownerId = UUID.fromString(ownerStr);
-                    Clan owner = plugin.getClanManager().getClanById(ownerId);
-                    if (owner != null) {
-                        String clanIdStr = owner.getId();
-                        UUID resolvedId = null;
-                        try {
-                            resolvedId = UUID.fromString(clanIdStr);
-                        } catch (IllegalArgumentException e) {
-                            plugin.getLogger().severe("[OutpostManager] Clan " + ownerId
-                                    + " has CORRUPTED ID. Clearing owner.");
-                            outpost.setController(null);
-                            outpost.setCapTimer(0);
-                            outposts.put(key, outpost);
-                            continue;
-                        }
-
-                        if (!resolvedId.equals(ownerId)) {
-                            plugin.getLogger().severe("[OutpostManager] Clan UUID mismatch! Clearing owner.");
-                            outpost.setController(null);
-                            outpost.setCapTimer(0);
-                        } else {
-                            outpost.setController(ownerId);
-                            outpost.setCapTimer(outpost.getMaxCapTime());
-                            controllerCache.put(outpost.getId(), owner);
-                            // Start reward tasks for owned outposts
-                            startRewardTasks(outpost);
-                        }
-                    } else {
-                        plugin.getLogger().warning("[OutpostManager] Clan " + ownerId
-                                + " owns '" + key + "' but no longer exists! Clearing owner.");
-                        outpost.setController(null);
-                        outpost.setCapTimer(0);
-                    }
-                } catch (IllegalArgumentException e) {
-                    plugin.getLogger().warning("[OutpostManager] Invalid owner UUID for '"
-                            + key + "': " + ownerStr);
-                }
-            }
+            // Load controller — state file first, then config.yml fallback
+            String ownerStr = resolveOwnerString(key, opSec.getString("owner"));
+            applyOwnerToOutpost(outpost, ownerStr);
 
             outposts.put(key, outpost);
         }
 
         plugin.getLogger().info("[OutpostManager] Loaded " + outposts.size() + " outposts");
+    }
+
+    private void loadOutpostStateFile() {
+        outpostStateFile = new File(plugin.getDataFolder(), STATE_FILE);
+        if (!outpostStateFile.exists()) {
+            try {
+                outpostStateFile.getParentFile().mkdirs();
+                outpostStateFile.createNewFile();
+            } catch (IOException e) {
+                plugin.getLogger().warning("[OutpostManager] Could not create " + STATE_FILE + ": " + e.getMessage());
+            }
+        }
+        outpostState = YamlConfiguration.loadConfiguration(outpostStateFile);
+    }
+
+    /**
+     * One-time migration: copy legacy {@code outposts.*.owner} from config.yml into {@link #STATE_FILE}.
+     */
+    private void migrateOwnersToStateFile() {
+        boolean dirty = false;
+        ConfigurationSection sec = plugin.getConfig().getConfigurationSection("outposts");
+        if (sec == null) return;
+
+        for (String key : sec.getKeys(false)) {
+            if (isDeprecatedOutpostId(key)) continue;
+            String statePath = key.toLowerCase(Locale.ROOT);
+            if (outpostState.contains(statePath + ".owner")) continue;
+
+            String configOwner = sec.getConfigurationSection(key) != null
+                    ? sec.getConfigurationSection(key).getString("owner") : null;
+            if (configOwner == null || configOwner.isEmpty()) continue;
+
+            outpostState.set(statePath + ".owner", configOwner);
+            dirty = true;
+        }
+
+        if (dirty) {
+            saveOutpostStateFile();
+            plugin.getLogger().info("[OutpostManager] Migrated outpost owner(s) from config.yml to " + STATE_FILE + ".");
+        }
+    }
+
+    private String resolveOwnerString(String outpostId, String configOwner) {
+        String id = outpostId.toLowerCase(Locale.ROOT);
+        if (outpostState.contains(id + ".owner")) {
+            return outpostState.getString(id + ".owner");
+        }
+        return configOwner;
+    }
+
+    private Location resolveCenterLocation(String outpostId, ConfigurationSection opSec) {
+        String id = outpostId.toLowerCase(Locale.ROOT);
+        if (outpostState.contains(id + ".center.world")) {
+            World world = Bukkit.getWorld(outpostState.getString(id + ".center.world"));
+            if (world != null) {
+                return new Location(
+                        world,
+                        outpostState.getDouble(id + ".center.x"),
+                        outpostState.getDouble(id + ".center.y"),
+                        outpostState.getDouble(id + ".center.z"));
+            }
+        }
+        if (opSec != null && opSec.contains("center.world")) {
+            World world = Bukkit.getWorld(opSec.getString("center.world"));
+            if (world != null) {
+                return new Location(
+                        world,
+                        opSec.getDouble("center.x"),
+                        opSec.getDouble("center.y"),
+                        opSec.getDouble("center.z"));
+            }
+        }
+        return null;
+    }
+
+    private void applyOwnerToOutpost(Outpost outpost, String ownerStr) {
+        if (ownerStr == null || ownerStr.equalsIgnoreCase("None") || ownerStr.isEmpty()) {
+            outpost.setController(null);
+            outpost.setCapTimer(0);
+            return;
+        }
+
+        try {
+            UUID ownerId = UUID.fromString(ownerStr);
+            Clan owner = plugin.getClanManager().getClanById(ownerId);
+            if (owner != null) {
+                String clanIdStr = owner.getId();
+                UUID resolvedId;
+                try {
+                    resolvedId = UUID.fromString(clanIdStr);
+                } catch (IllegalArgumentException e) {
+                    plugin.getLogger().severe("[OutpostManager] Clan " + ownerId
+                            + " has CORRUPTED ID. Clearing owner.");
+                    outpost.setController(null);
+                    outpost.setCapTimer(0);
+                    return;
+                }
+
+                if (!resolvedId.equals(ownerId)) {
+                    plugin.getLogger().severe("[OutpostManager] Clan UUID mismatch! Clearing owner.");
+                    outpost.setController(null);
+                    outpost.setCapTimer(0);
+                } else {
+                    outpost.setController(ownerId);
+                    outpost.setCapTimer(outpost.getMaxCapTime());
+                    controllerCache.put(outpost.getId(), owner);
+                    startRewardTasks(outpost);
+                }
+            } else {
+                plugin.getLogger().warning("[OutpostManager] Clan " + ownerId
+                        + " owns '" + outpost.getId() + "' but no longer exists! Clearing owner.");
+                outpost.setController(null);
+                outpost.setCapTimer(0);
+            }
+        } catch (IllegalArgumentException e) {
+            plugin.getLogger().warning("[OutpostManager] Invalid owner UUID for '"
+                    + outpost.getId() + "': " + ownerStr);
+        }
     }
 
     private void createDefaultConfig() {
@@ -1451,19 +1556,29 @@ public class OutpostManager {
 
     public void saveOutposts() {
         for (Outpost op : outposts.values()) {
-            String path = "outposts." + op.getId();
-            plugin.getConfig().set(path + ".owner",
+            String path = op.getId().toLowerCase(Locale.ROOT);
+            outpostState.set(path + ".owner",
                     op.getController() != null ? op.getController().toString() : "None");
-            plugin.getConfig().set(path + ".region", op.getRegionName());
             Location center = op.getCenterEffectLocation();
             if (center != null && center.getWorld() != null) {
-                plugin.getConfig().set(path + ".center.world", center.getWorld().getName());
-                plugin.getConfig().set(path + ".center.x", center.getX());
-                plugin.getConfig().set(path + ".center.y", center.getY());
-                plugin.getConfig().set(path + ".center.z", center.getZ());
+                outpostState.set(path + ".center.world", center.getWorld().getName());
+                outpostState.set(path + ".center.x", center.getX());
+                outpostState.set(path + ".center.y", center.getY());
+                outpostState.set(path + ".center.z", center.getZ());
+            } else {
+                outpostState.set(path + ".center", null);
             }
         }
-        plugin.saveConfig();
+        saveOutpostStateFile();
+    }
+
+    private void saveOutpostStateFile() {
+        if (outpostState == null || outpostStateFile == null) return;
+        try {
+            outpostState.save(outpostStateFile);
+        } catch (IOException e) {
+            plugin.getLogger().severe("[OutpostManager] Failed to save " + STATE_FILE + ": " + e.getMessage());
+        }
     }
 
     private void saveOutpostsDeferred() {
@@ -1499,6 +1614,36 @@ public class OutpostManager {
             return holoRow(ChatColor.YELLOW + "Contested " + ChatColor.GRAY + "· " + ChatColor.WHITE + pct + "%");
         }
         return holoRow(ChatColor.GRAY + "Neutral " + ChatColor.DARK_GRAY + "· " + ChatColor.GRAY + "Open");
+    }
+
+    /** %apex_outpost_holo_lock_<id>% — active post-capture lock countdown, or blank when unlocked. */
+    public String getHoloLockLine(String rawId) {
+        String id = resolveOutpostIdKey(rawId);
+        Long lockUntil = outpostLocks.get(id);
+        if (lockUntil == null) return " ";
+
+        long remainSec = Math.max(0L, (lockUntil - System.currentTimeMillis()) / 1000L);
+        if (remainSec <= 0L) return " ";
+
+        return holoRow(ChatColor.RED + "Locked"
+                + ChatColor.GRAY + " · "
+                + ChatColor.YELLOW + formatLockCountdown(remainSec));
+    }
+
+    /** %apex_outpost_holo_perks_<id>% — static passive buffs from config (all configured buffs). */
+    public String getHoloPerksLine(String rawId) {
+        String id = resolveOutpostIdKey(rawId);
+        Outpost op = getOutpost(id);
+        if (op == null) return " ";
+
+        Map<OutpostBuffType, BuffConfig> buffs = op.getBuffs();
+        if (buffs.isEmpty()) return " ";
+
+        List<String> parts = new ArrayList<>();
+        for (Map.Entry<OutpostBuffType, BuffConfig> entry : buffs.entrySet()) {
+            parts.add(formatBuffHoloShort(entry.getKey(), entry.getValue()));
+        }
+        return holoRow(String.join(ChatColor.DARK_GRAY + " · " + ChatColor.GRAY, parts));
     }
 
     /** %apex_outpost_holo_reward_<id>_<type>% — e.g. {@code &8┃ &6Combat Supplies &7drops in &e34m 2s} */
@@ -1912,6 +2057,9 @@ public class OutpostManager {
         if (op != null) {
             op.setRegionName(regionName);
             op.setCenterEffectLocation(center);
+            String configPath = "outposts." + op.getId().toLowerCase(Locale.ROOT);
+            plugin.getConfig().set(configPath + ".region", regionName);
+            plugin.saveConfig();
             saveOutposts();
             rebuildRegionIndex();
         }
@@ -1994,6 +2142,71 @@ public class OutpostManager {
                 return true;
             default:
                 return false;
+        }
+    }
+
+    /** Stat/economy buffs editable in the admin GUI (excludes legacy potion-style buffs). */
+    public boolean isEditableBuffType(OutpostBuffType type) {
+        return type != null && !isPotionStyleOutpostBuff(type);
+    }
+
+    /**
+     * Writes {@code outposts.<id>.buffs} from the in-memory outpost, replacing the whole section.
+     */
+    public void saveOutpostBuffs(String outpostId) {
+        Outpost op = getOutpost(outpostId);
+        if (op == null) return;
+
+        String id = op.getId().toLowerCase(Locale.ROOT);
+        String path = "outposts." + id + ".buffs";
+        plugin.getConfig().set(path, null);
+
+        Map<OutpostBuffType, BuffConfig> buffs = op.getBuffs();
+        for (Map.Entry<OutpostBuffType, BuffConfig> entry : buffs.entrySet()) {
+            if (isPotionStyleOutpostBuff(entry.getKey())) continue;
+            String buffKey = entry.getKey().name().toLowerCase(Locale.ROOT);
+            BuffConfig buff = entry.getValue();
+            String buffPath = path + "." + buffKey;
+            for (String prop : buff.getPropertyKeys()) {
+                plugin.getConfig().set(buffPath + "." + prop, buff.get(prop));
+            }
+        }
+
+        plugin.saveConfig();
+    }
+
+    public void removeOutpostBuff(String outpostId, OutpostBuffType type, boolean persist) {
+        Outpost op = getOutpost(outpostId);
+        if (op == null || type == null) return;
+        op.removeBuff(type);
+        if (persist) {
+            saveOutpostBuffs(outpostId);
+        }
+    }
+
+    public static Map<OutpostBuffType, BuffConfig> copyBuffMap(Map<OutpostBuffType, BuffConfig> source) {
+        Map<OutpostBuffType, BuffConfig> copy = new LinkedHashMap<>();
+        if (source == null) return copy;
+        for (Map.Entry<OutpostBuffType, BuffConfig> entry : source.entrySet()) {
+            if (entry.getValue() != null) {
+                copy.put(entry.getKey(), entry.getValue().copy());
+            }
+        }
+        return copy;
+    }
+
+    public void applyBuffDraft(String outpostId, Map<OutpostBuffType, BuffConfig> draft) {
+        Outpost op = getOutpost(outpostId);
+        if (op == null) return;
+        for (OutpostBuffType type : new ArrayList<>(op.getBuffs().keySet())) {
+            op.removeBuff(type);
+        }
+        if (draft != null) {
+            for (Map.Entry<OutpostBuffType, BuffConfig> entry : draft.entrySet()) {
+                if (entry.getValue() != null) {
+                    op.addBuff(entry.getKey(), entry.getValue().copy());
+                }
+            }
         }
     }
 

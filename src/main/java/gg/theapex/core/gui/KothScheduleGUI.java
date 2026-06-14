@@ -145,10 +145,13 @@ public class KothScheduleGUI implements Listener {
         } else if (draft.getHill() == gg.theapex.core.managers.KothHill.END) {
             typeMat = Material.ENDER_STONE;
             typeColor = "&b";
+        } else if (draft.getHill() == gg.theapex.core.managers.KothHill.DINOSAUR) {
+            typeMat = Material.MONSTER_EGG;
+            typeColor = "&2";
         }
         inv.setItem(EDIT_EVENT_TYPE, icon(typeMat, typeColor + "&l" + draft.eventLabel(),
                 "&7Click to cycle event type",
-                "&8» &eSnow KoTH &8→ &bEnd KoTH &8→ &dConquest"));
+                "&8» &eSnow &8→ &bEnd &8→ &2Dinosaur &8→ &dConquest"));
 
         if (session.index >= 0) {
             inv.setItem(EDIT_DELETE, icon(Material.LAVA_BUCKET, "&c&lDelete",

@@ -190,6 +190,9 @@ public class OutpostCommand implements CommandExecutor, TabCompleter {
         p.sendMessage(c("&8&m-----------------------------"));
         p.sendMessage(ChatUtil.channel("OUTPOST") + ChatUtil.color("&cAdmin commands"));
         p.sendMessage(c(""));
+        p.sendMessage(c(" &c/outpost admin edit"));
+        p.sendMessage(c("   &7→ Open buff editor GUI"));
+        p.sendMessage(c(""));
         p.sendMessage(c(" &c/outpost admin setregion <id> <region>"));
         p.sendMessage(c("   &7→ Link outpost to WorldGuard region"));
         p.sendMessage(c(""));
@@ -272,6 +275,10 @@ public class OutpostCommand implements CommandExecutor, TabCompleter {
 
             case "reload":
                 cmdReload(p);
+                break;
+
+            case "edit":
+                plugin.getOutpostAdminGUI().openHub(p);
                 break;
 
             case "buffs":
@@ -359,8 +366,9 @@ public class OutpostCommand implements CommandExecutor, TabCompleter {
         }
 
         op.addBuff(buffType, config);
+        plugin.getOutpostManager().saveOutpostBuffs(outpostId);
         p.sendMessage(c("&aAdded buff &e" + buffType + " &ato &e" + op.getDisplayName() + "&a!"));
-        p.sendMessage(c("&7Restart or use /outpost admin reload to apply."));
+        p.sendMessage(c("&7Saved to &fconfig.yml&7."));
     }
 
     private void cmdRemoveBuff(Player p, String outpostId, String buffTypeStr) {
@@ -383,9 +391,9 @@ public class OutpostCommand implements CommandExecutor, TabCompleter {
             return;
         }
 
-        op.removeBuff(buffType);
+        plugin.getOutpostManager().removeOutpostBuff(outpostId, buffType, true);
         p.sendMessage(c("&aRemoved buff &e" + buffType + " &afrom &e" + op.getDisplayName() + "&a!"));
-        p.sendMessage(c("&7Restart or use /outpost admin reload to apply."));
+        p.sendMessage(c("&7Saved to &fconfig.yml&7."));
     }
 
     private void cmdAddReward(Player p, String[] args) {
@@ -599,13 +607,14 @@ public class OutpostCommand implements CommandExecutor, TabCompleter {
 
         if (args[0].equalsIgnoreCase("admin") && p.hasPermission("apex.outpost.admin")) {
             if (args.length == 2) {
-                return Arrays.asList("setregion", "neutralize", "addbuff", "removebuff",
+                return Arrays.asList("edit", "setregion", "neutralize", "addbuff", "removebuff",
                         "addreward", "removereward", "reload", "buffs", "rewards").stream()
                         .filter(s -> s.toLowerCase().startsWith(args[1].toLowerCase()))
                         .collect(Collectors.toList());
             }
 
             if (args.length == 3 && !args[1].equalsIgnoreCase("reload") &&
+                    !args[1].equalsIgnoreCase("edit") &&
                     !args[1].equalsIgnoreCase("buffs") && !args[1].equalsIgnoreCase("rewards")) {
                 return plugin.getOutpostManager().getAllOutposts().stream()
                         .map(Outpost::getId)

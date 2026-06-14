@@ -2,6 +2,7 @@ package gg.theapex.core.gui;
 
 import gg.theapex.core.ApexCore;
 import gg.theapex.core.managers.VoteManager;
+import gg.theapex.core.util.WeekendRewardBoost;
 import gg.theapex.core.utils.ChatUtil;
 import net.md_5.bungee.api.chat.BaseComponent;
 import net.md_5.bungee.api.chat.ClickEvent;
@@ -84,15 +85,19 @@ public class VoteGUI implements Listener {
         ItemStack item = new ItemStack(Material.EMERALD);
         ItemMeta meta = item.getItemMeta();
         meta.setDisplayName(ChatUtil.color("&6&lAPEX VOTING"));
-        meta.setLore(Arrays.asList(
-                ChatUtil.color("&7Vote daily for rewards."),
-                "",
-                ChatUtil.color("&7Per vote: &a$100 &7· &650-100 MobCoins"),
-                ChatUtil.color("&7           &e1 Vote Key &7· &bApex XP"),
-                "",
-                ChatUtil.color("&7Your votes: &e" + vm.getMonthlyVotes(player)),
-                ChatUtil.color("&7Vote party: &e" + vm.getPartyVotes() + "&7/&e50")
-        ));
+        List<String> lore = new ArrayList<>();
+        lore.add(ChatUtil.color("&7Vote daily for rewards."));
+        lore.add("");
+        lore.add(ChatUtil.color("&7Per vote: &a$100 &7· &650-100 MobCoins"));
+        lore.add(ChatUtil.color("&7           &e1 Vote Key &7· &bApex XP"));
+        if (WeekendRewardBoost.isVoteActive(plugin)) {
+            lore.add("");
+            lore.add(ChatUtil.color("&e&lWEEKEND &8» &aDouble vote rewards active!"));
+        }
+        lore.add("");
+        lore.add(ChatUtil.color("&7Your votes: &e" + vm.getMonthlyVotes(player)));
+        lore.add(ChatUtil.color("&7Vote party: &e" + vm.getPartyVotes() + "&7/&e50"));
+        meta.setLore(lore);
         item.setItemMeta(meta);
         return item;
     }

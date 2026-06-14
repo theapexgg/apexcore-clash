@@ -239,7 +239,7 @@ public class PlayerData {
 
     // ── AFK pool claim tracking ──────────────────────────────────────────────
     private String afkPoolRewardDay   = "";   // YYYY-MM-DD of last claim day
-    private int    afkPoolRewardsToday = 0;   // claims made today (max 2)
+    private int    afkPoolRewardsToday = 0;   // claims made today (stats / display)
 
     // ── Crate cosmetic (permission-driven, 15s cache) ────────────────────────
     private long              ccCooldown    = -1L;

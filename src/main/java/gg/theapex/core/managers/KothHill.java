@@ -9,12 +9,14 @@ import java.util.Locale;
  * <ul>
  *   <li>{@link #SNOW} — standard KoTH hill ({@code koth.region})</li>
  *   <li>{@link #END} — second standard hill ({@code koth.end-region})</li>
+ *   <li>{@link #DINOSAUR} — third standard hill ({@code koth.dinosaur-region}) with GUI teleport</li>
  *   <li>Conquest uses {@link KothEvent.KothType#CONQUEST} only (no hill)</li>
  * </ul>
  */
 public enum KothHill {
     SNOW,
-    END;
+    END,
+    DINOSAUR;
 
     public static KothHill fromConfig(String raw) {
         if (raw == null) return SNOW;
@@ -25,6 +27,11 @@ public enum KothHill {
             case "endkoth":
             case "endhill":
                 return END;
+            case "dinosaur":
+            case "dino":
+            case "dinosaurkoth":
+            case "dinokoth":
+                return DINOSAUR;
             case "snow":
             case "snowkoth":
             case "koth":
@@ -35,6 +42,8 @@ public enum KothHill {
     }
 
     public String scheduleTag() {
-        return this == END ? "&b[End KoTH]" : "&e[Snow KoTH]";
+        if (this == END) return "&b[End KoTH]";
+        if (this == DINOSAUR) return "&2[Dinosaur KoTH]";
+        return "&e[Snow KoTH]";
     }
 }

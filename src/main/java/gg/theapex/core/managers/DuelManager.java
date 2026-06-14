@@ -316,10 +316,19 @@ public class DuelManager implements Listener {
     }
 
     public boolean denyRequest(Player player) {
-        if (isSentRequest(player)) { duelRequests.remove(player); pendingKits.remove(player); return true; }
+        if (isSentRequest(player)) {
+            duelRequests.remove(player);
+            pendingKits.remove(player);
+            pendingWagers.remove(player);
+            return true;
+        }
         if (isHaveRequest(player)) {
             Player sender = MapUtils.getKeyByValue(duelRequests, player);
-            if (sender != null) { duelRequests.remove(sender); pendingKits.remove(sender); }
+            if (sender != null) {
+                duelRequests.remove(sender);
+                pendingKits.remove(sender);
+                pendingWagers.remove(sender);
+            }
             return true;
         }
         return false;
@@ -808,6 +817,10 @@ public class DuelManager implements Listener {
     public void onTakeDamage(EntityDamageEvent e) {
         if (!(e.getEntity() instanceof Player)) return;
         Player player = (Player) e.getEntity();
+        if (isSpectating(player)) {
+            e.setCancelled(true);
+            return;
+        }
         DuelArena arena = getPlayerArena(player);
         if (arena == null) return;
         DuelState state = arena.getState();
@@ -825,6 +838,13 @@ public class DuelManager implements Listener {
     @EventHandler
     public void onDeath(PlayerDeathEvent e) {
         Player player = e.getEntity();
+        if (isSpectating(player)) {
+            DuelArena spectatorArena = getArenaForSpectator(player);
+            releasePlayerFromDuel(player, spectatorArena,
+                    ChatColor.GRAY + "Removed from duel spectate.");
+            return;
+        }
+
         DuelArena arena = getPlayerArena(player);
         if (arena == null) return;
 
@@ -886,8 +906,8 @@ public class DuelManager implements Listener {
     }
 
     /**
-     * Cancel ender pearl launches for duel participants in WAITING or STARTING
-     * — removes the pre-pearl race condition during the arena countdown.
+     * Cancel ender pearl launches for duel participants in WAITING, STARTING, or LOOTING
+     * — matches pearl teleport rules so pearls are not consumed without teleporting.
      */
     @EventHandler(priority = EventPriority.HIGH)
     public void onProjectileLaunch(ProjectileLaunchEvent e) {
@@ -897,7 +917,7 @@ public class DuelManager implements Listener {
         DuelArena arena = getPlayerArena(player);
         if (arena == null) return;
         DuelState state = arena.getState();
-        if (state == DuelState.WAITING || state == DuelState.STARTING) {
+        if (state == DuelState.WAITING || state == DuelState.STARTING || state == DuelState.LOOTING) {
             e.setCancelled(true);
             player.updateInventory();
         }

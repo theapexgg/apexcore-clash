@@ -2,9 +2,11 @@ package gg.theapex.core.quests;
 
 /**
  * Reward multiplier for completing all daily competitive quests (Easy + Normal + Hard)
- * on consecutive calendar days. Applies to coins and battle-pass XP only — never combat stats.
+ * on consecutive calendar days. Applies to coins and battle-pass XP only — never combat stats,
+ * clan points, or bonus items.
  * <p>
  * Curve: strong early ramp (days 1–4), moderate (5–7), slow crawl (8+), hard cap {@value #CAP}.
+ * Clan points and bonus items are never boosted.
  */
 public final class QuestStreakMultiplier {
 

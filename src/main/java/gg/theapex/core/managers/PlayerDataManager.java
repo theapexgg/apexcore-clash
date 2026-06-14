@@ -39,6 +39,7 @@ public class PlayerDataManager {
     private final Map<UUID, Integer>          tokensMap          = new ConcurrentHashMap<>();
     private final Map<UUID, Integer>          mobCoinsMap        = new ConcurrentHashMap<>();
     private final Map<UUID, String>           chatColorMap       = new ConcurrentHashMap<>();
+    private final Map<UUID, String>           nicknameMap        = new ConcurrentHashMap<>();
     private final Map<UUID, Integer>          targetProgressMap  = new ConcurrentHashMap<>();
     private final Map<UUID, Integer>          targetKillsMap     = new ConcurrentHashMap<>();
     private final Map<UUID, Integer>          apexXpMap          = new ConcurrentHashMap<>();
@@ -48,6 +49,9 @@ public class PlayerDataManager {
     private final Map<UUID, Map<String,Long>> kitCooldownsMap    = new ConcurrentHashMap<>();
     private final Map<UUID, String>           storedInventoryMap = new ConcurrentHashMap<>();
     private final Map<UUID, Location>         lastLocationMap    = new ConcurrentHashMap<>();
+
+    private volatile int cachedBattlePassMaxLevel = -1;
+    private volatile int[] battlePassTierStarts;
 
     // Cached directly — no reflection after first successful call
     private MongoCollection<Document> cachedPlayerCollection = null;
@@ -281,6 +285,10 @@ public class PlayerDataManager {
                 tokensMap.put(uuid, doc.getInteger("tokens", 0));
                 mobCoinsMap.put(uuid, doc.getInteger("mobCoins", 0));
                 chatColorMap.put(uuid, doc.getString("chatColor") != null ? doc.getString("chatColor") : "&f");
+                String loadedNick = doc.getString("nickname");
+                if (loadedNick != null && !loadedNick.trim().isEmpty()) {
+                    nicknameMap.put(uuid, loadedNick.trim());
+                }
                 targetProgressMap.put(uuid, getDocInt(doc, "targetProgress", 0));
                 int loadedTargetKills = getDocInt(doc, "targetKills", 0);
                 targetKillsMap.put(uuid, loadedTargetKills);
@@ -426,6 +434,7 @@ public class PlayerDataManager {
         final int     tokens          = tokensMap.getOrDefault(uuid, 0);
         final int     mobCoins        = mobCoinsMap.getOrDefault(uuid, 0);
         final String  chatColor       = chatColorMap.getOrDefault(uuid, "&f");
+        final String  nickname        = nicknameMap.get(uuid);
         final int     targetProgress  = targetProgressMap.getOrDefault(uuid, 0);
         final int     targetKills     = targetKillsMap.getOrDefault(uuid, data.getTargetKills());
         final int     apexXp          = apexXpMap.getOrDefault(uuid, 0);
@@ -524,6 +533,7 @@ public class PlayerDataManager {
                         .append("tokens",          tokens)
                         .append("mobCoins",        mobCoins)
                         .append("chatColor",       chatColor)
+                        .append("nickname",        nickname)
                         .append("targetProgress",  targetProgress)
                         .append("targetKills",     targetKills)
                         .append("apexXp",          apexXp)
@@ -592,7 +602,7 @@ public class PlayerDataManager {
             }
         };
 
-        if (sync) saveTask.run();
+        if (sync || !plugin.isEnabled()) saveTask.run();
         else Bukkit.getScheduler().runTaskAsynchronously(plugin, saveTask);
     }
 
@@ -625,7 +635,7 @@ public class PlayerDataManager {
             }
         };
 
-        if (sync) unsetTask.run();
+        if (sync || !plugin.isEnabled()) unsetTask.run();
         else Bukkit.getScheduler().runTaskAsynchronously(plugin, unsetTask);
     }
 
@@ -718,6 +728,7 @@ public class PlayerDataManager {
         tokensMap.remove(uuid);
         mobCoinsMap.remove(uuid);
         chatColorMap.remove(uuid);
+        nicknameMap.remove(uuid);
         targetProgressMap.remove(uuid);
         targetKillsMap.remove(uuid);
         apexXpMap.remove(uuid);
@@ -744,6 +755,7 @@ public class PlayerDataManager {
         tokensMap.clear();
         mobCoinsMap.clear();
         chatColorMap.clear();
+        nicknameMap.clear();
         targetProgressMap.clear();
         targetKillsMap.clear();
         apexXpMap.clear();
@@ -959,6 +971,19 @@ public class PlayerDataManager {
     public String   getChatColor(UUID uuid)                  { return chatColorMap.getOrDefault(uuid, "&f"); }
     public void     setChatColor(UUID uuid, String color)    { chatColorMap.put(uuid, (color == null || color.isEmpty()) ? "&f" : color); }
 
+    public String   getNickname(UUID uuid) {
+        String nick = nicknameMap.get(uuid);
+        return (nick == null || nick.trim().isEmpty()) ? null : nick.trim();
+    }
+
+    public void     setNickname(UUID uuid, String nick) {
+        if (nick == null || nick.trim().isEmpty()) {
+            nicknameMap.remove(uuid);
+        } else {
+            nicknameMap.put(uuid, nick.trim());
+        }
+    }
+
     public int      getTargetProgress(UUID uuid)             { return targetProgressMap.getOrDefault(uuid, 0); }
     public void     setTargetProgress(UUID uuid, int amount) { targetProgressMap.put(uuid, Math.max(0, amount)); }
     public void     addTargetProgress(UUID uuid, int amount) {
@@ -1012,14 +1037,67 @@ public class PlayerDataManager {
     /** Total cumulative Battle Pass XP (never resets). */
     public int getTotalApexXP(UUID uuid) { return apexXpMap.getOrDefault(uuid, 0); }
 
-    /** Current Battle Pass tier (1-indexed, caps at 100). */
-    public int getApexLevel(UUID uuid)   { return Math.min((getTotalApexXP(uuid) / 1000) + 1, 100); }
+    public int getMaxBattlePassLevel() {
+        return Math.max(1, plugin.getConfig().getInt("battle-pass.max-level", 200));
+    }
 
-    /** XP within the current Battle Pass tier (0–999). */
-    public int getApexXP(UUID uuid)      { return getTotalApexXP(uuid) % 1000; }
+    public void invalidateBattlePassThresholdCache() {
+        cachedBattlePassMaxLevel = -1;
+        battlePassTierStarts = null;
+    }
 
-    /** XP needed to complete the current Battle Pass tier (always 1000). */
-    public int getXPToNextLevel(int currentLevel) { return 1000; }
+    private void ensureBattlePassThresholds() {
+        int max = getMaxBattlePassLevel();
+        if (battlePassTierStarts != null && cachedBattlePassMaxLevel == max) return;
+
+        int[] starts = new int[max + 1];
+        int cumulative = 0;
+        starts[1] = 0;
+        for (int lvl = 1; lvl < max; lvl++) {
+            cumulative += getXPRequiredForTierUncached(lvl);
+            starts[lvl + 1] = cumulative;
+        }
+        battlePassTierStarts = starts;
+        cachedBattlePassMaxLevel = max;
+    }
+
+    private int getXPRequiredForTierUncached(int level) {
+        if (level < 100) {
+            return Math.max(1, plugin.getConfig().getInt("battle-pass.legacy-xp-per-tier", 1000));
+        }
+        int base = plugin.getConfig().getInt("battle-pass.xp-per-tier-base", 3500);
+        int scale = plugin.getConfig().getInt("battle-pass.xp-per-tier-scale", 25);
+        return base + (level - 100) * scale;
+    }
+
+    /** XP needed to advance from {@code level} to {@code level + 1}. */
+    public int getXPRequiredForTier(int level) {
+        if (level >= getMaxBattlePassLevel()) return 0;
+        return getXPRequiredForTierUncached(level);
+    }
+
+    /** Current Battle Pass tier (1-indexed, caps at configured max). */
+    public int getApexLevel(UUID uuid) {
+        ensureBattlePassThresholds();
+        int total = getTotalApexXP(uuid);
+        int max = getMaxBattlePassLevel();
+        for (int lvl = max; lvl >= 1; lvl--) {
+            if (total >= battlePassTierStarts[lvl]) return lvl;
+        }
+        return 1;
+    }
+
+    /** XP earned within the current Battle Pass tier. */
+    public int getApexXP(UUID uuid) {
+        ensureBattlePassThresholds();
+        int level = getApexLevel(uuid);
+        return getTotalApexXP(uuid) - battlePassTierStarts[level];
+    }
+
+    /** XP needed to complete the current Battle Pass tier. */
+    public int getXPToNextLevel(int currentLevel) {
+        return getXPRequiredForTier(currentLevel);
+    }
 
     /**
      * Adds Battle Pass XP and fires a level-up notification if a new tier is reached.
@@ -1027,11 +1105,14 @@ public class PlayerDataManager {
      */
     public void addApexXp(Player p, int amount) {
         if (amount <= 0) return;
+        double mult = plugin.getConfig().getDouble("battle-pass.xp-grant-multiplier", 1.0D);
+        mult = Math.max(0.0D, Math.min(1.0D, mult));
+        int grant = Math.max(1, (int) Math.round(amount * mult));
         UUID u = p.getUniqueId();
         int oldLevel = getApexLevel(u);
-        apexXpMap.merge(u, amount, Integer::sum);
+        apexXpMap.merge(u, grant, Integer::sum);
         int newLevel = getApexLevel(u);
-        if (newLevel > oldLevel && newLevel <= 100) {
+        if (newLevel > oldLevel && newLevel <= getMaxBattlePassLevel()) {
             p.playSound(p.getLocation(), Sound.LEVEL_UP, 1f, 0.8f);
             p.sendMessage(ChatColor.translateAlternateColorCodes('&',
                     "&8\n &6&lBATTLE PASS LEVEL UP\n &7You have reached &fTier " + newLevel + "&7!\n &eType &n/pass&r &eto claim your new rewards.\n&8"));
@@ -1039,17 +1120,18 @@ public class PlayerDataManager {
     }
 
     /**
-     * Sets Battle Pass tier (1–100). Progress within the tier resets to 0 unless {@code progressXp} is set.
+     * Sets Battle Pass tier. Progress within the tier resets to 0 unless {@code progressXp} is set.
      */
     public void setApexLevel(UUID uuid, int level) {
         setApexLevel(uuid, level, 0);
     }
 
     public void setApexLevel(UUID uuid, int level, int progressXp) {
-        int tier = Math.max(1, Math.min(level, 100));
-        int prog = Math.max(0, Math.min(progressXp, 999));
-        int total = (tier - 1) * 1000 + prog;
-        apexXpMap.put(uuid, total);
+        ensureBattlePassThresholds();
+        int tier = Math.max(1, Math.min(level, getMaxBattlePassLevel()));
+        int req = getXPRequiredForTierUncached(tier);
+        int prog = req <= 0 ? 0 : Math.max(0, Math.min(progressXp, req - 1));
+        apexXpMap.put(uuid, battlePassTierStarts[tier] + prog);
     }
 
     /**

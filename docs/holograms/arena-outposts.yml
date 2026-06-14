@@ -1,7 +1,10 @@
-# DecentHolograms — Outposts-only board (optional second hologram at spawn)
-# Copy to: plugins/DecentHolograms/holograms/arena-outposts.yml
-# Layout per outpost: Status → Lock → Perks → Reward/buff line (timers on reward lines).
-location: world:1996.500:96.750:2018.500
+# DecentHolograms — Outposts board at spawn
+# Copy to: plugins/DecentHolograms/holograms/arena-information.yml (or arena-outposts.yml)
+# Requires PlaceholderAPI + ApexCore (%apex_*%)
+#
+# Layout per outpost: Title → Status → Lock (when active) → Perks → Reward line(s) → Divider
+# Production spawn uses Y=98.550; optional lower duplicate may use Y=96.750.
+location: world:1996.500:98.550:2018.500
 enabled: true
 display-range: 48
 update-range: 48
@@ -22,7 +25,7 @@ pages:
   - content: '%apex_outpost_holo_perks_arsenal%'
     height: 0.20
   - content: '%apex_outpost_holo_reward_arsenal_loot%'
-    height: 0.36
+    height: 0.34
   - content: '&8&m                              '
     height: 0.18
 
@@ -35,7 +38,9 @@ pages:
   - content: '%apex_outpost_holo_perks_mint%'
     height: 0.20
   - content: '%apex_outpost_holo_reward_mint_money%'
-    height: 0.36
+    height: 0.30
+  - content: '%apex_outpost_holo_points_mint%'
+    height: 0.30
   - content: '&8&m                              '
     height: 0.18
 
@@ -48,7 +53,7 @@ pages:
   - content: '%apex_outpost_holo_perks_forge%'
     height: 0.20
   - content: '%apex_outpost_holo_reward_forge_keys%'
-    height: 0.36
+    height: 0.34
   - content: '&8&m                              '
     height: 0.18
 
@@ -61,7 +66,9 @@ pages:
   - content: '%apex_outpost_holo_perks_drip%'
     height: 0.20
   - content: '%apex_outpost_holo_points_drip%'
-    height: 0.34
+    height: 0.30
+  - content: '%apex_outpost_holo_reward_drip_money%'
+    height: 0.30
   - content: '&8&m                              '
     height: 0.18
 
@@ -73,8 +80,9 @@ pages:
     height: 0.18
   - content: '%apex_outpost_holo_perks_shrine%'
     height: 0.20
-  - content: '%apex_outpost_holo_buff_shrine%'
+  - content: '%apex_outpost_holo_points_shrine%'
     height: 0.34
   - content: '&8&m                              '
     height: 0.18
+
   actions: {}

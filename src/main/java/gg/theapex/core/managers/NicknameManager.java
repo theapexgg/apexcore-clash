@@ -1,23 +1,26 @@
 package gg.theapex.core.managers;
 
+import gg.theapex.core.ApexCore;
 import org.bukkit.ChatColor;
 import org.bukkit.entity.Player;
 
-import java.util.Map;
-import java.util.UUID;
-import java.util.concurrent.ConcurrentHashMap;
-
 public class NicknameManager {
 
-    private final Map<UUID, String> nickByPlayer = new ConcurrentHashMap<>();
+    private final ApexCore plugin;
+
+    public NicknameManager(ApexCore plugin) {
+        this.plugin = plugin;
+    }
 
     public boolean hasNick(Player player) {
-        return player != null && nickByPlayer.containsKey(player.getUniqueId());
+        if (player == null) return false;
+        String nick = plugin.getPlayerDataManager().getNickname(player.getUniqueId());
+        return nick != null && !nick.trim().isEmpty();
     }
 
     public String getDisplayName(Player player) {
         if (player == null) return "Unknown";
-        String nick = nickByPlayer.get(player.getUniqueId());
+        String nick = plugin.getPlayerDataManager().getNickname(player.getUniqueId());
         return (nick == null || nick.trim().isEmpty()) ? player.getName() : nick;
     }
 
@@ -28,15 +31,28 @@ public class NicknameManager {
             clearNick(player);
             return;
         }
-        nickByPlayer.put(player.getUniqueId(), clean);
-        player.setDisplayName(clean);
-        player.setPlayerListName(clean);
+        plugin.getPlayerDataManager().setNickname(player.getUniqueId(), clean);
+        applyDisplay(player, clean);
     }
 
     public void clearNick(Player player) {
         if (player == null) return;
-        nickByPlayer.remove(player.getUniqueId());
-        player.setDisplayName(player.getName());
-        player.setPlayerListName(player.getName());
+        plugin.getPlayerDataManager().setNickname(player.getUniqueId(), null);
+        applyDisplay(player, null);
+    }
+
+    public void applyFromStorage(Player player) {
+        if (player == null) return;
+        applyDisplay(player, plugin.getPlayerDataManager().getNickname(player.getUniqueId()));
+    }
+
+    private void applyDisplay(Player player, String nick) {
+        if (nick == null || nick.trim().isEmpty()) {
+            player.setDisplayName(player.getName());
+            player.setPlayerListName(player.getName());
+        } else {
+            player.setDisplayName(nick);
+            player.setPlayerListName(nick);
+        }
     }
 }

@@ -39,6 +39,7 @@ public class KothRewardsGUI implements Listener {
 
     private static final int HUB_SNOW = 11;
     private static final int HUB_END = 13;
+    private static final int HUB_DINOSAUR = 22;
     private static final int HUB_CONQUEST = 15;
     private static final int HUB_BACK = 40;
 
@@ -100,6 +101,14 @@ public class KothRewardsGUI implements Listener {
                 "&8#3 &7" + km.getEndRewards().getThird().formatShort(),
                 "",
                 "&bClick to edit"));
+        inv.setItem(HUB_DINOSAUR, icon(Material.MONSTER_EGG, "&2&lDinosaur KoTH Rewards",
+                "&7Dinosaur hill payouts",
+                "",
+                "&8#1 &7" + km.getDinosaurRewards().getFirst().formatShort(),
+                "&8#2 &7" + km.getDinosaurRewards().getSecond().formatShort(),
+                "&8#3 &7" + km.getDinosaurRewards().getThird().formatShort(),
+                "",
+                "&2Click to edit"));
         inv.setItem(HUB_CONQUEST, icon(Material.NETHER_STAR, "&d&lConquest Rewards",
                 "&7Race-to-score Conquest payouts",
                 "",
@@ -171,6 +180,8 @@ public class KothRewardsGUI implements Listener {
             modeLabel = "Conquest";
         } else if (session.mode == KothRewards.Mode.END) {
             modeLabel = "End KoTH";
+        } else if (session.mode == KothRewards.Mode.DINOSAUR) {
+            modeLabel = "Dinosaur KoTH";
         } else {
             modeLabel = "Snow KoTH";
         }
@@ -228,6 +239,10 @@ public class KothRewardsGUI implements Listener {
             openEditor(player, KothRewards.Mode.END);
             return;
         }
+        if (slot == HUB_DINOSAUR) {
+            openEditor(player, KothRewards.Mode.DINOSAUR);
+            return;
+        }
         if (slot == HUB_CONQUEST) {
             openEditor(player, KothRewards.Mode.CONQUEST);
         }
@@ -247,8 +262,16 @@ public class KothRewardsGUI implements Listener {
         }
         if (slot == EDIT_SAVE) {
             plugin.getKothManager().saveRewards(session.mode, session.draft);
-            String savedLabel = session.mode == KothRewards.Mode.CONQUEST ? "Conquest"
-                    : session.mode == KothRewards.Mode.END ? "End KoTH" : "Snow KoTH";
+            String savedLabel;
+            if (session.mode == KothRewards.Mode.CONQUEST) {
+                savedLabel = "Conquest";
+            } else if (session.mode == KothRewards.Mode.END) {
+                savedLabel = "End KoTH";
+            } else if (session.mode == KothRewards.Mode.DINOSAUR) {
+                savedLabel = "Dinosaur KoTH";
+            } else {
+                savedLabel = "Snow KoTH";
+            }
             player.sendMessage(ChatColor.GREEN + "Saved " + savedLabel + " reward tiers to config.");
             sessions.remove(player.getUniqueId());
             openHub(player, Boolean.TRUE.equals(returnToSetup.get(player.getUniqueId())));

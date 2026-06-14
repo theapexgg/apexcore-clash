@@ -8,10 +8,9 @@ import gg.theapex.core.managers.InventoryManager;
 import gg.theapex.core.managers.MoneyPouchManager;
 import gg.theapex.core.managers.SpawnManager;
 import gg.theapex.core.utils.ChatUtil;
+import gg.theapex.core.utils.GroundItemCleanupUtil;
 import gg.theapex.core.utils.Pair;
 import gg.theapex.core.utils.PlayerVisibilityUtil;
-import gg.theapex.core.utils.VanillaXpUtil;
-
 import org.bukkit.Bukkit;
 import org.bukkit.GameMode;
 import org.bukkit.Location;
@@ -247,7 +246,6 @@ public class DuelArena {
                 int duelXp = core.getConfig().getInt("progression-xp.duel-win", 10);
                 core.getPlayerDataManager().grantProfileXp(winner, duelXp);
                 core.getPlayerDataManager().addApexXp(winner, duelXp);
-                VanillaXpUtil.awardFromConfig(core, winner, "vanilla-xp.duel-win");
             }
         }
 
@@ -508,23 +506,38 @@ public class DuelArena {
 
     private void cleanupArenaItemsAround(Location center) {
         if (center == null || center.getWorld() == null) return;
-        center.getWorld().getNearbyEntities(center, 50, 50, 50).forEach(entity -> {
-            if (entity instanceof Item) entity.remove();
-        });
+        GroundItemCleanupUtil.clearGroundItems(center, 50);
     }
 
     // ── Spectator ─────────────────────────────────────────────────────────────
 
+    private Location getSpectatorLocation() {
+        Location a = firstBase.getSpawnLocation();
+        Location b = secondBase.getSpawnLocation();
+        if (a == null || b == null || a.getWorld() == null) return null;
+        double midX = (a.getX() + b.getX()) / 2;
+        double midY = Math.max(a.getY(), b.getY()) + 5;
+        double midZ = (a.getZ() + b.getZ()) / 2;
+        return new Location(a.getWorld(), midX, midY, midZ, a.getYaw(), 0f);
+    }
+
     public boolean spectate(Player player) {
         if (isSpectator(player)) return false;
-        InventoryManager im = ApexCore.getInstance().getInventoryManager();
+        ApexCore core = ApexCore.getInstance();
+        InventoryManager im = core.getInventoryManager();
+        boolean external = !isParticipant(player);
+
+        if (external) {
+            Location specLoc = getSpectatorLocation();
+            if (specLoc == null) return false;
+        }
 
         allPlayers().forEach(p -> { if (!p.equals(player)) PlayerVisibilityUtil.hide(p, player); });
 
         // Only save+clear inventory for external spectators.
         // Participants (dead players) already have their snapshot in DuelBase.saveState()
         // — do NOT overwrite the IM backup or clear their live inventory here.
-        if (!isParticipant(player)) {
+        if (external) {
             im.saveInventory(player); // saves AND clears — correct for externals
             player.setGameMode(GameMode.SPECTATOR);
         } else {
@@ -535,15 +548,26 @@ public class DuelArena {
 
         player.updateInventory();
 
+        CombatManager combat = core.getCombatManager();
+        if (combat != null) {
+            combat.allowNextTeleport(player);
+        }
+
         if (isParticipant(player)) {
             DuelBase winnerBase = getWinner();
             List<Player> targets = (winnerBase != null) ? winnerBase.getAlivePlayers() : new ArrayList<>();
             if (!targets.isEmpty()) player.teleport(targets.get(0).getLocation());
         } else {
-            List<Player> alive = new ArrayList<>();
-            alive.addAll(firstBase.getAlivePlayers());
-            alive.addAll(secondBase.getAlivePlayers());
-            if (!alive.isEmpty()) player.teleport(alive.get((int) (Math.random() * alive.size())).getLocation());
+            Location specLoc = getSpectatorLocation();
+            if (specLoc == null) {
+                im.restoreInventory(player);
+                player.setGameMode(GameMode.SURVIVAL);
+                return false;
+            }
+            player.teleport(specLoc);
+            player.setAllowFlight(true);
+            player.setFlying(true);
+            player.setFallDistance(0.0f);
         }
 
         spectators.add(player);

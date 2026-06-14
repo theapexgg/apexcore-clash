@@ -10,6 +10,7 @@ import gg.theapex.core.data.Clan;
 import gg.theapex.core.managers.KothHill;
 import gg.theapex.core.managers.KothRewards;
 import gg.theapex.core.quests.QuestType;
+import gg.theapex.core.util.WeekendRewardBoost;
 import gg.theapex.core.utils.ActionBar;
 import gg.theapex.core.utils.ApexTheme;
 import gg.theapex.core.utils.BroadcastUtil;
@@ -255,9 +256,9 @@ public class KothEvent extends GameEvent {
 
         for (int rank = 0; rank < Math.min(3, sorted.size()); rank++) {
             KothRewards.Tier tier = rewards.tier(rank);
-            int keyAmount = tier.rollKeyCount();
-            double deposit = tier.getMoney();
-            double pts = tier.getClanPoints();
+            int keyAmount = scaleEventReward(tier.rollKeyCount());
+            double deposit = scaleEventReward(tier.getMoney());
+            double pts = scaleEventReward(tier.getClanPoints());
             String clanKey   = sorted.get(rank).getKey();
             String clanName  = conquestFactionNames.getOrDefault(clanKey, "Unknown");
 
@@ -290,9 +291,10 @@ public class KothEvent extends GameEvent {
                     plugin.getCrateManager().giveKey(rep, tier.getKeyType(), 1);
                 }
                 if (rank == 0) {
-                    int xp = plugin.getConfig().getInt("progression-xp.koth-capture", 180);
+                    int xp = scaleEventReward(plugin.getConfig().getInt("progression-xp.koth-capture", 180));
                     plugin.getPlayerDataManager().addProgressionXp(rep, xp);
-                    VanillaXpUtil.awardFromConfig(plugin, rep, "vanilla-xp.koth-capture");
+                    awardScaledVanillaXp(rep, "vanilla-xp.koth-capture");
+                    VanillaXpUtil.giveBottles(plugin, rep, "koth-capture");
                 }
             }
 
@@ -404,9 +406,9 @@ public class KothEvent extends GameEvent {
             }
             if (rep == null || !rep.isOnline()) rep = findClanRepresentative(clan);
 
-            int keyCount = tier.rollKeyCount();
-            double deposit = tier.getMoney();
-            double pts = tier.getClanPoints();
+            int keyCount = scaleEventReward(tier.rollKeyCount());
+            double deposit = scaleEventReward(tier.getMoney());
+            double pts = scaleEventReward(tier.getClanPoints());
 
             if (clan != null) {
                 clan.deposit(deposit, "KoTH " + places[rank]);
@@ -434,10 +436,12 @@ public class KothEvent extends GameEvent {
                     plugin.getCrateManager().giveKey(rep, tier.getKeyType(), 1);
                 }
                 if (captureWin) {
-                    int xp = plugin.getConfig().getInt("progression-xp.koth-capture", 180);
+                    int xp = scaleEventReward(plugin.getConfig().getInt("progression-xp.koth-capture", 180));
                     plugin.getPlayerDataManager().addProgressionXp(rep, xp);
-                    VanillaXpUtil.awardFromConfig(plugin, rep, "vanilla-xp.koth-capture");
+                    awardScaledVanillaXp(rep, "vanilla-xp.koth-capture");
+                    VanillaXpUtil.giveBottles(plugin, rep, "koth-capture");
                     TitleUtils.sendTitle(rep, cc("&6&lKOTH"), cc("&7Hill secured"), 10, 70, 15);
+                    WeekendRewardBoost.notifyEventBoostIfActive(rep, plugin);
                 }
             } else if (clanKey.startsWith("SOLO_") && plugin.getEventManager() != null) {
                 try {
@@ -1089,4 +1093,17 @@ public class KothEvent extends GameEvent {
     // Standard KoTH leaderboard getters
     public Map<String, Integer> getKothTimeHeld() { return kothTimeHeld; }
     public Map<String, String> getKothClanNames() { return kothClanNames; }
+
+    private int scaleEventReward(int base) {
+        return WeekendRewardBoost.scaleInt(plugin, WeekendRewardBoost.EVENT_CFG, base);
+    }
+
+    private double scaleEventReward(double base) {
+        return WeekendRewardBoost.scaleDouble(plugin, WeekendRewardBoost.EVENT_CFG, base);
+    }
+
+    private void awardScaledVanillaXp(Player player, String configPath) {
+        int amount = plugin.getConfig().getInt(configPath, 0);
+        VanillaXpUtil.awardFlat(plugin, player, scaleEventReward(amount));
+    }
 }

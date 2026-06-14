@@ -1,7 +1,10 @@
 package gg.theapex.core.events;
 
 import gg.theapex.core.ApexCore;
+import gg.theapex.core.data.Clan;
+import gg.theapex.core.managers.ClanManager;
 import gg.theapex.core.managers.EventManager;
+import gg.theapex.core.util.WeekendRewardBoost;
 import gg.theapex.core.utils.ChatUtil;
 import gg.theapex.core.utils.TitleUtils;
 import org.bukkit.Bukkit;
@@ -27,6 +30,7 @@ public class FishingContest {
 
     /** Economy rewards per placement (index 0 = 1st place) — loaded from config. */
     private static final double[] DEFAULT_REWARDS = {750.0, 400.0, 200.0, 100.0, 50.0};
+    private static final double[] DEFAULT_CLAN_POINT_REWARDS = {750.0, 500.0, 350.0, 225.0, 150.0};
 
     /** Title timing (ticks). */
     private static final int TITLE_FADE_IN  = 5;
@@ -37,6 +41,7 @@ public class FishingContest {
     private final ApexCore plugin;
     private final int maxTime;
     private final double[] rewards;
+    private final double[] clanPointRewards;
     private int timer;
     private BukkitTask task;
     private boolean active = false;
@@ -59,12 +64,18 @@ public class FishingContest {
         this.maxTime = maxTime;
         this.timer   = maxTime;
         this.rewards = loadPlacementRewards(plugin, "events.fishingcontest.placement-rewards");
+        this.clanPointRewards = loadPlacementRewards(plugin, "events.fishingcontest.placement-clan-points",
+                DEFAULT_CLAN_POINT_REWARDS);
     }
 
     private static double[] loadPlacementRewards(ApexCore plugin, String path) {
+        return loadPlacementRewards(plugin, path, DEFAULT_REWARDS);
+    }
+
+    private static double[] loadPlacementRewards(ApexCore plugin, String path, double[] defaults) {
         List<Double> configured = plugin.getConfig().getDoubleList(path);
         if (configured == null || configured.isEmpty()) {
-            return DEFAULT_REWARDS.clone();
+            return defaults.clone();
         }
         double[] loaded = new double[configured.size()];
         for (int i = 0; i < configured.size(); i++) {
@@ -198,9 +209,13 @@ public class FishingContest {
         for (int i = 0; i < top.size(); i++) {
             PlayerScore s = top.get(i);
             String rank  = rankFormats[Math.min(i, rankFormats.length - 1)];
-            String reward = (i < rewards.length)
-                    ? ChatUtil.color(" &8(&a+$" + MONEY.format(rewards[i]) + "&8)")
-                    : "";
+            StringBuilder reward = new StringBuilder();
+            if (i < rewards.length) {
+                reward.append(ChatUtil.color(" &8(&a+$" + MONEY.format(scaledReward(i)) + "&8)"));
+            }
+            if (i < clanPointRewards.length && scaledClanPointReward(i) > 0) {
+                reward.append(ChatUtil.color(" &6+" + ClanManager.formatClanPoints(scaledClanPointReward(i)) + " CP"));
+            }
             broadcast(ChatUtil.color(
                     "  " + rank + " &f" + s.getName()
                             + " &8- &a" + s.getScore() + " fish" + reward));
@@ -211,7 +226,8 @@ public class FishingContest {
     private void rewardTop(List<PlayerScore> top) {
         for (int i = 0; i < top.size() && i < rewards.length; i++) {
             PlayerScore s   = top.get(i);
-            double cashReward = rewards[i];
+            double cashReward = scaledReward(i);
+            double clanPointsApplied = awardPlacementClanPoints(s, scaledClanPointReward(i));
             int placement   = i + 1;
 
             plugin.getEconomyManager().deposit(
@@ -221,9 +237,14 @@ public class FishingContest {
             Player online = Bukkit.getPlayer(s.getUuid());
             if (online != null && online.isOnline()) {
                 online.playSound(online.getLocation(), Sound.LEVEL_UP, 1f, 1.0f);
-                online.sendMessage(PREFIX + ChatUtil.color(
-                        "You placed &a#" + placement + " &fand won &a$"
-                                + MONEY.format(cashReward) + "&f! &8(Deposited to balance)"));
+                StringBuilder personal = new StringBuilder(PREFIX + ChatUtil.color(
+                        "You placed &a#" + placement + " &fand won &a$" + MONEY.format(cashReward) + "&f!"));
+                if (clanPointsApplied > 0) {
+                    personal.append(ChatUtil.color(" &6+"
+                            + ClanManager.formatClanPoints(clanPointsApplied) + " Clan Points &7(to your clan)"));
+                }
+                personal.append(ChatUtil.color(" &8(Cash deposited to balance)"));
+                online.sendMessage(personal.toString());
 
                 // Fancy title for winner only
                 if (placement == 1) {
@@ -233,15 +254,46 @@ public class FishingContest {
                             TITLE_FADE_IN, TITLE_STAY * 2, TITLE_FADE_OUT);
                     playGlobalSound(Sound.LEVEL_UP, 1.0f, 1.2f);
                     EventManager.MinigameWinReward winReward = plugin.getEventManager().giveToken(online, 1);
+                    String[] extraParts = {"&a$" + MONEY.format(cashReward)};
+                    if (clanPointsApplied > 0) {
+                        extraParts = new String[]{
+                                "&a$" + MONEY.format(cashReward),
+                                "&6" + ClanManager.formatClanPoints(clanPointsApplied) + " Contest Clan Points"
+                        };
+                    }
                     plugin.getEventManager().announceMinigameWinner(
                             "&a&lFISHING CONTEST &8— &6&l" + online.getName() + " &e&lWINS!",
                             "&7Caught the most fish in the time limit.",
                             1, winReward,
-                            "&a$" + MONEY.format(cashReward));
+                            extraParts);
                     online.sendMessage(ChatUtil.color(plugin.getEventManager().formatWinRewardLine(1, winReward)));
                 }
             }
         }
+    }
+
+    private double awardPlacementClanPoints(PlayerScore score, double amount) {
+        if (amount <= 0 || plugin.getClanManager() == null || score == null) return 0;
+
+        Player online = Bukkit.getPlayer(score.getUuid());
+        if (online != null && online.isOnline()) {
+            return plugin.getClanManager().awardClanPoints(online, amount, true, false, "fishing-contest");
+        }
+
+        Clan clan = plugin.getClanManager().getClanByPlayer(score.getUuid());
+        if (clan == null) return 0;
+        return plugin.getClanManager().modifyCompetitivePoints(clan, amount, true,
+                "fishing-contest", score.getName(), "Fishing Contest placement");
+    }
+
+    private double scaledClanPointReward(int index) {
+        if (index < 0 || index >= clanPointRewards.length) return 0;
+        return WeekendRewardBoost.scaleDouble(plugin, WeekendRewardBoost.EVENT_CFG, clanPointRewards[index]);
+    }
+
+    private double scaledReward(int index) {
+        if (index < 0 || index >= rewards.length) return 0;
+        return WeekendRewardBoost.scaleDouble(plugin, WeekendRewardBoost.EVENT_CFG, rewards[index]);
     }
 
     // ── Utility ───────────────────────────────────────────────────────────────

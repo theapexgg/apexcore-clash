@@ -2,6 +2,7 @@ package gg.theapex.core.managers;
 
 import gg.theapex.core.ApexCore;
 import gg.theapex.core.data.Clan;
+import gg.theapex.core.util.WeekendRewardBoost;
 import gg.theapex.core.utils.ChatUtil;
 import org.bukkit.Bukkit;
 import org.bukkit.ChatColor;
@@ -113,8 +114,8 @@ public class VoteManager {
 
     public void giveRewards(Player player) {
         try {
-            boolean doubleVotesActive = plugin.getConfig().getBoolean("settings.double-vote-rewards", false);
-            int multiplier = doubleVotesActive ? 2 : 1;
+            boolean doubleVotesActive = WeekendRewardBoost.isVoteActive(plugin);
+            int multiplier = WeekendRewardBoost.multiplier(plugin, WeekendRewardBoost.VOTE_CFG);
 
             int clanPoints = 10 * multiplier;
             int clanPointsGranted = 0;

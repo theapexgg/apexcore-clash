@@ -144,12 +144,12 @@ public final class ApexTheme {
         announce(
                 "&6&lKOTH &8| &aNow Live",
                     "&7Hold &f" + displayName + " &7to win &8· &f" + formatOgClock(maxTimeSeconds) + " &7total to win",
-                "&7Only &6#1 &7gets paid &8· &7top &f3 &7on the board"
+                "&7Only &6#1 &7gets paid"
         );
     }
 
     public static void announceKothCapActive(String capperName, String displayName) {
-        broadcastKoth("&6" + capperName + " &7on cap &8· &f" + displayName);
+        broadcastKoth("&6" + capperName + " &7started capturing &f" + displayName);
     }
 
     public static void announceKothNoWinner(String displayName) {

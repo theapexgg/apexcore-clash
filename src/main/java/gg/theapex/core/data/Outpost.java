@@ -287,5 +287,15 @@ public class Outpost {
             Object v = properties.get(key);
             return v instanceof String ? (String) v : def;
         }
+
+        public BuffConfig copy() {
+            BuffConfig copy = new BuffConfig(type);
+            copy.properties.putAll(properties);
+            return copy;
+        }
+
+        public Set<String> getPropertyKeys() {
+            return new HashSet<>(properties.keySet());
+        }
     }
 }

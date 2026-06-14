@@ -336,8 +336,11 @@ public class CombatManager implements Listener {
         blockedCommands.add("/koth");
         blockedCommands.add("/w");
         blockedCommands.add("/ec");
+        blockedCommands.add("/echest");
         blockedCommands.add("/enderchest");
         blockedCommands.add("/pv");
+        blockedCommands.add("/vaults");
+        blockedCommands.add("/pvault");
         blockedCommands.add("/playervault");
         blockedCommands.add("/vault");
         blockedCommands.add("/fix");
@@ -345,7 +348,10 @@ public class CombatManager implements Listener {
         blockedCommands.add("/outpost");
         blockedCommands.add("/ah");
         blockedCommands.add("/auction");
+        blockedCommands.add("/auctions");
         blockedCommands.add("/shop");
+        blockedCommands.add("/market");
+        blockedCommands.add("/mobshop");
         blockedCommands.add("/trade");
         blockedCommands.add("/baltop");
         blockedCommands.add("/balancetop");

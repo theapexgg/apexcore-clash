@@ -37,6 +37,11 @@ public class CompetitiveQuestManager {
     private static final long WEEKLY_RESET_INTERVAL = 7 * 24 * 60 * 60 * 1000L;
     private static final long QUEST_SAVE_THROTTLE_MS = 25_000L;
 
+    private static final double DEFAULT_QUEST_CLAN_POINTS_EASY = 25;
+    private static final double DEFAULT_QUEST_CLAN_POINTS_NORMAL = 100;
+    private static final double DEFAULT_QUEST_CLAN_POINTS_HARD = 300;
+    private static final double DEFAULT_QUEST_CLAN_POINTS_WEEKLY = 2000;
+
     public CompetitiveQuestManager(ApexCore plugin) {
         this.plugin = plugin;
         ServerMetaStore serverMeta = plugin.getServerMetaStore();
@@ -61,7 +66,13 @@ public class CompetitiveQuestManager {
         if (docs == null || docs.isEmpty()) return;
         List<CompetitiveQuest> list = new ArrayList<>();
         for (Document d : docs) {
-            CompetitiveQuest q = QuestTemplate.fromPersistenceDocument(d);
+            QuestDifficulty diff;
+            try {
+                diff = QuestDifficulty.valueOf(d.getString("diff"));
+            } catch (Exception ex) {
+                continue;
+            }
+            CompetitiveQuest q = QuestTemplate.fromPersistenceDocument(d, resolveClanPointReward(diff));
             if (q == null) continue;
             if (q.getDifficulty() == QuestDifficulty.WEEKLY && q.isExpired()) continue;
             list.add(q);
@@ -153,7 +164,8 @@ public class CompetitiveQuestManager {
         if (shouldOfferNewWeekly(quests)) {
             long weeklyExpiry = currentWeeklyPeriodEndMs();
             quests.add(QuestTemplate.getRandom(QuestDifficulty.WEEKLY, inClan)
-                    .createQuest(QuestDifficulty.WEEKLY, weeklyExpiry));
+                    .createQuest(QuestDifficulty.WEEKLY, weeklyExpiry,
+                            resolveClanPointReward(QuestDifficulty.WEEKLY)));
         }
 
         playerQuests.put(uuid, quests);
@@ -227,8 +239,35 @@ public class CompetitiveQuestManager {
             picked.add(tpl);
         }
         for (QuestTemplate tpl : picked) {
-            quests.add(tpl.createQuest(difficulty, 0));
+            quests.add(tpl.createQuest(difficulty, 0, resolveClanPointReward(difficulty)));
         }
+    }
+
+    private double resolveClanPointReward(QuestDifficulty difficulty) {
+        if (difficulty == null) return 0;
+        String key;
+        double fallback;
+        switch (difficulty) {
+            case EASY:
+                key = "clan-points.quest-easy";
+                fallback = DEFAULT_QUEST_CLAN_POINTS_EASY;
+                break;
+            case NORMAL:
+                key = "clan-points.quest-normal";
+                fallback = DEFAULT_QUEST_CLAN_POINTS_NORMAL;
+                break;
+            case HARD:
+                key = "clan-points.quest-hard";
+                fallback = DEFAULT_QUEST_CLAN_POINTS_HARD;
+                break;
+            case WEEKLY:
+                key = "clan-points.quest-weekly";
+                fallback = DEFAULT_QUEST_CLAN_POINTS_WEEKLY;
+                break;
+            default:
+                return 0;
+        }
+        return plugin.getConfig().getDouble(key, fallback);
     }
 
     private static List<QuestTemplate> filterTemplatesForPlayer(List<QuestTemplate> templates, boolean inClan) {
@@ -346,6 +385,14 @@ public class CompetitiveQuestManager {
             if (xp > 0) {
                 plugin.getPlayerDataManager().addApexXp(p, xp);
                 rewards.add(ChatColor.AQUA + String.valueOf(xp) + " Pass XP");
+            }
+        }
+
+        if (quest.getClanPointReward() > 0 && plugin.getClanManager() != null) {
+            double applied = plugin.getClanManager().awardClanPoints(
+                    p, quest.getClanPointReward(), true, false, "quest-reward");
+            if (applied > 0) {
+                rewards.add(ChatColor.GOLD + ClanManager.formatClanPoints(applied) + " Clan Points");
             }
         }
 
@@ -469,7 +516,8 @@ public class CompetitiveQuestManager {
         }
         plugin.getEconomyManager().withdraw(p, cost);
         CompetitiveQuest newQuest = QuestTemplate.getRandom(quest.getDifficulty(), isPlayerInClan(p.getUniqueId()))
-                .createQuest(quest.getDifficulty(), quest.getExpiryTime());
+                .createQuest(quest.getDifficulty(), quest.getExpiryTime(),
+                        resolveClanPointReward(quest.getDifficulty()));
         List<CompetitiveQuest> quests = getPlayerQuests(p);
         int index = quests.indexOf(quest);
         if (index >= 0) {

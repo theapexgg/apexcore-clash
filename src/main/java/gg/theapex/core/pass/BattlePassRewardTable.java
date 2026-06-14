@@ -8,206 +8,333 @@ import org.bukkit.entity.Player;
 import org.bukkit.inventory.ItemStack;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Locale;
 
 /**
- * Builds and validates battle pass payout commands (YAML + default tiers).
+ * Builds battle pass payout commands (YAML + default tiers).
+ * Tuned for scarce loot: low eco, consumables/keys on filler tiers, rare gear only at sparse milestones.
  */
 public final class BattlePassRewardTable {
+
+    public static final int MAX_LEVEL = 200;
 
     private BattlePassRewardTable() {}
 
     public static List<String> freeCommands(int level) {
-        int eco = 350 + level * 22;
-        List<String> cmds = new ArrayList<>();
-        if (level == 100) {
-            cmds.add("eco give %player% 7000");
-            cmds.add("crate key %player% event 1");
-            cmds.add("crate key %player% spring 1");
-            return cmds;
-        }
-        if (level % 10 == 0) {
-            String key = milestoneKey(level);
-            cmds.add("crate key %player% " + key + " 1");
-            cmds.add("eco give %player% " + (1500 + level * 30));
-            return cmds;
-        }
-        if (level % 5 == 0) {
-            if ((level / 5) % 2 == 0) {
-                cmds.add("giveitem xpbottle_5k %player%");
-            } else {
-                cmds.add("giveitem combatweb %player%");
-            }
-            cmds.add("eco give %player% " + (700 + level * 18));
-            return cmds;
-        }
-        cmds.add("eco give %player% " + eco);
-        return cmds;
+        return freeReward(level).commands;
     }
 
     public static String freeName(int level) {
-        if (level == 100) return "&6&lSeason Capstone";
-        if (level % 10 == 0) return "&e&lTier " + level + " Milestone";
-        if (level % 5 == 0) return ((level / 5) % 2 == 0) ? "&7&lXP Booster" : "&7&lCombat Utility Bundle";
-        return "&7&lProgress Reward";
+        return freeReward(level).name;
     }
 
     public static Material freeIcon(int level) {
-        if (level == 100) return Material.EMERALD;
-        if (level % 10 == 0) return Material.TRIPWIRE_HOOK;
-        if (level % 5 == 0) return ((level / 5) % 2 == 0) ? Material.EXP_BOTTLE : Material.WEB;
-        return Material.INK_SACK;
+        return freeReward(level).icon;
     }
 
     public static List<String> premiumCommands(int level) {
-        int eco = 950 + level * 26;
-        List<String> cmds = new ArrayList<>();
-        if (level == 100) {
-            cmds.add("crate key %player% apex 2");
-            cmds.add("giveitem voucher_apex_monthly %player%");
-            cmds.add("giveitem set_immortal_random %player%");
-            cmds.add("eco give %player% 15000");
-            cmds.add("mobcoins give %player% 250");
-            return cmds;
-        }
-        if (level % 10 == 0) {
-            switch (level) {
-                case 10:
-                    cmds.add("giveitem rename %player%");
-                    cmds.add("giveitem stattrak %player%");
-                    break;
-                case 20:
-                    cmds.add("crate key %player% spring 1");
-                    cmds.add("crate key %player% event 1");
-                    break;
-                case 30:
-                    cmds.add("giveitem set_blackbeard_random %player%");
-                    break;
-                case 40:
-                    cmds.add("giveitem set_barbossa_random %player%");
-                    break;
-                case 50:
-                    cmds.add("giveitem set_armando_random %player%");
-                    cmds.add("giveitem vault_unlocker %player%");
-                    break;
-                case 60:
-                    cmds.add("giveitem set_aether_random %player%");
-                    break;
-                case 70:
-                    cmds.add("giveitem set_immortal_random %player%");
-                    break;
-                case 80:
-                    cmds.add("giveitem set_davy_jones_random %player%");
-                    break;
-                case 90:
-                    cmds.add("giveitem voucher_special_kit %player%");
-                    cmds.add("giveitem voucher_apex_monthly %player%");
-                    break;
-                default:
-                    break;
-            }
-            cmds.add("eco give %player% " + (2200 + level * 35));
-            cmds.add("mobcoins give %player% " + (55 + level / 2));
-            return cmds;
-        }
-        if (level % 5 == 0) {
-            int slot = (level / 5 - 1) % 10;
-            switch (slot) {
-                case 0: cmds.add("giveitem rename %player%"); break;
-                case 1: cmds.add("giveitem stattrak %player%"); break;
-                case 2: cmds.add("giveitem pot_strength2_burst %player%"); break;
-                case 3: cmds.add("giveitem pot_hyper %player%"); break;
-                case 4: cmds.add("giveitem pot_strength3 %player%"); break;
-                case 5: cmds.add("giveitem vault_unlocker %player%"); break;
-                case 6: cmds.add("giveitem setbox_spring %player%"); break;
-                case 7: cmds.add("giveitem setbox_easter %player%"); break;
-                case 8: cmds.add("giveitem damagesword %player%"); break;
-                default: cmds.add("giveitem p4u3_piece %player%"); break;
-            }
-            cmds.add("eco give %player% " + (1600 + level * 28));
-            cmds.add("mobcoins give %player% " + (30 + level / 3));
-            return cmds;
-        }
-        cmds.add("eco give %player% " + eco);
-        cmds.add("mobcoins give %player% " + (14 + level / 6));
-        return cmds;
+        return premiumReward(level).commands;
     }
 
     public static String premiumName(int level) {
-        if (level == 100) return "&6&lAPEX+ Grand Prize";
-        if (level % 10 == 0) {
-            switch (level) {
-                case 10: return "&6&lPremium Utility Pack";
-                case 20: return "&6&lPremium Key Bundle";
-                case 30: return "&6&lBlackbeard Set Piece";
-                case 40: return "&6&lBarbossa Set Piece";
-                case 50: return "&6&lArmando Set Piece";
-                case 60: return "&6&lAether Set Piece";
-                case 70: return "&6&lImmortal Set Piece";
-                case 80: return "&6&lDavy Jones Set Piece";
-                case 90: return "&6&lSpecial Loadout Pack";
-                default: return "&6&lPremium Milestone";
-            }
-        }
-        if (level % 5 == 0) {
-            switch ((level / 5 - 1) % 10) {
-                case 0: return "&6&lRename Item Token";
-                case 1: return "&6&lStatTrak Module";
-                case 2: return "&6&lTitan Stimulant";
-                case 3: return "&6&lAPEX Stim";
-                case 4: return "&6&lRage Serum";
-                case 5: return "&6&lPrivate Vault Unlocker";
-                case 6: return "&6&lSpring Set Box";
-                case 7: return "&6&lEaster Set Box";
-                case 8: return "&6&lEnhanced PvP Sword (+5%)";
-                default: return "&6&lP4U3 Random Piece";
-            }
-        }
-        return "&6&lAPEX+ Boost";
+        return premiumReward(level).name;
     }
 
     public static Material premiumIcon(int level) {
-        if (level == 100) return Material.NETHER_STAR;
-        if (level % 10 == 0) {
-            switch (level) {
-                case 10: return Material.PAPER;
-                case 20: return Material.TRIPWIRE_HOOK;
-                case 30: return Material.DIAMOND_CHESTPLATE;
-                case 40: return Material.DIAMOND_CHESTPLATE;
-                case 50: return Material.DIAMOND_CHESTPLATE;
-                case 60: return Material.DIAMOND_CHESTPLATE;
-                case 70: return Material.DIAMOND_CHESTPLATE;
-                case 80: return Material.DIAMOND_CHESTPLATE;
-                case 90: return Material.PAPER;
-                default: return Material.TRIPWIRE_HOOK;
-            }
-        }
-        if (level % 5 == 0) {
-            switch ((level / 5 - 1) % 10) {
-                case 0: return Material.PAPER;
-                case 1: return Material.NAME_TAG;
-                case 2: return Material.POTION;
-                case 3: return Material.POTION;
-                case 4: return Material.POTION;
-                case 5: return Material.PAPER;
-                case 6: return Material.CHEST;
-                case 7: return Material.CHEST;
-                case 8: return Material.DIAMOND_SWORD;
-                default: return Material.DIAMOND_CHESTPLATE;
-            }
-        }
-        return Material.GOLD_INGOT;
+        return premiumReward(level).icon;
     }
 
-    private static String milestoneKey(int level) {
-        switch (level) {
+    private static TierReward freeReward(int level) {
+        if (level == MAX_LEVEL) {
+            return bundle("&6&lUltimate Season Capstone", Material.EMERALD_BLOCK,
+                    "crate key %player% event 1",
+                    "crate key %player% spring 1",
+                    "crate key %player% parkour 1",
+                    "eco give %player% 3500");
+        }
+        if (level == 100) {
+            return bundle("&6&lSeason Capstone", Material.EMERALD,
+                    "crate key %player% event 1",
+                    "crate key %player% spring 1",
+                    "eco give %player% 2000");
+        }
+        if (level % 50 == 0) {
+            int eco = level == 50 ? 1200 : 1500;
+            return bundle("&e&lTier " + level + " Bounty", Material.TRIPWIRE_HOOK,
+                    "crate key %player% spring 1",
+                    "giveitem xpbottle_5k %player%",
+                    "eco give %player% " + eco);
+        }
+        if (level % 25 == 0) {
+            return bundle("&e&lTier " + level + " Cache", Material.TRIPWIRE_HOOK,
+                    "crate key %player% vote 1",
+                    "crate key %player% kill 1",
+                    "eco give %player% " + (1000 + level * 2));
+        }
+        if (level % 10 == 0) {
+            return bundle("&e&lTier " + level + " Milestone", Material.TRIPWIRE_HOOK,
+                    "crate key %player% " + freeDecadeKey(level) + " 1",
+                    "eco give %player% " + Math.min(500, 300 + level));
+        }
+        if (level % 5 == 0) {
+            boolean xp = (level / 5) % 2 == 0;
+            String item = xp ? "giveitem xpbottle_5k %player%" : "giveitem combatweb %player%";
+            String name = xp ? "&7&lXP Booster" : "&7&lCombat Utility Bundle";
+            Material icon = xp ? Material.EXP_BOTTLE : Material.WEB;
+            return bundle(name, icon, item, "eco give %player% " + Math.min(250, 150 + level));
+        }
+
+        int mod = level % 4;
+        if (mod == 1) {
+            return bundle("&7&lSupply Drop", Material.GOLD_NUGGET,
+                    "eco give %player% " + smallFreeEco(level));
+        }
+        if (mod == 2) {
+            int idx = (level / 4) % 3;
+            String[] items = {
+                    "giveitem xpbottle_5k %player%",
+                    "giveitem combatweb %player%",
+                    "giveitem book_common %player%"
+            };
+            String[] names = {"&7&lXP Tonic", "&7&lCombat Web", "&7&lCommon Enchant"};
+            Material[] icons = {Material.EXP_BOTTLE, Material.WEB, Material.BOOK};
+            return bundle(names[idx], icons[idx], items[idx]);
+        }
+        if (mod == 3) {
+            return bundle("&7&lMobCoin Stipend", Material.INK_SACK,
+                    "mobcoins give %player% " + (10 + level / 10));
+        }
+        return bundle("&7&lPatrol Payout", Material.INK_SACK,
+                "eco give %player% " + tinyFreeEco(level));
+    }
+
+    private static TierReward premiumReward(int level) {
+        if (level == MAX_LEVEL) {
+            return bundle("&6&lAPEX+ Ultimate Grand Prize", Material.NETHER_STAR,
+                    "crate key %player% apex 1",
+                    "giveitem set_immortal_random %player%",
+                    "giveitem voucher_apex_monthly %player%",
+                    "eco give %player% 5000",
+                    "mobcoins give %player% 250");
+        }
+        if (level == 100) {
+            return bundle("&6&lAPEX+ Grand Prize", Material.NETHER_STAR,
+                    "crate key %player% apex 1",
+                    "giveitem voucher_apex_monthly %player%",
+                    "eco give %player% 3000",
+                    "mobcoins give %player% 120");
+        }
+        if (level % 50 == 0) {
+            int eco = level == 50 ? 800 : 1000;
+            int mob = level == 50 ? 70 : 90;
+            return bundle("&6&lTier " + level + " Premium Cache", Material.TRIPWIRE_HOOK,
+                    "crate key %player% event 1",
+                    "crate key %player% spring 1",
+                    "mobcoins give %player% " + mob,
+                    "eco give %player% " + eco);
+        }
+        if (level % 25 == 0) {
+            return bundle("&6&lTier " + level + " Premium Bundle", Material.TRIPWIRE_HOOK,
+                    "crate key %player% kill 1",
+                    "mobcoins give %player% " + (50 + level / 5),
+                    "eco give %player% " + Math.min(900, 600 + level));
+        }
+        if (level % 10 == 0) {
+            DecadeExtra extra = premiumDecadeExtras(level);
+            List<String> cmds = new ArrayList<>(extra.commands);
+            cmds.add("eco give %player% " + Math.min(600, 350 + level));
+            if (level <= 100) {
+                cmds.add("mobcoins give %player% " + (40 + level / 4));
+            }
+            return bundle(extra.name, extra.icon, cmds);
+        }
+        if (level % 5 == 0) {
+            int idx = ((level / 5) - 1) % PREM_FIVE_ITEMS.length;
+            PremFiveSlot slot = PREM_FIVE_ITEMS[idx];
+            return bundle(slot.name, slot.icon,
+                    slot.command,
+                    "mobcoins give %player% " + (22 + level / 8),
+                    "eco give %player% " + Math.min(200, 100 + level / 5));
+        }
+
+        int mod = level % 3;
+        if (mod == 0) {
+            return bundle("&6&lMobCoin Boost", Material.GOLD_INGOT,
+                    "mobcoins give %player% " + (18 + level / 8));
+        }
+        if (mod == 1) {
+            return bundle("&6&lPremium Stipend", Material.GOLD_NUGGET,
+                    "eco give %player% " + smallPremEco(level));
+        }
+        String pot = (level / 3) % 2 == 0
+                ? "giveitem pot_strength2_burst %player%"
+                : "giveitem pot_hyper %player%";
+        return bundle("&6&lCombat Consumable", Material.POTION, pot);
+    }
+
+    private static int decadeCycle(int level) {
+        int c = level % 100;
+        return c == 0 ? 100 : c;
+    }
+
+    private static String freeDecadeKey(int level) {
+        switch (decadeCycle(level)) {
             case 10: case 30: return "vote";
             case 20: case 70: return "kill";
-            case 40: case 80: return "event";
-            case 50: case 90: return "spring";
+            case 40: case 80: return "parkour";
+            case 50: case 90: return "event";
             case 60: return "koth";
             default: return "vote";
+        }
+    }
+
+    private static DecadeExtra premiumDecadeExtras(int level) {
+        int cycle = decadeCycle(level);
+        boolean secondHalf = level > 100;
+
+        if (!secondHalf) {
+            switch (cycle) {
+                case 10:
+                    return new DecadeExtra("&6&lPremium Utility Pack", Material.PAPER,
+                            "giveitem rename %player%",
+                            "giveitem stattrak %player%",
+                            "mobcoins give %player% 40");
+                case 20:
+                    return new DecadeExtra("&6&lPremium Key Bundle", Material.TRIPWIRE_HOOK,
+                            "crate key %player% spring 1",
+                            "crate key %player% event 1");
+                case 30:
+                    return new DecadeExtra("&6&lRare Enchant Tome", Material.BOOK,
+                            "giveitem book_rare %player%",
+                            "mobcoins give %player% 35");
+                case 40:
+                    return new DecadeExtra("&6&lStimulant Pack", Material.POTION,
+                            "giveitem pot_strength2_burst %player%",
+                            "giveitem pot_hyper %player%");
+                case 50:
+                    return new DecadeExtra("&6&lVault Unlocker", Material.PAPER,
+                            "giveitem vault_unlocker %player%",
+                            "mobcoins give %player% 50");
+                case 60:
+                    return new DecadeExtra("&6&lKOTH Key Cache", Material.TRIPWIRE_HOOK,
+                            "crate key %player% koth 1",
+                            "mobcoins give %player% 45");
+                case 70:
+                    return new DecadeExtra("&6&lImmortal Set Piece", Material.DIAMOND_CHESTPLATE,
+                            "giveitem set_immortal_random %player%");
+                case 80:
+                    return new DecadeExtra("&6&lSpecial Kit Voucher", Material.PAPER,
+                            "giveitem voucher_special_kit %player%");
+                case 90:
+                    return new DecadeExtra("&6&lEvent Booster", Material.TRIPWIRE_HOOK,
+                            "crate key %player% event 1",
+                            "mobcoins give %player% 75");
+                default:
+                    return new DecadeExtra("&6&lPremium Milestone", Material.TRIPWIRE_HOOK);
+            }
+        }
+
+        switch (cycle) {
+            case 10:
+                return new DecadeExtra("&6&lEnchant Resupply", Material.BOOK,
+                        "giveitem book_rare %player%",
+                        "mobcoins give %player% 45");
+            case 20:
+                return new DecadeExtra("&6&lVote & Kill Bundle", Material.TRIPWIRE_HOOK,
+                        "crate key %player% vote 1",
+                        "crate key %player% kill 1");
+            case 30:
+                return new DecadeExtra("&6&lLegendary Tome", Material.BOOK,
+                        "giveitem book_legendary %player%");
+            case 40:
+                return new DecadeExtra("&6&lRage Serum", Material.POTION,
+                        "giveitem pot_strength3 %player%",
+                        "mobcoins give %player% 55");
+            case 50:
+                return new DecadeExtra("&6&lSpring Set Box", Material.CHEST,
+                        "giveitem setbox_spring %player%");
+            case 60:
+                return new DecadeExtra("&6&lParkour Key", Material.TRIPWIRE_HOOK,
+                        "crate key %player% parkour 1");
+            case 70:
+                return new DecadeExtra("&6&lEvent & Spring Keys", Material.TRIPWIRE_HOOK,
+                        "crate key %player% event 1",
+                        "crate key %player% spring 1");
+            case 80:
+                return new DecadeExtra("&6&lSpring Key", Material.TRIPWIRE_HOOK,
+                        "crate key %player% spring 1",
+                        "mobcoins give %player% 65");
+            case 90:
+                return new DecadeExtra("&6&lMobCoin Reserve", Material.GOLD_INGOT,
+                        "mobcoins give %player% 80");
+            default:
+                return new DecadeExtra("&6&lPremium Milestone", Material.TRIPWIRE_HOOK);
+        }
+    }
+
+    private static int smallFreeEco(int level) {
+        return Math.min(400, 120 + level * 3);
+    }
+
+    private static int tinyFreeEco(int level) {
+        return Math.min(280, 80 + level * 2);
+    }
+
+    private static int smallPremEco(int level) {
+        return Math.min(450, 150 + level * 2);
+    }
+
+    private static TierReward bundle(String name, Material icon, String... commands) {
+        return new TierReward(name, icon, Arrays.asList(commands));
+    }
+
+    private static TierReward bundle(String name, Material icon, List<String> commands) {
+        return new TierReward(name, icon, commands);
+    }
+
+    private static final PremFiveSlot[] PREM_FIVE_ITEMS = {
+            new PremFiveSlot("&6&lTitan Stimulant", Material.POTION, "giveitem pot_strength2_burst %player%"),
+            new PremFiveSlot("&6&lAPEX Stim", Material.POTION, "giveitem pot_hyper %player%"),
+            new PremFiveSlot("&6&lCombat Web", Material.WEB, "giveitem combatweb %player%"),
+            new PremFiveSlot("&6&lReinforced Web", Material.WEB, "giveitem rarecombatweb %player%"),
+            new PremFiveSlot("&6&lCommon Enchant", Material.BOOK, "giveitem book_common %player%")
+    };
+
+    private static class TierReward {
+        final String name;
+        final Material icon;
+        final List<String> commands;
+
+        TierReward(String name, Material icon, List<String> commands) {
+            this.name = name;
+            this.icon = icon;
+            this.commands = commands;
+        }
+    }
+
+    private static class DecadeExtra {
+        final String name;
+        final Material icon;
+        final List<String> commands;
+
+        DecadeExtra(String name, Material icon, String... commands) {
+            this.name = name;
+            this.icon = icon;
+            this.commands = Arrays.asList(commands);
+        }
+    }
+
+    private static class PremFiveSlot {
+        final String name;
+        final Material icon;
+        final String command;
+
+        PremFiveSlot(String name, Material icon, String command) {
+            this.name = name;
+            this.icon = icon;
+            this.command = command;
         }
     }
 

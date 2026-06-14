@@ -7,10 +7,12 @@ import com.sk89q.worldguard.protection.regions.ProtectedRegion;
 import gg.theapex.core.ApexCore;
 import gg.theapex.core.data.Clan;
 import gg.theapex.core.data.PlayerData;
+import gg.theapex.core.util.WeekendRewardBoost;
 import gg.theapex.core.hooks.NametagHook;
 import gg.theapex.core.utils.ApexTheme;
 import gg.theapex.core.utils.ChatUtil;
 import gg.theapex.core.utils.TitleUtils;
+import gg.theapex.core.utils.VanillaXpUtil;
 import me.neznamy.tab.api.TabAPI;
 import me.neznamy.tab.api.TabPlayer;
 import org.bukkit.Bukkit;
@@ -165,7 +167,7 @@ public class TargetEventManager implements Listener {
         Player target = eligiblePlayers.get(random.nextInt(eligiblePlayers.size()));
         currentTarget = target.getUniqueId();
         int tier = getTargetTier(target.getUniqueId());
-        currentBounty = rollBountyForTier(tier);
+        currentBounty = WeekendRewardBoost.scaleInt(plugin, WeekendRewardBoost.EVENT_CFG, rollBountyForTier(tier));
         currentClanPoints = rollClanPointsForTier(tier);
         timeRemainingSeconds = EVENT_DURATION_SECONDS;
 
@@ -384,6 +386,8 @@ public class TargetEventManager implements Listener {
             TitleUtils.sendTitle(target, ChatColor.GREEN + "SURVIVED!",
                     ChatColor.YELLOW + "You kept the bounty.", 10, 60, 10);
             target.playSound(target.getLocation(), Sound.LEVEL_UP, 1f, 1f);
+            VanillaXpUtil.giveBottles(plugin, target, "target-event-win");
+            WeekendRewardBoost.notifyEventBoostIfActive(target, plugin);
         }
 
         stopEventInternal(true, false); // Normal end
@@ -410,6 +414,8 @@ public class TargetEventManager implements Listener {
                     + killer.getName() + "&7!");
             killer.sendMessage(ChatColor.GREEN + "You claimed the $" + moneyFormat.format(currentBounty) + " bounty!");
             killer.playSound(killer.getLocation(), Sound.LEVEL_UP, 1f, 1.2f);
+            VanillaXpUtil.giveBottles(plugin, killer, "target-event-win");
+            WeekendRewardBoost.notifyEventBoostIfActive(killer, plugin);
         } else {
             broadcast("&6&lTARGET &8» &eThe Target died to natural causes.");
         }
@@ -470,7 +476,8 @@ public class TargetEventManager implements Listener {
     }
 
     private int getRewardClanPoints() {
-        return (int) plugin.getConfig().getDouble("clan-points.target-event-win", DEFAULT_CLAN_POINTS);
+        int base = (int) plugin.getConfig().getDouble("clan-points.target-event-win", DEFAULT_CLAN_POINTS);
+        return WeekendRewardBoost.scaleInt(plugin, WeekendRewardBoost.EVENT_CFG, base);
     }
 
     // ==================== VISUALS ====================

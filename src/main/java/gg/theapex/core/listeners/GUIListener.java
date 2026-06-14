@@ -117,6 +117,9 @@ public class GUIListener implements Listener {
                 title.equals("Daily Quests & Missions") ||
                 title.equals(BountyGUI.TITLE) ||
                 title.equals(OutpostGUI.TITLE) ||
+                title.equals(OutpostAdminGUI.HUB_TITLE) ||
+                title.equals(OutpostAdminGUI.EDIT_TITLE) ||
+                title.equals(OutpostAdminGUI.PICK_TITLE) ||
                 title.equals(CoinflipGUI.TITLE) ||
                 title.equals(ChatColor.DARK_GRAY + "High Stakes Coinflip") ||
                 title.startsWith(DUEL_GUI_PREFIX) ||
@@ -169,6 +172,7 @@ public class GUIListener implements Listener {
 
         // Gift compose: deposit slots must accept drags — GiftGUI.onComposeDrag enforces borders only
         if (topHolder instanceof GiftGUI.GiftComposeHolder) return;
+        if (topHolder instanceof GiftGUI.GiftInboxHolder) return;
         if (topHolder instanceof GiftGUI.GiftStaffInboxHolder) return;
         if (topHolder instanceof AuctionCommand.StaffCollectionBinHolder) return;
         if (topHolder instanceof SetUpgradeGUI.SetUpgradeHolder) return;
@@ -207,8 +211,9 @@ public class GUIListener implements Listener {
         if (title.startsWith(ChatColor.GOLD + "Vault #")) return;
         if (event.getView().getTopInventory().getHolder() instanceof BlockState) return;
 
-        // Gift compose: handled exclusively in GiftGUI
+        // Gift compose/inbox: handled exclusively in GiftGUI
         if (event.getView().getTopInventory().getHolder() instanceof GiftGUI.GiftComposeHolder) return;
+        if (event.getView().getTopInventory().getHolder() instanceof GiftGUI.GiftInboxHolder) return;
         if (event.getView().getTopInventory().getHolder() instanceof GiftGUI.GiftStaffInboxHolder) return;
         if (event.getView().getTopInventory().getHolder() instanceof AuctionCommand.StaffCollectionBinHolder) return;
         // Set upgrade: handled exclusively in SetUpgradeGUI (needs free item placement in input slot)
@@ -448,6 +453,13 @@ public class GUIListener implements Listener {
                     || menuHolder instanceof KitManager.SubGUIHolder
                     || menuHolder instanceof KitManager.PreviewGUIHolder
                     || menuHolder instanceof KitManager.AdminGUIHolder) {
+                event.setCancelled(true);
+                return;
+            }
+
+            // Gift compose: block double-click collect; shift-click into deposit stays allowed in GiftGUI.
+            if (menuHolder instanceof GiftGUI.GiftComposeHolder
+                    && event.getClick() == ClickType.DOUBLE_CLICK) {
                 event.setCancelled(true);
                 return;
             }

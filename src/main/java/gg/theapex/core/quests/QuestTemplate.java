@@ -176,7 +176,7 @@ public enum QuestTemplate {
 
      */
 
-    public CompetitiveQuest createQuest(QuestDifficulty difficulty, long expiryTime) {
+    public CompetitiveQuest createQuest(QuestDifficulty difficulty, long expiryTime, double clanPointReward) {
 
         String id = name().toLowerCase() + "_" + System.currentTimeMillis();
 
@@ -206,6 +206,8 @@ public enum QuestTemplate {
 
             baseExpReward,
 
+            clanPointReward,
+
             itemReward != null ? itemReward.clone() : null,
 
             expiryTime
@@ -222,9 +224,10 @@ public enum QuestTemplate {
 
      */
 
-    public CompetitiveQuest restoreFromPersistence(QuestDifficulty difficulty, int progress, long expiryTime) {
+    public CompetitiveQuest restoreFromPersistence(QuestDifficulty difficulty, int progress, long expiryTime,
+                                                   double clanPointReward) {
 
-        CompetitiveQuest q = createQuest(difficulty, expiryTime);
+        CompetitiveQuest q = createQuest(difficulty, expiryTime, clanPointReward);
 
         q.setProgress(Math.min(progress, q.getTarget()));
 
@@ -234,7 +237,7 @@ public enum QuestTemplate {
 
 
 
-    public static CompetitiveQuest fromPersistenceDocument(org.bson.Document d) {
+    public static CompetitiveQuest fromPersistenceDocument(org.bson.Document d, double clanPointReward) {
 
         if (d == null || !d.containsKey("tpl")) return null;
 
@@ -254,7 +257,7 @@ public enum QuestTemplate {
 
             int prg = d.getInteger("prg", 0);
 
-            CompetitiveQuest quest = tpl.restoreFromPersistence(diff, prg, exp);
+            CompetitiveQuest quest = tpl.restoreFromPersistence(diff, prg, exp, clanPointReward);
 
             // Backward compatibility:
 

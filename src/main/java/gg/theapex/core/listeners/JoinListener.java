@@ -60,6 +60,10 @@ public class JoinListener implements Listener {
 
         plugin.getPlayerDataManager().applyPrestigeAttributes(p);
 
+        if (plugin.getNicknameManager() != null) {
+            plugin.getNicknameManager().applyFromStorage(p);
+        }
+
         // Crash-recovery: if this player's staff-mode inventory backup is
         // still on disk, it means the server died mid-session and their
         // real gear never got restored. Restore from the persisted backup

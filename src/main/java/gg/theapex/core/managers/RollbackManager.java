@@ -77,20 +77,34 @@ public class RollbackManager {
     }
 
     public void createDeathBackup(Player player, String reason, boolean dropped) {
+        createDeathBackup(player, reason, dropped, null, null, false, 0);
+    }
+
+    public void createDeathBackup(Player player, String reason, boolean dropped,
+                                  String killerName, UUID killerUuid,
+                                  boolean gapOnCooldown, double gapCooldownRemaining) {
         UUID uuid = player.getUniqueId();
         String name = player.getName();
         String invBase64 = BukkitSerialization.toBase64(player.getInventory().getContents());
         String armorBase64 = BukkitSerialization.toBase64(player.getInventory().getArmorContents());
-        String enderBase64 = BukkitSerialization.toBase64(player.getEnderChest().getContents());
         long now = System.currentTimeMillis();
         String id = shortId();
 
-        Document doc = buildSnapshotDocument(id, uuid, name, TYPE_DEATH, reason, now, invBase64, armorBase64, enderBase64, dropped, null, null);
+        Document doc = buildSnapshotDocument(id, uuid, name, TYPE_DEATH, reason, now, invBase64, armorBase64, null, dropped, null, null)
+                .append("deathMetaRecorded", true)
+                .append("killerName", killerName)
+                .append("killerUuid", killerUuid != null ? killerUuid.toString() : null)
+                .append("gapOnCooldown", gapOnCooldown)
+                .append("gapCooldownRemaining", gapCooldownRemaining);
+
+        String killerLog = killerName != null ? killerName : "none";
+        String gapLog = gapOnCooldown ? "yes(" + String.format("%.1f", gapCooldownRemaining) + "s)" : "no";
 
         CompletableFuture.runAsync(() -> {
             backups().insertOne(doc);
             trimPlayerBackups(uuid, plugin.getConfig().getInt("rollback.max-player-backups", 150));
-            logAction("SYSTEM", "created death backup " + id + " for " + name + " reason=" + reason + " dropped=" + dropped, false);
+            logAction("SYSTEM", "created death backup " + id + " for " + name + " reason=" + reason
+                    + " dropped=" + dropped + " killer=" + killerLog + " gapCooldown=" + gapLog, false);
         });
 
         if (globalAutoRollback) {
@@ -256,7 +270,7 @@ public class RollbackManager {
     }
 
     public void restoreBackup(Player staff, Player target, String backupId) {
-        restoreBackupAdvanced(staff, target, backupId, true, true, true, true);
+        restoreBackupAdvanced(staff, target, backupId, false, false, false, true);
     }
 
     public void giveBackupItemsToStaff(Player staff, OfflinePlayer target, String backupId) {
@@ -324,10 +338,16 @@ public class RollbackManager {
             if (createSafetyBackup) {
                 backups().insertOne(buildCurrentSnapshot(target, TYPE_PLAYER_SNAPSHOT, "PRE_RESTORE_SAFETY", staff.getName(), null));
             }
-            applySnapshot(target, doc, restoreProfile, restoreBalance, restoreRanks);
-            String line = "restored " + targetName(target) + " from backup " + backupId + " profile=" + restoreProfile + " balance=" + restoreBalance + " ranks=" + restoreRanks;
-            logAction(staff.getName(), line);
-            syncMsg(staff, ChatColor.GREEN + "Restored " + targetName(target) + " from backup #" + backupId + ".");
+            boolean isDeath = TYPE_DEATH.equals(doc.getString("snapshotType"));
+            if (isDeath) {
+                applyInventoryArmorOnly(target, doc);
+                logAction(staff.getName(), "restored " + targetName(target) + " inventory+armor from death backup " + backupId);
+                syncMsg(staff, ChatColor.GREEN + "Restored " + targetName(target) + "'s inventory and armor from backup #" + backupId + ".");
+            } else {
+                applySnapshot(target, doc, restoreProfile, restoreBalance, restoreRanks);
+                logAction(staff.getName(), "restored " + targetName(target) + " from backup " + backupId + " profile=" + restoreProfile + " balance=" + restoreBalance + " ranks=" + restoreRanks);
+                syncMsg(staff, ChatColor.GREEN + "Restored " + targetName(target) + " from backup #" + backupId + ".");
+            }
             if (staff instanceof Player) {
                 Player p = (Player) staff;
                 Bukkit.getScheduler().runTask(plugin, () -> p.playSound(p.getLocation(), Sound.LEVEL_UP, 1f, 1.5f));
@@ -382,6 +402,13 @@ public class RollbackManager {
                 Filters.lte("timestamp", cutoff),
                 Filters.in("snapshotType", TYPE_PLAYER_SNAPSHOT, TYPE_SERVER_SNAPSHOT, TYPE_DEATH)
         )).sort(Sorts.descending("timestamp")).first();
+    }
+
+    private void applyInventoryArmorOnly(OfflinePlayer target, Document snap) {
+        Player online = target.getPlayer();
+        if (online == null || !online.isOnline()) return;
+        restoreBackup(online, snap.getString("inventoryData"), snap.getString("armorData"),
+                ChatColor.YELLOW + "Your inventory and armor were restored by staff rollback.");
     }
 
     @SuppressWarnings("unchecked")
@@ -462,7 +489,19 @@ public class RollbackManager {
         long time = number(doc.get("timestamp")).longValue();
         String reason = doc.getString("deathReason");
         boolean dropped = doc.getBoolean("itemsDropped", false);
-        return new InventoryBackup(id, owner, name, inv, armor, time, reason, dropped);
+        boolean deathMetaRecorded = doc.getBoolean("deathMetaRecorded", false);
+        String killerName = doc.getString("killerName");
+        UUID killerUuid = null;
+        String killerUuidStr = doc.getString("killerUuid");
+        if (killerUuidStr != null && !killerUuidStr.isEmpty()) {
+            try {
+                killerUuid = UUID.fromString(killerUuidStr);
+            } catch (IllegalArgumentException ignored) {}
+        }
+        boolean gapOnCooldown = doc.getBoolean("gapOnCooldown", false);
+        double gapCooldownRemaining = number(doc.get("gapCooldownRemaining")).doubleValue();
+        return new InventoryBackup(id, owner, name, inv, armor, time, reason, dropped,
+                deathMetaRecorded, killerName, killerUuid, gapOnCooldown, gapCooldownRemaining);
     }
 
     private Number number(Object o) {

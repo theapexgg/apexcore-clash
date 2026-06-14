@@ -29,6 +29,7 @@ import org.bukkit.event.entity.PlayerDeathEvent;
 import org.bukkit.event.player.PlayerQuitEvent;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.meta.ItemMeta;
+import org.bukkit.inventory.meta.SkullMeta;
 import org.bukkit.projectiles.ProjectileSource;
 
 import java.util.List;
@@ -96,12 +97,10 @@ public class KillListener implements Listener {
     @EventHandler(priority = EventPriority.HIGHEST)
     public void onPlayerDeath(PlayerDeathEvent event) {
         Player victim = event.getEntity();
-        Player killer = victim.getKiller();
+        Player killer = resolveDeathKiller(victim);
         int victimStreakBeforeDeath = plugin.getPlayerDataManager() != null
                 ? plugin.getPlayerDataManager().getStreak(victim.getUniqueId())
                 : 0;
-
-        if (killer == null) killer = resolveKillerFromAssists(victim);
 
         event.setDeathMessage(null);
         event.setDroppedExp(0);
@@ -226,6 +225,13 @@ public class KillListener implements Listener {
     // FALLBACK KILLER RESOLUTION
     // ─────────────────────────────────────────────
 
+    /** Same killer credit as {@link #onPlayerDeath}: vanilla killer, then assist fallback. */
+    public Player resolveDeathKiller(Player victim) {
+        Player killer = victim.getKiller();
+        if (killer == null) killer = resolveKillerFromAssists(victim);
+        return killer;
+    }
+
     private Player resolveKillerFromAssists(Player victim) {
         Map<UUID, AssistRecord> attackers = assistMap.get(victim.getUniqueId());
         if (attackers == null || attackers.isEmpty()) return null;
@@ -334,10 +340,8 @@ public class KillListener implements Listener {
     // ─────────────────────────────────────────────
 
     private void handleCustomDrops(Player killer, Player victim, PlayerDeathEvent event) {
-        if (plugin.getBountyManager() != null && plugin.getBountyManager().getBounty(victim.getUniqueId()) > 0) {
-            plugin.getBountyManager().claimBounty(killer, victim);
-            event.getDrops().add(plugin.getItemManager().createHead(victim.getName()));
-        } else if (ThreadLocalRandom.current().nextInt(100) < 7) {
+        // BountyListener (HIGH) already claims bounty and adds a head before this runs.
+        if (!hasVictimHeadDrop(event) && ThreadLocalRandom.current().nextInt(100) < 7) {
             event.getDrops().add(plugin.getItemManager().createHead(victim.getName()));
         }
 
@@ -346,6 +350,17 @@ public class KillListener implements Listener {
         }
 
         maybeDropKillExpBottles(killer, event);
+    }
+
+    private boolean hasVictimHeadDrop(PlayerDeathEvent event) {
+        Player victim = event.getEntity();
+        for (ItemStack drop : event.getDrops()) {
+            if (drop == null || drop.getType() != Material.SKULL_ITEM) continue;
+            if (!(drop.getItemMeta() instanceof SkullMeta)) continue;
+            SkullMeta meta = (SkullMeta) drop.getItemMeta();
+            if (victim.getName().equals(meta.getOwner())) return true;
+        }
+        return false;
     }
 
     // ─────────────────────────────────────────────

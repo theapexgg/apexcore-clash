@@ -158,10 +158,6 @@ commands:
     usage: /<command> [list|set|remove]
     aliases: [tags]
 
-  itemfilter:
-    description: Toggle and edit item filter
-    usage: /itemfilter
-
   nightvision:
     description: Toggle permanent night vision
     usage: /<command>
@@ -175,6 +171,11 @@ commands:
     description: Open chat color selector
     usage: /chatcolor
     aliases: [ccolor, cchat]
+
+  nick:
+    description: Set a custom nickname
+    usage: /<command> <name|off>
+    aliases: [nickname]
 
   kit:
     description: Access kits and loadouts
@@ -299,8 +300,8 @@ commands:
     permission: apex.admin
 
   combatdebug:
-    description: Toggle PvP damage breakdown on your next hits (staff)
-    usage: /<command>
+    description: Toggle PvP damage breakdown or death drop debug (staff)
+    usage: /<command> [death]
     permission: apex.admin
 
   trash:
@@ -332,6 +333,12 @@ commands:
     description: Server Voting
     usage: /<command>
     aliases: [v, voting]
+
+  weekendrewards:
+    description: Toggle weekend double vote/event rewards
+    usage: "/<command> [vote|event] [on|off|toggle|status]"
+    permission: apex.admin
+    aliases: [weekendboost, wkndrewards]
 
   envoy:
     description: Envoy admin

@@ -2,6 +2,7 @@ package gg.theapex.core.managers;
 
 import gg.theapex.core.ApexCore;
 import gg.theapex.core.util.EventBonusLoot;
+import gg.theapex.core.util.WeekendRewardBoost;
 import gg.theapex.core.events.*;
 import gg.theapex.core.listeners.EventListener;
 import gg.theapex.core.quests.QuestType;
@@ -9,6 +10,7 @@ import gg.theapex.core.utils.ActionBar;
 import gg.theapex.core.utils.ApexTheme;
 import gg.theapex.core.utils.BroadcastUtil;
 import gg.theapex.core.utils.ChatUtil;
+import gg.theapex.core.utils.VanillaXpUtil;
 import gg.theapex.core.utils.SpawnRegionUtil;
 import net.md_5.bungee.api.chat.BaseComponent;
 import net.md_5.bungee.api.chat.ClickEvent;
@@ -283,10 +285,10 @@ public class EventManager {
         int minP = event.getMinPlayers();
         int maxP = event.getMaxPlayers();
         List<String> hostBody = new ArrayList<>();
-        hostBody.add("&7Map &f" + mapName);
-        hostBody.add("&7Players needed &f" + minP + "+ &8· &7Lobby cap &f" + maxP);
+        hostBody.add("&7Map: &f" + mapName);
+        hostBody.add("&7Players needed: &f" + minP);
         hostBody.add(null);
-        hostBody.add(isTeamMinigame(event) ? "&7Each winner" : "&7Winner reward");
+        hostBody.add(isTeamMinigame(event) ? "&7Team Rewards" : "&7Winner Reward");
         hostBody.addAll(formatHostRewardBullets(event));
         hostBody.add(null);
         hostBody.add("&7Stand at spawn, then join below");
@@ -900,23 +902,31 @@ public class EventManager {
         if (amount <= 0 || p == null) return MinigameWinReward.NONE;
         plugin.getStatsManager().addStat(p.getUniqueId(), "tokens", amount);
 
+        int scaledKeys = displayEventKeys(amount);
         double clanPointsApplied = 0;
         if (plugin.getClanManager() != null) {
             double clanPts = plugin.getConfig().getDouble("clan-points.minigame-win", DEFAULT_MINIGAME_WIN_CLAN_POINTS);
+            clanPts = WeekendRewardBoost.scaleDouble(plugin, WeekendRewardBoost.EVENT_CFG, clanPts);
             if (clanPts > 0) {
                 clanPointsApplied = plugin.getClanManager().awardClanPoints(p, clanPts, true, false, "minigame-win");
             }
         }
 
-        int mobCoinsApplied = grantWinMobCoins(p, amount);
+        int mobCoinsApplied = grantWinMobCoins(p, scaledKeys);
+
+        VanillaXpUtil.giveBottles(plugin, p, "minigame-win");
 
         if (players.contains(p.getUniqueId())) {
-            pendingEventKeys.merge(p.getUniqueId(), amount, Integer::sum);
+            pendingEventKeys.merge(p.getUniqueId(), scaledKeys, Integer::sum);
             return new MinigameWinReward(clanPointsApplied, mobCoinsApplied);
         }
 
-        giveEventKeysNow(p, amount);
+        giveEventKeysNow(p, scaledKeys);
         return new MinigameWinReward(clanPointsApplied, mobCoinsApplied);
+    }
+
+    private int displayEventKeys(int baseKeys) {
+        return WeekendRewardBoost.scaleInt(plugin, WeekendRewardBoost.EVENT_CFG, baseKeys);
     }
 
     private boolean isTeamMinigame(GameEvent event) {
@@ -924,8 +934,9 @@ public class EventManager {
     }
 
     private List<String> formatHostRewardBullets(GameEvent event) {
-        int keys = 1;
-        double clanPts = plugin.getConfig().getDouble("clan-points.minigame-win", DEFAULT_MINIGAME_WIN_CLAN_POINTS);
+        int keys = displayEventKeys(1);
+        double clanPts = WeekendRewardBoost.scaleDouble(plugin, WeekendRewardBoost.EVENT_CFG,
+                plugin.getConfig().getDouble("clan-points.minigame-win", DEFAULT_MINIGAME_WIN_CLAN_POINTS));
         int mobCoins = plugin.getConfig().getInt("events.settings.win-mobcoins", DEFAULT_WIN_MOBCOINS) * keys;
         return formatWinRewardBullets(keys, clanPts, mobCoins);
     }
@@ -976,6 +987,7 @@ public class EventManager {
     }
 
     public String formatWinRewardLine(int keys, double clanPointsApplied, int mobCoinsApplied, String... extraParts) {
+        int displayKeys = displayEventKeys(keys);
         StringBuilder sb = new StringBuilder("&7Reward: ");
         boolean first = true;
         for (String part : extraParts) {
@@ -984,9 +996,9 @@ public class EventManager {
             sb.append(part);
             first = false;
         }
-        if (keys > 0) {
+        if (displayKeys > 0) {
             if (!first) sb.append(" &8+ ");
-            sb.append("&6×").append(keys).append(keys == 1 ? " Event Key" : " Event Keys");
+            sb.append("&6×").append(displayKeys).append(displayKeys == 1 ? " Event Key" : " Event Keys");
             first = false;
         }
         if (mobCoinsApplied > 0) {
@@ -1011,7 +1023,7 @@ public class EventManager {
         if (detailLine != null && !detailLine.isEmpty()) body.add(detailLine);
         body.add(null);
         body.add("&7Reward");
-        body.addAll(formatWinRewardBullets(keys, reward, extraRewardParts));
+        body.addAll(formatWinRewardBullets(displayEventKeys(keys), reward, extraRewardParts));
         ApexTheme.announce(headline, body.toArray(new String[0]));
     }
 
@@ -1021,7 +1033,7 @@ public class EventManager {
         if (detailLine != null && !detailLine.isEmpty()) body.add(detailLine);
         body.add(null);
         body.add("&7Each winner");
-        body.addAll(formatWinRewardBullets(keysPerPlayer, rewardPerPlayer));
+        body.addAll(formatWinRewardBullets(displayEventKeys(keysPerPlayer), rewardPerPlayer));
         boolean hasExtra = false;
         for (String line : extraBodyLines) {
             if (line != null && !line.isEmpty()) hasExtra = true;
@@ -1074,6 +1086,7 @@ public class EventManager {
             p.sendMessage(ChatUtil.color("&6&lEVENT &8» &eReceived x" + amount + " Event Crate Key fallback."));
         }
         EventBonusLoot.rollMinigameWinBonus(plugin, p);
+        WeekendRewardBoost.notifyEventBoostIfActive(p, plugin);
     }
 
     public void loadLocations() {

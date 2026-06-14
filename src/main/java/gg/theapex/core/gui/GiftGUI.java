@@ -12,6 +12,7 @@ import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
+import org.bukkit.event.inventory.ClickType;
 import org.bukkit.event.inventory.InventoryClickEvent;
 import org.bukkit.event.inventory.InventoryCloseEvent;
 import org.bukkit.event.inventory.InventoryDragEvent;
@@ -46,6 +47,8 @@ public class GiftGUI implements Listener {
     private static final Set<UUID> confirmTaskScheduled = Collections.newSetFromMap(new ConcurrentHashMap<>());
     /** After a successful send, ignore stray empty-confirm feedback for a short window (client double-fires / close). */
     private static final Map<UUID, Long> lastSuccessfulGiftSendMs = new ConcurrentHashMap<>();
+    /** One claim action per player at a time — blocks duplicate claim clicks before inbox refresh. */
+    private static final Set<UUID> claimInProgress = Collections.newSetFromMap(new ConcurrentHashMap<>());
 
     /** Deposit area (28 slots) — middle of a 54 chest. */
     private static final int[] COMPOSE_DEPOSIT_SLOTS = {
@@ -442,7 +445,11 @@ public class GiftGUI implements Listener {
                 return;
             }
 
-            // Player inventory (including shift-click into gift area)
+            // Shift-click into deposit allowed; double-click "collect" from top is a 1.8 dupe vector.
+            if (e.getClick() == ClickType.DOUBLE_CLICK) {
+                e.setCancelled(true);
+                return;
+            }
             e.setCancelled(false);
             return;
         }
@@ -480,7 +487,11 @@ public class GiftGUI implements Listener {
             if (snap == null || giftIndex >= snap.size()) return;
 
             GiftEntry entry = snap.get(giftIndex);
-            plugin.getGiftManager().removeGiftAtYamlIndex(staffHolder.targetUuid, entry.getYamlLineIndex());
+            if (!plugin.getGiftManager().removeGiftAtYamlIndex(staffHolder.targetUuid, entry.getYamlLineIndex())) {
+                p.sendMessage(ChatUtil.color("&cThat gift is no longer pending — inbox refreshed."));
+                openStaffInbox(p, plugin, staffHolder.targetUuid, staffHolder.targetName);
+                return;
+            }
             LogUtil.logAdminAction(p.getName(), "GiftInboxRemove", staffHolder.targetName + " #" + (giftIndex + 1));
 
             p.playSound(p.getLocation(), Sound.ITEM_BREAK, 1f, 0.8f);
@@ -499,35 +510,48 @@ public class GiftGUI implements Listener {
             List<GiftEntry> snap = inboxSnapshots.get(p.getUniqueId());
             if (snap == null || giftIndex >= snap.size()) return;
 
-            GiftEntry entry = snap.get(giftIndex);
-            ItemStack[] toGive = entry.getContents();
-
-            if (!canFitStorage(p, toGive)) {
-                p.sendMessage(ChatUtil.color("&cNot enough inventory space to claim this gift."));
-                p.playSound(p.getLocation(), Sound.VILLAGER_NO, 1f, 1f);
+            if (!claimInProgress.add(p.getUniqueId())) {
                 return;
             }
+            try {
+                GiftEntry entry = snap.get(giftIndex);
+                ItemStack[] toGive = entry.getContents();
 
-            plugin.getGiftManager().removeGiftAtYamlIndex(p.getUniqueId(), entry.getYamlLineIndex());
-            p.getInventory().addItem(toGive);
+                if (!canFitStorage(p, toGive)) {
+                    p.sendMessage(ChatUtil.color("&cNot enough inventory space to claim this gift."));
+                    p.playSound(p.getLocation(), Sound.VILLAGER_NO, 1f, 1f);
+                    return;
+                }
 
-            if (plugin.getStaffLogManager() != null) {
-                java.util.Map<String, Object> details = new java.util.LinkedHashMap<String, Object>();
-                details.put("itemCount", toGive.length);
-                details.put("items", gg.theapex.core.managers.StaffLogManager.formatItemList(java.util.Arrays.asList(toGive)));
-                String senderName = entry.getSenderName() != null ? entry.getSenderName() : "Unknown";
-                String summary = p.getName() + " claimed a gift from " + senderName;
-                plugin.getStaffLogManager().append(
-                        gg.theapex.core.stafflogs.StaffLogType.GIFT_CLAIM,
-                        p.getUniqueId(), p.getName(),
-                        entry.getSenderUuid(), senderName,
-                        summary, details);
+                if (!plugin.getGiftManager().removeGiftAtYamlIndex(p.getUniqueId(), entry.getYamlLineIndex())) {
+                    p.sendMessage(ChatUtil.color("&cThat gift is no longer available. Inbox refreshed."));
+                    p.playSound(p.getLocation(), Sound.VILLAGER_NO, 1f, 1f);
+                    openInbox(p, plugin);
+                    return;
+                }
+
+                p.getInventory().addItem(toGive);
+
+                if (plugin.getStaffLogManager() != null) {
+                    java.util.Map<String, Object> details = new java.util.LinkedHashMap<String, Object>();
+                    details.put("itemCount", toGive.length);
+                    details.put("items", gg.theapex.core.managers.StaffLogManager.formatItemList(java.util.Arrays.asList(toGive)));
+                    String senderName = entry.getSenderName() != null ? entry.getSenderName() : "Unknown";
+                    String summary = p.getName() + " claimed a gift from " + senderName;
+                    plugin.getStaffLogManager().append(
+                            gg.theapex.core.stafflogs.StaffLogType.GIFT_CLAIM,
+                            p.getUniqueId(), p.getName(),
+                            entry.getSenderUuid(), senderName,
+                            summary, details);
+                }
+
+                p.playSound(p.getLocation(), Sound.LEVEL_UP, 1f, 2f);
+                p.sendMessage(ChatUtil.color("&aYou claimed a gift!"));
+
+                openInbox(p, plugin);
+            } finally {
+                claimInProgress.remove(p.getUniqueId());
             }
-
-            p.playSound(p.getLocation(), Sound.LEVEL_UP, 1f, 2f);
-            p.sendMessage(ChatUtil.color("&aYou claimed a gift!"));
-
-            openInbox(p, plugin);
         }
     }
 

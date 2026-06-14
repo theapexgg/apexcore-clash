@@ -29,6 +29,7 @@ public class CompetitiveQuest {
     private int progress;
     private final double coinReward;
     private final int expReward;
+    private final double clanPointReward;
     private final ItemStack itemReward; // Optional
     private final long startTime;
     private final long expiryTime; // For weekly quests
@@ -36,7 +37,7 @@ public class CompetitiveQuest {
 
     public CompetitiveQuest(String id, String templateId, String name, String description, QuestType type,
                             QuestDifficulty difficulty, int baseTarget, double baseCoinReward,
-                            int baseExpReward, ItemStack itemReward, long expiryTime) {
+                            int baseExpReward, double clanPointReward, ItemStack itemReward, long expiryTime) {
         this.id = id;
         this.templateId = templateId;
         this.name = name;
@@ -46,6 +47,7 @@ public class CompetitiveQuest {
         this.target = (int) (baseTarget * difficulty.getTargetMultiplier());
         this.coinReward = baseCoinReward * difficulty.getRewardMultiplier();
         this.expReward = (int) (baseExpReward * difficulty.getRewardMultiplier());
+        this.clanPointReward = clanPointReward;
         this.itemReward = itemReward;
         this.progress = 0;
         this.startTime = System.currentTimeMillis();
@@ -92,6 +94,10 @@ public class CompetitiveQuest {
 
     public int getExpReward() {
         return expReward;
+    }
+
+    public double getClanPointReward() {
+        return clanPointReward;
     }
 
     public ItemStack getItemReward() {
@@ -217,7 +223,7 @@ public class CompetitiveQuest {
     }
 
     /**
-     * Lore lines for quest GUI — cash and Pass XP respect streak multiplier; item rewards do not.
+     * Lore lines for quest GUI — cash and Pass XP respect streak multiplier; clan points and items do not.
      */
     public List<String> getRewardLoreLines(double streakMult) {
         List<String> lines = new ArrayList<>();
@@ -244,6 +250,11 @@ public class CompetitiveQuest {
             lines.add(ChatUtil.color(line));
         }
 
+        if (clanPointReward > 0) {
+            hasAny = true;
+            lines.add(ChatUtil.color("&7 • &6" + formatClanPointAmount(clanPointReward) + " Clan Points"));
+        }
+
         String itemLabel = formatItemRewardLabel();
         if (itemLabel != null) {
             hasAny = true;
@@ -264,6 +275,9 @@ public class CompetitiveQuest {
         }
         if (expReward > 0) {
             parts.add("&b" + (int) Math.round(expReward * streakMult) + " Pass XP");
+        }
+        if (clanPointReward > 0) {
+            parts.add("&6" + formatClanPointAmount(clanPointReward) + " CP");
         }
         String itemLabel = formatItemRewardLabel();
         if (itemLabel != null) {
@@ -312,6 +326,13 @@ public class CompetitiveQuest {
             case 5: return "V";
             default: return String.valueOf(level);
         }
+    }
+
+    private static String formatClanPointAmount(double points) {
+        if (Math.abs(points - Math.rint(points)) < 0.0001) {
+            return String.format(Locale.US, "%,.0f", points);
+        }
+        return String.format(Locale.US, "%,.1f", points);
     }
 }
 

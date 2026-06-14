@@ -118,6 +118,7 @@ public class ApexCore extends JavaPlugin {
     private CrateManager crateManager;
     private EnchantManager enchantManager;
     private CombatEnchantListener combatEnchantListener;
+    private ConsumablePacketListener consumablePacketListener;
     private EnchantListCommand enchantListCommand;
     private RepairManager repairManager;
     private ShowcaseManager showcaseManager;
@@ -175,12 +176,14 @@ public class ApexCore extends JavaPlugin {
     private gg.theapex.core.gui.StarMerchantGUI starMerchantGUI;
     private gg.theapex.core.gui.EmeraldMerchantGUI emeraldMerchantGUI;
     private OutpostGUI outpostGUI;
+    private OutpostAdminGUI outpostAdminGUI;
     private ClanTopCache clanTopCache;
     private RegionPortalTask regionPortalTask;
     private BoardTask boardTask;
     private AdminItemGUI adminItemGUI;
     private GiveItemCommand giveItemCommand;
     private SpawnListener spawnListener;
+    private KillListener killListener;
     private AdminInventoryListener adminInventoryListener;
     private StaffManager staffManager;
     private StaffListener staffListener;
@@ -245,7 +248,9 @@ public class ApexCore extends JavaPlugin {
         if (npcManager != null) {
             for(Player p : Bukkit.getOnlinePlayers()) npcManager.uninject(p);
         }
-
+        if (consumablePacketListener != null) {
+            consumablePacketListener.shutdown();
+        }
         if (outpostManager != null) outpostManager.shutdown();
         if (bossManager != null) bossManager.shutdown();
         if (hardpointManager != null) hardpointManager.shutdown();
@@ -294,7 +299,7 @@ public class ApexCore extends JavaPlugin {
         this.combatManager = new CombatManager(this);
         this.killFarmGuard = new KillFarmGuard(this);
         this.duelKitManager = new DuelKitManager(this);
-        this.nicknameManager = new NicknameManager();
+        this.nicknameManager = new NicknameManager(this);
         this.duelManager = new DuelManager(this);
         this.duelKitSelectorGUI = new DuelKitSelectorGUI(this);
         this.moneyPouchManager = new MoneyPouchManager(this);
@@ -302,6 +307,8 @@ public class ApexCore extends JavaPlugin {
 
         this.outpostManager = new OutpostManager(this);
         this.outpostGUI = new OutpostGUI(this);
+        this.outpostAdminGUI = new OutpostAdminGUI(this);
+        getServer().getPluginManager().registerEvents(this.outpostAdminGUI, this);
         this.parkourManager = new ParkourManager(this);
         this.combatWebManager = new CombatWebManager(this);
         this.fishingManager = new FishingManager(this);
@@ -416,8 +423,6 @@ public class ApexCore extends JavaPlugin {
         this.kothRewardsGUI = new KothRewardsGUI(this);
         this.reportGUI      = new ReportGUI(this);
         this.rankChatColorGUI = new RankChatColorGUI(this);
-        this.filterGUI = new gg.theapex.core.gui.FilterGUI(this);
-        getServer().getPluginManager().registerEvents(this.filterGUI, this);
         this.voteGUI = new VoteGUI(this);
         getServer().getPluginManager().registerEvents(this.voteGUI, this);
 
@@ -528,6 +533,9 @@ public class ApexCore extends JavaPlugin {
 
     private void registerListeners() {
         this.questGUI = new QuestGUI(this);
+        CooldownListener cooldownListener = new CooldownListener(this);
+        this.consumablePacketListener = new ConsumablePacketListener(this, cooldownListener);
+        PearlSafetyListener pearlSafetyListener = new PearlSafetyListener(this, cooldownListener);
         registerEvents(
                 spawnListener,
                 adminInventoryListener,
@@ -545,13 +553,15 @@ public class ApexCore extends JavaPlugin {
                 new JoinListener(this),
                 new PunishmentLoginListener(this),
                 new ChatListener(this),
-                new KillListener(this),
+                killListener = new KillListener(this),
+                killListener,
                 new PlayerQuitVisibilityListener(),
                 new RespawnListener(this),
                 new GUIListener(this),
                 new BlockListener(this),
-                new CooldownListener(this),
-                new PearlSafetyListener(),
+                cooldownListener,
+                consumablePacketListener,
+                pearlSafetyListener,
                 new CombatMechanicsListener(this),
                 new DeathRollbackListener(this),
                 new NightVisionListener(this),
@@ -575,7 +585,8 @@ public class ApexCore extends JavaPlugin {
                 new BountyListener(this),
                 new CombatWebListener(this),
                 new SupplySignalListener(this),
-                new PlayerItemFilterListener(this),
+                new DeathDropDebugListener(this),
+                new StackableItemListener(this),
                 new VoteListener(this),
                 new TournamentListener(this),
                 new GameListener(eventManager),
@@ -652,7 +663,6 @@ public class ApexCore extends JavaPlugin {
         reg("tournament", new TournamentCommand(this));
         reg("clanwar", new gg.theapex.core.commands.ClanWarCommand(this));
         reg("tag", new TagsCommand(this));
-        reg("itemfilter", new FilterCommand(this));
         reg("nightvision", new NightVisionCommand(this));
         reg("kit", new KitCommand(this));
         reg("duel", new DuelCommand(this));
@@ -686,6 +696,7 @@ public class ApexCore extends JavaPlugin {
         reg("rules", new gg.theapex.core.commands.RulesCommand(this, rulesGUI));
         reg("sets", new SetsCommand(this));
         reg("vote", new VoteCommand(this));
+        reg("weekendrewards", new WeekendRewardsCommand(this));
         reg("fix", new FixCommand(this));
         reg("crate", new CrateCommand(this));
         reg("pet", new PetCommand(this));
@@ -739,6 +750,7 @@ public class ApexCore extends JavaPlugin {
         reg("gifts", new GiftCommand(this));
         reg("npc", new NPCCommand(this));
         reg("chatcolor", new ChatColorCommand(this));
+        reg("nick", new NickCommand(this));
 
         PunishmentCommand pc = new PunishmentCommand(this);
         reg("punish", pc);
@@ -923,6 +935,7 @@ public class ApexCore extends JavaPlugin {
     public Economy getEconomy() { return vaultEconomy; }
     public SpawnManager getSpawnManager() { return spawnManager; }
     public CombatManager getCombatManager() { return combatManager; }
+    public KillListener getKillListener() { return killListener; }
     public KillFarmGuard getKillFarmGuard() { return killFarmGuard; }
     public WarpManager getWarpManager() { return warpManager; }
     public EventManager getEventManager() { return eventManager; }
@@ -1043,6 +1056,7 @@ public class ApexCore extends JavaPlugin {
     public StaffManager getStaffManager() { return staffManager; }
     public StaffListener getStaffListener() { return staffListener; }
     public OutpostGUI getOutpostGUI() { return outpostGUI; }
+    public OutpostAdminGUI getOutpostAdminGUI() { return outpostAdminGUI; }
     public ClanTopCache getClanTopCache() { return clanTopCache; }
     public RegionPortalTask getRegionPortalTask() { return regionPortalTask; }
     public BoardTask getBoardTask() { return boardTask; }
@@ -1092,6 +1106,9 @@ public class ApexCore extends JavaPlugin {
         }
         if (combatEnchantListener != null) {
             combatEnchantListener.reloadCombatBalanceSettings();
+        }
+        if (clanManager != null) {
+            clanManager.loadStrikeAnnounceConfig();
         }
     }
 

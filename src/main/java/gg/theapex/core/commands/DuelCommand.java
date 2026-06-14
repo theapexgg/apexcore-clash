@@ -2,6 +2,7 @@ package gg.theapex.core.commands;
 
 import gg.theapex.core.ApexCore;
 import gg.theapex.core.duels.DuelArena;
+import gg.theapex.core.duels.DuelState;
 import gg.theapex.core.managers.DuelManager;
 import gg.theapex.core.utils.ChatUtil;
 import gg.theapex.core.utils.MapUtils;
@@ -212,12 +213,27 @@ public class DuelCommand implements CommandExecutor {
 
             case "spectate": {
                 if (args.length >= 2) {
+                    if (dm.isSpectating(player)) {
+                        player.sendMessage(cc("&cYou are already spectating a duel! &7(/duel spectate to leave)"));
+                        return true;
+                    }
+                    if (dm.isDuelBusy(player)) {
+                        player.sendMessage(cc("&cYou cannot spectate while in a duel!"));
+                        return true;
+                    }
                     Player target = Bukkit.getPlayer(args[1]);
                     if (target == null || !target.isOnline()) { player.sendMessage(cc("&cPlayer not found.")); return true; }
                     if (target.equals(player)) { player.sendMessage(cc("&cYou can't spectate yourself!")); return true; }
                     DuelArena arena = dm.getPlayerArena(target);
                     if (arena == null) { player.sendMessage(cc("&c" + target.getName() + " is not in a duel!")); return true; }
-                    arena.spectate(player);
+                    if (arena.getState() != DuelState.FIGHTING) {
+                        player.sendMessage(cc("&cThat duel is not active right now."));
+                        return true;
+                    }
+                    if (!arena.spectate(player)) {
+                        player.sendMessage(cc("&cCould not start spectating. Try again in a moment."));
+                        return true;
+                    }
                     player.sendMessage(cc("  &aSpectating &e" + target.getName() + "&a...  &8[&c/duel spectate&8 to leave]"));
                 } else {
                     if (dm.isSpectating(player)) {

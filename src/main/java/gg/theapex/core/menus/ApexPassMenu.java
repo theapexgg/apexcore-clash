@@ -1,6 +1,7 @@
 package gg.theapex.core.menus;
 
 import gg.theapex.core.ApexCore;
+import gg.theapex.core.pass.BattlePassRewardTable;
 import org.bukkit.Bukkit;
 import org.bukkit.ChatColor;
 import org.bukkit.Material;
@@ -36,7 +37,8 @@ public class ApexPassMenu implements Listener {
     public void open(Player p) {
         // Auto-open to the player's current progression page
         int currentLvl = plugin.getPlayerDataManager().getApexLevel(p.getUniqueId());
-        int targetPage = Math.min(12, Math.max(1, ((currentLvl - 1) / 9) + 1));
+        int maxPage = getMaxPage();
+        int targetPage = Math.min(maxPage, Math.max(1, ((currentLvl - 1) / 9) + 1));
         openPage(p, targetPage);
     }
 
@@ -64,7 +66,7 @@ if (page > 1) {
     inv.setItem(45, getSkullBase64("eyJ0ZXh0dXJlcyI6eyJTS0lOIjp7InVybCI6Imh0dHA6Ly90ZXh0dXJlcy5taW5lY3JhZnQubmV0L3RleHR1cmUvYTE4NWM5N2RiYjgzNTNkZTY1MjY5OGQyNGI2NDMyN2I3OTNhM2YzMmE5OGJlNjdiNzE5ZmJlZGFiMzVlIn19fQ==", "&e&l« PREVIOUS PAGE"));
 }
 
-if (page < 12) {
+if (page < getMaxPage()) {
     inv.setItem(53, getSkullBase64("eyJ0ZXh0dXJlcyI6eyJTS0lOIjp7InVybCI6Imh0dHA6Ly90ZXh0dXJlcy5taW5lY3JhZnQubmV0L3RleHR1cmUvMzFjMGVkZWRkNzExNWZjMWIyM2Q1MWNlOTY2MzU4YjI3MTk1ZGFmMjZlYmI2ZTQ1YTY2YzM0YzY5YzM0MDkxIn19fQ==", "&e&lNEXT PAGE »"));
 }
         // --- CLAIM ALL BUTTON ---
@@ -83,7 +85,7 @@ if (page < 12) {
 
         for (int i = 0; i < 9; i++) {
             int level = startLvl + i;
-            if (level > 100) break;
+            if (level > BattlePassRewardTable.MAX_LEVEL) break;
 
             boolean unlocked = currentLvl >= level;
 
@@ -176,7 +178,7 @@ if (page < 12) {
         }
         bar.append("&8]");
 
-        if (level >= 100) {
+        if (level >= plugin.getPlayerDataManager().getMaxBattlePassLevel()) {
             lore.add(color("&a&lMAX LEVEL REACHED!"));
         } else {
             lore.add(color("&7XP to Level " + (level + 1) + ":"));
@@ -282,6 +284,10 @@ if (page < 12) {
     }
 
     // --- UTILS ---
+    private int getMaxPage() {
+        return (BattlePassRewardTable.MAX_LEVEL + 8) / 9;
+    }
+
     private int countClaimableRewards(Player player, int level, boolean hasPlus) {
         int claimable = 0;
         for (int i = 1; i <= level; i++) {

@@ -248,42 +248,20 @@ public class ClanCommand implements CommandExecutor {
             }
             String reason = reasonBuilder.toString();
 
-            c.addStrike(reason, p.getName());
-            int currentStrikes = c.getStrikes();
-            int strikeMax = clanManager.getStrikeMax();
-            int disbandAt = clanManager.getStrikeDisbandAt();
+            ClanManager.StrikeIssueResult result = clanManager.issueStrike(p, c, reason);
 
-            clanManager.broadcastStrike(c, reason, currentStrikes, p.getName());
+            p.sendMessage(SUCCESS_PREFIX + "Issued strike to " + c.getName()
+                    + ". They now have " + result.getCurrentStrikes() + " strikes.");
 
-            for (Player member : c.getOnlineMembers()) {
-                member.sendMessage(ChatColor.DARK_RED + "" + ChatColor.BOLD + "⚠ CLAN STRIKE RECEIVED ⚠");
-                member.sendMessage(ChatColor.RED + "Your clan has received a strike from " + p.getName() + ".");
-                member.sendMessage(ChatColor.RED + "Reason: " + ChatColor.GRAY + reason);
-                member.sendMessage(ChatColor.RED + "Current Strikes: " + ChatColor.YELLOW + currentStrikes + "/" + strikeMax);
-                if (currentStrikes >= disbandAt) {
-                    member.sendMessage(ChatColor.DARK_RED + "" + ChatColor.BOLD + "YOUR CLAN IS BEING DISBANDED.");
-                }
-                member.playSound(member.getLocation(), org.bukkit.Sound.WITHER_DEATH, 1f, 1f);
-            }
-
-            p.sendMessage(SUCCESS_PREFIX + "Issued strike to " + c.getName() + ". They now have " + currentStrikes + " strikes.");
-            LogUtil.logAdminAction(p.getName(), "clan strike", c.getName() + " (" + reason + ")");
-
-            if (currentStrikes >= disbandAt) {
-                Bukkit.broadcastMessage(ChatColor.DARK_RED + "" + ChatColor.BOLD + "⚠ " + ChatColor.RED +
-                        "Clan " + c.getName() + " has been forcefully disbanded for reaching " + disbandAt + " strikes!");
-                clanManager.disbandClan(c);
+            if (result.isDisbanded()) {
                 return;
             }
 
-            int penaltyPercent = clanManager.getStrikePenaltyPercent(currentStrikes);
-            double penalty = clanManager.applyStrikePointPenalty(c, currentStrikes);
-            if (penalty > 0) {
-                p.sendMessage(SUCCESS_PREFIX + "Strike " + currentStrikes + " Penalty: Deducted "
-                        + String.format("%.0f", penalty) + " points (" + penaltyPercent + "%).");
+            if (result.getPenalty() > 0) {
+                p.sendMessage(SUCCESS_PREFIX + "Strike " + result.getCurrentStrikes() + " Penalty: Deducted "
+                        + String.format("%.0f", result.getPenalty()) + " points ("
+                        + result.getPenaltyPercent() + "%).");
             }
-
-            clanManager.saveClan(c);
         }
         else if (action.equalsIgnoreCase("removestrike")) {
             if (args.length < 3) {

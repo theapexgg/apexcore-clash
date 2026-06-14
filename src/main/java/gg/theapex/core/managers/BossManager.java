@@ -3,6 +3,7 @@ package gg.theapex.core.managers;
 import gg.theapex.core.ApexCore;
 import gg.theapex.core.boss.BossEvent;
 import gg.theapex.core.boss.BossTier;
+import gg.theapex.core.util.WeekendRewardBoost;
 import gg.theapex.core.utils.ApexTheme;
 import gg.theapex.core.utils.BroadcastUtil;
 import gg.theapex.core.utils.ChatUtil;
@@ -247,7 +248,7 @@ public class BossManager {
     }
 
     public double getTierRewardMoney(BossTier t, String rankKey) {
-        return plugin.getConfig().getDouble(rewardBase(t, rankKey) + "money", 0);
+        return scaleEventReward(plugin.getConfig().getDouble(rewardBase(t, rankKey) + "money", 0));
     }
 
     public String getTierRewardKey(BossTier t, String rankKey) {
@@ -255,7 +256,7 @@ public class BossManager {
     }
 
     public int getTierRewardKeyCount(BossTier t, String rankKey) {
-        return plugin.getConfig().getInt(rewardBase(t, rankKey) + "key-count", 0);
+        return scaleEventReward(plugin.getConfig().getInt(rewardBase(t, rankKey) + "key-count", 0));
     }
 
     public String getTierRewardKey2(BossTier t, String rankKey) {
@@ -263,12 +264,20 @@ public class BossManager {
     }
 
     public int getTierRewardKey2Count(BossTier t, String rankKey) {
-        return plugin.getConfig().getInt(rewardBase(t, rankKey) + "key2-count", 0);
+        return scaleEventReward(plugin.getConfig().getInt(rewardBase(t, rankKey) + "key2-count", 0));
     }
 
     public double getDeathChestMoney() {
-        return plugin.getConfig().getDouble(
-                CFG_ROOT + BossTier.TIER_3.configKey + ".rewards.death-chest.money", 5000);
+        return scaleEventReward(plugin.getConfig().getDouble(
+                CFG_ROOT + BossTier.TIER_3.configKey + ".rewards.death-chest.money", 5000));
+    }
+
+    private int scaleEventReward(int base) {
+        return WeekendRewardBoost.scaleInt(plugin, WeekendRewardBoost.EVENT_CFG, base);
+    }
+
+    private double scaleEventReward(double base) {
+        return WeekendRewardBoost.scaleDouble(plugin, WeekendRewardBoost.EVENT_CFG, base);
     }
 
     public String getDeathChestKey() {
@@ -277,8 +286,8 @@ public class BossManager {
     }
 
     public int getDeathChestKeyCount() {
-        return plugin.getConfig().getInt(
-                CFG_ROOT + BossTier.TIER_3.configKey + ".rewards.death-chest.key-count", 1);
+        return scaleEventReward(plugin.getConfig().getInt(
+                CFG_ROOT + BossTier.TIER_3.configKey + ".rewards.death-chest.key-count", 1));
     }
 
     // ── Getters for command display ────────────────────────────────────────────

@@ -44,8 +44,7 @@ public class MobCoinsCommand implements CommandExecutor {
         Player player = (Player) sender;
 
         if (args.length == 0) {
-            int balance = plugin.getMobCoinManager().getBalance(player.getUniqueId());
-            msg(player, "&6&lAPEX &8» &7Balance: &6" + balance + " &eMobCoins");
+            plugin.getMobCoinManager().sendBalanceMessage(player);
             return true;
         }
 

@@ -58,6 +58,12 @@ events:
     - 200
     - 100
     - 50
+    placement-clan-points:
+    - 750
+    - 500
+    - 350
+    - 225
+    - 150
   silverfishcontest:
     enabled: true
     duration: 600
@@ -73,6 +79,12 @@ events:
     - 400
     - 300
     - 200
+    placement-clan-points:
+    - 600
+    - 350
+    - 250
+    - 175
+    - 125
   kotl:
     random-region: ''
     random-world: ''
@@ -114,6 +126,14 @@ clans:
     penalties:
     - 10
     - 20
+    announce:
+      enabled: true
+      strike:
+      - '&6%clan% &7has received a &c&lclan strike &7(&e%strikes%/%max%&7).'
+      - '&8(&7%reason%&7)'
+      - '&7-%penalty_percent%% clan points applied.'
+      disband:
+      - '&6%clan% &7has been &4&lforce-disbanded &7for reaching &c%max% strikes&7.'
 clan-points:
   history-limit: 200
   minigame-win: 200
@@ -123,6 +143,10 @@ clan-points:
   kotl-win: 200
   chat-game-win: 50
   chat-game-win-streak: 100
+  quest-easy: 25
+  quest-normal: 100
+  quest-hard: 300
+  quest-weekly: 2000
 clan-points-chance:
   fishing-catch: 0.25
   silvermite-kill: 0.25
@@ -186,12 +210,20 @@ season:
   map-end-label: 3rd July
 settings:
   data-save-interval: 1h
-  double-vote-rewards: false
+  double-vote-rewards-weekend:
+    enabled: false
+    timezone: Europe/Berlin
+    multiplier: 2
+  double-event-rewards-weekend:
+    enabled: false
+    timezone: Europe/Berlin
+    multiplier: 2
   token_material: NETHER_STAR
   token_name: '&6&lEvent Token'
   token_lore:
   - '&7Right-click to start a'
   - '&7random event!'
+  double-vote-rewards: false
 death:
   forced-respawn-delay-ticks: 40
 kits:
@@ -204,8 +236,86 @@ afk-pool:
   - afkpool
   reward-minutes: 120
   hourly-progression-xp: 0
-  max-daily-claims: 2
+  ip-daily-claim-cap:
+    enabled: true
+    max-claims: 16
   rewards:
+    base-money-min: 50
+    base-money-max: 100
+    lottery:
+    - tier: nothing
+      weight: 8500
+      display: '&7No extra prize'
+    - tier: bonus_cash
+      weight: 800
+      money-min: 100
+      money-max: 200
+      display: '&aBonus Cash'
+    - tier: crate_key
+      weight: 150
+      crate: kill
+      amount: 1
+      display: '&cKill Key'
+    - tier: rare_pool
+      weight: 15
+      display: '&9Rare Reward'
+      rare-flair: true
+      options:
+      - type: crate_key
+        crate: event
+        amount: 1
+        weight: 35
+        display: '&6Event Key'
+      - type: crate_key
+        crate: vote
+        amount: 2
+        weight: 25
+        display: '&d2x Vote Keys'
+      - type: giveitem
+        item-id: money_pouch_medium
+        weight: 20
+        display: '&eMedium Money Pouch'
+      - type: item
+        material: GOLDEN_APPLE
+        amount: 5
+        weight: 15
+        display: '&e5x Golden Apples'
+      - type: crate_key
+        crate: koth
+        amount: 1
+        weight: 5
+        display: '&cKoTH Key'
+    - tier: set_random
+      weight: 0.8
+      sets:
+      - blackbeard
+      - barbossa
+      - armando
+      - davy_jones
+      - aether
+      - oblivion
+      display: '&5Damage Set Piece'
+      broadcast: true
+    - tier: crate_key
+      weight: 2
+      crate: spring
+      amount: 1
+      display: '&eSpring Key'
+      broadcast: true
+    - tier: legendary_pool
+      weight: 1
+      display: '&d&lLEGENDARY'
+      broadcast: true
+      options:
+      - type: set_random
+        set: immortal
+        weight: 1
+        display: '&dImmortal Set Piece'
+      - type: crate_key
+        crate: apex
+        amount: 1
+        weight: 1
+        display: '&5APEX Key'
     money-min: 100
     money-max: 200
     extras:
@@ -221,6 +331,7 @@ afk-pool:
       crate: kill
       amount: 1
       chance: 0.15
+  max-daily-claims: 2
 progression-xp:
   global-grant-multiplier: 1.0
   curve:
@@ -256,7 +367,7 @@ progression-xp:
   fishing-catch: 2
   silvermite-kill: 3
   duel-win: 10
-  playtime-hour: 5
+  playtime-hour: 8
   pvp-theft-percent-min: 0.02
   pvp-theft-percent-max: 0.04
   pvp-theft-combat-tag-percent: 0.05
@@ -276,14 +387,45 @@ vanilla-xp:
     min: 3
     max: 8
     drop-orbs: false
-  playtime-hour: 8
+  playtime-hour: 12
   afk-pool-hour: 5
   koth-capture: 25
-  duel-win: 8
   envoy-claim-min: 10
   envoy-claim-max: 25
   boss-participation: 15
   boss-top-rank: 40
+  exp-bottle-rewards:
+    supply-cache-claim:
+      min: 1
+      max: 4
+    minigame-win:
+      min: 2
+      max: 4
+    koth-capture:
+      min: 8
+      max: 12
+    hardpoint-first:
+      min: 6
+      max: 10
+    hardpoint-second:
+      min: 4
+      max: 6
+    hardpoint-third:
+      min: 2
+      max: 4
+    hardpoint-participant:
+      min: 1
+      max: 2
+    boss-top-rank:
+      min: 8
+      max: 12
+    boss-participation:
+      min: 2
+      max: 4
+    target-event-win:
+      min: 4
+      max: 8
+  duel-win: 8
 economy:
   season-reset-starting-balance: 150.0
   min-reward: 9.45
@@ -484,10 +626,13 @@ koth:
   display-name: Snow KoTH
   end-region: koth_end_cap
   end-display-name: End KoTH
+  dinosaur-region: koth_dinosaur_cap
+  dinosaur-display-name: Dinosaur KoTH
+  dinosaur-spawn-points: []
   conquest-display-name: Silverfish Arena KoTH
   conquest-region: end_koth_zone
   conquest-duration-minutes: 30
-  conquest-win-points: 0
+  conquest-win-points: 250
   conquest-capture-seconds: 30
   conquest-death-penalty: 5
   conquest-idle-grace-minutes: 5
@@ -534,6 +679,25 @@ koth:
         max-keys: 2
         clan-points: 175
         key-type: koth
+    dinosaur:
+      first:
+        money: 6500
+        min-keys: 2
+        max-keys: 5
+        clan-points: 2750
+        key-type: koth
+      second:
+        money: 3250
+        min-keys: 1
+        max-keys: 2
+        clan-points: 400
+        key-type: koth
+      third:
+        money: 1625
+        min-keys: 1
+        max-keys: 2
+        clan-points: 225
+        key-type: koth
     conquest:
       first:
         money: 20000
@@ -542,15 +706,15 @@ koth:
         clan-points: 5000
         key-type: conquest
       second:
-        money: 4000
-        min-keys: 2
-        max-keys: 2
+        money: 10000
+        min-keys: 4
+        max-keys: 4
         clan-points: 1000
         key-type: conquest
       third:
-        money: 2000
-        min-keys: 1
-        max-keys: 1
+        money: 5000
+        min-keys: 2
+        max-keys: 2
         clan-points: 500
         key-type: conquest
   schedules:
@@ -582,6 +746,11 @@ koth:
     - WEDNESDAY
     - THURSDAY
     - FRIDAY
+    - SATURDAY
+    - SUNDAY
+  - time: '18:00'
+    hill: dinosaur
+    days:
     - SATURDAY
     - SUNDAY
   - time: '19:30'
@@ -620,10 +789,7 @@ koth:
     - SATURDAY
     - SUNDAY
   conquest-caps:
-  - conquest_cap_1
-  - conquest_cap_2
-  - conquest_cap_3
-  - conquest_cap_4
+  - conquest_zone
   auto-start: false
   auto-interval-minutes: 45
 hardpoint:
@@ -691,7 +857,7 @@ outposts:
       z: -1000
     hidden: false
     post-capture-lock-mode: reward-aware
-    owner: 5bcbd397-697d-4f1c-ac1a-ab228e761ad5
+    owner: None
     buffs:
       damage_boost:
         percent: 5.0
@@ -716,12 +882,10 @@ outposts:
       z: 1867
     hidden: false
     post-capture-lock-mode: reward-aware
-    owner: None
+    owner: 5bcbd397-697d-4f1c-ac1a-ab228e761ad5
     buffs:
       points_boost:
-        percent: 25.0
-      damage_reduction:
-        percent: 15.0
+        percent: 10.0
     rewards:
       crate_keys:
         interval: 180
@@ -738,10 +902,8 @@ outposts:
         amount: 2
         crates:
         - vote
-        - event
         - parkour
         - kill
-        - null
   shrine:
     name: The Shrine
     region: outpostshrine_cap
@@ -753,7 +915,7 @@ outposts:
     hidden: false
     lock-duration-ms: 600000
     post-capture-lock-mode: none
-    owner: None
+    owner: 5bcbd397-697d-4f1c-ac1a-ab228e761ad5
     buffs:
       xp_boost:
         percent: 25.0
@@ -765,8 +927,8 @@ outposts:
       clan_points_drip:
         interval-min-seconds: 600
         interval-max-seconds: 1280
-        amount-min: 7.0
-        amount-max: 75.0
+        amount-min: 50.0
+        amount-max: 125.0
         first-interval: 2400
         interval: 599
         amount: 32.0
@@ -810,7 +972,7 @@ outposts:
       z: 1961
     hidden: false
     post-capture-lock-mode: none
-    owner: 5bcbd397-697d-4f1c-ac1a-ab228e761ad5
+    owner: None
     buffs:
       coin_boost:
         percent: 5.0
@@ -852,14 +1014,13 @@ gorlock:
   announce-before:
   - 5
   - 1
-# Supply cache / envoy settings moved to supply.yml — use /supply admin
 tournament:
   max-teams: 64
   team-size: 2
   registration-time: 1800
   match-time: 300
   broadcast-interval: 300
-  lobby: ''
+  lobby: world:8235.126926390669:14.0:58392.70629506632:163.84277:5.151722
   prizes:
     default:
       display-name: Default Payout
@@ -885,6 +1046,21 @@ tournament:
       - '&e3 APEX Keys'
       third:
       - '&e1 APEX Key'
+    clan-points-2v2:
+      display-name: clan-points-2v2
+      first:
+      - 5000 Clan Points
+      second:
+      - 1000 Clan Points
+      third:
+      - 500 Clan Points
+    cratekeys-tournament:
+      display-name: cratekeys-tournament
+      first:
+      - 2 APEX Keys
+      second:
+      - Nothing
+      third: []
   arenas:
     jungle:
       pos1: world:4974.483845048026:66.0:5007.623785068233:-0.2635102:0.5216365
@@ -901,6 +1077,7 @@ tournament:
     citadel:
       pos1: world:7311.55835254233:9.0:7277.3823357480915:0.2901001:-0.7809381
       pos2: world:7311.546365887863:9.0:7365.399713174662:178.50403:-1.9003136
+  backups: {}
 lottery:
   enabled: true
   ticket-price: 500.0
@@ -981,7 +1158,6 @@ mongodb:
   uri: mongodb://172.18.0.1:27017
   database: apexcore
   backup-interval: 12h
-
 staff-logs:
   enabled: true
   retention-days: 90
@@ -1267,3 +1443,4 @@ rollback:
   hourly-snapshot-start-delay-ticks: 6000
   keep-snapshots-hours: 72
   max-player-backups: 150
+quests: {}

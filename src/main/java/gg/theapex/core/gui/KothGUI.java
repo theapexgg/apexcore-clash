@@ -125,9 +125,10 @@ public class KothGUI implements Listener {
         lore.add("&7Capture, defend, and stack rewards for your clan.");
         lore.add("");
         lore.add("&6&lModes");
-        lore.add("&8\u2503 &eSnow KoTH &8\u2014 &712:00 &7+ &f18:00 &7CET slots.");
-        lore.add("&8\u2503 &bEnd KoTH  &8\u2014 &715:00 &7+ &f20:00 &7CET slots.");
-        lore.add("&8\u2503 &dConquest  &8\u2014 &7Sat &f21:00 &7CET.");
+        lore.add("&8\u2503 &eSnow KoTH     &8\u2014 &712:00 &7+ &f18:00 &7CET slots.");
+        lore.add("&8\u2503 &bEnd KoTH      &8\u2014 &715:00 &7+ &f20:00 &7CET slots.");
+        lore.add("&8\u2503 &2Dinosaur KoTH &8\u2014 &7special event with GUI teleport.");
+        lore.add("&8\u2503 &dConquest      &8\u2014 &7Sat &f21:00 &7CET.");
         lore.add("");
         lore.add("&6&lTips");
         lore.add("&8\u2503 &7Standings stay live in the action bar.");
@@ -180,17 +181,23 @@ public class KothGUI implements Listener {
         } else {
             lore.add(" &fSnow       &8\u00BB &e" + km.getDisplayNameForHill(KothHill.SNOW));
             lore.add(" &fEnd        &8\u00BB &b" + km.getDisplayNameForHill(KothHill.END));
+            lore.add(" &fDinosaur   &8\u00BB &2" + km.getDisplayNameForHill(KothHill.DINOSAUR));
             lore.add(" &fStatus      &8\u00BB &c&lINACTIVE");
             lore.add(" &fNext Snow   &8\u00BB &f" + nextLabel(KothEvent.KothType.STANDARD, KothHill.SNOW));
             lore.add(" &fNext End    &8\u00BB &f" + nextLabel(KothEvent.KothType.STANDARD, KothHill.END));
+            lore.add(" &fNext Dino   &8\u00BB &f" + nextLabel(KothEvent.KothType.STANDARD, KothHill.DINOSAUR));
         }
         lore.add("");
         lore.add("&6&lRewards &8(&7#1 capture · #2/#3 total hold&8)");
         lore.add(" &8Snow #1 &7" + km.getSnowRewards().getFirst().formatShort());
         lore.add(" &8End #1  &7" + km.getEndRewards().getFirst().formatShort());
+        lore.add(" &8Dino #1 &7" + km.getDinosaurRewards().getFirst().formatShort());
         lore.add("");
+        boolean dinosaurActive = active && ev != null && ev.getHill() == KothHill.DINOSAUR;
         lore.add(active
-                ? "&eClick &7for directions (&8no teleport&7)."
+                ? (dinosaurActive
+                    ? "&eClick &7to teleport nearby (&75s warmup, stand still&7)."
+                    : "&eClick &7for directions (&8no teleport&7).")
                 : "&8Opens hints when KoTH is live.");
         lore.add(DIVIDER);
 
@@ -336,7 +343,7 @@ public class KothGUI implements Listener {
                 .setLore(
                         DIVIDER,
                         "&e1. &7Watch the &fSchedule &7tile for next event.",
-                        "&e2. &7KoTH: reach the &cWarzone &7on foot. Conquest: click icon to teleport.",
+                        "&e2. &7Snow/End KoTH: on foot. Dinosaur/Conquest: click to teleport.",
                         "&e3. &7KoTH wins at total hold time. Conquest wins by points.",
                         "",
                         "&7Top &63 &7clans split keys, cash and points.",
@@ -367,7 +374,12 @@ public class KothGUI implements Listener {
                 return;
             }
             p.closeInventory();
-            p.sendMessage(ChatUtil.color("&6&lKOTH &8\u00BB &7Hill is live in the &cWarzone&7. Fight your way there!"));
+            KothEvent ev = plugin.getKothManager().getActiveKoth();
+            if (ev != null && ev.getHill() == KothHill.DINOSAUR) {
+                plugin.getKothManager().teleportToDinosaur(p);
+            } else {
+                p.sendMessage(ChatUtil.color("&6&lKOTH &8\u00BB &7Hill is live in the &cWarzone&7. Fight your way there!"));
+            }
             p.playSound(p.getLocation(), Sound.NOTE_PLING, 1f, 1.2f);
             return;
         }

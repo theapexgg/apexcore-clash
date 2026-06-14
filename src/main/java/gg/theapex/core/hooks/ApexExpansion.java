@@ -183,6 +183,13 @@ public class ApexExpansion extends PlaceholderExpansion {
             return ChatColor.translateAlternateColorCodes('&',
                     plugin.getKothManager().getNextEventFormatted(KothEvent.KothType.STANDARD, KothHill.END));
         }
+        if (params.equalsIgnoreCase("dinosaur_koth_progress_bar")) {
+            return kothProgressBarForHill(KothHill.DINOSAUR);
+        }
+        if (params.equalsIgnoreCase("dinosaur_koth_next")) {
+            return ChatColor.translateAlternateColorCodes('&',
+                    plugin.getKothManager().getNextEventFormatted(KothEvent.KothType.STANDARD, KothHill.DINOSAUR));
+        }
 
 // ------------------------------------------------------------------ //
 //  koth_*                                                              //
@@ -427,6 +434,12 @@ public class ApexExpansion extends PlaceholderExpansion {
             // DecentHolograms arena boards — %apex_outpost_holo_*%
             if (params.startsWith("outpost_holo_status_")) {
                 return om.getHoloStatusLine(params.substring(20));
+            }
+            if (params.startsWith("outpost_holo_lock_")) {
+                return om.getHoloLockLine(params.substring(18));
+            }
+            if (params.startsWith("outpost_holo_perks_")) {
+                return om.getHoloPerksLine(params.substring(19));
             }
             if (params.startsWith("outpost_holo_reward_")) {
                 String rest = params.substring(20);

@@ -14,7 +14,6 @@ import org.bukkit.inventory.meta.ItemMeta;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
-import java.util.concurrent.TimeUnit;
 
 public class RetentionGUI {
 
@@ -72,13 +71,14 @@ public class RetentionGUI {
 
             ItemMeta meta = item.getItemMeta();
             meta.setDisplayName(ChatColor.translateAlternateColorCodes('&', "&6&lDay " + day));
-            meta.setLore(Arrays.asList(
-                    ChatColor.DARK_GRAY + "" + ChatColor.STRIKETHROUGH + "--------------------",
-                    ChatColor.GRAY + "Reward: " + ChatColor.GREEN + getDailyRewardLore(i),
-                    "",
-                    ChatColor.translateAlternateColorCodes('&', statusLine),
-                    ChatColor.DARK_GRAY + "" + ChatColor.STRIKETHROUGH + "--------------------"
-            ));
+            List<String> dayLore = new ArrayList<>();
+            dayLore.add(ChatColor.DARK_GRAY + "" + ChatColor.STRIKETHROUGH + "--------------------");
+            dayLore.add(ChatColor.GRAY + "Rewards:");
+            dayLore.addAll(plugin.getRetentionManager().getDailyRewardLoreLines(i));
+            dayLore.add("");
+            dayLore.add(ChatColor.translateAlternateColorCodes('&', statusLine));
+            dayLore.add(ChatColor.DARK_GRAY + "" + ChatColor.STRIKETHROUGH + "--------------------");
+            meta.setLore(dayLore);
             item.setItemMeta(meta);
             inv.setItem(slot, item);
         }
@@ -184,13 +184,4 @@ public class RetentionGUI {
         }
     }
 
-    private String getDailyRewardLore(int dayIndex) {
-        double[] rewards = {250, 500, 750, 1000, 1500, 2000, 3000};
-        String baseReward = dayIndex < rewards.length ? "$" + (int) rewards[dayIndex] : "$500";
-        switch (dayIndex) {
-            case 2: return baseReward + " + 2 Vote Keys"; // Day 3
-            case 6: return baseReward + " + 1 Rare Key"; // Day 7
-            default: return baseReward;
-        }
-    }
 }

@@ -239,7 +239,9 @@ public class TournamentCommand implements CommandExecutor {
 
             case "leave":
             case "quit":
-                if (tm.isSpectator(p)) {
+                if (tm.isMatchSpectator(p)) {
+                    tm.leaveTournament(p);
+                } else if (tm.isSpectator(p)) {
                     tm.removeSpectator(p);
                 } else {
                     tm.leaveTournament(p);
@@ -258,10 +260,16 @@ public class TournamentCommand implements CommandExecutor {
 
             case "spectate":
             case "spec": {
+                if (args.length > 1 && args[1].equalsIgnoreCase("leave")) {
+                    tm.removeSpectator(p);
+                    break;
+                }
+                if (tm.isSpectator(p)) {
+                    tm.removeSpectator(p);
+                    break;
+                }
                 if (!tm.getActiveMatches().isEmpty()) {
                     new TournamentSpectateGUI(plugin).open(p);
-                } else if (tm.isSpectator(p)) {
-                    tm.removeSpectator(p);
                 } else {
                     tm.setSpectator(p);
                 }
@@ -302,8 +310,8 @@ public class TournamentCommand implements CommandExecutor {
         p.sendMessage(ChatUtil.color("  &e/t join &8— &71v1 register or create team (captain)"));
         p.sendMessage(ChatUtil.color("  &e/t invite <player> &8— &7Captain invites teammate"));
         p.sendMessage(ChatUtil.color("  &e/t accept &8| &e/t deny &8— &7Respond to invite"));
-        p.sendMessage(ChatUtil.color("  &e/t leave &8— &7Leave during registration"));
-        p.sendMessage(ChatUtil.color("  &e/t spectate &8— &7Watch a match"));
+        p.sendMessage(ChatUtil.color("  &e/t leave &8— &7Leave registration or stop spectating"));
+        p.sendMessage(ChatUtil.color("  &e/t spectate &8— &7Watch a match (&7run again or &f/t leave &7to exit&7)"));
         p.sendMessage(ChatUtil.color("  &e/t teams &8| &e/t status"));
         if (p.hasPermission("apex.admin")) {
             p.sendMessage(ChatUtil.color(" "));

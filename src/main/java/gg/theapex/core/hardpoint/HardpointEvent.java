@@ -8,9 +8,11 @@ import com.sk89q.worldguard.protection.ApplicableRegionSet;
 import gg.theapex.core.ApexCore;
 import gg.theapex.core.data.Clan;
 import gg.theapex.core.managers.HardpointManager;
+import gg.theapex.core.util.WeekendRewardBoost;
 import gg.theapex.core.utils.ApexTheme;
 import gg.theapex.core.utils.ChatUtil;
 import gg.theapex.core.utils.TitleUtils;
+import gg.theapex.core.utils.VanillaXpUtil;
 import org.bukkit.*;
 import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
@@ -372,8 +374,11 @@ public class HardpointEvent implements Listener {
         }
 
         int tokens = manager.getRewardTokens(tier);
-        if (tokens > 0) {
-            plugin.getPlayerDataManager().addMobCoins(player.getUniqueId(), tokens);
+        int mobCoinsEarned = 0;
+        if (tokens > 0 && plugin.getMobCoinManager() != null) {
+            int before = plugin.getPlayerDataManager().getMobCoins(player.getUniqueId());
+            plugin.getMobCoinManager().addMobCoins(player, tokens);
+            mobCoinsEarned = Math.max(0, plugin.getPlayerDataManager().getMobCoins(player.getUniqueId()) - before);
         }
 
         String tierLabel = tier.equals("first") ? "&6&l1st Place"
@@ -391,13 +396,27 @@ public class HardpointEvent implements Listener {
             String keyLabel = key.substring(0, 1).toUpperCase() + key.substring(1).toLowerCase();
             player.sendMessage(cc("  &8| &7Keys &8| &e+" + keyCount + "x " + keyLabel));
         }
-        if (tokens > 0) {
-            player.sendMessage(cc("  &8| &7MobCoins &8| &6+" + tokens));
+        if (mobCoinsEarned > 0) {
+            player.sendMessage(cc("  &8| &7MobCoins &8| &6+" + mobCoinsEarned));
         }
         if (clanPointsAwarded > 0) {
             player.sendMessage(cc("  &8| &7Clan Points &8| &6+"
                     + (int) Math.round(clanPointsAwarded) + " &7(to your clan)"));
         }
+        String bottleKey = hardpointBottleKey(tier);
+        if (bottleKey != null) {
+            VanillaXpUtil.giveBottles(plugin, player, bottleKey);
+        }
+        WeekendRewardBoost.notifyEventBoostIfActive(player, plugin);
+    }
+
+    private String hardpointBottleKey(String tier) {
+        if (tier == null) return null;
+        if ("first".equals(tier) || "mvp".equals(tier)) return "hardpoint-first";
+        if ("second".equals(tier)) return "hardpoint-second";
+        if ("third".equals(tier)) return "hardpoint-third";
+        if ("participant".equals(tier)) return "hardpoint-participant";
+        return null;
     }
 
     // ── Player detection ──────────────────────────────────────────────────────

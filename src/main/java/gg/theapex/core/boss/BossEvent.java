@@ -2,6 +2,7 @@ package gg.theapex.core.boss;
 
 import gg.theapex.core.ApexCore;
 import gg.theapex.core.managers.BossManager;
+import gg.theapex.core.util.WeekendRewardBoost;
 import gg.theapex.core.utils.ApexTheme;
 import gg.theapex.core.utils.BroadcastUtil;
 import gg.theapex.core.utils.ChatUtil;
@@ -1036,22 +1037,26 @@ public class BossEvent implements Listener {
 
         // Item rewards by tier + rank
         giveItemRewards(player, rank);
-        VanillaXpUtil.awardFromConfig(plugin, player, "vanilla-xp.boss-top-rank");
+        awardScaledVanillaXp(player, "vanilla-xp.boss-top-rank");
+        VanillaXpUtil.giveBottles(plugin, player, "boss-top-rank");
 
         String rankLabel = rankLabel(rank);
         player.sendMessage(barBoss("&7Reward " + rankLabel
                 + (money > 0 ? cc(" &8| &a+$") + String.format("%,.0f", money) : "")
                 + (keyCount > 0 ? cc(" &8| &e+") + keyCount + "x " + key : "")));
+        WeekendRewardBoost.notifyEventBoostIfActive(player, plugin);
     }
 
     private void giveParticipationReward(Player player) {
         double money = manager.getTierRewardMoney(tier, "participation");
         if (money > 0) plugin.getEconomyManager().deposit(player, money);
         giveItemRewards(player, -1); // -1 = participation slot
-        VanillaXpUtil.awardFromConfig(plugin, player, "vanilla-xp.boss-participation");
+        awardScaledVanillaXp(player, "vanilla-xp.boss-participation");
+        VanillaXpUtil.giveBottles(plugin, player, "boss-participation");
         if (money > 0) {
             player.sendMessage(barBoss(cc("&7Participant &8| &a+$") + String.format("%,.0f", money)));
         }
+        WeekendRewardBoost.notifyEventBoostIfActive(player, plugin);
     }
 
     /**
@@ -1129,6 +1134,7 @@ public class BossEvent implements Listener {
                         + (keyCount > 0 ? " &8| &e+" + keyCount + "x " + key + " key" : "")
         );
         player.sendMessage(barBoss("&aDeath chest claimed &8| &f+$" + String.format("%,.0f", money)));
+        WeekendRewardBoost.notifyEventBoostIfActive(player, plugin);
         player.playSound(player.getLocation(), Sound.LEVEL_UP, 0.9f, 1.2f);
 
         final Location chestLoc = deathChestLocation;
@@ -1418,4 +1424,10 @@ public class BossEvent implements Listener {
     }
 
     private static String cc(String s) { return ChatUtil.color(s); }
+
+    private void awardScaledVanillaXp(Player player, String configPath) {
+        int amount = plugin.getConfig().getInt(configPath, 0);
+        amount = WeekendRewardBoost.scaleInt(plugin, WeekendRewardBoost.EVENT_CFG, amount);
+        VanillaXpUtil.awardFlat(plugin, player, amount);
+    }
 }

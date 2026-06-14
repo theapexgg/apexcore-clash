@@ -273,8 +273,8 @@ public class FishingManager {
         if (player == null || fishCount <= 0) return;
         if (!plugin.getConfig().getBoolean("fishing.vanilla-xp.enabled", true)) return;
 
-        int min = Math.max(0, plugin.getConfig().getInt("fishing.vanilla-xp.min", 1));
-        int max = Math.max(min, plugin.getConfig().getInt("fishing.vanilla-xp.max", 3));
+        int min = Math.max(0, plugin.getConfig().getInt("fishing.vanilla-xp.min", 4));
+        int max = Math.max(min, plugin.getConfig().getInt("fishing.vanilla-xp.max", 16));
         int total = 0;
         for (int i = 0; i < fishCount; i++) {
             total += min + ThreadLocalRandom.current().nextInt(max - min + 1);

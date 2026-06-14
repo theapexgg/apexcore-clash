@@ -497,7 +497,7 @@ public class JailManager {
             }
             saveInventoryFromPlayer(p);
             applyJailLoadout(p);
-            if (jailLocation != null) p.teleport(jailLocation);
+            teleportToJail(p);
             calculateMiningGoal(p);
             sendJailStatus(p);
         } else {
@@ -599,7 +599,7 @@ public class JailManager {
             if (!jailedPlayers.contains(u)) return;
         }
 
-        if (jailLocation != null) p.teleport(jailLocation);
+        teleportToJail(p);
         sendJailStatus(p);
     }
 
@@ -616,6 +616,42 @@ public class JailManager {
         p.setFlying(false);
         p.getInventory().setItem(0, createJailPickaxe());
         p.updateInventory();
+    }
+
+    private Location resolveJailLocation() {
+        if (jailLocation == null && jailConfig != null && jailConfig.contains("location")) {
+            jailLocation = parseLoc("location");
+        }
+        if (jailLocation == null) {
+            return null;
+        }
+        if (jailLocation.getWorld() == null && jailConfig != null && jailConfig.contains("location")) {
+            World world = Bukkit.getWorld(jailConfig.getString("location.world", "world"));
+            if (world != null) {
+                jailLocation = new Location(world,
+                        jailLocation.getX(), jailLocation.getY(), jailLocation.getZ(),
+                        jailLocation.getYaw(), jailLocation.getPitch());
+            }
+        }
+        if (jailLocation.getWorld() == null) {
+            return null;
+        }
+        return jailLocation;
+    }
+
+    private void teleportToJail(Player p) {
+        Location dest = resolveJailLocation();
+        if (dest == null) {
+            plugin.getLogger().warning("[JailManager] Jail location not set or world missing — cannot teleport "
+                    + p.getName());
+            return;
+        }
+        CombatManager combat = plugin.getCombatManager();
+        if (combat != null) {
+            combat.clearTag(p);
+            combat.allowNextTeleport(p);
+        }
+        p.teleport(dest);
     }
 
     // ─────────────────────────────────────────────

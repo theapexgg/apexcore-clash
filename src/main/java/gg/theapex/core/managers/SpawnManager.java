@@ -56,6 +56,12 @@ public class SpawnManager {
             }
         }
 
+        TournamentManager tournamentManager = plugin.getTournamentManager();
+        if (tournamentManager != null && tournamentManager.isSpectator(player)) {
+            tournamentManager.removeSpectator(player);
+            return;
+        }
+
         // Catch any stray spectator state
         if (player.getGameMode() == GameMode.SPECTATOR) {
             player.setGameMode(GameMode.SURVIVAL);

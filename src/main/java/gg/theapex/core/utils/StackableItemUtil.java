@@ -68,7 +68,8 @@ public final class StackableItemUtil {
             NBTItem nbt = new NBTItem(item);
             if (!nbt.hasKey(TAG_GAPPLE_SOURCE)) return false;
             String source = nbt.getString(TAG_GAPPLE_SOURCE);
-            return "shop".equalsIgnoreCase(source) || "mobshop".equalsIgnoreCase(source);
+            return "shop".equalsIgnoreCase(source) || "mobshop".equalsIgnoreCase(source)
+                    || "kit".equalsIgnoreCase(source);
         } catch (Throwable ignored) {
             return false;
         }

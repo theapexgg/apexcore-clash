@@ -172,6 +172,7 @@ public class ApexEnvoy implements Listener, CommandExecutor {
         player.sendMessage(ChatUtil.color("&6&lAPEX &8» &7Cache opened. Loot at your feet."));
         VanillaXpUtil.awardRangeFromConfig(plugin, player,
                 "vanilla-xp.envoy-claim-min", "vanilla-xp.envoy-claim-max");
+        VanillaXpUtil.giveBottles(plugin, player, "supply-cache-claim");
 
         chestsLooted++;
         int remaining = totalChestsSpawned - chestsLooted;

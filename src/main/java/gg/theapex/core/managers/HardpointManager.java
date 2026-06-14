@@ -2,6 +2,7 @@ package gg.theapex.core.managers;
 
 import gg.theapex.core.ApexCore;
 import gg.theapex.core.hardpoint.HardpointEvent;
+import gg.theapex.core.util.WeekendRewardBoost;
 import gg.theapex.core.utils.ApexTheme;
 import org.bukkit.Bukkit;
 import org.bukkit.command.CommandSender;
@@ -176,11 +177,33 @@ public class HardpointManager {
     /**
      * Returns the config values for rewards per placement.
      */
-    public double getRewardMoney(String tier)   { return plugin.getConfig().getDouble(CFG + "rewards." + tier + ".money", 0); }
-    public String getRewardKey(String tier)      { return plugin.getConfig().getString(CFG + "rewards." + tier + ".key", null); }
-    public int    getRewardKeyCount(String tier) { return plugin.getConfig().getInt(CFG + "rewards." + tier + ".key-count", 0); }
-    public int    getRewardTokens(String tier)   { return plugin.getConfig().getInt(CFG + "rewards." + tier + ".tokens", 0); }
-    public int    getRewardClanPoints(String tier) { return plugin.getConfig().getInt(CFG + "rewards." + tier + ".clan-points", 0); }
+    public double getRewardMoney(String tier) {
+        return scaleEventReward(plugin.getConfig().getDouble(CFG + "rewards." + tier + ".money", 0));
+    }
+
+    public String getRewardKey(String tier) {
+        return plugin.getConfig().getString(CFG + "rewards." + tier + ".key", null);
+    }
+
+    public int getRewardKeyCount(String tier) {
+        return scaleEventReward(plugin.getConfig().getInt(CFG + "rewards." + tier + ".key-count", 0));
+    }
+
+    public int getRewardTokens(String tier) {
+        return scaleEventReward(plugin.getConfig().getInt(CFG + "rewards." + tier + ".tokens", 0));
+    }
+
+    public int getRewardClanPoints(String tier) {
+        return scaleEventReward(plugin.getConfig().getInt(CFG + "rewards." + tier + ".clan-points", 0));
+    }
+
+    private int scaleEventReward(int base) {
+        return WeekendRewardBoost.scaleInt(plugin, WeekendRewardBoost.EVENT_CFG, base);
+    }
+
+    private double scaleEventReward(double base) {
+        return WeekendRewardBoost.scaleDouble(plugin, WeekendRewardBoost.EVENT_CFG, base);
+    }
 
     /**
      * Colored one-line summary of configured rewards for a placement tier (reads config).

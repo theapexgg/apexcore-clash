@@ -286,7 +286,10 @@ public class PlayerAdminCommand implements CommandExecutor {
 
         GiftEntry entry = gifts.get(displayIndex - 1);
         String summary = describeGiftBundle(entry);
-        plugin.getGiftManager().removeGiftAtYamlIndex(target.uuid, entry.getYamlLineIndex());
+        if (!plugin.getGiftManager().removeGiftAtYamlIndex(target.uuid, entry.getYamlLineIndex())) {
+            sender.sendMessage(ChatUtil.color("&cGift &8#" + displayIndex + " &cwas already removed or changed. List again."));
+            return true;
+        }
         sender.sendMessage(ChatUtil.color("&cRemoved gift &8#" + displayIndex + " &cfrom &f" + target.name
                 + "&c: &7" + summary));
         LogUtil.logAdminAction(sender.getName(), "GiftInboxRemove", target.name + " #" + displayIndex);
@@ -446,7 +449,9 @@ public class PlayerAdminCommand implements CommandExecutor {
         try {
             int level = Integer.parseInt(args[2]);
             if (level < 1) level = 1;
-            if (level > 100) level = 100;
+            if (level > plugin.getPlayerDataManager().getMaxBattlePassLevel()) {
+                level = plugin.getPlayerDataManager().getMaxBattlePassLevel();
+            }
 
             if (plugin.getPlayerDataManager().getData(target) == null) {
                 sender.sendMessage(ChatUtil.color("&cPlayerData not loaded for &f" + target.getName()));
@@ -458,8 +463,9 @@ public class PlayerAdminCommand implements CommandExecutor {
 
             int tier = plugin.getPlayerDataManager().getApexLevel(target.getUniqueId());
             int prog = plugin.getPlayerDataManager().getApexXP(target.getUniqueId());
+            int req = plugin.getPlayerDataManager().getXPToNextLevel(tier);
             sender.sendMessage(ChatUtil.color("&aSet &f" + target.getName() + "'s &aBattle Pass to tier &f" + tier +
-                    " &8(&f" + prog + "/1000 XP&8)"));
+                    " &8(&f" + prog + "/" + req + " XP&8)"));
             target.sendMessage(ChatUtil.color("&8[&6ADMIN&8] &7Your Battle Pass tier was set to &f" + tier + "&7."));
         } catch (NumberFormatException e) {
             sender.sendMessage(ChatUtil.color("&cInvalid number."));
@@ -714,7 +720,8 @@ public class PlayerAdminCommand implements CommandExecutor {
         sender.sendMessage(ChatUtil.color("&7Profile: &fLevel " + profileLevel + " &8(&f" + profileXp + " XP&8)"));
         int bpLevel = plugin.getPlayerDataManager().getApexLevel(target.uuid);
         int bpXp = plugin.getPlayerDataManager().getApexXP(target.uuid);
-        sender.sendMessage(ChatUtil.color("&7Battle Pass: &6Tier " + bpLevel + " &8(&f" + bpXp + "/1000 XP&8)"));
+        int bpReq = plugin.getPlayerDataManager().getXPToNextLevel(bpLevel);
+        sender.sendMessage(ChatUtil.color("&7Battle Pass: &6Tier " + bpLevel + " &8(&f" + bpXp + "/" + bpReq + " XP&8)"));
         sender.sendMessage(ChatUtil.color("&7Prestige: &e+" + String.format("%.0f", dmgBonus) + "% dmg &8| &c+" +
                 String.format("%.0f", hpBonus) + " hearts"));
         sender.sendMessage(ChatUtil.color("&7Stats: &c" + kills + " &7kills &8| &7" + deaths + " deaths &8| &e" +

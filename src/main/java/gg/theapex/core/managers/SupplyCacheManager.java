@@ -5,6 +5,7 @@ import gg.theapex.core.crates.Crate;
 import gg.theapex.core.gui.SupplyCacheAdminGUI;
 import gg.theapex.core.util.SupplyDropLoot;
 import gg.theapex.core.utils.StackableItemUtil;
+import gg.theapex.core.utils.VanillaXpUtil;
 import org.bukkit.ChatColor;
 import org.bukkit.Effect;
 import org.bukkit.Location;
@@ -446,6 +447,9 @@ public class SupplyCacheManager {
         loc.getWorld().playEffect(loc.clone().add(0.5, 0.5, 0.5), Effect.SMOKE, 0);
         loc.getWorld().playSound(loc, Sound.CHEST_OPEN, 1f, 0.5f);
         player.sendMessage(color("&aTest cache claimed."));
+        VanillaXpUtil.awardRangeFromConfig(plugin, player,
+                "vanilla-xp.envoy-claim-min", "vanilla-xp.envoy-claim-max");
+        VanillaXpUtil.giveBottles(plugin, player, "supply-cache-claim");
         return true;
     }
 

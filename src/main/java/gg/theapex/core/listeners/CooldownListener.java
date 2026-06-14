@@ -12,8 +12,10 @@ import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
 import org.bukkit.event.block.Action;
 import org.bukkit.event.entity.ProjectileLaunchEvent;
+import org.bukkit.event.player.PlayerInteractEntityEvent;
 import org.bukkit.event.player.PlayerItemConsumeEvent;
 import org.bukkit.event.player.PlayerInteractEvent;
+import org.bukkit.event.player.PlayerTeleportEvent;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.potion.PotionEffect;
 import org.bukkit.potion.PotionEffectType;
@@ -21,16 +23,20 @@ import org.bukkit.scheduler.BukkitRunnable;
 
 import java.text.DecimalFormat;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 
 public class CooldownListener implements Listener {
 
     private static final long GOD_APPLE_MSG_COOLDOWN_MS = 1000L;
+    private static final long PEARL_BLOCKED_MSG_COOLDOWN_MS = 1000L;
 
     private final ApexCore plugin;
     private final DecimalFormat df = new DecimalFormat("0.0");
     private final Map<UUID, Long> lastGodAppleMsgAt = new ConcurrentHashMap<>();
+    private final Map<UUID, Long> lastPearlBlockedMsgAt = new ConcurrentHashMap<>();
+    private final Set<UUID> pendingPearlTeleports = ConcurrentHashMap.newKeySet();
 
     public CooldownListener(ApexCore plugin) {
         this.plugin = plugin;
@@ -73,6 +79,30 @@ public class CooldownListener implements Listener {
         }
 
         plugin.getCooldownManager().applyPearlCooldown(p);
+        pendingPearlTeleports.add(p.getUniqueId());
+    }
+
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
+    public void onPearlTeleportSuccess(PlayerTeleportEvent e) {
+        if (e.getCause() != PlayerTeleportEvent.TeleportCause.ENDER_PEARL) return;
+        pendingPearlTeleports.remove(e.getPlayer().getUniqueId());
+    }
+
+    /** Refunds pearl cooldown when a tracked throw could not teleport (see {@link PearlSafetyListener}). */
+    public void handleBlockedPearlTeleport(Player player) {
+        if (player == null) return;
+
+        UUID id = player.getUniqueId();
+        if (!pendingPearlTeleports.remove(id)) return;
+
+        plugin.getCooldownManager().clearPearlCooldown(player);
+
+        long now = System.currentTimeMillis();
+        Long last = lastPearlBlockedMsgAt.get(id);
+        if (last != null && now - last < PEARL_BLOCKED_MSG_COOLDOWN_MS) return;
+        lastPearlBlockedMsgAt.put(id, now);
+
+        player.sendMessage("§c§lPEARL §8» §7Your pearl could not land safely.");
     }
 
     @EventHandler(priority = EventPriority.HIGHEST)
@@ -95,6 +125,22 @@ public class CooldownListener implements Listener {
     @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
     public void onGodAppleConsumeBlock(PlayerItemConsumeEvent e) {
         ItemStack item = resolveConsumedItem(e);
+        if (!StackableItemUtil.isEnchantedGoldenApple(item)) return;
+
+        Player player = e.getPlayer();
+        if (!plugin.getCooldownManager().isGodAppleOnCooldown(player)) return;
+
+        e.setCancelled(true);
+        plugin.getServer().getScheduler().runTask(plugin, player::updateInventory);
+        sendGodAppleCooldownMessage(player);
+    }
+
+    /** Block god apple entity-interact starts while on CD; otherwise leave vanilla eat alone. */
+    @EventHandler(priority = EventPriority.HIGHEST)
+    public void onGodAppleEntityInteract(PlayerInteractEntityEvent e) {
+        if (!(e.getRightClicked() instanceof Player)) return;
+
+        ItemStack item = e.getPlayer().getItemInHand();
         if (!StackableItemUtil.isEnchantedGoldenApple(item)) return;
 
         Player player = e.getPlayer();
@@ -222,6 +268,11 @@ public class CooldownListener implements Listener {
 
         double timeLeft = plugin.getCooldownManager().getGodAppleCooldown(player);
         player.sendMessage("§c§lCOOLDOWN §8» §7You cannot eat another god apple for §c" + df.format(timeLeft) + "s§7.");
+    }
+
+    /** Called from {@link ConsumablePacketListener} when entity-interact is swallowed on CD. */
+    public void blockGodAppleEntityInteract(Player player) {
+        sendGodAppleCooldownMessage(player);
     }
 
     private PotionEffect getActiveEffect(Player player, PotionEffectType type) {

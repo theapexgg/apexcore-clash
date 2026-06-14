@@ -379,7 +379,10 @@ public class ChatListener implements Listener {
             }
         }
 
-        sb.append(nameColor).append(p.getName());
+        String displayName = plugin.getNicknameManager() != null
+                ? plugin.getNicknameManager().getDisplayName(p)
+                : p.getName();
+        sb.append(nameColor).append(displayName);
         return ChatColor.translateAlternateColorCodes('&', sb.toString());
     }
 

@@ -474,15 +474,81 @@ public class MobCoinManager implements Listener {
     }
 
     // ─── Multiplier ───────────────────────────────────────────────────────────
-    private double getCurrentMultiplier(Player player) {
+    private static final String[] RANK_IDS     = {"apex", "serpent", "vanguard", "warrior"};
+    private static final String[] RANK_LABELS  = {"APEX", "Serpent", "Vanguard", "Warrior"};
+    private static final double[] RANK_MULTS   = {2.0, 2.0, 1.5, 1.25};
+
+    /** Checks both {@code apex.rank.<rank>} (LuckPerms groups) and {@code apex_rank_<rank>}. */
+    private boolean hasRankPermission(Player player, String rank) {
+        return player.hasPermission("apex.rank." + rank) || player.hasPermission("apex_rank_" + rank);
+    }
+
+    /** Highest paid rank wins — Warrior 1.25x, Vanguard 1.5x, Serpent/APEX 2x. */
+    public double getRankMultiplier(Player player) {
+        for (int i = 0; i < RANK_IDS.length; i++) {
+            if (hasRankPermission(player, RANK_IDS[i])) return RANK_MULTS[i];
+        }
+        return 1.0;
+    }
+
+    /** Display label for the active rank boost, or {@code null} if none. */
+    public String getRankMultiplierLabel(Player player) {
+        for (int i = 0; i < RANK_IDS.length; i++) {
+            if (hasRankPermission(player, RANK_IDS[i])) return RANK_LABELS[i];
+        }
+        return null;
+    }
+
+    public boolean hasPersonalBooster(Player player) {
+        return personalBoosterExpiry.getOrDefault(player.getUniqueId(), 0L) > System.currentTimeMillis();
+    }
+
+    public boolean hasGlobalBooster() {
+        return globalBoosterExpiry > System.currentTimeMillis();
+    }
+
+    public double getCurrentMultiplier(Player player) {
         double mult = 1.0;
-        long now = System.currentTimeMillis();
-        if (personalBoosterExpiry.getOrDefault(player.getUniqueId(), 0L) > now) mult *= 2.0;
-        if (globalBoosterExpiry > now) mult *= 1.5;
-        if (player.hasPermission("apex.mobcoins.multiplier.1_25")) mult *= 1.25;
-        if (player.hasPermission("apex.mobcoins.multiplier.1_5"))  mult *= 1.5;
-        if (player.hasPermission("apex.mobcoins.multiplier.2"))    mult *= 2.0;
+        if (hasPersonalBooster(player)) mult *= 2.0;
+        if (hasGlobalBooster()) mult *= 1.5;
+        mult *= getRankMultiplier(player);
         return mult;
+    }
+
+    public void sendBalanceMessage(Player player) {
+        int balance = getBalance(player.getUniqueId());
+        player.sendMessage(ChatUtil.color("&6&lAPEX &8» &7Balance: &6" + balance + " &eMobCoins"));
+
+        String rankLabel = getRankMultiplierLabel(player);
+        double rankMult = getRankMultiplier(player);
+        boolean personal = hasPersonalBooster(player);
+        boolean global = hasGlobalBooster();
+        double total = getCurrentMultiplier(player);
+
+        if (rankLabel != null) {
+            player.sendMessage(ChatUtil.color("&6&lAPEX &8» &7Rank (&f" + rankLabel + "&7): &e"
+                    + String.format("%.2fx", rankMult)));
+        }
+        if (personal) {
+            player.sendMessage(ChatUtil.color("&6&lAPEX &8» &7Personal booster: &e2.0x"));
+        }
+        if (global) {
+            player.sendMessage(ChatUtil.color("&6&lAPEX &8» &7Global booster: &e1.5x"));
+        }
+        if (total > 1.0) {
+            player.sendMessage(ChatUtil.color("&6&lAPEX &8» &7Total earn multiplier: &a&l"
+                    + String.format("%.2fx", total)));
+        } else if (rankLabel == null) {
+            player.sendMessage(ChatUtil.color("&6&lAPEX &8» &7Rank boosts: &6Warrior &71.25x &8· "
+                    + "&dVanguard &71.5x &8· &aSerpent/&cAPEX &72x"));
+        }
+
+        int min = Math.max(1, plugin.getConfig().getInt("silvermite.mobcoins.amount-min", 2));
+        int max = Math.max(min, plugin.getConfig().getInt("silvermite.mobcoins.amount-max", 4));
+        int earnMin = Math.max(1, (int) Math.round(min * total));
+        int earnMax = Math.max(1, (int) Math.round(max * total));
+        player.sendMessage(ChatUtil.color("&6&lAPEX &8» &7Silvermite: &6" + earnMin + "-" + earnMax
+                + " &eMobCoins &7per kill"));
     }
 
     // ─── Rotation ─────────────────────────────────────────────────────────────

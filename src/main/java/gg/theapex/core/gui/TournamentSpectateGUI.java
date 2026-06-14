@@ -38,6 +38,7 @@ public class TournamentSpectateGUI implements InventoryHolder, Listener {
 
     // Slot → match mapping for this render
     private final Map<Integer, TournamentMatch> slotToMatch = new HashMap<>();
+    private int leaveSlot = -1;
 
     public TournamentSpectateGUI(ApexCore plugin) {
         this.plugin = plugin;
@@ -65,7 +66,8 @@ public class TournamentSpectateGUI implements InventoryHolder, Listener {
                 ChatColor.GOLD + "" + ChatColor.BOLD + "Spectate a Match",
                 ChatColor.GRAY + "Click any match below to spectate.",
                 ChatColor.GRAY + "Active: " + ChatColor.WHITE + uniqueMatches.size() + " match(es)",
-                ChatColor.DARK_GRAY + "Tip: " + ChatColor.GRAY + "Left-click to join a match view."));
+                ChatColor.DARK_GRAY + "Tip: " + ChatColor.GRAY + "Use " + ChatColor.WHITE + "/t leave "
+                        + ChatColor.GRAY + "to stop spectating."));
 
         if (uniqueMatches.isEmpty()) {
             inventory.setItem(22, makeItem(Material.BARRIER,
@@ -84,6 +86,13 @@ public class TournamentSpectateGUI implements InventoryHolder, Listener {
                 idx++;
             }
         }
+
+        leaveSlot = inventory.getSize() - 5;
+        inventory.setItem(leaveSlot, makeItem(Material.BED,
+                ChatColor.RED + "" + ChatColor.BOLD + "Stop Spectating",
+                ChatColor.GRAY + "Return to spawn with your inventory.",
+                ChatColor.GRAY + "Also: " + ChatColor.WHITE + "/t leave "
+                        + ChatColor.GRAY + "or " + ChatColor.WHITE + "/t spectate"));
 
         if (!eventsRegistered) {
             Bukkit.getPluginManager().registerEvents(this, plugin);
@@ -108,6 +117,14 @@ public class TournamentSpectateGUI implements InventoryHolder, Listener {
         ItemStack clicked = e.getCurrentItem();
         if (clicked == null || clicked.getType() == Material.AIR) return;
 
+        if (slot == leaveSlot) {
+            p.closeInventory();
+            if (tm.isSpectator(p)) {
+                tm.removeSpectator(p);
+            }
+            return;
+        }
+
         // Match item
         TournamentMatch match = slotToMatch.get(slot);
         if (match == null) return;
@@ -123,8 +140,6 @@ public class TournamentSpectateGUI implements InventoryHolder, Listener {
         }
 
         tm.setSpectatorAtMatch(p, match);
-        TournamentMessages.send(p, "&7Spectating &f" + match.getTeamA().getName()
-                + " &7vs &f" + match.getTeamB().getName());
         p.playSound(p.getLocation(), Sound.ENDERDRAGON_GROWL, 0.6f, 1.5f);
     }
 

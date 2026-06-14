@@ -161,6 +161,7 @@ public class CombatEnchantListener implements Listener {
             return;
         }
 
+        final boolean tournamentNeutralized = isTournamentNeutralized(attacker, victim);
         double finalDamage = e.getDamage();
         double vanillaBaseDamage = finalDamage;
         int weaponDamageBonus = 0;
@@ -173,7 +174,7 @@ public class CombatEnchantListener implements Listener {
             if (weapon == null || weapon.getType() == Material.AIR) return;
 
             weaponDamageBonus = getWeaponDamageBonus(weapon);
-            if (isDefenseLaneSet(attacker)) {
+            if (!tournamentNeutralized && isDefenseLaneSet(attacker)) {
                 weaponDamageBonus = Math.min(weaponDamageBonus, drSetMaxWeaponBonusPercent);
             }
             if (weaponDamageBonus > 0) {
@@ -419,23 +420,26 @@ public class CombatEnchantListener implements Listener {
         // ═══════════════════════════════════════════════════════════════════
 
         // ── INSULATION + DR set (capped combined custom DR) ─
-        double insulationPct = getInsulationDamageReductionPercent(victim);
-        if (insulationPct > 0 && isOffenseSet(plugin.getSetBonusManager().getActiveSet(victim))) {
-            insulationPct *= offenseSetInsulationEffectiveness;
-        }
-
+        double insulationPct = 0.0D;
         double setDrPct = 0.0D;
-        SetBonus victimArmorSet = plugin.getSetBonusManager().getActiveSet(victim);
-        if (victimArmorSet != null) {
-            SetBonus.SetType vt = victimArmorSet.getType();
-            if (vt == SetBonus.SetType.PVP_TAKEN_REDUCTION || vt == SetBonus.SetType.PVP_TUNING_MIRROR) {
-                boolean immortalOffenseMode = vt == SetBonus.SetType.PVP_TUNING_MIRROR
-                        && victimArmorSet == SetBonus.IMMORTAL
-                        && plugin.getItemManager().isImmortalSynergyWeapon(victim.getItemInHand());
-                if (!immortalOffenseMode) {
-                    setDrPct = Math.min(
-                            plugin.getSetBonusManager().getEffectiveMultiplier(victim),
-                            plugin.getSetBonusManager().getDrCapMultiplier()) * 100.0D;
+        if (!tournamentNeutralized) {
+            insulationPct = getInsulationDamageReductionPercent(victim);
+            if (insulationPct > 0 && isOffenseSet(plugin.getSetBonusManager().getActiveSet(victim))) {
+                insulationPct *= offenseSetInsulationEffectiveness;
+            }
+
+            SetBonus victimArmorSet = plugin.getSetBonusManager().getActiveSet(victim);
+            if (victimArmorSet != null) {
+                SetBonus.SetType vt = victimArmorSet.getType();
+                if (vt == SetBonus.SetType.PVP_TAKEN_REDUCTION || vt == SetBonus.SetType.PVP_TUNING_MIRROR) {
+                    boolean immortalOffenseMode = vt == SetBonus.SetType.PVP_TUNING_MIRROR
+                            && victimArmorSet == SetBonus.IMMORTAL
+                            && plugin.getItemManager().isImmortalSynergyWeapon(victim.getItemInHand());
+                    if (!immortalOffenseMode) {
+                        setDrPct = Math.min(
+                                plugin.getSetBonusManager().getEffectiveMultiplier(victim),
+                                plugin.getSetBonusManager().getDrCapMultiplier()) * 100.0D;
+                    }
                 }
             }
         }
@@ -479,22 +483,24 @@ public class CombatEnchantListener implements Listener {
         // ═══════════════════════════════════════════════════════════════════
         // SET BONUS MULTIPLIER + UNCONDITIONAL DAMAGE WRITE
         // ═══════════════════════════════════════════════════════════════════
-        SetBonus attackerSet = plugin.getSetBonusManager().getActiveSet(attacker);
-        if (attackerSet != null) {
-            SetBonus.SetType type = attackerSet.getType();
-            double rawSetMultiplier = 0.0D;
-            if (type == SetBonus.SetType.PVP_DAMAGE || type == SetBonus.SetType.PVP_DAMAGE_COINS) {
-                rawSetMultiplier = plugin.getSetBonusManager().getEffectiveMultiplier(attacker);
-            } else if (type == SetBonus.SetType.PVP_TUNING_MIRROR) {
-                rawSetMultiplier = Math.min(
-                        plugin.getSetBonusManager().getEffectiveMultiplier(attacker),
-                        plugin.getSetBonusManager().getDrCapMultiplier());
-            }
-            if (rawSetMultiplier > 0.0D) {
-                double weaponBonusMultiplier = weaponDamageBonus / 100.0D;
-                double cappedSetMultiplier = getCappedSetDamageMultiplier(weaponBonusMultiplier, rawSetMultiplier);
-                if (cappedSetMultiplier > 0.0D) {
-                    finalDamage *= (1.0D + cappedSetMultiplier);
+        if (!tournamentNeutralized) {
+            SetBonus attackerSet = plugin.getSetBonusManager().getActiveSet(attacker);
+            if (attackerSet != null) {
+                SetBonus.SetType type = attackerSet.getType();
+                double rawSetMultiplier = 0.0D;
+                if (type == SetBonus.SetType.PVP_DAMAGE || type == SetBonus.SetType.PVP_DAMAGE_COINS) {
+                    rawSetMultiplier = plugin.getSetBonusManager().getEffectiveMultiplier(attacker);
+                } else if (type == SetBonus.SetType.PVP_TUNING_MIRROR) {
+                    rawSetMultiplier = Math.min(
+                            plugin.getSetBonusManager().getEffectiveMultiplier(attacker),
+                            plugin.getSetBonusManager().getDrCapMultiplier());
+                }
+                if (rawSetMultiplier > 0.0D) {
+                    double weaponBonusMultiplier = weaponDamageBonus / 100.0D;
+                    double cappedSetMultiplier = getCappedSetDamageMultiplier(weaponBonusMultiplier, rawSetMultiplier);
+                    if (cappedSetMultiplier > 0.0D) {
+                        finalDamage *= (1.0D + cappedSetMultiplier);
+                    }
                 }
             }
         }
@@ -768,6 +774,12 @@ public class CombatEnchantListener implements Listener {
         if (set == null) return false;
         SetBonus.SetType type = set.getType();
         return type == SetBonus.SetType.PVP_DAMAGE || type == SetBonus.SetType.PVP_DAMAGE_COINS;
+    }
+
+    private boolean isTournamentNeutralized(Player attacker, Player victim) {
+        if (plugin.getTournamentManager() == null) return false;
+        return plugin.getTournamentManager().shouldNeutralizeCombat(attacker)
+                || plugin.getTournamentManager().shouldNeutralizeCombat(victim);
     }
 
     private boolean isDefenseLaneSet(Player player) {

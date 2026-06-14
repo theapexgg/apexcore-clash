@@ -155,13 +155,15 @@ public class GiftManager {
         return out;
     }
 
-    public void removeGiftAtYamlIndex(UUID receiver, int yamlLineIndex) {
+    public boolean removeGiftAtYamlIndex(UUID receiver, int yamlLineIndex) {
         List<String> gifts = config.getStringList(receiver.toString());
         if (yamlLineIndex >= 0 && yamlLineIndex < gifts.size()) {
             gifts.remove(yamlLineIndex);
             config.set(receiver.toString(), gifts);
             save();
+            return true;
         }
+        return false;
     }
 
     /** Wipes all pending gifts for one receiver. Returns how many entries were removed. */

@@ -1,7 +1,6 @@
 package gg.theapex.core.listeners;
 
 import gg.theapex.core.ApexCore;
-import gg.theapex.core.events.OITCEvent;
 import gg.theapex.core.managers.GrindingMobManager;
 import gg.theapex.core.quests.QuestType;
 import gg.theapex.core.sets.SetBonus;
@@ -28,8 +27,8 @@ public class CombatMechanicsListener implements Listener {
      * Durability model — KitPvP drain, tuned for multi-fight sessions:
      *
      *   Armor (PvP melee, applied manually — Unbreaking does not reduce loss):
-     *            sword 1 / axe 2 (non-set) / axe vs set: 3 (helm/boots) or 4 (chest/legs).
-     *            Full custom set averages 3.5x sword drain — axes counter full-set bonuses.
+     *            sword 1 / axe 2 (non-set) / axe vs set: 2 (helm/legs/boots) or 3 (chest).
+     *            Full custom set averages 2.25x sword drain — axes counter full-set bonuses.
      *   Armor (PvP projectile): 1 per hit.
      *   Armor (Silvermites): 1 per piece, 50% chance per bite (light grind tax).
      *   Weapons: 1 per connecting swing vs a player.
@@ -41,10 +40,10 @@ public class CombatMechanicsListener implements Listener {
     private static final int ARMOR_LOSS_SWORD_PER_HIT = 1;
     private static final int ARMOR_LOSS_SILVERMITE_PER_HIT = 1;
     private static final int ARMOR_LOSS_AXE_PER_HIT   = 2;
-    /** Set helm/boots — pairs with heavy tier for 3.5x avg on a full custom set. */
-    private static final int ARMOR_LOSS_AXE_SET_LIGHT_PER_HIT = 3;
-    /** Set chest/legs — higher-loss slots on a full 4-piece set. */
-    private static final int ARMOR_LOSS_AXE_SET_HEAVY_PER_HIT = 4;
+    /** Set helm/legs/boots — pairs with chest tier for 2.25x avg on a full custom set. */
+    private static final int ARMOR_LOSS_AXE_SET_LIGHT_PER_HIT = 2;
+    /** Set chestplate — highest-loss slot on a full 4-piece set (2+3+2+2 = 9 vs sword 4). */
+    private static final int ARMOR_LOSS_AXE_SET_CHEST_PER_HIT = 3;
     private static final int ARMOR_LOSS_PROJECTILE_PER_HIT = 1;
     private static final int WEAPON_LOSS_PER_HIT = 1;
 
@@ -170,11 +169,7 @@ public class CombatMechanicsListener implements Listener {
         // ── Outpost combat buffs ──────────────────────────────────────────────
         // Applied BEFORE getFinalDamage() is used for rewards/quests.
         if (attacker != null && !attacker.equals(victim)
-                && !(plugin.getEventManager() != null
-                && plugin.getEventManager().isEventRunning()
-                && plugin.getEventManager().getCurrentEvent() instanceof OITCEvent
-                && plugin.getEventManager().isPlayerInEvent(attacker)
-                && plugin.getEventManager().isPlayerInEvent(victim))) {
+                && plugin.getOutpostManager().shouldApplyCombatBuffs(attacker, victim)) {
             double damage = e.getDamage();
 
             double boost = plugin.getOutpostManager().getDamageBoost(attacker);
@@ -222,9 +217,8 @@ public class CombatMechanicsListener implements Listener {
         if (hand == null || hand.getType() == Material.AIR) return 0;
         if (!isAxe(hand.getType())) return ARMOR_LOSS_SWORD_PER_HIT;
         if (SetBonus.detectSetFromSinglePiece(armorPiece) != null) {
-            String slot = armorPiece.getType().name();
-            if (slot.endsWith("_CHESTPLATE") || slot.endsWith("_LEGGINGS")) {
-                return ARMOR_LOSS_AXE_SET_HEAVY_PER_HIT;
+            if (armorPiece.getType().name().endsWith("_CHESTPLATE")) {
+                return ARMOR_LOSS_AXE_SET_CHEST_PER_HIT;
             }
             return ARMOR_LOSS_AXE_SET_LIGHT_PER_HIT;
         }

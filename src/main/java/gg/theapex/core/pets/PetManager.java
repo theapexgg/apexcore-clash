@@ -668,6 +668,11 @@ public class PetManager implements Listener {
         activeCages.clear();
     }
 
+    /** Owner or victim of an active cage pet trap. */
+    public boolean isPlayerInCage(UUID playerId) {
+        return getCageInvolvingPlayer(playerId) != null;
+    }
+
     /** Owner or victim of any non-expired cage. */
     private ActiveCage getCageInvolvingPlayer(UUID playerId) {
         for (ActiveCage cage : activeCages.values()) {

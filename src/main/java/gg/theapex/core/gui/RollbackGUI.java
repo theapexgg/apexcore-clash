@@ -145,6 +145,8 @@ public class RollbackGUI implements Listener {
         lore.add(ChatColor.translateAlternateColorCodes('&', "&8&m------------------------------"));
         lore.add(ChatColor.GRAY + "Death Info:");
         lore.add(ChatColor.WHITE + " ? Cause: " + ChatColor.RED + reason);
+        lore.add(ChatColor.WHITE + " ? Opponent: " + formatOpponentLore(backup));
+        lore.add(ChatColor.WHITE + " ? Gap Cooldown: " + formatGapCooldownLore(backup));
         lore.add(ChatColor.WHITE + " ? Time: " + ChatColor.YELLOW + timeAgo + " ago");
         lore.add(ChatColor.WHITE + " ? Date: " + ChatColor.GRAY + sdf.format(new Date(backup.getTimestamp())));
         lore.add("");
@@ -232,7 +234,9 @@ public class RollbackGUI implements Listener {
                 inv.setItem(49, createPreviewInfoItem(backup, targetName));
                 inv.setItem(53, createItem(Material.STAINED_GLASS_PANE, 13, "&b&lConfirm Restore",
                         "&7Replace &f" + targetName + "&7's inventory",
-                        "&7with this backup.",
+                        "&7and armor with this backup.",
+                        "&7Ender chest, vaults, and profile",
+                        "&7are not changed.",
                         "",
                         "&cTarget must be online."));
 
@@ -248,6 +252,8 @@ public class RollbackGUI implements Listener {
         lore.add(ChatColor.GRAY + "Player: " + ChatColor.WHITE + targetName);
         lore.add(ChatColor.GRAY + "Backup: " + ChatColor.WHITE + "#" + backup.getId());
         lore.add(ChatColor.GRAY + "Cause: " + ChatColor.RED + formatReason(backup.getDeathReason()));
+        lore.add(ChatColor.GRAY + "Opponent: " + formatOpponentLore(backup));
+        lore.add(ChatColor.GRAY + "Gap Cooldown: " + formatGapCooldownLore(backup));
         lore.add(ChatColor.GRAY + "When: " + ChatColor.YELLOW + formatTimeAgo(diff) + " ago");
         lore.add(ChatColor.GRAY + "Date: " + ChatColor.WHITE + sdf.format(new Date(backup.getTimestamp())));
         if (backup.wereItemsDropped()) {
@@ -261,6 +267,34 @@ public class RollbackGUI implements Listener {
     private String formatReason(String reason) {
         if (reason == null) return "Unknown";
         return reason.replace("_", " ").toLowerCase();
+    }
+
+    private String formatOpponentLore(InventoryBackup backup) {
+        if (!backup.isDeathMetaRecorded()) {
+            return ChatColor.GRAY + "Unknown";
+        }
+        String killerName = backup.getKillerName();
+        if (killerName == null || killerName.trim().isEmpty()) {
+            return ChatColor.GRAY + "None";
+        }
+        return ChatColor.RED + killerName;
+    }
+
+    private String formatGapCooldownLore(InventoryBackup backup) {
+        if (!backup.isDeathMetaRecorded()) {
+            return ChatColor.GRAY + "Unknown";
+        }
+        if (!backup.isGapOnCooldown()) {
+            return ChatColor.GREEN + "No";
+        }
+        return ChatColor.YELLOW + "Yes (" + formatGapCooldownSeconds(backup.getGapCooldownRemaining()) + " remaining)";
+    }
+
+    private String formatGapCooldownSeconds(double seconds) {
+        if (seconds < 1) {
+            return String.format("%.1fs", Math.max(0, seconds));
+        }
+        return String.format("%.0fs", seconds);
     }
 
     private String formatTimeAgo(long millis) {

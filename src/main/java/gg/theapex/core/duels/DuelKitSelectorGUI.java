@@ -212,7 +212,6 @@ public class DuelKitSelectorGUI implements Listener {
         double wager = dm.getPendingWager(sender);
         if (wager > 0) {
             dm.sendRequest(sender, target, kitId, wager);
-            dm.clearPendingWager(sender);
         } else {
             dm.sendRequest(sender, target, kitId);
         }

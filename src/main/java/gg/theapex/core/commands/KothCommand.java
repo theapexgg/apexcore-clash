@@ -96,12 +96,12 @@ public class KothCommand implements CommandExecutor {
                 sender.sendMessage(c("&c✗ Stopped active event."));
                 break;
 
-            // /koth setregion <snow|end|conquest|koth> [regionName]
+            // /koth setregion <snow|end|dinosaur|conquest|koth> [regionName]
             // /koth setregion <regionName>   (backwards-compat — sets snow region)
             case "setregion":
                 if (!checkPerm(sender)) return true;
                 if (args.length < 2) {
-                    sender.sendMessage(c("&cUsage: /koth setregion <snow|end|conquest> [region]"));
+                    sender.sendMessage(c("&cUsage: /koth setregion <snow|end|dinosaur|conquest> [region]"));
                     sender.sendMessage(c("&7Omit region while standing in the cap to use WG at your feet."));
                     return true;
                 }
@@ -125,6 +125,15 @@ public class KothCommand implements CommandExecutor {
                     } else {
                         sender.sendMessage(c("&cUsage: /koth setregion end <region>"));
                     }
+                } else if (zone.equals("dinosaur") || zone.equals("dino")) {
+                    if (args.length >= 3) {
+                        kmSet.setDinosaurRegion(args[2]);
+                        sender.sendMessage(c("&a✓ Dinosaur KoTH region set to &f" + args[2]));
+                    } else if (sender instanceof Player) {
+                        kmSet.setDinosaurRegionFromFeet((Player) sender);
+                    } else {
+                        sender.sendMessage(c("&cUsage: /koth setregion dinosaur <region>"));
+                    }
                 } else if (zone.equals("snow") || zone.equals("koth")) {
                     if (args.length >= 3) {
                         kmSet.setKothRegion(args[2]);
@@ -143,6 +152,11 @@ public class KothCommand implements CommandExecutor {
             case "setconquestspawn":
                 if (!checkPerm(sender)) return true;
                 handleConquestSpawn(sender, args, false);
+                break;
+
+            case "setdinosaurspawn":
+                if (!checkPerm(sender)) return true;
+                handleDinosaurSpawn(sender, args);
                 break;
 
             // /koth setspawn — deprecated alias for Conquest menu TP spawns
@@ -339,19 +353,22 @@ public class KothCommand implements CommandExecutor {
         sender.sendMessage(c("&6&lKoTH Admin Status"));
         sender.sendMessage(c(" &7Snow Region:     &f" + km.getKothRegion()));
         sender.sendMessage(c(" &7End Region:       &f" + km.getEndRegion()));
+        sender.sendMessage(c(" &7Dinosaur Region: &f" + km.getDinosaurRegion()));
         sender.sendMessage(c(" &7Conquest Main:   &f" + km.getConquestRegion()));
         sender.sendMessage(c(" &7Conquest Caps:   &f" + km.getConquestCapRegions().size()
                 + " &7(" + km.getConquestCaps().size() + " small + main)"));
         sender.sendMessage(c(" &7Conquest Time:   &f" + km.getConquestDurationMinutes() + " min"));
         sender.sendMessage(c(" &7Conquest Spawns: &f" + km.getConquestSpawnPoints().size() + " configured"));
+        sender.sendMessage(c(" &7Dinosaur Spawns: &f" + km.getDinosaurSpawnPoints().size() + " configured"));
         sender.sendMessage(c(" &7KoTH Capture:    &f" + km.getCaptureTimeSeconds() + " sec"));
         sender.sendMessage(c(" &7Event Running:   " + (km.isRunning() ? "&a✓ Yes" : "&c✗ No")));
         sender.sendMessage(c(""));
         sender.sendMessage(c("&eAdmin Commands:"));
-        sender.sendMessage(c("  &f/koth start [snow|end|conquest] &8— &7Force-start"));
+        sender.sendMessage(c("  &f/koth start [snow|end|dinosaur|conquest] &8— &7Force-start"));
         sender.sendMessage(c("  &f/koth stop               &8— &7Force-stop current event"));
-        sender.sendMessage(c("  &f/koth setregion <snow|end|conquest> [region]"));
+        sender.sendMessage(c("  &f/koth setregion <snow|end|dinosaur|conquest> [region]"));
         sender.sendMessage(c("  &f/koth setconquestspawn add|clear|list|remove <#>"));
+        sender.sendMessage(c("  &f/koth setdinosaurspawn add|clear|list|remove <#>"));
         sender.sendMessage(c("  &f/koth setcap add|clear|list|remove <#>"));
         sender.sendMessage(c("  &f/koth setup              &8— &7WG + caps + spawns GUI"));
         sender.sendMessage(c("  &f/koth where              &8— &7WG regions at feet"));
@@ -415,6 +432,56 @@ public class KothCommand implements CommandExecutor {
         if (weekdays == 5 && weekends == 0) return "Weekdays only";
         if (weekdays == 0 && weekends == 2) return "Weekends only";
         return schedule.getDays().stream().map(day -> day.toString().substring(0, 3)).collect(Collectors.joining(", "));
+    }
+
+    private void handleDinosaurSpawn(CommandSender sender, String[] args) {
+        if (!(sender instanceof Player)) {
+            sender.sendMessage(c("&cPlayers only."));
+            return;
+        }
+        Player sp = (Player) sender;
+        KothManager km = plugin.getKothManager();
+        String spawnSub = args.length > 1 ? args[1].toLowerCase() : "help";
+        switch (spawnSub) {
+            case "add":
+                km.addDinosaurSpawnPoint(sp.getLocation());
+                sp.sendMessage(c("&a✓ Added Dinosaur KoTH spawn &8(#"
+                        + km.getDinosaurSpawnPoints().size() + "&8) &aat your location."));
+                break;
+            case "clear":
+                km.clearDinosaurSpawnPoints();
+                sp.sendMessage(c("&c✗ Cleared all Dinosaur KoTH spawn points."));
+                break;
+            case "remove":
+                if (args.length < 3) {
+                    sp.sendMessage(c("&cUsage: &f/koth setdinosaurspawn remove <#> &7(see list)"));
+                    break;
+                }
+                try {
+                    int n = Integer.parseInt(args[2]);
+                    List<Location> ptsR = km.getDinosaurSpawnPoints();
+                    if (n < 1 || n > ptsR.size()) {
+                        sp.sendMessage(c("&cInvalid index. You have &f" + ptsR.size() + " &cspawns."));
+                        break;
+                    }
+                    km.removeDinosaurSpawnPoint(n);
+                    sp.sendMessage(c("&a✓ Removed Dinosaur KoTH spawn &f#" + n + "&a."));
+                } catch (NumberFormatException ex) {
+                    sp.sendMessage(c("&cInvalid number."));
+                }
+                break;
+            case "list":
+                List<Location> pts = km.getDinosaurSpawnPoints();
+                sp.sendMessage(c("&2&lDinosaur KoTH Spawns &8(" + pts.size() + " configured):"));
+                for (int i = 0; i < pts.size(); i++) {
+                    Location l = pts.get(i);
+                    sp.sendMessage(c("  &8#" + (i + 1) + " &7" + l.getWorld().getName()
+                            + " &f" + Math.round(l.getX()) + " " + Math.round(l.getY()) + " " + Math.round(l.getZ())));
+                }
+                break;
+            default:
+                sp.sendMessage(c("&7Usage: &f/koth setdinosaurspawn <add|clear|list|remove <#>>"));
+        }
     }
 
     private void handleConquestSpawn(CommandSender sender, String[] args, boolean deprecatedAlias) {

@@ -32,6 +32,10 @@ public class ClanManager {
     private List<Clan> topClans = new ArrayList<>();
     private long lastLeaderboardUpdate = 0;
 
+    private boolean strikeAnnounceEnabled = true;
+    private final List<String> strikeAnnounceLines = new ArrayList<>();
+    private final List<String> strikeDisbandAnnounceLines = new ArrayList<>();
+
     public static final int MAX_MEMBERS = 8;
     public static final int[] BARD_UPGRADE_COSTS = {0, 8000, 16000, 24000, 40000};
     public static final int[] VAULT_UPGRADE_COSTS = {0, 5000, 10000, 18000, 30000};
@@ -41,7 +45,32 @@ public class ClanManager {
     public ClanManager(ApexCore plugin) {
         this.plugin = plugin;
         this.gson = new GsonBuilder().registerTypeHierarchyAdapter(ItemStack.class, new ItemStackAdapter()).create();
+        loadStrikeAnnounceConfig();
         loadClans();
+    }
+
+    /** Reload strike announce templates from config.yml (e.g. after /reload). */
+    public void loadStrikeAnnounceConfig() {
+        strikeAnnounceEnabled = plugin.getConfig().getBoolean("clans.strikes.announce.enabled", true);
+        strikeAnnounceLines.clear();
+        strikeDisbandAnnounceLines.clear();
+
+        List<String> strike = plugin.getConfig().getStringList("clans.strikes.announce.strike");
+        List<String> disband = plugin.getConfig().getStringList("clans.strikes.announce.disband");
+
+        if (strike != null && !strike.isEmpty()) {
+            strikeAnnounceLines.addAll(strike);
+        } else {
+            strikeAnnounceLines.add("&6%clan% &7has received a &c&lclan strike &7(&e%strikes%/%max%&7).");
+            strikeAnnounceLines.add("&8(&7%reason%&7)");
+            strikeAnnounceLines.add("&7-%penalty_percent%% clan points applied.");
+        }
+
+        if (disband != null && !disband.isEmpty()) {
+            strikeDisbandAnnounceLines.addAll(disband);
+        } else {
+            strikeDisbandAnnounceLines.add("&6%clan% &7has been &4&lforce-disbanded &7for reaching &c%max% strikes&7.");
+        }
     }
 
     public void loadClans() {
@@ -361,21 +390,110 @@ public class ClanManager {
         return penalty;
     }
 
-    public void broadcastStrike(Clan clan, String reason, int currentStrikes, String adminName) {
-        int max = getStrikeMax();
-        String bar = ChatColor.DARK_RED + "" + ChatColor.STRIKETHROUGH
-                + "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━";
-        for (Player online : Bukkit.getOnlinePlayers()) {
-            online.sendMessage(bar);
-            online.sendMessage(ChatColor.RED + "" + ChatColor.BOLD + "      ⚠ CLAN STRIKE ⚠");
-            online.sendMessage(ChatColor.GRAY + "  Clan " + ChatColor.GOLD + clan.getName()
-                    + ChatColor.GRAY + " received a strike!");
-            online.sendMessage(ChatColor.GRAY + "  Reason: " + ChatColor.WHITE + reason);
-            online.sendMessage(ChatColor.GRAY + "  Strikes: "
-                    + (currentStrikes >= max ? ChatColor.RED : ChatColor.YELLOW)
-                    + currentStrikes + "/" + max);
-            online.sendMessage(ChatColor.GRAY + "  Issued by: " + ChatColor.RED + adminName);
-            online.sendMessage(bar);
+    /** Result of {@link #issueStrike(Player, Clan, String)} for staff feedback. */
+    public static final class StrikeIssueResult {
+        private final int currentStrikes;
+        private final int strikeMax;
+        private final boolean disbanded;
+        private final double penalty;
+        private final int penaltyPercent;
+
+        public StrikeIssueResult(int currentStrikes, int strikeMax, boolean disbanded,
+                                 double penalty, int penaltyPercent) {
+            this.currentStrikes = currentStrikes;
+            this.strikeMax = strikeMax;
+            this.disbanded = disbanded;
+            this.penalty = penalty;
+            this.penaltyPercent = penaltyPercent;
+        }
+
+        public int getCurrentStrikes() { return currentStrikes; }
+        public int getStrikeMax() { return strikeMax; }
+        public boolean isDisbanded() { return disbanded; }
+        public double getPenalty() { return penalty; }
+        public int getPenaltyPercent() { return penaltyPercent; }
+    }
+
+    /**
+     * Issues a clan strike: public announce, member follow-up, point penalty or force-disband.
+     */
+    public StrikeIssueResult issueStrike(Player staff, Clan clan, String reason) {
+        clan.addStrike(reason, staff.getName());
+        int currentStrikes = clan.getStrikes();
+        int strikeMax = getStrikeMax();
+        int disbandAt = getStrikeDisbandAt();
+
+        LogUtil.logAdminAction(staff.getName(), "clan strike", clan.getName() + " (" + reason + ")");
+
+        if (currentStrikes >= disbandAt) {
+            broadcastStrikeAnnounce(clan, reason, currentStrikes, strikeMax, staff.getName(), 0, 0);
+            notifyMembersOfStrike(clan, reason, currentStrikes, strikeMax, disbandAt, staff.getName());
+            broadcastStrikeDisband(clan, disbandAt);
+            disbandClan(clan);
+            return new StrikeIssueResult(currentStrikes, strikeMax, true, 0, 0);
+        }
+
+        int penaltyPercent = getStrikePenaltyPercent(currentStrikes);
+        double penalty = applyStrikePointPenalty(clan, currentStrikes);
+        broadcastStrikeAnnounce(clan, reason, currentStrikes, strikeMax, staff.getName(), penalty, penaltyPercent);
+        notifyMembersOfStrike(clan, reason, currentStrikes, strikeMax, disbandAt, staff.getName());
+        saveClan(clan);
+        return new StrikeIssueResult(currentStrikes, strikeMax, false, penalty, penaltyPercent);
+    }
+
+    private void notifyMembersOfStrike(Clan clan, String reason, int currentStrikes, int strikeMax,
+                                       int disbandAt, String staffName) {
+        for (Player member : clan.getOnlineMembers()) {
+            member.sendMessage(ChatColor.DARK_RED + "" + ChatColor.BOLD + "⚠ CLAN STRIKE RECEIVED ⚠");
+            member.sendMessage(ChatColor.RED + "Your clan has received a strike from " + staffName + ".");
+            member.sendMessage(ChatColor.RED + "Reason: " + ChatColor.GRAY + reason);
+            member.sendMessage(ChatColor.RED + "Current Strikes: " + ChatColor.YELLOW + currentStrikes + "/" + strikeMax);
+            if (currentStrikes >= disbandAt) {
+                member.sendMessage(ChatColor.DARK_RED + "" + ChatColor.BOLD + "YOUR CLAN IS BEING DISBANDED.");
+            }
+            member.playSound(member.getLocation(), org.bukkit.Sound.WITHER_DEATH, 1f, 1f);
+        }
+    }
+
+    private void broadcastStrikeAnnounce(Clan clan, String reason, int strikes, int max, String issuer,
+                                         double penalty, int penaltyPercent) {
+        if (!strikeAnnounceEnabled || strikeAnnounceLines.isEmpty()) return;
+
+        for (String line : strikeAnnounceLines) {
+            if (line == null) continue;
+            if (line.trim().isEmpty() || line.trim().equals(" ")) {
+                Bukkit.broadcastMessage("");
+                continue;
+            }
+            if (penalty <= 0 && penaltyPercent <= 0
+                    && (line.contains("%penalty%") || line.contains("%penalty_percent%"))) {
+                continue;
+            }
+            String msg = line
+                    .replace("%clan%", clan.getName())
+                    .replace("%reason%", reason)
+                    .replace("%strikes%", String.valueOf(strikes))
+                    .replace("%max%", String.valueOf(max))
+                    .replace("%issuer%", issuer != null ? issuer : "")
+                    .replace("%penalty%", String.format("%.0f", penalty))
+                    .replace("%penalty_percent%", String.valueOf(penaltyPercent));
+            Bukkit.broadcastMessage(ChatUtil.color(msg));
+        }
+    }
+
+    private void broadcastStrikeDisband(Clan clan, int max) {
+        if (!strikeAnnounceEnabled || strikeDisbandAnnounceLines.isEmpty()) return;
+
+        for (String line : strikeDisbandAnnounceLines) {
+            if (line == null) continue;
+            if (line.trim().isEmpty() || line.trim().equals(" ")) {
+                Bukkit.broadcastMessage("");
+                continue;
+            }
+            String msg = line
+                    .replace("%clan%", clan.getName())
+                    .replace("%max%", String.valueOf(max));
+            Bukkit.broadcastMessage(ChatUtil.color(msg));
         }
     }
 

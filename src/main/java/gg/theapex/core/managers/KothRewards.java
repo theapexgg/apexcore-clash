@@ -10,7 +10,7 @@ import java.util.concurrent.ThreadLocalRandom;
 /** Config-backed #1 / #2 / #3 payout tables for standard KoTH and Conquest. */
 public final class KothRewards {
 
-    public enum Mode { SNOW, END, CONQUEST }
+    public enum Mode { SNOW, END, DINOSAUR, CONQUEST }
 
     private static final String[] KEY_TYPE_CYCLE = {"koth", "conquest", "event", "basic", "rare"};
 
@@ -143,6 +143,14 @@ public final class KothRewards {
                     new Tier(firstMoney, 3, 5, 2250, "koth"),
                     new Tier(firstMoney * 0.5, 2, 2, 0, "koth"),
                     new Tier(firstMoney * 0.25, 1, 2, 0, "koth")
+            );
+        }
+
+        public static Set defaultsDinosaur(double firstMoney) {
+            return new Set(
+                    new Tier(firstMoney, 3, 5, 2750, "koth"),
+                    new Tier(firstMoney * 0.5, 2, 2, 400, "koth"),
+                    new Tier(firstMoney * 0.25, 1, 2, 225, "koth")
             );
         }
 
