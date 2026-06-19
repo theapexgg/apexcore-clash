@@ -74,6 +74,94 @@ public class CrateManager {
             plugin.saveResource("crates.yml", false);
         }
         cratesConfig = YamlConfiguration.loadConfiguration(cratesFile);
+        ensureStarterReclaimCrates();
+    }
+
+    private void ensureStarterReclaimCrates() {
+        boolean changed = false;
+
+        if (!hasConfiguredCrateIgnoreCase("TEST-KEY1")) {
+            addStarterCrateOne();
+            changed = true;
+        }
+
+        if (!hasConfiguredCrateIgnoreCase("TEST-KEY2")) {
+            addStarterCrateTwo();
+            changed = true;
+        }
+
+        if (changed) {
+            saveConfig();
+            plugin.getLogger().info("[Crates] Added missing TEST-KEY reclaim starter crate definitions to crates.yml.");
+        }
+    }
+
+    private boolean hasConfiguredCrateIgnoreCase(String id) {
+        ConfigurationSection section = cratesConfig.getConfigurationSection("crates");
+        if (section == null) return false;
+        for (String key : section.getKeys(false)) {
+            if (key.equalsIgnoreCase(id)) return true;
+        }
+        return false;
+    }
+
+    private void addStarterCrateOne() {
+        String path = "crates.TEST-KEY1";
+        cratesConfig.set(path + ".name", "&b&lTEST KEY I");
+        cratesConfig.set(path + ".cosmetic", "gui");
+        cratesConfig.set(path + ".preview-glass", 3);
+        cratesConfig.set(path + ".hologram-enabled", true);
+        cratesConfig.set(path + ".key-name", "&b&lTEST-KEY1");
+        cratesConfig.set(path + ".hologram", Arrays.asList("&b&lTEST KEY I CRATE", "&7(Right-Click to open)"));
+        cratesConfig.set(path + ".key-lore", Arrays.asList(
+                "&8",
+                "&b&l✦ &fStarter Keys Pack",
+                "&b&l✦ &fEarly map supplies",
+                "&7&oRight-click a crate to open.",
+                "",
+                "&bTEST-KEY1 &8» &7Starter Crate Key"));
+        List<Map<String, Object>> rewards = new ArrayList<Map<String, Object>>();
+        rewards.add(starterReward("&a&lStarter Pearls", 20.0D, "ENDER_PEARL", Arrays.asList("ENDER_PEARL 8"), null));
+        rewards.add(starterReward("&e&lStarter XP", 20.0D, "EXP_BOTTLE", Arrays.asList("EXP_BOTTLE 32"), null));
+        rewards.add(starterReward("&b&lStarter Diamonds", 20.0D, "DIAMOND", Arrays.asList("DIAMOND 16"), null));
+        rewards.add(starterReward("&6&lStarter Golden Apples", 20.0D, "GOLDEN_APPLE", Arrays.asList("GOLDEN_APPLE 8"), null));
+        rewards.add(starterReward("&f&lStarter Blocks", 20.0D, "COBBLESTONE", Arrays.asList("COBBLESTONE 64"), null));
+        cratesConfig.set(path + ".rewards", rewards);
+    }
+
+    private void addStarterCrateTwo() {
+        String path = "crates.TEST-KEY2";
+        cratesConfig.set(path + ".name", "&d&lTEST KEY II");
+        cratesConfig.set(path + ".cosmetic", "gui");
+        cratesConfig.set(path + ".preview-glass", 6);
+        cratesConfig.set(path + ".hologram-enabled", true);
+        cratesConfig.set(path + ".key-name", "&d&lTEST-KEY2");
+        cratesConfig.set(path + ".hologram", Arrays.asList("&d&lTEST KEY II CRATE", "&7(Right-Click to open)"));
+        cratesConfig.set(path + ".key-lore", Arrays.asList(
+                "&8",
+                "&d&l✦ &fStarter Keys Pack",
+                "&d&l✦ &fRanked reclaim loot",
+                "&7&oRight-click a crate to open.",
+                "",
+                "&dTEST-KEY2 &8» &7Starter Crate Key"));
+        List<Map<String, Object>> rewards = new ArrayList<Map<String, Object>>();
+        rewards.add(starterReward("&e&lStarter Sword", 20.0D, "DIAMOND_SWORD", Arrays.asList("DIAMOND_SWORD 1 sharpness:3 unbreaking:3 name:&e&lStarter_Sword"), null));
+        rewards.add(starterReward("&b&lStarter Pickaxe", 20.0D, "DIAMOND_PICKAXE", Arrays.asList("DIAMOND_PICKAXE 1 efficiency:4 unbreaking:3 name:&b&lStarter_Pickaxe"), null));
+        rewards.add(starterReward("&a&lStarter Helmet", 20.0D, "DIAMOND_HELMET", Arrays.asList("DIAMOND_HELMET 1 protection:3 unbreaking:2 name:&a&lStarter_Helmet"), null));
+        rewards.add(starterReward("&a&lStarter Chestplate", 20.0D, "DIAMOND_CHESTPLATE", Arrays.asList("DIAMOND_CHESTPLATE 1 protection:3 unbreaking:2 name:&a&lStarter_Chestplate"), null));
+        rewards.add(starterReward("&6&lStarter Cash", 20.0D, "PAPER", null, Arrays.asList("eco give %player% 2500")));
+        cratesConfig.set(path + ".rewards", rewards);
+    }
+
+    private Map<String, Object> starterReward(String name, double chance, String previewMaterial,
+                                              List<String> items, List<String> commands) {
+        Map<String, Object> reward = new LinkedHashMap<String, Object>();
+        reward.put("name", name);
+        reward.put("chance", chance);
+        reward.put("preview-material", previewMaterial);
+        if (items != null && !items.isEmpty()) reward.put("items", items);
+        if (commands != null && !commands.isEmpty()) reward.put("commands", commands);
+        return reward;
     }
 
     public void saveConfig() {
@@ -468,7 +556,7 @@ public class CrateManager {
 
     public Crate getCrateAt(Location loc) {
         String id = crateLocations.get(normalizeLocation(loc));
-        return id != null ? crates.get(id) : null;
+        return id != null ? getCrate(id) : null;
     }
 
     private void saveLocations() {
@@ -603,6 +691,41 @@ public class CrateManager {
         cratesConfig.set("crates." + crateId + ".rewards", list);
         saveConfig();
         loadCrates(); // rewards-only change — no need to reload holograms
+    }
+
+    public void setRewardChance(String crateId, int index, double value) {
+        List<Map<?, ?>> list = cratesConfig.getMapList("crates." + crateId + ".rewards");
+        if (index < 0 || index >= list.size()) return;
+        Map<String, Object> reward = new LinkedHashMap<>((Map<String, Object>) list.get(index));
+        double safe = Math.max(0.0, Math.round(value * 100.0) / 100.0);
+        reward.put("chance", safe);
+        list.set(index, reward);
+        cratesConfig.set("crates." + crateId + ".rewards", list);
+        saveConfig();
+        loadCrates();
+    }
+
+    public void duplicateCrateReward(String crateId, int index) {
+        List<Map<?, ?>> list = cratesConfig.getMapList("crates." + crateId + ".rewards");
+        if (index < 0 || index >= list.size()) return;
+        Map<String, Object> copy = new LinkedHashMap<>((Map<String, Object>) list.get(index));
+        Object name = copy.get("name");
+        if (name != null) copy.put("name", String.valueOf(name) + " &7(Copy)");
+        list.add(index + 1, copy);
+        cratesConfig.set("crates." + crateId + ".rewards", list);
+        saveConfig();
+        loadCrates();
+    }
+
+    public void cyclePreviewGlass(String crateId, int direction) {
+        String path = "crates." + crateId + ".preview-glass";
+        int current = cratesConfig.getInt(path, 15);
+        int next = current + (direction >= 0 ? 1 : -1);
+        if (next > 15) next = 0;
+        if (next < 0) next = 15;
+        cratesConfig.set(path, next);
+        saveConfig();
+        loadCrates();
     }
 
     public void addCrateReward(String crateId, ItemStack item) {
@@ -982,7 +1105,17 @@ public class CrateManager {
 
     // ── Getters ───────────────────────────────────────────────────────────────
 
-    public Crate getCrate(String id)               { return crates.get(id); }
+    public Crate getCrate(String id) {
+        if (id == null) return null;
+        Crate crate = crates.get(id);
+        if (crate != null) return crate;
+        crate = crates.get(id.toLowerCase());
+        if (crate != null) return crate;
+        for (Map.Entry<String, Crate> entry : crates.entrySet()) {
+            if (entry.getKey().equalsIgnoreCase(id)) return entry.getValue();
+        }
+        return null;
+    }
     public Collection<Crate> getCrates()           { return crates.values(); }
     public Map<CrateCosmeticType, String> getLoadedCosmetics() { return loadedCosmetics; }
     public CrateCosmeticType getDefaultCosmetic()  { return defaultCosmetic; }

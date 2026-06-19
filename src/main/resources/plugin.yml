@@ -81,6 +81,10 @@ commands:
     permission: apex.daily
     permission-message: "No permission!"
 
+  reclaim:
+    description: Claim your one-time ranked Starter Keys Pack for this map
+    usage: /reclaim
+
   playtime:
     description: View playtime rewards
     usage: /<command>
@@ -483,7 +487,7 @@ commands:
   jailcredits:
     description: View balance or redeem your sentence with Jail Credits
     usage: /jailcredits [redeem <amount|all>|give|take|set|balance <player> <amount>]
-    aliases: [jc]
+    aliases: [jc, jailcredit, credits]
 
   apexlog:
     description: View the recent command history of a player
@@ -559,6 +563,21 @@ commands:
 
 # Default player access — without these, /daily /playtime /rewards show "No permission!"
 permissions:
+  apex.reclaim:
+    description: Allows access to /reclaim through rank-specific permissions
+    default: false
+  apex.rank.vanguard:
+    description: Vanguard rank reclaim permission
+    default: false
+  apex.rank.serpent:
+    description: Serpent rank reclaim permission
+    default: false
+  apex.rank.apex:
+    description: APEX rank reclaim permission
+    default: false
+  apex.jailcredits.admin:
+    description: Allows staff/store commands to give, take, set, and view Jail Credits
+    default: op
   apex.daily:
     description: Open daily rewards
     default: true

@@ -1138,6 +1138,11 @@ jail:
   - reply
   - tell
   - help
+  - labor
+  - jailinfo
+  - credits
+  - jailcredits
+  - jc
   credits:
     enabled: true
     reduce-per-credit: 1d
@@ -1154,6 +1159,26 @@ jail-scaling:
     credits: 3000
   default-credits: 3500
   permanent-credits: 25000
+reclaim:
+  enabled: true
+  # Change this every map/season to let ranked players claim once again.
+  map-id: map-1
+  permissions:
+  - apex.rank.vanguard
+  - apex.rank.serpent
+  - apex.rank.apex
+  # Starter Keys Pack. Crate ids are case-insensitive and are read from crates.yml.
+  keys:
+  - crate: TEST-KEY1
+    amount: 1
+  - crate: TEST-KEY2
+    amount: 1
+  messages:
+    disabled: '&cReclaim is currently disabled.'
+    no-permission: '&cOnly &fVANGUARD&c, &fSERPENT&c and &fAPEX&c ranks can use /reclaim.'
+    already-claimed: '&cYou already claimed your reclaim for this map.'
+    claimed-header: '&6&lRECLAIM &8» &aYou claimed your Starter Keys Pack!'
+    claimed-footer: '&7This reclaim is now locked for the current map.'
 mongodb:
   uri: mongodb://172.18.0.1:27017
   database: apexcore

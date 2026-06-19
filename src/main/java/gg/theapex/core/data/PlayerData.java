@@ -213,9 +213,10 @@ public class PlayerData {
     private int    bountiesClaimedCount = 0;
     private double totalBountyEarned    = 0;
 
-    // ── Battle Pass reward tracking (manager map is source of truth) ─────────
+    // ── Battle Pass / one-time reward tracking ───────────────────────────────
     private Set<Integer> claimedFreeRewards    = new HashSet<>();
     private Set<Integer> claimedPremiumRewards = new HashSet<>();
+    private Set<String>  claimedReclaimMaps    = new HashSet<>();
 
     // ── Kit cooldowns (local copy — manager map is source of truth) ──────────
     private Map<String, Long> kitCooldowns = new HashMap<>();
@@ -273,6 +274,7 @@ public class PlayerData {
         if (jailFlags              == null) jailFlags              = new HashSet<>();
         if (claimedFreeRewards     == null) claimedFreeRewards     = new HashSet<>();
         if (claimedPremiumRewards  == null) claimedPremiumRewards  = new HashSet<>();
+        if (claimedReclaimMaps     == null) claimedReclaimMaps     = new HashSet<>();
         if (kitCooldowns           == null) kitCooldowns           = new HashMap<>();
         if (dailyQuests            == null) dailyQuests            = new ArrayList<>();
         if (awardedBalances        == null) awardedBalances        = new CopyOnWriteArrayList<>();
@@ -623,6 +625,9 @@ public class PlayerData {
     public void         addClaimedPremiumReward(int level) { claimedPremiumRewards.add(level); }
     public Set<Integer> getClaimedFreeRewards()            { return claimedFreeRewards; }
     public Set<Integer> getClaimedPremiumRewards()         { return claimedPremiumRewards; }
+    public Set<String>  getClaimedReclaimMaps()            { return claimedReclaimMaps; }
+    public boolean      hasClaimedReclaim(String mapId)    { return claimedReclaimMaps.contains(mapId); }
+    public void         addClaimedReclaim(String mapId)    { if (mapId != null) claimedReclaimMaps.add(mapId); }
 
     // ─────────────────────────────────────────────────────────────────────────
     // Kit cooldowns (local copy — manager map is source of truth)

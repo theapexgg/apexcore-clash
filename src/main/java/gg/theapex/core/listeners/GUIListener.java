@@ -498,10 +498,17 @@ public class GUIListener implements Listener {
             return;
         }
 
-        // CRATES — block clicks during roll; key-in-hotbar preview only from preview GUI (not OPENING).
+        // CRATES — block clicks during roll; preview menus support paged reward browsing.
         if (title.contains("PREVIEW") || title.contains("OPENING")) {
             event.setCancelled(true);
             if (CratePreviewGUI.isPreviewInventory(event.getView().getTopInventory())) {
+                boolean inTopPreview = event.getClickedInventory() != null
+                        && event.getClickedInventory().equals(event.getView().getTopInventory());
+                if (inTopPreview && CratePreviewGUI.handlePreviewClick(p, event.getSlot(), plugin.getCrateManager())) {
+                    return;
+                }
+
+                // Keep the existing key-click preview shortcut for keys in the player inventory.
                 ItemStack current = event.getCurrentItem();
                 if (current != null && current.getType() == Material.TRIPWIRE_HOOK && current.hasItemMeta()) {
                     Crate crate = plugin.getCrateManager().getCrateByKey(current);

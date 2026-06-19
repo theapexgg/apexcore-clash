@@ -699,6 +699,7 @@ public class ApexCore extends JavaPlugin {
         reg("weekendrewards", new WeekendRewardsCommand(this));
         reg("fix", new FixCommand(this));
         reg("crate", new CrateCommand(this));
+        reg("reclaim", new ReclaimCommand(this));
         reg("pet", new PetCommand(this));
         reg("cooldownbypass", new CooldownBypassCommand(this));
         reg("setupgrade", new SetUpgradeCommand(setUpgradeGUI));

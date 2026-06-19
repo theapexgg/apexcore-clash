@@ -1,5 +1,5 @@
 # Format: crates.<crateid>.rewards.[name, chance, preview-material, items/commands]
-# MAX 28 rewards in 1 CRATE
+# Reward previews and the admin reward editor are paginated, so crates can now hold more than 28 rewards.
 
 cosmetics:
   gui:
@@ -7,6 +7,90 @@ cosmetics:
   3d-view:
     permission: apexcore.crate.cosmetics.3d-view
 crates:
+  TEST-KEY1:
+    name: '&b&lTEST KEY I'
+    cosmetic: gui
+    preview-glass: 3
+    hologram-enabled: true
+    key-name: '&b&lTEST-KEY1'
+    hologram:
+    - '&b&lTEST KEY I CRATE'
+    - '&7(Right-Click to open)'
+    key-lore:
+    - '&8'
+    - '&b&l✦ &fStarter Keys Pack'
+    - '&b&l✦ &fEarly map supplies'
+    - '&7&oRight-click a crate to open.'
+    - ''
+    - '&bTEST-KEY1 &8» &7Starter Crate Key'
+    rewards:
+    - name: '&a&lStarter Pearls'
+      chance: 20.0
+      preview-material: ENDER_PEARL
+      items:
+      - ENDER_PEARL 8
+    - name: '&e&lStarter XP'
+      chance: 20.0
+      preview-material: EXP_BOTTLE
+      items:
+      - EXP_BOTTLE 32
+    - name: '&b&lStarter Diamonds'
+      chance: 20.0
+      preview-material: DIAMOND
+      items:
+      - DIAMOND 16
+    - name: '&6&lStarter Golden Apples'
+      chance: 20.0
+      preview-material: GOLDEN_APPLE
+      items:
+      - GOLDEN_APPLE 8
+    - name: '&f&lStarter Blocks'
+      chance: 20.0
+      preview-material: COBBLESTONE
+      items:
+      - COBBLESTONE 64
+  TEST-KEY2:
+    name: '&d&lTEST KEY II'
+    cosmetic: gui
+    preview-glass: 6
+    hologram-enabled: true
+    key-name: '&d&lTEST-KEY2'
+    hologram:
+    - '&d&lTEST KEY II CRATE'
+    - '&7(Right-Click to open)'
+    key-lore:
+    - '&8'
+    - '&d&l✦ &fStarter Keys Pack'
+    - '&d&l✦ &fRanked reclaim loot'
+    - '&7&oRight-click a crate to open.'
+    - ''
+    - '&dTEST-KEY2 &8» &7Starter Crate Key'
+    rewards:
+    - name: '&e&lStarter Sword'
+      chance: 20.0
+      preview-material: DIAMOND_SWORD
+      items:
+      - DIAMOND_SWORD 1 sharpness:3 unbreaking:3 name:&e&lStarter_Sword
+    - name: '&b&lStarter Pickaxe'
+      chance: 20.0
+      preview-material: DIAMOND_PICKAXE
+      items:
+      - DIAMOND_PICKAXE 1 efficiency:4 unbreaking:3 name:&b&lStarter_Pickaxe
+    - name: '&a&lStarter Helmet'
+      chance: 20.0
+      preview-material: DIAMOND_HELMET
+      items:
+      - DIAMOND_HELMET 1 protection:3 unbreaking:2 name:&a&lStarter_Helmet
+    - name: '&a&lStarter Chestplate'
+      chance: 20.0
+      preview-material: DIAMOND_CHESTPLATE
+      items:
+      - DIAMOND_CHESTPLATE 1 protection:3 unbreaking:2 name:&a&lStarter_Chestplate
+    - name: '&6&lStarter Cash'
+      chance: 20.0
+      preview-material: PAPER
+      commands:
+      - eco give %player% 2500
   vote:
     name: '&d&lVOTE'
     cosmetic: gui

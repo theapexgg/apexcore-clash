@@ -76,9 +76,11 @@ public class CrateAdminGUI implements Listener {
 
     public static class RewardsHolder implements InventoryHolder {
         private final String crateId;
+        private final int page;
         private final Map<Integer, Integer> slotToReward;
-        public RewardsHolder(String crateId, Map<Integer, Integer> map) { this.crateId = crateId; this.slotToReward = map; }
+        public RewardsHolder(String crateId, int page, Map<Integer, Integer> map) { this.crateId = crateId; this.page = page; this.slotToReward = map; }
         public String getCrateId() { return crateId; }
+        public int getPage() { return page; }
         public Integer getRewardIndex(int slot) { return slotToReward.get(slot); }
         @Override public Inventory getInventory() { return null; }
     }
@@ -207,6 +209,12 @@ public class CrateAdminGUI implements Listener {
                 "&eClick to view/remove!",
                 "&eShift-click &7to add your &e" + "target block."));
 
+        inv.setItem(35, simpleItem(Material.STAINED_GLASS_PANE, "&3&lPreview Glass",
+                "&7Current data: &f" + crate.getGlassColor(),
+                "",
+                "&eLeft-click &7→ next color",
+                "&eRight-click &7→ previous color"));
+
         // Footer
         inv.setItem(45, simpleItem(Material.ARROW, "&c\u00AB Back", "&7Return to crate list"));
         inv.setItem(49, simpleItem(Material.REDSTONE, "&c&lReload this crate",
@@ -216,37 +224,59 @@ public class CrateAdminGUI implements Listener {
     }
 
     public static void openRewardEditor(Player player, Crate crate) {
+        openRewardEditor(player, crate, 1);
+    }
+
+    public static void openRewardEditor(Player player, Crate crate, int page) {
+        if (crate == null) return;
         Map<Integer, Integer> slotMap = new HashMap<Integer, Integer>();
-        Inventory inv = Bukkit.createInventory(new RewardsHolder(crate.getId(), slotMap), 54,
-                EDIT_PREFIX + ChatColor.stripColor(color(crate.getDisplayName())));
+        List<CrateReward> rewards = crate.getRewards();
+        int totalPages = Math.max(1, (int) Math.ceil(rewards.size() / (double) CENTER_SLOTS.length));
+        if (page < 1) page = 1;
+        if (page > totalPages) page = totalPages;
+
+        Inventory inv = Bukkit.createInventory(new RewardsHolder(crate.getId(), page, slotMap), 54,
+                EDIT_PREFIX + ChatColor.stripColor(color(crate.getDisplayName())) + color(" &7p") + page);
 
         fillFrame(inv);
 
-        List<CrateReward> rewards = crate.getRewards();
-        for (int i = 0; i < rewards.size() && i < CENTER_SLOTS.length; i++) {
-            int slot = CENTER_SLOTS[i];
+        int start = (page - 1) * CENTER_SLOTS.length;
+        int end = Math.min(start + CENTER_SLOTS.length, rewards.size());
+        for (int i = start; i < end; i++) {
+            int slot = CENTER_SLOTS[i - start];
             slotMap.put(slot, i);
             inv.setItem(slot, buildRewardIcon(rewards.get(i)));
         }
 
         // Help / instruction panel
-        inv.setItem(4, simpleItem(Material.BOOK, "&b&lHow to use",
+        inv.setItem(4, simpleItem(Material.BOOK, "&b&lReward Editor",
                 "",
-                "&e\u2022 &7Left-click &fa reward: &a+0.1%",
-                "&e\u2022 &7Shift+Left &f: &a+1%",
-                "&e\u2022 &7Right-click &f: &c-0.1%",
-                "&e\u2022 &7Shift+Right &f: &c-1%",
-                "&e\u2022 &7Middle-click &f: toggle broadcast",
-                "&e\u2022 &7Drop-key &f(Q): remove reward",
+                "&e• &7Left-click &fa reward: &a+0.1",
+                "&e• &7Shift+Left &f: &a+1",
+                "&e• &7Double-click &f: &a+5",
+                "&e• &7Right-click &f: &c-0.1",
+                "&e• &7Shift+Right &f: &c-1",
+                "&e• &7Middle-click &f: toggle broadcast",
+                "&e• &7Number key &f1-9: set value",
+                "&e• &7Q &f: remove",
+                "&e• &7Ctrl+Q &f: duplicate",
                 "",
                 "&7Click any item in your inventory",
-                "&7to ADD it as a new reward."));
+                "&7to add it as a new reward."));
 
-        inv.setItem(45, simpleItem(Material.ARROW, "&c\u00AB Back", "&7Return to crate settings"));
+        inv.setItem(45, simpleItem(Material.ARROW, "&c« Back", "&7Return to crate settings"));
+        if (page > 1) {
+            inv.setItem(48, simpleItem(Material.ARROW, "&e« Previous", "&7Page " + (page - 1) + "/" + totalPages));
+        }
         inv.setItem(49, simpleItem(Material.PAPER, "&e&lAuto-normalise",
-                "&7Scale chances to total &a100%",
+                "&7Rewards: &f" + rewards.size(),
+                "&7Page: &f" + page + "/" + totalPages,
                 "",
+                "&7Scale all roll values to total &a100",
                 "&eClick to normalise!"));
+        if (page < totalPages) {
+            inv.setItem(50, simpleItem(Material.ARROW, "&eNext »", "&7Page " + (page + 1) + "/" + totalPages));
+        }
 
         player.openInventory(inv);
     }
@@ -404,6 +434,10 @@ public class CrateAdminGUI implements Listener {
                     openLocationsMenu(player, crate);
                 }
                 return;
+            case 35:
+                plugin.getCrateManager().cyclePreviewGlass(crateId, event.getClick() == ClickType.RIGHT ? -1 : 1);
+                openCrateSettings(player, plugin.getCrateManager().getCrate(crateId));
+                return;
             default:
                 break;
         }
@@ -417,10 +451,12 @@ public class CrateAdminGUI implements Listener {
         int slot = event.getSlot();
 
         if (slot == 45) { openCrateSettings(player, crate); return; }
+        if (slot == 48 && h.getPage() > 1) { openRewardEditor(player, crate, h.getPage() - 1); return; }
+        if (slot == 50) { openRewardEditor(player, crate, h.getPage() + 1); return; }
         if (slot == 49) {
             normaliseChances(crateId);
-            player.sendMessage(color("&aNormalised reward chances to 100%."));
-            openRewardEditor(player, plugin.getCrateManager().getCrate(crateId));
+            player.sendMessage(color("&aNormalised reward roll values to 100."));
+            openRewardEditor(player, plugin.getCrateManager().getCrate(crateId), h.getPage());
             return;
         }
 
@@ -428,18 +464,28 @@ public class CrateAdminGUI implements Listener {
         if (rewardIdx == null) return;
 
         ClickType type = event.getClick();
-        if (type == ClickType.DROP || type == ClickType.CONTROL_DROP) {
+        if (type == ClickType.CONTROL_DROP) {
+            plugin.getCrateManager().duplicateCrateReward(crateId, rewardIdx);
+            player.sendMessage(color("&aDuplicated reward #" + (rewardIdx + 1)));
+            openRewardEditor(player, plugin.getCrateManager().getCrate(crateId), h.getPage());
+            return;
+        }
+        if (type == ClickType.DROP) {
             plugin.getCrateManager().removeCrateReward(crateId, rewardIdx);
             player.sendMessage(color("&cRemoved reward #" + (rewardIdx + 1)));
-            openRewardEditor(player, plugin.getCrateManager().getCrate(crateId));
+            openRewardEditor(player, plugin.getCrateManager().getCrate(crateId), h.getPage());
             return;
         }
         if (type == ClickType.MIDDLE) {
             toggleBroadcast(crateId, rewardIdx);
-            openRewardEditor(player, plugin.getCrateManager().getCrate(crateId));
+            openRewardEditor(player, plugin.getCrateManager().getCrate(crateId), h.getPage());
             return;
         }
-        if (type == ClickType.SHIFT_LEFT) {
+        if (type == ClickType.NUMBER_KEY) {
+            plugin.getCrateManager().setRewardChance(crateId, rewardIdx, event.getHotbarButton() + 1.0);
+        } else if (type == ClickType.DOUBLE_CLICK) {
+            plugin.getCrateManager().updateRewardChance(crateId, rewardIdx, 5.0);
+        } else if (type == ClickType.SHIFT_LEFT) {
             plugin.getCrateManager().updateRewardChance(crateId, rewardIdx, 1.0);
         } else if (type == ClickType.SHIFT_RIGHT) {
             plugin.getCrateManager().updateRewardChance(crateId, rewardIdx, -1.0);
@@ -448,7 +494,7 @@ public class CrateAdminGUI implements Listener {
         } else if (type == ClickType.RIGHT) {
             plugin.getCrateManager().updateRewardChance(crateId, rewardIdx, -0.1);
         }
-        openRewardEditor(player, plugin.getCrateManager().getCrate(crateId));
+        openRewardEditor(player, plugin.getCrateManager().getCrate(crateId), h.getPage());
     }
 
     private void handleLocationsClick(Player player, InventoryClickEvent event, LocationsHolder h) {
@@ -500,17 +546,22 @@ public class CrateAdminGUI implements Listener {
     private static ItemStack buildRewardIcon(CrateReward reward) {
         ItemStack icon = CratePreviewGUI.createSmartRewardDisplay(reward).clone();
         ItemMeta meta = icon.getItemMeta();
+        if (meta == null) return icon;
         List<String> lore = meta.hasLore() ? new ArrayList<String>(meta.getLore()) : new ArrayList<String>();
         lore.add("");
-        lore.add(color("&7Chance: &e" + df.format(reward.getChance()) + "%"));
+        lore.add(color("&8&m----------------------"));
+        lore.add(color("&6&lEDITOR"));
+        lore.add(color("&7Roll value: &e" + df.format(reward.getChance())));
         lore.add(color("&7Broadcast: " + (reward.isBroadcast() ? "&aON" : "&cOFF")));
         lore.add("");
-        lore.add(color("&7Left-click: &a+0.1%"));
-        lore.add(color("&7Shift+Left: &a+1%"));
-        lore.add(color("&7Right-click: &c-0.1%"));
-        lore.add(color("&7Shift+Right: &c-1%"));
+        lore.add(color("&7Left-click: &a+0.1"));
+        lore.add(color("&7Shift+Left: &a+1"));
+        lore.add(color("&7Double-click: &a+5"));
+        lore.add(color("&7Right-click: &c-0.1"));
+        lore.add(color("&7Shift+Right: &c-1"));
+        lore.add(color("&7Number 1-9: &eset value"));
         lore.add(color("&7Middle-click: &etoggle broadcast"));
-        lore.add(color("&7Drop key (Q): &cremove"));
+        lore.add(color("&7Q: &cremove &8| &7Ctrl+Q: &aduplicate"));
         meta.setLore(lore);
         icon.setItemMeta(meta);
         return icon;

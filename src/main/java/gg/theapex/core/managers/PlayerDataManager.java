@@ -208,6 +208,10 @@ public class PlayerDataManager {
                     for (String s : (List<String>) doc.get("claimedPlaytime"))
                         data.addClaimedPlaytime(s);
                 }
+                if (doc.containsKey("claimedReclaims")) {
+                    for (String s : (List<String>) doc.get("claimedReclaims"))
+                        data.addClaimedReclaim(s);
+                }
 
                 // ── Duels / Coinflip stats ─────────────────────────────────
                 for (int i = 0; i < doc.getInteger("duelWins", 0); i++) data.addDuelWin();
@@ -431,6 +435,7 @@ public class PlayerDataManager {
         final int     dailyStreak     = data.getDailyStreak();
         final long    lastDailyClaim  = data.getLastDailyClaim();
         final List<String>  claimedPt = new ArrayList<>(data.getClaimedPlaytimeRewards());
+        final List<String>  claimedReclaimsSnap = new ArrayList<>(data.getClaimedReclaimMaps());
         final int     tokens          = tokensMap.getOrDefault(uuid, 0);
         final int     mobCoins        = mobCoinsMap.getOrDefault(uuid, 0);
         final String  chatColor       = chatColorMap.getOrDefault(uuid, "&f");
@@ -544,6 +549,7 @@ public class PlayerDataManager {
                         .append("dailyStreak",     dailyStreak)
                         .append("lastDailyClaim",  lastDailyClaim)
                         .append("claimedPlaytime", claimedPt)
+                        .append("claimedReclaims", claimedReclaimsSnap)
                         .append("passRewards",     passSnap)
                         .append("premiumRewards",  premSnap)
                         .append("competitiveDailyMs", competitiveDailyMsSnap)
@@ -916,6 +922,20 @@ public class PlayerDataManager {
         int current = mobCoinsMap.getOrDefault(uuid, 0);
         if (current < amount) return false;
         mobCoinsMap.put(uuid, current - amount);
+        return true;
+    }
+
+    public boolean hasClaimedReclaim(UUID uuid, String mapId) {
+        PlayerData d = getData(uuid);
+        return d != null && d.hasClaimedReclaim(mapId);
+    }
+
+    public boolean markReclaimClaimed(UUID uuid, String mapId) {
+        PlayerData d = getData(uuid);
+        if (d == null || mapId == null || mapId.trim().isEmpty()) return false;
+        if (d.hasClaimedReclaim(mapId)) return false;
+        d.addClaimedReclaim(mapId);
+        saveData(uuid);
         return true;
     }
 
