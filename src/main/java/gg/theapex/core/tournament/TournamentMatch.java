@@ -11,7 +11,8 @@ import java.util.UUID;
 public class TournamentMatch {
     private final TournamentTeam teamA;
     private final TournamentTeam teamB;
-    private final boolean isBO3;
+    private final int targetWins;
+    private final String stageLabel;
     private final Map<TournamentTeam, Integer> wins = new HashMap<>();
     private final Set<UUID> eliminatedInMatch = new HashSet<>();
 
@@ -20,9 +21,14 @@ public class TournamentMatch {
     private boolean roundResolved;
 
     public TournamentMatch(TournamentTeam teamA, TournamentTeam teamB, boolean isBO3) {
+        this(teamA, teamB, isBO3 ? 2 : 1, isBO3 ? "Best of 3" : "Single Duel");
+    }
+
+    public TournamentMatch(TournamentTeam teamA, TournamentTeam teamB, int targetWins, String stageLabel) {
         this.teamA = teamA;
         this.teamB = teamB;
-        this.isBO3 = isBO3;
+        this.targetWins = Math.max(1, targetWins);
+        this.stageLabel = stageLabel == null ? "Tournament Match" : stageLabel;
         this.wins.put(teamA, 0);
         this.wins.put(teamB, 0);
     }
@@ -34,7 +40,20 @@ public class TournamentMatch {
     }
 
     public long getStartTime() { return startTime; }
-    public boolean isBO3() { return isBO3; }
+
+    /** Legacy name kept for existing listeners/GUIs. True for any multi-duel series. */
+    public boolean isBO3() { return targetWins > 1; }
+
+    public boolean isSeries() { return targetWins > 1; }
+    public int getTargetWins() { return targetWins; }
+    public String getStageLabel() { return stageLabel; }
+
+    public String getFormatLabel() {
+        if (targetWins >= 3) return "BO5";
+        if (targetWins == 2) return "BO3";
+        return "BO1";
+    }
+
     public Map<TournamentTeam, Integer> getWins() { return wins; }
 
     public int addWin(TournamentTeam team) {

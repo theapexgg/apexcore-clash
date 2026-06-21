@@ -96,6 +96,7 @@ public class ApexCore extends JavaPlugin {
     private gg.theapex.core.gui.TournamentArenaGUIHandler tournamentArenaGUIHandler;
     private gg.theapex.core.gui.TournamentKitEditorGUIHandler tournamentKitEditorGUIHandler;
     private gg.theapex.core.gui.TournamentPrizeEditorGUIHandler tournamentPrizeEditorGUIHandler;
+    private gg.theapex.core.gui.TournamentSpecialGUIHandler tournamentSpecialGUIHandler;
     private gg.theapex.core.managers.ClanWarManager clanWarManager;
     private EventManager eventManager;
     private QueueManager queueManager;
@@ -352,6 +353,8 @@ public class ApexCore extends JavaPlugin {
         getServer().getPluginManager().registerEvents(tournamentKitEditorGUIHandler, this);
         this.tournamentPrizeEditorGUIHandler = new gg.theapex.core.gui.TournamentPrizeEditorGUIHandler(this);
         getServer().getPluginManager().registerEvents(tournamentPrizeEditorGUIHandler, this);
+        this.tournamentSpecialGUIHandler = new gg.theapex.core.gui.TournamentSpecialGUIHandler(this);
+        getServer().getPluginManager().registerEvents(tournamentSpecialGUIHandler, this);
         this.clanWarManager = new gg.theapex.core.managers.ClanWarManager(this);
         this.kothManager = new KothManager(this);
         this.targetEventManager = new TargetEventManager(this);
@@ -993,6 +996,10 @@ public class ApexCore extends JavaPlugin {
 
     public gg.theapex.core.gui.TournamentPrizeEditorGUIHandler getTournamentPrizeEditorGUIHandler() {
         return tournamentPrizeEditorGUIHandler;
+    }
+
+    public gg.theapex.core.gui.TournamentSpecialGUIHandler getTournamentSpecialGUIHandler() {
+        return tournamentSpecialGUIHandler;
     }
 
     public gg.theapex.core.managers.ClanWarManager getClanWarManager() { return clanWarManager; }

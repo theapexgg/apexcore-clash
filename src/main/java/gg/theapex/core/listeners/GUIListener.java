@@ -145,6 +145,8 @@ public class GUIListener implements Listener {
                 title.contains("OPENING") ||
                 title.equals(TournamentSpectateGUI.TITLE) ||
                 title.equals(TournamentArenaGUI.TITLE) ||
+                title.contains("APEX x PURE") ||
+                title.startsWith(gg.theapex.core.gui.TournamentSpecialTeamGUI.TITLE_PREFIX) ||
                 title.equals(TournamentKitEditorGUI.TITLE) ||
                 title.startsWith(TournamentPrizeEditorGUI.LIST_TITLE) ||
                 title.startsWith(TournamentPrizeEditorGUI.EDIT_TITLE_PREFIX) ||
@@ -223,6 +225,8 @@ public class GUIListener implements Listener {
 
         // Tournament arena CRUD: handled exclusively in TournamentArenaGUIHandler
         if (event.getView().getTopInventory().getHolder() instanceof TournamentArenaGUI) return;
+        if (event.getView().getTopInventory().getHolder() instanceof gg.theapex.core.gui.TournamentSpecialGUI) return;
+        if (event.getView().getTopInventory().getHolder() instanceof gg.theapex.core.gui.TournamentSpecialTeamGUI) return;
 
         // Tournament kit editor: dedicated handler
         if (event.getView().getTopInventory().getHolder() instanceof TournamentKitEditorGUI) return;

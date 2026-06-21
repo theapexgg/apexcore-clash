@@ -45,6 +45,9 @@ public class TournamentManager {
     private String activePrizeKey = "default";
     private Location lobbyLocation;
 
+    private boolean specialMode;
+    private int specialWeek = 0;
+
     private final List<TournamentTeam> teams = new ArrayList<>();
     private final Map<UUID, TournamentTeam> partialTeams = new HashMap<>();
     private final Map<UUID, UUID> pendingInvites = new HashMap<>();
@@ -60,9 +63,39 @@ public class TournamentManager {
     private final Map<UUID, ItemStack[]> savedInventory = new HashMap<>();
     private final Map<UUID, ItemStack[]> savedArmor = new HashMap<>();
     private final List<String> blockedCommands = new ArrayList<>();
+    private final Map<UUID, PendingSpecialRefill> pendingSpecialRefills = new HashMap<>();
+
+    private static final class PendingSpecialRefill {
+        private final int teamIndex;
+        private final String username;
+        private final long createdAt;
+
+        private PendingSpecialRefill(int teamIndex, String username) {
+            this.teamIndex = teamIndex;
+            this.username = username;
+            this.createdAt = System.currentTimeMillis();
+        }
+    }
+
+    private static final class SpecialRosterSelection {
+        private final int teamIndex;
+        private final List<String> selected = new ArrayList<>();
+        private final List<String> usedRefills = new ArrayList<>();
+        private final List<String> missingOriginals = new ArrayList<>();
+        private final List<String> offlineRefills = new ArrayList<>();
+
+        private SpecialRosterSelection(int teamIndex) {
+            this.teamIndex = teamIndex;
+        }
+
+        private boolean isReady(int teamSize) {
+            return selected.size() >= teamSize;
+        }
+    }
 
     public TournamentManager(ApexCore plugin) {
         this.plugin = plugin;
+        ensureSpecialConfig();
         loadBlockedCommands();
         loadLobby();
         loadArenas();
@@ -200,6 +233,747 @@ public class TournamentManager {
     public String getActiveKitId() { return activeKitId; }
     public String getActiveKitName() { return activeKitId; }
 
+
+    public boolean isSpecialMode() { return specialMode; }
+    public int getSpecialWeek() { return specialWeek; }
+
+    public int getSpecialTeamCount() {
+        return plugin.getConfig().getInt("tournament.champion.team-count", 16);
+    }
+
+    public int getSpecialTeamSize() {
+        return plugin.getConfig().getInt("tournament.champion.team-size", 3);
+    }
+
+    public String getSpecialKitId() {
+        return plugin.getDuelKitManager().resolveTournamentKitId(
+                plugin.getConfig().getString("tournament.champion.kit", DuelKitManager.DEFAULT_TOURNAMENT_KIT));
+    }
+
+    public String getSpecialPrizeKey() {
+        return plugin.getConfig().getString("tournament.champion.prize", "default").toLowerCase(Locale.ROOT);
+    }
+
+    public String getSpecialDisplayName() {
+        return plugin.getConfig().getString("tournament.champion.display-name", "APEX x PURE Team Fight Championship");
+    }
+
+    public String getSpecialShortName() {
+        return plugin.getConfig().getString("tournament.champion.short-name", "APEX x PURE TFC");
+    }
+
+    public boolean areSpecialRefillsEnabled() {
+        return plugin.getConfig().getBoolean("tournament.champion.refills.enabled", true);
+    }
+
+    public int getSpecialMaxRefillsPerTeam() {
+        int max = plugin.getConfig().getInt("tournament.champion.refills.max-per-team", 3);
+        return Math.max(0, Math.min(10, max));
+    }
+
+    public boolean isSpecialRealMemberPriorityEnabled() {
+        return plugin.getConfig().getBoolean("tournament.champion.refills.prioritize-real-members", true);
+    }
+
+    public boolean isSpecialRefillConfirmWhenFullEnabled() {
+        return plugin.getConfig().getBoolean("tournament.champion.refills.require-confirm-when-team-online", true);
+    }
+
+    private void ensureSpecialConfig() {
+        boolean changed = false;
+        if (plugin.getConfig().contains("tournament.special") && !plugin.getConfig().contains("tournament.champion")) {
+            ConfigurationSection legacyChampionConfig = plugin.getConfig().getConfigurationSection("tournament.special");
+            if (legacyChampionConfig != null) {
+                for (Map.Entry<String, Object> entry : legacyChampionConfig.getValues(true).entrySet()) {
+                    if (entry.getValue() instanceof ConfigurationSection) continue;
+                    plugin.getConfig().set("tournament.champion." + entry.getKey(), entry.getValue());
+                }
+            }
+            plugin.getConfig().set("tournament.special", null);
+            changed = true;
+        }
+        if (!plugin.getConfig().contains("tournament.champion.enabled")) {
+            plugin.getConfig().set("tournament.champion.enabled", true);
+            changed = true;
+        }
+        if (!plugin.getConfig().contains("tournament.champion.team-count")) {
+            plugin.getConfig().set("tournament.champion.team-count", 16);
+            changed = true;
+        }
+        if (!plugin.getConfig().contains("tournament.champion.team-size")) {
+            plugin.getConfig().set("tournament.champion.team-size", 3);
+            changed = true;
+        }
+        if (!plugin.getConfig().contains("tournament.champion.kit")) {
+            plugin.getConfig().set("tournament.champion.kit", DuelKitManager.DEFAULT_TOURNAMENT_KIT);
+            changed = true;
+        }
+        if (!plugin.getConfig().contains("tournament.champion.prize")) {
+            plugin.getConfig().set("tournament.champion.prize", "default");
+            changed = true;
+        }
+        if (!plugin.getConfig().contains("tournament.champion.display-name")) {
+            plugin.getConfig().set("tournament.champion.display-name", "APEX x PURE Team Fight Championship");
+            changed = true;
+        }
+        if (!plugin.getConfig().contains("tournament.champion.short-name")) {
+            plugin.getConfig().set("tournament.champion.short-name", "APEX x PURE TFC");
+            changed = true;
+        }
+        if (!plugin.getConfig().contains("tournament.champion.refills.enabled")) {
+            plugin.getConfig().set("tournament.champion.refills.enabled", true);
+            changed = true;
+        }
+        if (!plugin.getConfig().contains("tournament.champion.refills.max-per-team")) {
+            plugin.getConfig().set("tournament.champion.refills.max-per-team", 3);
+            changed = true;
+        }
+        if (!plugin.getConfig().contains("tournament.champion.refills.prioritize-real-members")) {
+            plugin.getConfig().set("tournament.champion.refills.prioritize-real-members", true);
+            changed = true;
+        }
+        if (!plugin.getConfig().contains("tournament.champion.refills.require-confirm-when-team-online")) {
+            plugin.getConfig().set("tournament.champion.refills.require-confirm-when-team-online", true);
+            changed = true;
+        }
+        for (int i = 1; i <= getSpecialTeamCount(); i++) {
+            String path = "tournament.champion.teams.team-" + i;
+            if (!plugin.getConfig().contains(path + ".display-name")) {
+                plugin.getConfig().set(path + ".display-name", "Team " + i);
+                changed = true;
+            }
+            if (!plugin.getConfig().contains(path + ".members")) {
+                plugin.getConfig().set(path + ".members", new ArrayList<String>());
+                changed = true;
+            }
+            if (!plugin.getConfig().contains(path + ".refills")) {
+                plugin.getConfig().set(path + ".refills", new ArrayList<String>());
+                changed = true;
+            }
+        }
+        if (changed) plugin.saveConfig();
+    }
+
+    public List<String> getSpecialTeamMemberNames(int index) {
+        List<String> members = new ArrayList<>(plugin.getConfig().getStringList(specialTeamPath(index) + ".members"));
+        while (members.size() < getSpecialTeamSize()) members.add("");
+        if (members.size() > getSpecialTeamSize()) return new ArrayList<>(members.subList(0, getSpecialTeamSize()));
+        return members;
+    }
+
+    public List<String> getSpecialTeamRefillNames(int index) {
+        List<String> refills = new ArrayList<>();
+        if (index < 1 || index > getSpecialTeamCount()) return refills;
+        for (String refill : plugin.getConfig().getStringList(specialTeamPath(index) + ".refills")) {
+            String normalized = sanitizeSpecialIgn(refill);
+            if (normalized == null) continue;
+            if (!containsIgnoreCase(refills, normalized)) refills.add(normalized);
+            if (refills.size() >= getSpecialMaxRefillsPerTeam()) break;
+        }
+        return refills;
+    }
+
+    public String getSpecialTeamRefillSummary(int index) {
+        List<String> refills = getSpecialTeamRefillNames(index);
+        return refills.isEmpty() ? "None" : joinLimited(refills, getSpecialMaxRefillsPerTeam());
+    }
+
+    public String getSpecialTeamDisplayName(int index) {
+        return plugin.getConfig().getString(specialTeamPath(index) + ".display-name", "Team " + index);
+    }
+
+    public boolean isSpecialTeamComplete(int index) {
+        List<String> members = getSpecialTeamMemberNames(index);
+        if (members.size() < getSpecialTeamSize()) return false;
+        Set<String> seen = new HashSet<>();
+        for (String member : members) {
+            if (!isValidSpecialIgn(member)) return false;
+            if (!seen.add(member.toLowerCase(Locale.ROOT))) return false;
+        }
+        return true;
+    }
+
+    public int countCompleteSpecialTeams() {
+        int complete = 0;
+        for (int i = 1; i <= getSpecialTeamCount(); i++) {
+            if (isSpecialTeamComplete(i)) complete++;
+        }
+        return complete;
+    }
+
+    public void setSpecialTeamMember(int index, int slot, String ign) {
+        if (index < 1 || index > getSpecialTeamCount()) return;
+        if (slot < 0 || slot >= getSpecialTeamSize()) return;
+        if (ign == null) return;
+        String clean = ign.trim();
+        if (!clean.isEmpty() && !isValidSpecialIgn(clean)) return;
+        List<String> members = getSpecialTeamMemberNames(index);
+        members.set(slot, clean);
+        plugin.getConfig().set(specialTeamPath(index) + ".members", trimEmptyTail(members));
+        plugin.saveConfig();
+    }
+
+    public void setSpecialTeamMembers(int index, List<String> igns) {
+        if (index < 1 || index > getSpecialTeamCount()) return;
+        List<String> clean = new ArrayList<>();
+        if (igns != null) {
+            for (String ign : igns) {
+                String normalized = sanitizeSpecialIgn(ign);
+                if (normalized != null) clean.add(normalized);
+            }
+        }
+        while (clean.size() > getSpecialTeamSize()) clean.remove(clean.size() - 1);
+        plugin.getConfig().set(specialTeamPath(index) + ".members", clean);
+        plugin.saveConfig();
+    }
+
+    public void addSpecialTeamRefill(Player staff, int index, String ign, boolean confirmed) {
+        if (staff == null) return;
+        if (!areSpecialRefillsEnabled()) {
+            TournamentMessages.send(staff, "&cChampion refills are disabled in config.");
+            return;
+        }
+        if (index < 1 || index > getSpecialTeamCount()) {
+            TournamentMessages.send(staff, "&cTeam must be between &f1 &cand &f" + getSpecialTeamCount() + "&c.");
+            return;
+        }
+        String clean = sanitizeSpecialIgn(ign);
+        if (clean == null) {
+            TournamentMessages.send(staff, "&cInvalid IGN. Use 3-16 letters, numbers or underscores only.");
+            return;
+        }
+        int max = getSpecialMaxRefillsPerTeam();
+        if (max <= 0) {
+            TournamentMessages.send(staff, "&cChampion refills are set to &f0 &cin config.");
+            return;
+        }
+        List<String> real = getSpecialTeamMemberNames(index);
+        List<String> refills = getSpecialTeamRefillNames(index);
+        if (containsIgnoreCase(real, clean)) {
+            TournamentMessages.send(staff, "&cThat player is already a real member of &f" + getSpecialTeamDisplayName(index) + "&c.");
+            return;
+        }
+        if (containsIgnoreCase(refills, clean)) {
+            TournamentMessages.send(staff, "&cThat player is already marked as a refill for &f" + getSpecialTeamDisplayName(index) + "&c.");
+            return;
+        }
+        String duplicateOwner = findSpecialRosterOwner(clean);
+        if (duplicateOwner != null) {
+            TournamentMessages.send(staff, "&cThat username is already used by &f" + duplicateOwner + "&c.");
+            return;
+        }
+        if (refills.size() >= max) {
+            TournamentMessages.send(staff, "&cTeam refill list is full. Max per team: &f" + max + "&c.");
+            return;
+        }
+        boolean realTeamOnline = isSpecialRealTeamFullyOnline(index);
+        if (!confirmed && realTeamOnline && isSpecialRefillConfirmWhenFullEnabled()) {
+            pendingSpecialRefills.put(staff.getUniqueId(), new PendingSpecialRefill(index, clean));
+            TournamentMessages.send(staff, "&e" + getSpecialTeamDisplayName(index) + " already has all real members online.");
+            TournamentMessages.send(staff, "&7Run &f/t champion confirm &7within 60 seconds to still add &f" + clean + " &7as a marked refill.");
+            TournamentMessages.send(staff, "&8Real-member priority: &f" + (isSpecialRealMemberPriorityEnabled() ? "enabled" : "disabled") + "&8.");
+            return;
+        }
+        pendingSpecialRefills.remove(staff.getUniqueId());
+        refills.add(clean);
+        plugin.getConfig().set(specialTeamPath(index) + ".refills", refills);
+        plugin.saveConfig();
+        TournamentMessages.send(staff, "&aAdded refill &f" + clean + " &ato &f" + getSpecialTeamDisplayName(index) + "&a.");
+        TournamentMessages.send(staff, "&7Refills: &f" + getSpecialTeamRefillSummary(index) + " &8| &7Max: &f" + max);
+    }
+
+    public void confirmSpecialRefill(Player staff) {
+        if (staff == null) return;
+        PendingSpecialRefill pending = pendingSpecialRefills.remove(staff.getUniqueId());
+        if (pending == null) {
+            TournamentMessages.send(staff, "&cNo pending champion refill confirmation.");
+            return;
+        }
+        if (System.currentTimeMillis() - pending.createdAt > 60000L) {
+            TournamentMessages.send(staff, "&cThat champion refill confirmation expired. Run the refill command again.");
+            return;
+        }
+        addSpecialTeamRefill(staff, pending.teamIndex, pending.username, true);
+    }
+
+    public void removeSpecialTeamRefill(org.bukkit.command.CommandSender sender, int index, String ign) {
+        if (index < 1 || index > getSpecialTeamCount()) {
+            TournamentMessages.send(sender, "&cTeam must be between &f1 &cand &f" + getSpecialTeamCount() + "&c.");
+            return;
+        }
+        String clean = sanitizeSpecialIgn(ign);
+        if (clean == null) {
+            TournamentMessages.send(sender, "&cInvalid IGN.");
+            return;
+        }
+        List<String> refills = getSpecialTeamRefillNames(index);
+        boolean removed = false;
+        for (Iterator<String> it = refills.iterator(); it.hasNext();) {
+            if (it.next().equalsIgnoreCase(clean)) {
+                it.remove();
+                removed = true;
+            }
+        }
+        if (!removed) {
+            TournamentMessages.send(sender, "&cThat username is not a refill for &f" + getSpecialTeamDisplayName(index) + "&c.");
+            return;
+        }
+        plugin.getConfig().set(specialTeamPath(index) + ".refills", refills);
+        plugin.saveConfig();
+        TournamentMessages.send(sender, "&aRemoved refill &f" + clean + " &afrom &f" + getSpecialTeamDisplayName(index) + "&a.");
+    }
+
+    public void clearSpecialTeam(int index) {
+        if (index < 1 || index > getSpecialTeamCount()) return;
+        plugin.getConfig().set(specialTeamPath(index) + ".members", new ArrayList<String>());
+        plugin.getConfig().set(specialTeamPath(index) + ".refills", new ArrayList<String>());
+        plugin.saveConfig();
+    }
+
+    public void setSpecialTeamDisplayName(int index, String displayName) {
+        if (index < 1 || index > getSpecialTeamCount()) return;
+        if (displayName == null || displayName.trim().isEmpty()) displayName = "Team " + index;
+        plugin.getConfig().set(specialTeamPath(index) + ".display-name", displayName.trim());
+        plugin.saveConfig();
+    }
+
+    public List<TournamentTeam> loadSpecialTeams() {
+        List<TournamentTeam> loaded = new ArrayList<>();
+        for (int i = 1; i <= getSpecialTeamCount(); i++) {
+            if (!isSpecialTeamComplete(i)) continue;
+            List<String> members = getSpecialTeamMemberNames(i);
+            TournamentTeam team = new TournamentTeam(getSpecialTeamDisplayName(i), members);
+            team.setChampionTeamIndex(i);
+            loaded.add(team);
+        }
+        return loaded;
+    }
+
+
+    private SpecialRosterSelection selectSpecialRoster(int teamIndex) {
+        SpecialRosterSelection selection = new SpecialRosterSelection(teamIndex);
+        List<String> realMembers = getSpecialTeamMemberNames(teamIndex);
+        List<String> refillMembers = areSpecialRefillsEnabled() ? getSpecialTeamRefillNames(teamIndex) : Collections.<String>emptyList();
+        int required = getSpecialTeamSize();
+        if (isSpecialRealMemberPriorityEnabled()) {
+            addOnlineCandidates(selection.selected, realMembers, required, null);
+            for (String real : realMembers) {
+                if (isValidSpecialIgn(real) && Bukkit.getPlayerExact(real.trim()) == null) selection.missingOriginals.add(real.trim());
+            }
+            addOnlineCandidates(selection.selected, refillMembers, required, selection.usedRefills);
+        } else {
+            addOnlineCandidates(selection.selected, refillMembers, required, selection.usedRefills);
+            addOnlineCandidates(selection.selected, realMembers, required, null);
+            for (String real : realMembers) {
+                if (isValidSpecialIgn(real) && Bukkit.getPlayerExact(real.trim()) == null) selection.missingOriginals.add(real.trim());
+            }
+        }
+        for (String refill : refillMembers) {
+            if (isValidSpecialIgn(refill) && Bukkit.getPlayerExact(refill.trim()) == null) selection.offlineRefills.add(refill.trim());
+        }
+        while (selection.selected.size() > required) selection.selected.remove(selection.selected.size() - 1);
+        return selection;
+    }
+
+    private void addOnlineCandidates(List<String> selected, List<String> candidates, int max, List<String> usedRefills) {
+        if (candidates == null) return;
+        for (String raw : candidates) {
+            if (selected.size() >= max) return;
+            String clean = sanitizeSpecialIgn(raw);
+            if (clean == null || containsIgnoreCase(selected, clean)) continue;
+            Player online = Bukkit.getPlayerExact(clean);
+            if (online == null || !online.isOnline()) continue;
+            selected.add(online.getName());
+            if (usedRefills != null) usedRefills.add(online.getName());
+        }
+    }
+
+    private List<String> refreshSpecialTeamRosters(Collection<TournamentTeam> checkTeams, org.bukkit.command.CommandSender sender, boolean announceRefills) {
+        List<String> missing = new ArrayList<>();
+        Set<String> seenMissing = new LinkedHashSet<>();
+        if (checkTeams == null) return missing;
+        for (TournamentTeam team : checkTeams) {
+            if (team == null || team.getChampionTeamIndex() <= 0) {
+                addMissingOnlinePlayers(team, missing, seenMissing, true);
+                continue;
+            }
+            SpecialRosterSelection selection = selectSpecialRoster(team.getChampionTeamIndex());
+            if (!selection.isReady(getSpecialTeamSize())) {
+                addSpecialRosterMissing(selection, missing, seenMissing, true);
+                continue;
+            }
+            List<UUID> previousMembers = new ArrayList<>(team.getMembers());
+            team.replaceMembersByName(selection.selected);
+            releaseDeselectedSpecialMembers(previousMembers, team);
+            team.setDisplayName(getSpecialTeamDisplayName(team.getChampionTeamIndex()));
+            if (announceRefills && sender != null && !selection.usedRefills.isEmpty()) {
+                TournamentMessages.send(sender, "&e" + team.getName() + " is using refill player(s): &f" + joinLimited(selection.usedRefills, 6));
+            }
+        }
+        return missing;
+    }
+
+    private void releaseDeselectedSpecialMembers(List<UUID> previousMembers, TournamentTeam currentTeam) {
+        if (previousMembers == null || previousMembers.isEmpty() || currentTeam == null) return;
+        Set<UUID> current = new HashSet<>(currentTeam.getMembers());
+        for (UUID previous : previousMembers) {
+            if (previous == null || current.contains(previous)) continue;
+            if (!hasBackup(previous) && !spectators.contains(previous)) continue;
+            Player online = Bukkit.getPlayer(previous);
+            releasePlayerFromTournament(previous, online);
+            if (online != null && online.isOnline()) {
+                TournamentMessages.send(online, "&7You were released because the championship roster for &f"
+                        + currentTeam.getName() + " &7was refreshed.");
+            }
+        }
+    }
+
+    private void addSpecialRosterMissing(SpecialRosterSelection selection, List<String> missing, Set<String> seen, boolean includeTeamName) {
+        String prefix = includeTeamName ? getSpecialTeamDisplayName(selection.teamIndex) + ": " : "";
+        int need = Math.max(1, getSpecialTeamSize() - selection.selected.size());
+        List<String> names = new ArrayList<>();
+        names.addAll(selection.missingOriginals);
+        if (names.isEmpty()) names.addAll(selection.offlineRefills);
+        if (names.isEmpty()) names.add("needs " + need + " more online player(s)");
+        for (String name : names) {
+            String display = prefix + name;
+            String key = display.toLowerCase(Locale.ROOT);
+            if (seen.add(key)) missing.add(display);
+        }
+    }
+
+    private boolean isSpecialRealTeamFullyOnline(int index) {
+        if (!isSpecialTeamComplete(index)) return false;
+        for (String real : getSpecialTeamMemberNames(index)) {
+            if (!isValidSpecialIgn(real)) return false;
+            Player online = Bukkit.getPlayerExact(real.trim());
+            if (online == null || !online.isOnline()) return false;
+        }
+        return true;
+    }
+
+    private String findSpecialRosterOwner(String username) {
+        if (username == null) return null;
+        for (int i = 1; i <= getSpecialTeamCount(); i++) {
+            for (String real : getSpecialTeamMemberNames(i)) {
+                if (real != null && real.equalsIgnoreCase(username)) return getSpecialTeamDisplayName(i) + " real roster";
+            }
+            for (String refill : getSpecialTeamRefillNames(i)) {
+                if (refill != null && refill.equalsIgnoreCase(username)) return getSpecialTeamDisplayName(i) + " refills";
+            }
+        }
+        return null;
+    }
+
+    private boolean hasValidSpecialRoster(List<String> members) {
+        if (members == null || members.size() < getSpecialTeamSize()) return false;
+        for (int i = 0; i < getSpecialTeamSize(); i++) {
+            if (!isValidSpecialIgn(members.get(i))) return false;
+        }
+        return true;
+    }
+
+
+
+    public List<String> getDuplicateSpecialMembers() {
+        Map<String, String> seen = new HashMap<>();
+        Set<String> duplicates = new LinkedHashSet<>();
+        for (int i = 1; i <= getSpecialTeamCount(); i++) {
+            for (String member : getSpecialTeamMemberNames(i)) {
+                if (!isValidSpecialIgn(member)) continue;
+                String key = member.toLowerCase(Locale.ROOT);
+                if (seen.containsKey(key)) duplicates.add(seen.get(key));
+                else seen.put(key, member);
+            }
+            for (String refill : getSpecialTeamRefillNames(i)) {
+                if (!isValidSpecialIgn(refill)) continue;
+                String key = refill.toLowerCase(Locale.ROOT);
+                if (seen.containsKey(key)) duplicates.add(seen.get(key));
+                else seen.put(key, refill);
+            }
+        }
+        return new ArrayList<>(duplicates);
+    }
+
+    public List<String> getMissingSpecialTeams() {
+        List<String> missing = new ArrayList<>();
+        for (int i = 1; i <= getSpecialTeamCount(); i++) {
+            if (!isSpecialTeamComplete(i)) missing.add("Team " + i);
+        }
+        return missing;
+    }
+
+    public void startSpecialTournament(org.bukkit.command.CommandSender sender) {
+        if (!plugin.getConfig().getBoolean("tournament.champion.enabled", true)) {
+            TournamentMessages.send(sender, "&cAPEX x PURE Championship is disabled in config.");
+            return;
+        }
+        if (active) {
+            TournamentMessages.send(sender, "&cA tournament is already active.");
+            return;
+        }
+        ensureSpecialConfig();
+        List<String> missing = getMissingSpecialTeams();
+        if (!missing.isEmpty()) {
+            TournamentMessages.send(sender, "&cAPEX x PURE Championship is not ready. Missing/invalid: &f" + joinLimited(missing, 8));
+            TournamentMessages.send(sender, "&7Use &f/t champion &7or &f/t champion team <1-16> <ign1> <ign2> <ign3>&7.");
+            return;
+        }
+        List<String> duplicates = getDuplicateSpecialMembers();
+        if (!duplicates.isEmpty()) {
+            TournamentMessages.send(sender, "&cDuplicate players across championship teams: &f" + joinLimited(duplicates, 8));
+            return;
+        }
+        List<TournamentTeam> loaded = loadSpecialTeams();
+        if (loaded.size() != getSpecialTeamCount()) {
+            TournamentMessages.send(sender, "&cNeed exactly &f" + getSpecialTeamCount() + " &cteams. Found &f" + loaded.size() + "&c.");
+            return;
+        }
+        List<String> offline = refreshSpecialTeamRosters(loaded, sender, true);
+        if (!offline.isEmpty()) {
+            sendSpecialMissingOnlineError(sender, "Week 1", offline);
+            return;
+        }
+        this.active = true;
+        this.registrationOpen = false;
+        this.specialMode = true;
+        this.specialWeek = 1;
+        this.teamSize = getSpecialTeamSize();
+        this.teams.clear();
+        this.teams.addAll(loaded);
+        this.partialTeams.clear();
+        this.pendingInvites.clear();
+        this.spectators.clear();
+        this.matchQueue.clear();
+        this.activeMatches.clear();
+        this.busyArenas.clear();
+        this.savedInventory.clear();
+        this.savedArmor.clear();
+        this.activePrizeKey = getSpecialPrizeKey();
+        this.activeKitId = getSpecialKitId();
+
+        loadArenas();
+        if (arenaCache.isEmpty()) {
+            this.active = false;
+            this.specialMode = false;
+            this.specialWeek = 0;
+            this.teams.clear();
+            TournamentMessages.send(sender, "&cNo ready tournament arenas found. Use &f/t arenas &cto set Team 1 and Team 2 positions.");
+            return;
+        }
+        loadLobby();
+        startMatchTimeoutTask();
+        saveSpecialProgress();
+
+        ApexTheme.broadcastTournament("&6&l" + getSpecialShortName() + " &8| &e16 Teams &7- &e3v3 &7- &eWeek 1 &7(&fBO3&7)");
+        TournamentMessages.send(sender, "&aAPEX x PURE Championship started. Matches will fill available arenas automatically.");
+        new BukkitRunnable() {
+            @Override public void run() { generateRoundMatches(); fillArenas(); }
+        }.runTaskLater(plugin, 40L);
+    }
+
+    public void resumeSpecialTournament(org.bukkit.command.CommandSender sender) {
+        if (active) {
+            TournamentMessages.send(sender, "&cA tournament is already active.");
+            return;
+        }
+        ConfigurationSection section = plugin.getConfig().getConfigurationSection("tournament.champion.progress.teams");
+        if (section == null || !plugin.getConfig().getBoolean("tournament.champion.progress.active", false)) {
+            TournamentMessages.send(sender, "&cNo saved APEX x PURE Championship progress was found.");
+            return;
+        }
+        List<TournamentTeam> loaded = new ArrayList<>();
+        List<String> keys = new ArrayList<>(section.getKeys(false));
+        Collections.sort(keys);
+        for (String key : keys) {
+            int teamIndex = section.getInt(key + ".team-index", -1);
+            boolean useConfigRoster = teamIndex > 0 && isSpecialTeamComplete(teamIndex);
+            List<String> members = useConfigRoster ? getSpecialTeamMemberNames(teamIndex) : section.getStringList(key + ".members");
+            if (members.size() < getSpecialTeamSize() || !hasValidSpecialRoster(members)) continue;
+            TournamentTeam team = new TournamentTeam(section.getString(key + ".display-name", useConfigRoster ? getSpecialTeamDisplayName(teamIndex) : key), members);
+            if (useConfigRoster) team.setChampionTeamIndex(teamIndex);
+            loaded.add(team);
+        }
+        if (loaded.size() < 2) {
+            TournamentMessages.send(sender, "&cSaved progress is invalid; less than two teams remain.");
+            return;
+        }
+        List<String> offline = refreshSpecialTeamRosters(loaded, sender, true);
+        if (!offline.isEmpty()) {
+            sendSpecialMissingOnlineError(sender, getSpecialStageLabel(loaded.size()), offline);
+            return;
+        }
+        this.active = true;
+        this.registrationOpen = false;
+        this.specialMode = true;
+        this.specialWeek = plugin.getConfig().getInt("tournament.champion.progress.week", 1);
+        this.teamSize = getSpecialTeamSize();
+        this.teams.clear();
+        this.teams.addAll(loaded);
+        this.partialTeams.clear();
+        this.pendingInvites.clear();
+        this.spectators.clear();
+        this.matchQueue.clear();
+        this.activeMatches.clear();
+        this.busyArenas.clear();
+        this.activePrizeKey = plugin.getConfig().getString("tournament.champion.progress.prize", getSpecialPrizeKey());
+        this.activeKitId = plugin.getConfig().getString("tournament.champion.progress.kit", getSpecialKitId());
+        loadArenas();
+        if (arenaCache.isEmpty()) {
+            this.active = false;
+            this.specialMode = false;
+            this.specialWeek = 0;
+            this.teams.clear();
+            TournamentMessages.send(sender, "&cNo ready tournament arenas found. Use &f/t arenas &cto set Team 1 and Team 2 positions.");
+            return;
+        }
+        loadLobby();
+        startMatchTimeoutTask();
+        TournamentMessages.send(sender, "&aResumed APEX x PURE Championship with &f" + loaded.size() + " &aremaining teams.");
+        new BukkitRunnable() {
+            @Override public void run() { generateRoundMatches(); fillArenas(); }
+        }.runTaskLater(plugin, 40L);
+    }
+
+    public void retrySpecialTournament(org.bukkit.command.CommandSender sender) {
+        if (!active || !specialMode) {
+            TournamentMessages.send(sender, "&cNo active APEX x PURE Championship is running. Use &f/t champion start &cor &f/t champion resume&c.");
+            return;
+        }
+        if (activeMatches.isEmpty() && matchQueue.isEmpty() && teams.size() > 1) {
+            generateRoundMatches();
+        }
+        List<String> offline = getMissingOnlineForCurrentSpecialStage();
+        if (!offline.isEmpty()) {
+            sendSpecialMissingOnlineError(sender, getSpecialStageLabel(teams.size()), offline);
+            return;
+        }
+        TournamentMessages.send(sender, "&aAll required players are online. Trying to start the waiting championship match(es).");
+        fillArenas();
+    }
+
+    public void checkSpecialOnline(org.bukkit.command.CommandSender sender) {
+        if (active && specialMode) {
+            List<String> offline = getMissingOnlineForCurrentSpecialStage();
+            if (offline.isEmpty()) {
+                TournamentMessages.send(sender, "&aAll required players are online for &f" + getSpecialStageLabel(teams.size()) + "&a.");
+            } else {
+                sendSpecialMissingOnlineError(sender, getSpecialStageLabel(teams.size()), offline);
+            }
+            return;
+        }
+
+        ConfigurationSection progress = plugin.getConfig().getConfigurationSection("tournament.champion.progress.teams");
+        if (progress != null && plugin.getConfig().getBoolean("tournament.champion.progress.active", false)) {
+            List<TournamentTeam> saved = loadSavedSpecialProgressTeams(progress);
+            if (saved.size() >= 2) {
+                List<String> offline = getMissingOnlinePlayers(saved, true);
+                if (offline.isEmpty()) {
+                    TournamentMessages.send(sender, "&aAll required players are online for &f" + getSpecialStageLabel(saved.size()) + "&a.");
+                } else {
+                    sendSpecialMissingOnlineError(sender, getSpecialStageLabel(saved.size()), offline);
+                }
+                return;
+            }
+        }
+
+        List<TournamentTeam> loaded = loadSpecialTeams();
+        if (loaded.size() != getSpecialTeamCount()) {
+            TournamentMessages.send(sender, "&cAPEX x PURE Championship setup is incomplete. Missing/invalid: &f" + joinLimited(getMissingSpecialTeams(), 8));
+            return;
+        }
+        List<String> offline = getMissingOnlinePlayers(loaded, true);
+        if (offline.isEmpty()) {
+            TournamentMessages.send(sender, "&aAll &f" + (loaded.size() * getSpecialTeamSize()) + " &achampionship players are online for &fWeek 1&a.");
+        } else {
+            sendSpecialMissingOnlineError(sender, "Week 1", offline);
+        }
+    }
+
+    private List<TournamentTeam> loadSavedSpecialProgressTeams(ConfigurationSection section) {
+        List<TournamentTeam> loaded = new ArrayList<>();
+        if (section == null) return loaded;
+        List<String> keys = new ArrayList<>(section.getKeys(false));
+        Collections.sort(keys);
+        for (String key : keys) {
+            int teamIndex = section.getInt(key + ".team-index", -1);
+            boolean useConfigRoster = teamIndex > 0 && isSpecialTeamComplete(teamIndex);
+            List<String> members = useConfigRoster ? getSpecialTeamMemberNames(teamIndex) : section.getStringList(key + ".members");
+            if (members.size() < getSpecialTeamSize() || !hasValidSpecialRoster(members)) continue;
+            TournamentTeam team = new TournamentTeam(section.getString(key + ".display-name", useConfigRoster ? getSpecialTeamDisplayName(teamIndex) : key), members);
+            if (useConfigRoster) team.setChampionTeamIndex(teamIndex);
+            loaded.add(team);
+        }
+        return loaded;
+    }
+
+    private void saveSpecialProgress() {
+        if (!specialMode) return;
+        plugin.getConfig().set("tournament.champion.progress.active", active);
+        plugin.getConfig().set("tournament.champion.progress.week", specialWeek);
+        plugin.getConfig().set("tournament.champion.progress.kit", activeKitId);
+        plugin.getConfig().set("tournament.champion.progress.prize", activePrizeKey);
+        plugin.getConfig().set("tournament.champion.progress.teams", null);
+        int index = 1;
+        for (TournamentTeam team : teams) {
+            String path = "tournament.champion.progress.teams." + String.format(Locale.ROOT, "%02d", index++);
+            plugin.getConfig().set(path + ".display-name", team.getName());
+            plugin.getConfig().set(path + ".team-index", team.getChampionTeamIndex());
+            plugin.getConfig().set(path + ".members", team.getMemberNames());
+        }
+        plugin.saveConfig();
+    }
+
+    private void clearSpecialProgress() {
+        plugin.getConfig().set("tournament.champion.progress.active", false);
+        plugin.saveConfig();
+    }
+
+    private String specialTeamPath(int index) {
+        return "tournament.champion.teams.team-" + index;
+    }
+
+    private static String sanitizeSpecialIgn(String ign) {
+        if (ign == null) return null;
+        String clean = ign.trim();
+        if (!isValidSpecialIgn(clean)) return null;
+        return clean;
+    }
+
+    public static boolean isValidSpecialIgn(String ign) {
+        if (ign == null) return false;
+        String clean = ign.trim();
+        return clean.length() >= 3 && clean.length() <= 16 && clean.matches("[A-Za-z0-9_]+");
+    }
+
+    private static List<String> trimEmptyTail(List<String> members) {
+        List<String> out = new ArrayList<>(members);
+        for (int i = out.size() - 1; i >= 0; i--) {
+            if (out.get(i) != null && !out.get(i).trim().isEmpty()) break;
+            out.remove(i);
+        }
+        return out;
+    }
+
+    private static boolean containsIgnoreCase(Collection<String> values, String target) {
+        if (values == null || target == null) return false;
+        for (String value : values) {
+            if (value != null && value.equalsIgnoreCase(target)) return true;
+        }
+        return false;
+    }
+
+    private static String joinLimited(List<String> values, int max) {
+        StringBuilder sb = new StringBuilder();
+        int limit = Math.min(values.size(), max);
+        for (int i = 0; i < limit; i++) {
+            if (i > 0) sb.append(", ");
+            sb.append(values.get(i));
+        }
+        if (values.size() > max) sb.append(" +").append(values.size() - max).append(" more");
+        return sb.toString();
+    }
+
     /** @deprecated Use {@link #getActiveKitId()} */
     public gg.theapex.core.duels.DuelKit getActiveKit() {
         gg.theapex.core.duels.DuelKit k = DuelKitManager.enumFromId(activeKitId);
@@ -217,6 +991,8 @@ public class TournamentManager {
     public void hostTournament(int teamSize, String prizeKey, String kitName) {
         if (active) return;
 
+        this.specialMode = false;
+        this.specialWeek = 0;
         this.active = true;
         this.registrationOpen = true;
         this.teamSize = clampTeamSize(teamSize);
@@ -321,6 +1097,9 @@ public class TournamentManager {
         activeMatches.clear();
         busyArenas.clear();
         matchQueue.clear();
+        if (specialMode) clearSpecialProgress();
+        specialMode = false;
+        specialWeek = 0;
         teams.clear();
         partialTeams.clear();
         pendingInvites.clear();
@@ -654,14 +1433,31 @@ public class TournamentManager {
     private void generateRoundMatches() {
         matchQueue.clear();
         int activeTeams = teams.size();
-        boolean isBO3 = activeTeams <= 4;
+        int targetWins;
+        String stageLabel;
+        if (specialMode) {
+            targetWins = activeTeams <= 2 ? 3 : 2;
+            stageLabel = getSpecialStageLabel(activeTeams) + " - " + (targetWins == 3 ? "Best of 5" : "Best of 3");
+        } else {
+            boolean isBO3 = activeTeams <= 4;
+            targetWins = isBO3 ? 2 : 1;
+            stageLabel = isBO3 ? "Best of 3" : "Single Duel";
+        }
         for (int i = 0; i < activeTeams; i += 2) {
             if (i + 1 < activeTeams) {
-                matchQueue.add(new TournamentMatch(teams.get(i), teams.get(i + 1), isBO3));
+                matchQueue.add(new TournamentMatch(teams.get(i), teams.get(i + 1), targetWins, stageLabel));
             } else {
                 teams.get(i).sendMessage(TournamentMessages.prefix("&aYour team has a &eBYE &athis round."));
             }
         }
+        if (specialMode) saveSpecialProgress();
+    }
+
+    private String getSpecialStageLabel(int activeTeams) {
+        if (activeTeams >= 16) return "Week 1";
+        if (activeTeams >= 8) return "Week 2";
+        if (activeTeams >= 4) return "Week 3";
+        return "Week 4 Final";
     }
 
     public void fillArenas() {
@@ -669,25 +1465,59 @@ public class TournamentManager {
             if (teams.size() <= 1) {
                 endTournament(teams.isEmpty() ? null : teams.get(0));
             } else {
-                ApexTheme.announceTournamentRoundComplete(teams.size());
+                if (specialMode) {
+                    specialWeek++;
+                    int targetWins = teams.size() <= 2 ? 3 : 2;
+                    String stage = getSpecialStageLabel(teams.size());
+                    ApexTheme.broadcastTournament("&6&l" + getSpecialShortName() + " &8| &e" + stage
+                            + " &7begins soon &8(&f" + (targetWins == 3 ? "BO5" : "BO3") + "&8) &7- &f"
+                            + teams.size() + " &7teams left.");
+                    List<String> offline = refreshSpecialTeamRosters(teams, null, false);
+                    saveSpecialProgress();
+                    if (!offline.isEmpty()) {
+                        ApexTheme.broadcastTournament("&c" + stage + " is paused. Missing online player(s): &f" + joinLimited(offline, 8));
+                        notifySpecialStagePaused(stage, offline);
+                        return;
+                    }
+                } else {
+                    ApexTheme.announceTournamentRoundComplete(teams.size());
+                }
                 new BukkitRunnable() {
                     @Override public void run() { generateRoundMatches(); fillArenas(); }
-                }.runTaskLater(plugin, 60L);
+                }.runTaskLater(plugin, specialMode ? 100L : 60L);
             }
             return;
         }
         for (String arena : arenaCache.keySet()) {
             if (!busyArenas.contains(arena) && !matchQueue.isEmpty()) {
-                startMatch(matchQueue.poll(), arena);
+                TournamentMatch next = matchQueue.peek();
+                if (startMatch(next, arena)) {
+                    matchQueue.poll();
+                } else {
+                    break;
+                }
             }
         }
     }
 
-    private void startMatch(TournamentMatch match, String arena) {
+    private boolean startMatch(TournamentMatch match, String arena) {
+        if (match == null) return false;
+        if (specialMode) {
+            List<TournamentTeam> pair = new ArrayList<>();
+            pair.add(match.getTeamA());
+            pair.add(match.getTeamB());
+            List<String> missing = refreshSpecialTeamRosters(pair, null, false);
+            if (!missing.isEmpty()) {
+                ApexTheme.broadcastTournament("&cAPEX x PURE match blocked: &e" + match.getTeamA().getName()
+                        + " &7vs &e" + match.getTeamB().getName() + " &8| &7Missing: &f" + joinLimited(missing, 6));
+                notifySpecialStaffMissing(match, missing);
+                return false;
+            }
+        }
         Location[] locs = arenaCache.get(arena);
         if (locs == null || locs[0] == null || locs[1] == null) {
             plugin.getLogger().warning("[Tournament] Arena " + arena + " missing spawns.");
-            return;
+            return false;
         }
         busyArenas.add(arena);
         activeMatches.put(match.getTeamA(), match);
@@ -695,17 +1525,118 @@ public class TournamentManager {
         match.setArenaName(arena);
         match.start();
 
-        String format = match.isBO3() ? " &7(BO3)" : "";
-        String msg = "&6&lMATCH &8| &e" + match.getTeamA().getName() + " &7vs &e" + match.getTeamB().getName() + format;
-        if (teams.size() <= 4) {
+        String format = " &7(" + match.getFormatLabel() + ")";
+        String msg = "&6&lMATCH &8| &e" + match.getTeamA().getName() + " &7vs &e" + match.getTeamB().getName()
+                + format + (specialMode ? " &8| &f" + match.getStageLabel() : "");
+        if (teams.size() <= 4 || specialMode) {
             ApexTheme.broadcastTournament("&e" + match.getTeamA().getName() + " &7vs &e"
-                    + match.getTeamB().getName() + format);
+                    + match.getTeamB().getName() + format + (specialMode ? " &8| &f" + match.getStageLabel() : ""));
         } else {
             match.getTeamA().sendMessage(TournamentMessages.prefix(msg));
             match.getTeamB().sendMessage(TournamentMessages.prefix(msg));
         }
         prepareTeam(match.getTeamA(), locs[0]);
         prepareTeam(match.getTeamB(), locs[1]);
+        return true;
+    }
+
+    private List<String> getMissingOnlineForCurrentSpecialStage() {
+        if (!specialMode) return Collections.emptyList();
+        List<TournamentTeam> check = new ArrayList<>();
+        if (!matchQueue.isEmpty()) {
+            TournamentMatch next = matchQueue.peek();
+            check.add(next.getTeamA());
+            check.add(next.getTeamB());
+        } else if (!activeMatches.isEmpty()) {
+            Set<TournamentMatch> seen = new LinkedHashSet<>(activeMatches.values());
+            for (TournamentMatch match : seen) {
+                check.add(match.getTeamA());
+                check.add(match.getTeamB());
+            }
+        } else {
+            check.addAll(teams);
+        }
+        return getMissingOnlinePlayers(check, true);
+    }
+
+    private List<String> getMissingOnlinePlayers(TournamentMatch match) {
+        List<TournamentTeam> check = new ArrayList<>();
+        check.add(match.getTeamA());
+        check.add(match.getTeamB());
+        return getMissingOnlinePlayers(check, false);
+    }
+
+    private List<String> getMissingOnlinePlayers(Collection<TournamentTeam> checkTeams, boolean includeTeamName) {
+        List<String> missing = new ArrayList<>();
+        Set<String> seen = new LinkedHashSet<>();
+        if (checkTeams == null) return missing;
+        for (TournamentTeam team : checkTeams) {
+            addMissingOnlinePlayers(team, missing, seen, includeTeamName);
+        }
+        return missing;
+    }
+
+    private void addMissingOnlinePlayers(TournamentTeam team, List<String> missing) {
+        addMissingOnlinePlayers(team, missing, new LinkedHashSet<String>(), false);
+    }
+
+    private void addMissingOnlinePlayers(TournamentTeam team, List<String> missing, Set<String> seen, boolean includeTeamName) {
+        if (team == null) return;
+        if (team.getChampionTeamIndex() > 0) {
+            SpecialRosterSelection selection = selectSpecialRoster(team.getChampionTeamIndex());
+            if (!selection.isReady(getSpecialTeamSize())) {
+                addSpecialRosterMissing(selection, missing, seen, includeTeamName);
+            }
+            return;
+        }
+        List<String> names = team.getMemberNames();
+        for (int i = 0; i < team.getMembers().size(); i++) {
+            UUID uuid = team.getMembers().get(i);
+            String name = i < names.size() ? names.get(i) : uuid.toString().substring(0, 8);
+            Player p = resolveOnlineSpecialPlayer(uuid, name);
+            if (p == null || !p.isOnline()) {
+                String display = includeTeamName ? team.getName() + ": " + name : name;
+                String key = display.toLowerCase(Locale.ROOT);
+                if (seen.add(key)) missing.add(display);
+            }
+        }
+    }
+
+    private Player resolveOnlineSpecialPlayer(UUID uuid, String name) {
+        Player p = uuid == null ? null : Bukkit.getPlayer(uuid);
+        if (p == null && name != null && !name.trim().isEmpty()) {
+            p = Bukkit.getPlayerExact(name.trim());
+        }
+        return p;
+    }
+
+    private void sendSpecialMissingOnlineError(org.bukkit.command.CommandSender sender, String stageLabel, List<String> missing) {
+        String stage = stageLabel == null || stageLabel.trim().isEmpty() ? "Current Stage" : stageLabel;
+        TournamentMessages.send(sender, "&cCannot start APEX x PURE Championship match for &f" + stage + "&c.");
+        TournamentMessages.send(sender, "&7Missing offline player(s): &f" + joinLimited(missing, 12));
+        TournamentMessages.send(sender, "&8Use &f/t champion refill <team> <username> &8to add a marked refill, then &f/t champion continue&8.");
+        if (missing.size() > 12) {
+            TournamentMessages.send(sender, "&8Only the first 12 are shown here. Use &f/t champion check &8again after players join.");
+        }
+    }
+
+    private void notifySpecialStaffMissing(TournamentMatch match, List<String> missing) {
+        for (Player staff : Bukkit.getOnlinePlayers()) {
+            if (!staff.hasPermission("apex.admin")) continue;
+            TournamentMessages.send(staff, "&cAPEX x PURE match cannot start: &f" + match.getTeamA().getName()
+                    + " &7vs &f" + match.getTeamB().getName());
+            TournamentMessages.send(staff, "&7Missing: &f" + joinLimited(missing, 12));
+            TournamentMessages.send(staff, "&8Run &f/t champion refill <team> <username> &8or &f/t champion continue &8after players join.");
+        }
+    }
+
+    private void notifySpecialStagePaused(String stageLabel, List<String> missing) {
+        for (Player staff : Bukkit.getOnlinePlayers()) {
+            if (!staff.hasPermission("apex.admin")) continue;
+            TournamentMessages.send(staff, "&cAPEX x PURE Championship paused before &f" + stageLabel + "&c.");
+            TournamentMessages.send(staff, "&7Missing: &f" + joinLimited(missing, 12));
+            TournamentMessages.send(staff, "&8Run &f/t champion refill <team> <username>&8, then &f/t champion continue&8.");
+        }
     }
 
     private void resolveStalledMatch(TournamentMatch match) {
@@ -765,19 +1696,21 @@ public class TournamentManager {
     private void finalizeMatchVictory(TournamentMatch match, TournamentTeam winner, TournamentTeam loser, boolean forceMatchEnd) {
         if (!match.tryLockRound()) return;
 
-        if (match.isBO3() && !forceMatchEnd) {
+        if (match.isSeries() && !forceMatchEnd) {
             int winnerScore = match.addWin(winner);
             int loserScore = match.getWins().getOrDefault(loser, 0);
-            winner.sendMessage(TournamentMessages.prefix("&aRound won! &7Score &a" + winnerScore + " &7- &c" + loserScore));
-            loser.sendMessage(TournamentMessages.prefix("&cRound lost. &7Score &a" + winnerScore + " &7- &c" + loserScore));
-            if (winnerScore < 2) {
+            winner.sendMessage(TournamentMessages.prefix("&aDuel won! &7Series &a" + winnerScore + " &7- &c" + loserScore
+                    + " &8(&fFirst to " + match.getTargetWins() + "&8)"));
+            loser.sendMessage(TournamentMessages.prefix("&cDuel lost. &7Series &a" + winnerScore + " &7- &c" + loserScore
+                    + " &8(&fFirst to " + match.getTargetWins() + "&8)"));
+            if (winnerScore < match.getTargetWins()) {
                 match.resetRoundState();
                 new BukkitRunnable() {
                     @Override public void run() {
                         String arena = match.getArenaName();
                         Location[] locs = arenaCache.get(arena);
                         if (locs == null || locs[0] == null || locs[1] == null) {
-                            plugin.getLogger().warning("[Tournament] BO3 rematch missing arena " + arena);
+                            plugin.getLogger().warning("[Tournament] series rematch missing arena " + arena);
                             match.unlockRound();
                             return;
                         }
@@ -796,6 +1729,7 @@ public class TournamentManager {
         activeMatches.remove(loser);
         busyArenas.remove(match.getArenaName());
         teams.remove(loser);
+        if (specialMode) saveSpecialProgress();
 
         for (UUID uuid : loser.getMembers()) {
             Player p = Bukkit.getPlayer(uuid);
@@ -833,6 +1767,9 @@ public class TournamentManager {
     private void endTournament(TournamentTeam winner) {
         active = false;
         registrationOpen = false;
+        if (specialMode) clearSpecialProgress();
+        specialMode = false;
+        specialWeek = 0;
         if (timeoutTask != null) timeoutTask.cancel();
         cancelRegistrationTasks();
 
@@ -1494,12 +2431,13 @@ public class TournamentManager {
                     p.sendMessage(ChatUtil.color("  &8… and more."));
                     break;
                 }
-                String score = m.isBO3()
+                String score = m.isSeries()
                         ? " &8[&a" + m.getWins().getOrDefault(m.getTeamA(), 0)
-                        + "&7-&c" + m.getWins().getOrDefault(m.getTeamB(), 0) + "&8]"
+                        + "&7-&c" + m.getWins().getOrDefault(m.getTeamB(), 0)
+                        + "&8/&f" + m.getTargetWins() + "&8]"
                         : "";
                 p.sendMessage(ChatUtil.color("  &8» &e" + m.getTeamA().getName() + " &7vs &e" + m.getTeamB().getName()
-                        + score + " &8(" + m.getArenaName() + ")"));
+                        + score + " &8(" + m.getArenaName() + ") &7" + m.getFormatLabel()));
             }
         }
         p.sendMessage(ChatUtil.color("&8&m━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"));

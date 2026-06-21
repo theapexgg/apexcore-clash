@@ -207,7 +207,7 @@ public class TournamentListener implements Listener {
 
         TournamentManager tm = plugin.getTournamentManager();
         Location respawnLoc = null;
-        if (pending.match.isBO3()) {
+        if (pending.match.isSeries()) {
             respawnLoc = tm.getArenaRespawnLocation(p, pending.match);
         }
         if (respawnLoc == null && pending.deathLoc != null && pending.deathLoc.getWorld() != null) {

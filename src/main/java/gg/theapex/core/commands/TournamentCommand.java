@@ -12,8 +12,10 @@ import org.bukkit.command.CommandExecutor;
 import org.bukkit.command.CommandSender;
 import org.bukkit.entity.Player;
 
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Locale;
 import java.util.Set;
 
@@ -64,6 +66,100 @@ public class TournamentCommand implements CommandExecutor {
                 }
                 tm.hostTournament(size, prizeKey, kitName);
                 TournamentMessages.send(p, "&aHosted &e" + size + "v" + size + " &7kit &f" + kitName + " &7prize &f" + prizeKey);
+                break;
+            }
+
+
+            case "champion": {
+                if (!p.hasPermission("apex.admin")) {
+                    TournamentMessages.error(p, "No permission.");
+                    return true;
+                }
+                if (args.length == 1 || args[1].equalsIgnoreCase("gui") || args[1].equalsIgnoreCase("open")) {
+                    plugin.getTournamentSpecialGUIHandler().open(p);
+                    return true;
+                }
+                String sub = args[1].toLowerCase(Locale.ROOT);
+                if (sub.equals("start") || sub.equals("begin")) {
+                    tm.startSpecialTournament(p);
+                    return true;
+                }
+                if (sub.equals("resume")) {
+                    tm.resumeSpecialTournament(p);
+                    return true;
+                }
+                if (sub.equals("continue") || sub.equals("retry") || sub.equals("next")) {
+                    tm.retrySpecialTournament(p);
+                    return true;
+                }
+                if (sub.equals("check") || sub.equals("online")) {
+                    tm.checkSpecialOnline(p);
+                    return true;
+                }
+                if (sub.equals("confirm") || sub.equals("yes")) {
+                    tm.confirmSpecialRefill(p);
+                    return true;
+                }
+                if (sub.equals("refill") || sub.equals("sub") || sub.equals("substitute")) {
+                    if (args.length < 4) {
+                        TournamentMessages.error(p, "Usage: /t champion refill <team> <username>");
+                        return true;
+                    }
+                    int teamIndex = parseInt(args[2], -1);
+                    tm.addSpecialTeamRefill(p, teamIndex, args[3], false);
+                    return true;
+                }
+                if (sub.equals("removerefill") || sub.equals("delrefill") || sub.equals("unrefill")) {
+                    if (args.length < 4) {
+                        TournamentMessages.error(p, "Usage: /t champion removerefill <team> <username>");
+                        return true;
+                    }
+                    int teamIndex = parseInt(args[2], -1);
+                    tm.removeSpecialTeamRefill(p, teamIndex, args[3]);
+                    return true;
+                }
+                if (sub.equals("status") || sub.equals("list")) {
+                    sendSpecialStatus(p, tm);
+                    return true;
+                }
+                if (sub.equals("clear")) {
+                    if (args.length < 3) {
+                        TournamentMessages.error(p, "Usage: /t champion clear <1-16>");
+                        return true;
+                    }
+                    int teamIndex = parseInt(args[2], -1);
+                    if (teamIndex < 1 || teamIndex > tm.getSpecialTeamCount()) {
+                        TournamentMessages.error(p, "Team must be between 1 and " + tm.getSpecialTeamCount() + ".");
+                        return true;
+                    }
+                    tm.clearSpecialTeam(teamIndex);
+                    TournamentMessages.send(p, "&cCleared &fTeam " + teamIndex + "&c.");
+                    return true;
+                }
+                if (sub.equals("team") || sub.equals("setteam")) {
+                    if (args.length < 3 + tm.getSpecialTeamSize()) {
+                        TournamentMessages.error(p, "Usage: /t champion team <1-16> <ign1> <ign2> <ign3>");
+                        return true;
+                    }
+                    int teamIndex = parseInt(args[2], -1);
+                    if (teamIndex < 1 || teamIndex > tm.getSpecialTeamCount()) {
+                        TournamentMessages.error(p, "Team must be between 1 and " + tm.getSpecialTeamCount() + ".");
+                        return true;
+                    }
+                    List<String> names = new ArrayList<>();
+                    for (int i = 0; i < tm.getSpecialTeamSize(); i++) {
+                        String ign = args[3 + i];
+                        if (!TournamentManager.isValidSpecialIgn(ign)) {
+                            TournamentMessages.error(p, "Invalid IGN: " + ign);
+                            return true;
+                        }
+                        names.add(ign);
+                    }
+                    tm.setSpecialTeamMembers(teamIndex, names);
+                    TournamentMessages.send(p, "&aUpdated &fTeam " + teamIndex + "&a: &f" + join(names));
+                    return true;
+                }
+                TournamentMessages.error(p, "Usage: /t champion [gui|start|resume|continue|check|status|team|refill|removerefill|confirm|clear]");
                 break;
             }
 
@@ -318,6 +414,10 @@ public class TournamentCommand implements CommandExecutor {
             p.sendMessage(ChatUtil.color("  &c&lSTAFF"));
             p.sendMessage(ChatUtil.color("  &c/t host [mode] [kit] [prize]"));
             p.sendMessage(ChatUtil.color("  &c/t start &8| &c/t cancel"));
+            p.sendMessage(ChatUtil.color("  &c/t champion &8— &7APEX x PURE Team Fight Championship"));
+            p.sendMessage(ChatUtil.color("  &c/t champion start &8| &c/t champion check &8| &c/t champion continue"));
+            p.sendMessage(ChatUtil.color("  &c/t champion team <#> <ign1> <ign2> <ign3>"));
+            p.sendMessage(ChatUtil.color("  &c/t champion refill <#> <ign> &8| &c/t champion confirm"));
             p.sendMessage(ChatUtil.color("  &c/t arenas &8| &c/t delarena <name>"));
             p.sendMessage(ChatUtil.color("  &c/t yes &8| &c/t cancel &8— &7confirm GUI deletes"));
             p.sendMessage(ChatUtil.color("  &c/t kits &8— &7kit editor &8| &c/t prizes"));
@@ -325,6 +425,42 @@ public class TournamentCommand implements CommandExecutor {
             p.sendMessage(ChatUtil.color("  &c/t restore <player>"));
         }
         p.sendMessage(ChatUtil.color("&8&m━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"));
+    }
+
+
+    private void sendSpecialStatus(Player p, TournamentManager tm) {
+        p.sendMessage(ChatUtil.color("&8&m━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"));
+        p.sendMessage(ChatUtil.color("  &6&l" + tm.getSpecialDisplayName()));
+        p.sendMessage(ChatUtil.color("  &7Format: &f16 teams &8| &f3v3 &8| &eBO3 weeks &8| &6BO5 final"));
+        p.sendMessage(ChatUtil.color("  &7Ready: &a" + tm.countCompleteSpecialTeams() + "&7/&f" + tm.getSpecialTeamCount()
+                + " &8| &7Kit: &f" + tm.getSpecialKitId() + " &8| &7Prize: &f" + tm.getSpecialPrizeKey()));
+        p.sendMessage(ChatUtil.color("  &7Refills: &fmax " + tm.getSpecialMaxRefillsPerTeam() + " per team"
+                + " &8| &7Real priority: " + (tm.isSpecialRealMemberPriorityEnabled() ? "&aenabled" : "&cdisabled")));
+        for (int i = 1; i <= tm.getSpecialTeamCount(); i++) {
+            List<String> members = tm.getSpecialTeamMemberNames(i);
+            p.sendMessage(ChatUtil.color("  " + (tm.isSpecialTeamComplete(i) ? "&a✔" : "&c✖")
+                    + " &eTeam " + i + " &8» &f" + join(members)
+                    + " &8| &7Refills: &f" + tm.getSpecialTeamRefillSummary(i)));
+        }
+        p.sendMessage(ChatUtil.color("&8&m━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"));
+    }
+
+    private static int parseInt(String raw, int fallback) {
+        try {
+            return Integer.parseInt(raw);
+        } catch (Exception ignored) {
+            return fallback;
+        }
+    }
+
+    private static String join(List<String> values) {
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < values.size(); i++) {
+            if (i > 0) sb.append(", ");
+            String value = values.get(i);
+            sb.append(value == null || value.trim().isEmpty() ? "Empty" : value);
+        }
+        return sb.toString();
     }
 
     private String serializeLocation(Location loc) {

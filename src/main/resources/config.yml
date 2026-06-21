@@ -1077,6 +1077,86 @@ tournament:
     citadel:
       pos1: world:7311.55835254233:9.0:7277.3823357480915:0.2901001:-0.7809381
       pos2: world:7311.546365887863:9.0:7365.399713174662:178.50403:-1.9003136
+  champion:
+    enabled: true
+    display-name: APEX x PURE Team Fight Championship
+    short-name: APEX x PURE TFC
+    team-count: 16
+    team-size: 3
+    kit: gapple
+    prize: default
+    refills:
+      enabled: true
+      max-per-team: 3
+      prioritize-real-members: true
+      require-confirm-when-team-online: true
+    teams:
+      team-1:
+        display-name: Team 1
+        members: []
+        refills: []
+      team-2:
+        display-name: Team 2
+        members: []
+        refills: []
+      team-3:
+        display-name: Team 3
+        members: []
+        refills: []
+      team-4:
+        display-name: Team 4
+        members: []
+        refills: []
+      team-5:
+        display-name: Team 5
+        members: []
+        refills: []
+      team-6:
+        display-name: Team 6
+        members: []
+        refills: []
+      team-7:
+        display-name: Team 7
+        members: []
+        refills: []
+      team-8:
+        display-name: Team 8
+        members: []
+        refills: []
+      team-9:
+        display-name: Team 9
+        members: []
+        refills: []
+      team-10:
+        display-name: Team 10
+        members: []
+        refills: []
+      team-11:
+        display-name: Team 11
+        members: []
+        refills: []
+      team-12:
+        display-name: Team 12
+        members: []
+        refills: []
+      team-13:
+        display-name: Team 13
+        members: []
+        refills: []
+      team-14:
+        display-name: Team 14
+        members: []
+        refills: []
+      team-15:
+        display-name: Team 15
+        members: []
+        refills: []
+      team-16:
+        display-name: Team 16
+        members: []
+        refills: []
+    progress:
+      active: false
   backups: {}
 lottery:
   enabled: true
