@@ -1090,6 +1090,13 @@ tournament:
       max-per-team: 3
       prioritize-real-members: true
       require-confirm-when-team-online: true
+    arena:
+      safe-spawn-search-radius: 4
+      spawn-spacing: 1.5
+      center-on-block: true
+      fail-if-spawn-unsafe: true
+    inter-round:
+      protection-ticks: 20
     teams:
       team-1:
         display-name: Team 1

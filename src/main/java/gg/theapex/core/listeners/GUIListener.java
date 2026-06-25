@@ -145,6 +145,7 @@ public class GUIListener implements Listener {
                 title.contains("OPENING") ||
                 title.equals(TournamentSpectateGUI.TITLE) ||
                 title.equals(TournamentArenaGUI.TITLE) ||
+                title.startsWith(gg.theapex.core.gui.TournamentArenaEditGUI.TITLE_PREFIX) ||
                 title.contains("APEX x PURE") ||
                 title.startsWith(gg.theapex.core.gui.TournamentSpecialTeamGUI.TITLE_PREFIX) ||
                 title.equals(TournamentKitEditorGUI.TITLE) ||

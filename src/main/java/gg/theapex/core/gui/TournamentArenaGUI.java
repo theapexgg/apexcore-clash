@@ -59,9 +59,9 @@ public class TournamentArenaGUI implements InventoryHolder {
                 "&7Total: &f" + arenaKeys.size(),
                 "&7Page: &f" + (page + 1) + "/" + totalPages,
                 "",
-                "&eLeft &8→ Pos1  &eRight &8→ Pos2",
-                "&cShift+Click &8→ Delete (shift again to confirm)",
-                "&bDrop &8→ Teleport Pos1"));
+                "&eClick an arena &8→ Open edit page",
+                "&aCreate &8→ Add new arena",
+                "&cShift+Click arena &8→ Quick delete"));
         inventory.setItem(49, makeItem(Material.EMERALD, "&a&l+ Create Arena", "&7Click then type name in chat"));
         inventory.setItem(51, makeItem(Material.NETHER_STAR, "&b↺ Reload", "&7Reload from config"));
         inventory.setItem(53, (page + 1) < totalPages
@@ -128,7 +128,8 @@ public class TournamentArenaGUI implements InventoryHolder {
         lore.add(ChatUtil.color((hasPos1 ? "&a✔" : "&c✖") + " &7Pos1"));
         lore.add(ChatUtil.color((hasPos2 ? "&a✔" : "&c✖") + " &7Pos2"));
         lore.add(ChatUtil.color(""));
-        lore.add(ChatUtil.color("&cShift+Click &8→ Delete (shift again)"));
+        lore.add(ChatUtil.color("&eClick &8→ Open edit page"));
+        lore.add(ChatUtil.color("&cShift+Click &8→ Quick delete"));
 
         ItemStack item = new ItemStack(mat, 1, data);
         ItemMeta meta = item.getItemMeta();

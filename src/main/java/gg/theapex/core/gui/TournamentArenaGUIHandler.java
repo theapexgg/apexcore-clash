@@ -5,7 +5,6 @@ import gg.theapex.core.managers.TournamentManager;
 import gg.theapex.core.tournament.TournamentMessages;
 import org.bukkit.Bukkit;
 import org.bukkit.Location;
-import org.bukkit.Material;
 import org.bukkit.Sound;
 import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
@@ -35,6 +34,7 @@ public class TournamentArenaGUIHandler implements Listener {
 
     private final Map<UUID, String> pendingDelete = new HashMap<>();
     private final Map<UUID, Long> pendingDeleteExpiry = new HashMap<>();
+    private final Map<UUID, String> pendingRename = new HashMap<>();
     private final Set<UUID> awaitingNewName = new HashSet<>();
 
     private static final long DELETE_CONFIRM_MS = 30_000L;
@@ -47,23 +47,38 @@ public class TournamentArenaGUIHandler implements Listener {
     public void open(Player player) {
         pendingDelete.remove(player.getUniqueId());
         pendingDeleteExpiry.remove(player.getUniqueId());
+        pendingRename.remove(player.getUniqueId());
         awaitingNewName.remove(player.getUniqueId());
         new TournamentArenaGUI(plugin).open(player);
+    }
+
+    public void openEdit(Player player, String arenaName) {
+        pendingDelete.remove(player.getUniqueId());
+        pendingDeleteExpiry.remove(player.getUniqueId());
+        pendingRename.remove(player.getUniqueId());
+        awaitingNewName.remove(player.getUniqueId());
+        new TournamentArenaEditGUI(plugin, arenaName).open(player);
     }
 
     @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
     public void onClick(InventoryClickEvent e) {
         if (!(e.getWhoClicked() instanceof Player)) return;
         InventoryHolder holder = e.getView().getTopInventory().getHolder();
-        if (!(holder instanceof TournamentArenaGUI)) return;
+        if (!(holder instanceof TournamentArenaGUI) && !(holder instanceof TournamentArenaEditGUI)) return;
 
         e.setCancelled(true);
         Player p = (Player) e.getWhoClicked();
-        TournamentArenaGUI gui = (TournamentArenaGUI) holder;
 
         int slot = e.getRawSlot();
         int topSize = e.getView().getTopInventory().getSize();
         if (slot < 0 || slot >= topSize) return;
+
+        if (holder instanceof TournamentArenaEditGUI) {
+            handleEditClick(p, (TournamentArenaEditGUI) holder, e);
+            return;
+        }
+
+        TournamentArenaGUI gui = (TournamentArenaGUI) holder;
 
         if (slot == 45) {
             if (gui.prevPage()) gui.render(p);
@@ -108,30 +123,6 @@ public class TournamentArenaGUIHandler implements Listener {
             return;
         }
 
-        if (click == ClickType.LEFT || click == ClickType.NUMBER_KEY) {
-            String locStr = serializeLoc(p.getLocation());
-            String key = arenaName.toLowerCase();
-            plugin.getConfig().set("tournament.arenas." + key + ".pos1", locStr);
-            plugin.saveConfig();
-            tm.loadArenas();
-            TournamentMessages.send(p, "&aPos1 set for &f" + key);
-            gui.render(p);
-            p.playSound(p.getLocation(), Sound.NOTE_PLING, 1f, 1.5f);
-            return;
-        }
-
-        if (click == ClickType.RIGHT) {
-            String locStr = serializeLoc(p.getLocation());
-            String key = arenaName.toLowerCase();
-            plugin.getConfig().set("tournament.arenas." + key + ".pos2", locStr);
-            plugin.saveConfig();
-            tm.loadArenas();
-            TournamentMessages.send(p, "&aPos2 set for &f" + key);
-            gui.render(p);
-            p.playSound(p.getLocation(), Sound.NOTE_PLING, 1f, 1.5f);
-            return;
-        }
-
         if (click == ClickType.MIDDLE || click == ClickType.DROP) {
             Location[] locs = tm.getArenaLocations(arenaName);
             if (locs != null && locs[0] != null) {
@@ -141,7 +132,95 @@ public class TournamentArenaGUIHandler implements Listener {
             } else {
                 TournamentMessages.send(p, "&cPos1 is not set for that arena.");
             }
+            return;
         }
+
+        new TournamentArenaEditGUI(plugin, arenaName).open(p);
+    }
+
+
+    private void handleEditClick(Player p, TournamentArenaEditGUI gui, InventoryClickEvent e) {
+        int slot = e.getRawSlot();
+        String arenaName = gui.getArenaName();
+        UUID uid = p.getUniqueId();
+
+        if (slot == 20) {
+            setArenaPoint(p, gui, arenaName, "pos1");
+            return;
+        }
+        if (slot == 24) {
+            setArenaPoint(p, gui, arenaName, "pos2");
+            return;
+        }
+        if (slot == 29 || slot == 33) {
+            int index = slot == 29 ? 0 : 1;
+            Location[] locs = tm.getArenaConfigLocations(arenaName);
+            if (locs == null || locs[index] == null) {
+                TournamentMessages.send(p, "&cThat position is not set yet.");
+                return;
+            }
+            p.closeInventory();
+            p.teleport(locs[index]);
+            TournamentMessages.send(p, "&7Teleported to &f" + arenaName + " &7" + (index == 0 ? "Pos1" : "Pos2") + ".");
+            return;
+        }
+        if (slot == 31) {
+            java.util.List<String> problems = tm.validateArenaSafeSpawns(arenaName, tm.getSpecialTeamSize());
+            if (problems.isEmpty()) {
+                TournamentMessages.send(p, "&aAll generated 3v3 spawns are safe for &f" + arenaName + "&a.");
+                p.playSound(p.getLocation(), Sound.LEVEL_UP, 1f, 1.5f);
+            } else {
+                TournamentMessages.send(p, "&cUnsafe 3v3 spawn(s) in &f" + arenaName + "&c: &f" + joinLimited(problems, 8));
+                TournamentMessages.send(p, "&7Move to better team spawn pads and reset Pos1/Pos2 here.");
+                p.playSound(p.getLocation(), Sound.VILLAGER_NO, 1f, 0.8f);
+            }
+            gui.render(p);
+            return;
+        }
+        if (slot == 40) {
+            p.closeInventory();
+            pendingRename.put(uid, arenaName);
+            TournamentMessages.send(p, "&7Type the new name for &f" + arenaName + " &7in chat (&ccancel&7 to abort):");
+            return;
+        }
+        if (slot == 45) {
+            if (tm.isArenaBusy(arenaName)) {
+                TournamentMessages.send(p, "&cThat arena is in use — cannot delete.");
+                return;
+            }
+            if (isDeleteConfirmPending(uid, arenaName)) {
+                clearDeletePending(uid);
+                tm.deleteArena(arenaName, p);
+                open(p);
+                return;
+            }
+            pendingDelete.put(uid, arenaName);
+            pendingDeleteExpiry.put(uid, System.currentTimeMillis() + DELETE_CONFIRM_MS);
+            TournamentMessages.send(p, "&cDelete &f" + arenaName + "&c? Confirm with &f/t yes &cor click delete again.");
+            p.playSound(p.getLocation(), Sound.VILLAGER_NO, 1f, 0.8f);
+            gui.render(p);
+            return;
+        }
+        if (slot == 49) {
+            open(p);
+            return;
+        }
+        if (slot == 53) {
+            tm.loadArenas();
+            TournamentMessages.send(p, "&aArenas reloaded from config.");
+            gui.render(p);
+            return;
+        }
+    }
+
+    private void setArenaPoint(Player p, TournamentArenaEditGUI gui, String arenaName, String point) {
+        String key = arenaName.toLowerCase(Locale.ROOT);
+        plugin.getConfig().set("tournament.arenas." + key + "." + point, serializeLoc(p.getLocation()));
+        plugin.saveConfig();
+        tm.loadArenas();
+        TournamentMessages.send(p, "&aSet &f" + point.toUpperCase(Locale.ROOT) + " &afor &f" + key + "&a.");
+        p.playSound(p.getLocation(), Sound.NOTE_PLING, 1f, 1.5f);
+        gui.render(p);
     }
 
     private void handleShiftClick(Player p, TournamentArenaGUI gui, String arenaName) {
@@ -184,18 +263,19 @@ public class TournamentArenaGUIHandler implements Listener {
 
     public void cancelPendingDelete(Player p) {
         UUID uid = p.getUniqueId();
-        if (!pendingDelete.containsKey(uid) && !awaitingNewName.contains(uid)) {
+        if (!pendingDelete.containsKey(uid) && !awaitingNewName.contains(uid) && !pendingRename.containsKey(uid)) {
             TournamentMessages.send(p, "&7Nothing to cancel.");
             return;
         }
         clearDeletePending(uid);
         awaitingNewName.remove(uid);
+        pendingRename.remove(uid);
         TournamentMessages.send(p, "&7Arena action cancelled.");
         scheduleReopen(p);
     }
 
     public boolean hasPendingAction(UUID uid) {
-        return pendingDelete.containsKey(uid) || awaitingNewName.contains(uid);
+        return pendingDelete.containsKey(uid) || awaitingNewName.contains(uid) || pendingRename.containsKey(uid);
     }
 
     private void executeDelete(Player p, TournamentArenaGUI gui, String arenaName) {
@@ -229,6 +309,38 @@ public class TournamentArenaGUIHandler implements Listener {
         String raw = e.getMessage();
         if (raw == null) return;
 
+        if (pendingRename.containsKey(uid)) {
+            e.setCancelled(true);
+            String oldName = pendingRename.remove(uid);
+            String input = raw.trim().toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9_-]", "");
+            if (input.equals("cancel") || input.isEmpty()) {
+                TournamentMessages.send(p, "&7Rename cancelled.");
+                scheduleOpenEdit(p, oldName);
+                return;
+            }
+            if (tm.resolveArenaConfigKey(input) != null) {
+                TournamentMessages.send(p, "&cArena '" + input + "' already exists.");
+                scheduleOpenEdit(p, oldName);
+                return;
+            }
+            Bukkit.getScheduler().runTask(plugin, () -> {
+                String realOld = tm.resolveArenaConfigKey(oldName);
+                if (realOld == null) {
+                    TournamentMessages.send(p, "&cOld arena no longer exists.");
+                    scheduleReopen(p);
+                    return;
+                }
+                Object node = plugin.getConfig().get("tournament.arenas." + realOld);
+                plugin.getConfig().set("tournament.arenas." + realOld, null);
+                plugin.getConfig().set("tournament.arenas." + input, node);
+                plugin.saveConfig();
+                tm.loadArenas();
+                TournamentMessages.send(p, "&aRenamed arena &f" + oldName + " &ato &f" + input + "&a.");
+                scheduleOpenEdit(p, input);
+            });
+            return;
+        }
+
         if (awaitingNewName.contains(uid)) {
             e.setCancelled(true);
             awaitingNewName.remove(uid);
@@ -248,8 +360,8 @@ public class TournamentArenaGUIHandler implements Listener {
                 plugin.getConfig().set("tournament.arenas." + input + ".pos2", null);
                 plugin.saveConfig();
                 tm.loadArenas();
-                TournamentMessages.send(p, "&aCreated arena &f" + input + "&a — set Pos1/Pos2 in the GUI.");
-                scheduleReopen(p);
+                TournamentMessages.send(p, "&aCreated arena &f" + input + "&a — set Pos1/Pos2 in the edit page.");
+                scheduleOpenEdit(p, input);
             });
             return;
         }
@@ -296,6 +408,7 @@ public class TournamentArenaGUIHandler implements Listener {
         UUID uid = e.getPlayer().getUniqueId();
         pendingDelete.remove(uid);
         pendingDeleteExpiry.remove(uid);
+        pendingRename.remove(uid);
         awaitingNewName.remove(uid);
     }
 
@@ -303,6 +416,23 @@ public class TournamentArenaGUIHandler implements Listener {
         Bukkit.getScheduler().runTaskLater(plugin, () -> {
             if (p.isOnline()) open(p);
         }, 2L);
+    }
+
+    private void scheduleOpenEdit(Player p, String arenaName) {
+        Bukkit.getScheduler().runTaskLater(plugin, () -> {
+            if (p.isOnline()) openEdit(p, arenaName);
+        }, 2L);
+    }
+
+    private static String joinLimited(java.util.List<String> values, int max) {
+        StringBuilder sb = new StringBuilder();
+        int limit = Math.min(values.size(), max);
+        for (int i = 0; i < limit; i++) {
+            if (i > 0) sb.append(", ");
+            sb.append(values.get(i));
+        }
+        if (values.size() > max) sb.append(" +").append(values.size() - max).append(" more");
+        return sb.toString();
     }
 
     private static String serializeLoc(Location loc) {

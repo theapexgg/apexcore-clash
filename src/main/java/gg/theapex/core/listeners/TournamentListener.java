@@ -107,6 +107,33 @@ public class TournamentListener implements Listener {
         }
     }
 
+    @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
+    public void onInterRoundDamage(EntityDamageEvent event) {
+        if (!(event.getEntity() instanceof Player)) return;
+        Player victim = (Player) event.getEntity();
+        TournamentManager tm = plugin.getTournamentManager();
+        if (!tm.isInterRoundProtected(victim) && !tm.isMatchSpectator(victim) && !tm.isSpectator(victim)) return;
+        event.setCancelled(true);
+        victim.setFireTicks(0);
+    }
+
+    @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
+    public void onSpectatorDealDamage(EntityDamageByEntityEvent event) {
+        Player attacker = null;
+        if (event.getDamager() instanceof Player) {
+            attacker = (Player) event.getDamager();
+        } else if (event.getDamager() instanceof Projectile) {
+            Projectile projectile = (Projectile) event.getDamager();
+            if (projectile.getShooter() instanceof Player) {
+                attacker = (Player) projectile.getShooter();
+            }
+        }
+        if (attacker == null) return;
+        TournamentManager tm = plugin.getTournamentManager();
+        if (!tm.isMatchSpectator(attacker) && !tm.isSpectator(attacker)) return;
+        event.setCancelled(true);
+    }
+
     @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
     public void onFriendlyFire(EntityDamageByEntityEvent event) {
         if (!(event.getEntity() instanceof Player)) return;
@@ -226,6 +253,10 @@ public class TournamentListener implements Listener {
 
                 TournamentManager tm = plugin.getTournamentManager();
                 if (!tm.getActiveMatches().containsValue(pending.match)) return;
+                if (tm.isMatchInInterRoundReset(pending.match)) {
+                    tm.protectInterRoundRespawn(p, pending.match);
+                    return;
+                }
 
                 tm.onPlayerEliminatedInMatch(p, pending.match, deathLoc);
             }

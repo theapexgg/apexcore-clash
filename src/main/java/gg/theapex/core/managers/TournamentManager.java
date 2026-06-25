@@ -19,6 +19,7 @@ import net.md_5.bungee.api.chat.TextComponent;
 import org.bukkit.Bukkit;
 import org.bukkit.GameMode;
 import org.bukkit.Location;
+import org.bukkit.Material;
 import org.bukkit.Sound;
 import org.bukkit.configuration.ConfigurationSection;
 import org.bukkit.entity.Player;
@@ -59,6 +60,8 @@ public class TournamentManager {
     private final Set<String> busyArenas = new HashSet<>();
     private final Map<TournamentTeam, TournamentMatch> activeMatches = new HashMap<>();
     private final Queue<TournamentMatch> matchQueue = new LinkedList<>();
+    private final Set<TournamentMatch> interRoundMatches = Collections.newSetFromMap(new IdentityHashMap<TournamentMatch, Boolean>());
+    private final Set<UUID> interRoundProtected = new HashSet<>();
 
     private final Map<UUID, ItemStack[]> savedInventory = new HashMap<>();
     private final Map<UUID, ItemStack[]> savedArmor = new HashMap<>();
@@ -279,6 +282,29 @@ public class TournamentManager {
         return plugin.getConfig().getBoolean("tournament.champion.refills.require-confirm-when-team-online", true);
     }
 
+    public int getChampionSafeSpawnSearchRadius() {
+        int radius = plugin.getConfig().getInt("tournament.champion.arena.safe-spawn-search-radius", 4);
+        return Math.max(0, Math.min(8, radius));
+    }
+
+    public double getChampionArenaSpawnSpacing() {
+        double spacing = plugin.getConfig().getDouble("tournament.champion.arena.spawn-spacing", 1.5D);
+        return Math.max(0.8D, Math.min(4.0D, spacing));
+    }
+
+    public boolean isChampionArenaCenterOnBlockEnabled() {
+        return plugin.getConfig().getBoolean("tournament.champion.arena.center-on-block", true);
+    }
+
+    public boolean isChampionArenaFailIfSpawnUnsafeEnabled() {
+        return plugin.getConfig().getBoolean("tournament.champion.arena.fail-if-spawn-unsafe", true);
+    }
+
+    public int getChampionInterRoundProtectionTicks() {
+        int ticks = plugin.getConfig().getInt("tournament.champion.inter-round.protection-ticks", 20);
+        return Math.max(0, Math.min(100, ticks));
+    }
+
     private void ensureSpecialConfig() {
         boolean changed = false;
         if (plugin.getConfig().contains("tournament.special") && !plugin.getConfig().contains("tournament.champion")) {
@@ -334,6 +360,26 @@ public class TournamentManager {
         }
         if (!plugin.getConfig().contains("tournament.champion.refills.require-confirm-when-team-online")) {
             plugin.getConfig().set("tournament.champion.refills.require-confirm-when-team-online", true);
+            changed = true;
+        }
+        if (!plugin.getConfig().contains("tournament.champion.arena.safe-spawn-search-radius")) {
+            plugin.getConfig().set("tournament.champion.arena.safe-spawn-search-radius", 4);
+            changed = true;
+        }
+        if (!plugin.getConfig().contains("tournament.champion.arena.spawn-spacing")) {
+            plugin.getConfig().set("tournament.champion.arena.spawn-spacing", 1.5D);
+            changed = true;
+        }
+        if (!plugin.getConfig().contains("tournament.champion.arena.center-on-block")) {
+            plugin.getConfig().set("tournament.champion.arena.center-on-block", true);
+            changed = true;
+        }
+        if (!plugin.getConfig().contains("tournament.champion.arena.fail-if-spawn-unsafe")) {
+            plugin.getConfig().set("tournament.champion.arena.fail-if-spawn-unsafe", true);
+            changed = true;
+        }
+        if (!plugin.getConfig().contains("tournament.champion.inter-round.protection-ticks")) {
+            plugin.getConfig().set("tournament.champion.inter-round.protection-ticks", 20);
             changed = true;
         }
         for (int i = 1; i <= getSpecialTeamCount(); i++) {
@@ -1107,6 +1153,8 @@ public class TournamentManager {
         externalSpectatorArena.clear();
         cancelAllSpectatorActionBars();
         if (timeoutTask != null) timeoutTask.cancel();
+        interRoundMatches.clear();
+        interRoundProtected.clear();
         cancelRegistrationTasks();
         active = false;
         registrationOpen = false;
@@ -1519,6 +1567,12 @@ public class TournamentManager {
             plugin.getLogger().warning("[Tournament] Arena " + arena + " missing spawns.");
             return false;
         }
+        List<String> unsafeSpawns = validateArenaSafeSpawns(arena, Math.max(match.getTeamA().getMembers().size(), match.getTeamB().getMembers().size()));
+        if (!unsafeSpawns.isEmpty() && isChampionArenaFailIfSpawnUnsafeEnabled()) {
+            plugin.getLogger().warning("[Tournament] Arena " + arena + " has unsafe champion spawns: " + unsafeSpawns);
+            notifyStaffArenaUnsafe(arena, unsafeSpawns);
+            return false;
+        }
         busyArenas.add(arena);
         activeMatches.put(match.getTeamA(), match);
         activeMatches.put(match.getTeamB(), match);
@@ -1537,6 +1591,7 @@ public class TournamentManager {
         }
         prepareTeam(match.getTeamA(), locs[0]);
         prepareTeam(match.getTeamB(), locs[1]);
+        forceMatchVisibilityRefresh(match);
         return true;
     }
 
@@ -1704,13 +1759,14 @@ public class TournamentManager {
             loser.sendMessage(TournamentMessages.prefix("&cDuel lost. &7Series &a" + winnerScore + " &7- &c" + loserScore
                     + " &8(&fFirst to " + match.getTargetWins() + "&8)"));
             if (winnerScore < match.getTargetWins()) {
-                match.resetRoundState();
+                beginSeriesIntermission(match);
                 new BukkitRunnable() {
                     @Override public void run() {
                         String arena = match.getArenaName();
                         Location[] locs = arenaCache.get(arena);
                         if (locs == null || locs[0] == null || locs[1] == null) {
                             plugin.getLogger().warning("[Tournament] series rematch missing arena " + arena);
+                            endSeriesIntermission(match, true);
                             match.unlockRound();
                             return;
                         }
@@ -1723,6 +1779,8 @@ public class TournamentManager {
                 return;
             }
         }
+
+        endSeriesIntermission(match, true);
 
         ApexTheme.announceTournamentMatchResult(winner.getName(), loser.getName());
         activeMatches.remove(winner);
@@ -1820,6 +1878,7 @@ public class TournamentManager {
 
     private void returnEliminatedPlayerToSpawn(UUID uuid, Player online, String message) {
         spectators.remove(uuid);
+        interRoundProtected.remove(uuid);
         externalSpectatorArena.remove(uuid);
         stopSpectatorActionBar(uuid);
         if (online == null || !online.isOnline()) return;
@@ -1832,6 +1891,30 @@ public class TournamentManager {
         if (message != null && !message.isEmpty()) {
             TournamentMessages.send(online, message);
         }
+    }
+
+    private void enterProtectedRoundSpectator(final Player p, final TournamentMatch match, final Location fallbackLoc) {
+        if (p == null || !p.isOnline() || match == null) return;
+        final UUID uuid = p.getUniqueId();
+        interRoundProtected.add(uuid);
+
+        if (p.isDead()) {
+            p.spigot().respawn();
+            new BukkitRunnable() {
+                @Override public void run() {
+                    if (p.isOnline()) enterProtectedRoundSpectator(p, match, fallbackLoc);
+                }
+            }.runTaskLater(plugin, 1L);
+            return;
+        }
+
+        Location spectatorLoc = fallbackLoc;
+        if (spectatorLoc == null || spectatorLoc.getWorld() == null) {
+            spectatorLoc = getArenaRespawnLocation(p, match);
+        }
+        enterMatchSpectator(p, match, spectatorLoc);
+        p.setFireTicks(0);
+        p.setFallDistance(0.0F);
     }
 
     private void enterMatchSpectator(Player p, TournamentMatch match, Location deathLoc) {
@@ -1931,6 +2014,7 @@ public class TournamentManager {
 
     public void releasePlayerFromTournament(UUID uuid, Player online) {
         spectators.remove(uuid);
+        interRoundProtected.remove(uuid);
         externalSpectatorArena.remove(uuid);
         stopSpectatorActionBar(uuid);
         removeFromRegistration(uuid, false);
@@ -2033,6 +2117,99 @@ public class TournamentManager {
     }
 
     /** Arena spawn for a fighter (team side + spread index). Used for BO3 respawns. */
+    public boolean isInterRoundProtected(Player p) {
+        if (p == null) return false;
+        if (interRoundProtected.contains(p.getUniqueId())) return true;
+        TournamentMatch match = getMatch(p);
+        return match != null && interRoundMatches.contains(match);
+    }
+
+    public boolean isMatchInInterRoundReset(TournamentMatch match) {
+        return match != null && interRoundMatches.contains(match);
+    }
+
+    public void protectInterRoundRespawn(Player p, TournamentMatch match) {
+        if (p == null || match == null || !activeMatches.containsValue(match)) return;
+        UUID uuid = p.getUniqueId();
+        interRoundProtected.add(uuid);
+
+        if (match.isEliminated(uuid)) {
+            enterProtectedRoundSpectator(p, match, p.getLocation());
+            return;
+        }
+
+        spectators.remove(uuid);
+        stopSpectatorActionBar(uuid);
+        p.setGameMode(GameMode.SURVIVAL);
+        p.setAllowFlight(false);
+        p.setFlying(false);
+        p.setHealth(p.getMaxHealth());
+        p.setFoodLevel(20);
+        p.setSaturation(20f);
+        p.setFireTicks(0);
+        Location respawn = getArenaRespawnLocation(p, match);
+        if (respawn != null && respawn.getWorld() != null) {
+            p.teleport(respawn);
+        }
+        PlayerVisibilityUtil.showToAll(p);
+        forceMatchVisibilityRefresh(match);
+    }
+
+    private void beginSeriesIntermission(TournamentMatch match) {
+        if (match == null) return;
+        interRoundMatches.add(match);
+        for (TournamentTeam team : new TournamentTeam[]{match.getTeamA(), match.getTeamB()}) {
+            for (UUID uuid : team.getMembers()) {
+                interRoundProtected.add(uuid);
+                Player p = Bukkit.getPlayer(uuid);
+                if (p == null || !p.isOnline()) continue;
+                p.setFireTicks(0);
+
+                if (match.isEliminated(uuid)) {
+                    enterProtectedRoundSpectator(p, match, p.getLocation());
+                    TournamentMessages.send(p, "&eRound finished. &7You are spectating until the next fight starts.");
+                    continue;
+                }
+
+                spectators.remove(uuid);
+                stopSpectatorActionBar(uuid);
+                if (!p.isDead()) {
+                    p.setGameMode(GameMode.SURVIVAL);
+                    p.setAllowFlight(false);
+                    p.setFlying(false);
+                    p.setHealth(p.getMaxHealth());
+                    p.setFoodLevel(20);
+                    p.setSaturation(20f);
+                }
+                PlayerVisibilityUtil.showToAll(p);
+                TournamentMessages.send(p, "&eRound finished. &7Next round is preparing — you are protected.");
+            }
+        }
+        forceMatchVisibilityRefresh(match);
+    }
+
+    private void endSeriesIntermission(final TournamentMatch match, boolean immediately) {
+        if (match == null) return;
+        Runnable release = new Runnable() {
+            @Override public void run() {
+                interRoundMatches.remove(match);
+                for (TournamentTeam team : new TournamentTeam[]{match.getTeamA(), match.getTeamB()}) {
+                    for (UUID uuid : team.getMembers()) {
+                        interRoundProtected.remove(uuid);
+                    }
+                }
+                forceMatchVisibilityRefresh(match);
+            }
+        };
+        if (immediately || getChampionInterRoundProtectionTicks() <= 0) {
+            release.run();
+            return;
+        }
+        new BukkitRunnable() {
+            @Override public void run() { release.run(); }
+        }.runTaskLater(plugin, getChampionInterRoundProtectionTicks());
+    }
+
     public Location getArenaRespawnLocation(Player p, TournamentMatch match) {
         if (p == null || match == null) return null;
         TournamentTeam team = match.getTeam(p);
@@ -2044,13 +2221,17 @@ public class TournamentManager {
         List<UUID> members = team.getMembers();
         int index = members.indexOf(p.getUniqueId());
         if (index < 0) index = 0;
-        return spreadTeamSpawn(base, index, members.size());
+        return resolveSafeTeamSpawn(base, index, members.size(), !isChampionArenaFailIfSpawnUnsafeEnabled());
     }
 
-    /** Full BO3 round reset — both teams tp to spawn, re-kit (includes dead players). */
+    /** Full BO3/BO5 round reset — both teams tp to spawn, re-kit (includes dead players). */
     private void restartBo3Round(TournamentMatch match, Location[] locs) {
+        if (match == null) return;
+        match.resetRoundState();
         prepareBo3Team(match.getTeamA(), locs[0]);
         prepareBo3Team(match.getTeamB(), locs[1]);
+        forceMatchVisibilityRefresh(match);
+        endSeriesIntermission(match, false);
     }
 
     private void prepareBo3Team(TournamentTeam team, Location base) {
@@ -2060,18 +2241,45 @@ public class TournamentManager {
             UUID uuid = members.get(i);
             Player p = Bukkit.getPlayer(uuid);
             if (p == null || !p.isOnline()) continue;
-            respawnBo3Fighter(p, spreadTeamSpawn(base, i, members.size()));
+            Location spawn = resolveSafeTeamSpawn(base, i, members.size(), !isChampionArenaFailIfSpawnUnsafeEnabled());
+            if (spawn == null) continue;
+            respawnBo3Fighter(p, spawn);
         }
     }
 
-    private void respawnBo3Fighter(Player p, Location spawn) {
-        spectators.remove(p.getUniqueId());
+    private void respawnBo3Fighter(final Player p, final Location spawn) {
+        if (p == null || spawn == null) return;
+        final UUID uuid = p.getUniqueId();
+        interRoundProtected.add(uuid);
+        spectators.remove(uuid);
+        stopSpectatorActionBar(uuid);
         if (p.isDead()) {
             p.spigot().respawn();
+            new BukkitRunnable() {
+                @Override public void run() {
+                    if (p.isOnline()) finishBo3FighterReset(p, spawn);
+                }
+            }.runTaskLater(plugin, 1L);
+            return;
         }
+        finishBo3FighterReset(p, spawn);
+    }
+
+    private void finishBo3FighterReset(Player p, Location spawn) {
+        if (p == null || !p.isOnline() || spawn == null) return;
+        UUID uuid = p.getUniqueId();
+        interRoundProtected.add(uuid);
+        spectators.remove(uuid);
+        stopSpectatorActionBar(uuid);
         resetTournamentPlayerState(p);
+        p.setGameMode(GameMode.SURVIVAL);
         p.teleport(spawn);
         applyTournamentKit(p);
+        p.setHealth(p.getMaxHealth());
+        p.setFoodLevel(20);
+        p.setSaturation(20f);
+        p.setFireTicks(0);
+        PlayerVisibilityUtil.showToAll(p);
         reevaluateSet(p);
     }
 
@@ -2086,10 +2294,12 @@ public class TournamentManager {
             UUID uuid = members.get(i);
             Player p = Bukkit.getPlayer(uuid);
             if (p == null || !p.isOnline() || p.isDead()) continue;
+            Location spawn = resolveSafeTeamSpawn(loc, i, members.size(), !isChampionArenaFailIfSpawnUnsafeEnabled());
+            if (spawn == null) continue;
             spectators.remove(uuid);
             saveBackupOnce(uuid, p);
             resetTournamentPlayerState(p);
-            p.teleport(spreadTeamSpawn(loc, i, members.size()));
+            p.teleport(spawn);
             applyTournamentKit(p);
             reevaluateSet(p);
         }
@@ -2097,14 +2307,141 @@ public class TournamentManager {
 
     private Location spreadTeamSpawn(Location base, int index, int teamCount) {
         Location spawn = base.clone();
-        if (teamCount <= 1) return spawn;
+        if (teamCount <= 1) return centerTournamentSpawn(spawn);
         double yawRad = Math.toRadians(spawn.getYaw());
         double rightX = Math.cos(yawRad);
         double rightZ = Math.sin(yawRad);
-        double spacing = 1.5D;
+        double spacing = getChampionArenaSpawnSpacing();
         double offset = (index - (teamCount - 1) / 2.0D) * spacing;
         spawn.add(rightX * offset, 0.0D, rightZ * offset);
-        return spawn;
+        return centerTournamentSpawn(spawn);
+    }
+
+    private Location centerTournamentSpawn(Location loc) {
+        if (loc == null || !isChampionArenaCenterOnBlockEnabled()) return loc;
+        Location centered = loc.clone();
+        centered.setX(centered.getBlockX() + 0.5D);
+        centered.setZ(centered.getBlockZ() + 0.5D);
+        return centered;
+    }
+
+    private Location resolveSafeTeamSpawn(Location base, int index, int teamCount, boolean allowUnsafeFallback) {
+        if (base == null || base.getWorld() == null) return null;
+        Location preferred = spreadTeamSpawn(base, index, teamCount);
+        if (isSafeTournamentSpawn(preferred)) return preferred;
+
+        int radius = getChampionSafeSpawnSearchRadius();
+        int[] yOffsets = new int[]{0, 1, -1, 2, -2, 3, -3};
+        for (int dy : yOffsets) {
+            if (dy == 0) continue;
+            Location test = preferred.clone().add(0.0D, dy, 0.0D);
+            test.setYaw(base.getYaw());
+            test.setPitch(base.getPitch());
+            test = centerTournamentSpawn(test);
+            if (isSafeTournamentSpawn(test)) return test;
+        }
+        for (int r = 1; r <= radius; r++) {
+            for (int dy : yOffsets) {
+                for (int dx = -r; dx <= r; dx++) {
+                    for (int dz = -r; dz <= r; dz++) {
+                        if (Math.abs(dx) != r && Math.abs(dz) != r) continue;
+                        Location test = preferred.clone().add(dx, dy, dz);
+                        test.setYaw(base.getYaw());
+                        test.setPitch(base.getPitch());
+                        test = centerTournamentSpawn(test);
+                        if (isSafeTournamentSpawn(test)) return test;
+                    }
+                }
+            }
+        }
+        return allowUnsafeFallback ? preferred : null;
+    }
+
+    private boolean isSafeTournamentSpawn(Location loc) {
+        if (loc == null || loc.getWorld() == null) return false;
+        Location feetLoc = loc.clone();
+        Location headLoc = loc.clone().add(0.0D, 1.0D, 0.0D);
+        Location belowLoc = loc.clone().add(0.0D, -1.0D, 0.0D);
+        Material feet = feetLoc.getBlock().getType();
+        Material head = headLoc.getBlock().getType();
+        Material below = belowLoc.getBlock().getType();
+        return isOpenSpawnBlock(feet) && isOpenSpawnBlock(head) && isSolidSpawnFloor(below);
+    }
+
+    private boolean isOpenSpawnBlock(Material material) {
+        if (material == null) return false;
+        String name = material.name();
+        if (name.contains("WATER") || name.contains("LAVA") || name.contains("FIRE")) return false;
+        return !material.isSolid();
+    }
+
+    private boolean isSolidSpawnFloor(Material material) {
+        if (material == null || material == Material.AIR) return false;
+        String name = material.name();
+        if (name.contains("WATER") || name.contains("LAVA") || name.contains("FIRE")) return false;
+        return material.isSolid();
+    }
+
+    public List<String> validateArenaSafeSpawns(String arenaName, int requestedTeamSize) {
+        List<String> problems = new ArrayList<>();
+        Location[] locs = getArenaConfigLocations(arenaName);
+        if (locs == null || locs[0] == null || locs[1] == null) {
+            problems.add("missing Pos1/Pos2");
+            return problems;
+        }
+        int size = Math.max(1, requestedTeamSize);
+        for (int side = 0; side < 2; side++) {
+            Location base = locs[side];
+            String posName = side == 0 ? "Pos1" : "Pos2";
+            for (int i = 0; i < size; i++) {
+                if (resolveSafeTeamSpawn(base, i, size, false) == null) {
+                    problems.add(posName + " fighter " + (i + 1));
+                }
+            }
+        }
+        return problems;
+    }
+
+    private void notifyStaffArenaUnsafe(String arenaName, List<String> problems) {
+        String joined = joinLimited(problems, 8);
+        for (Player staff : Bukkit.getOnlinePlayers()) {
+            if (!staff.hasPermission("apex.admin")) continue;
+            TournamentMessages.send(staff, "&cTournament arena &f" + arenaName + " &chas unsafe 3v3 spawn(s): &f" + joined);
+            TournamentMessages.send(staff, "&7Open &f/t arenas &7→ arena edit → &fTest 3v3 Spawns&7, then reset Pos1/Pos2.");
+        }
+    }
+
+    private void forceMatchVisibilityRefresh(final TournamentMatch match) {
+        refreshMatchVisibilityNow(match);
+        new BukkitRunnable() {
+            @Override public void run() { refreshMatchVisibilityNow(match); }
+        }.runTaskLater(plugin, 1L);
+        new BukkitRunnable() {
+            @Override public void run() { refreshMatchVisibilityNow(match); }
+        }.runTaskLater(plugin, 5L);
+    }
+
+    private void refreshMatchVisibilityNow(TournamentMatch match) {
+        if (match == null) return;
+        List<Player> fighters = new ArrayList<>();
+        for (TournamentTeam team : new TournamentTeam[]{match.getTeamA(), match.getTeamB()}) {
+            for (UUID uuid : team.getMembers()) {
+                if (match.isEliminated(uuid)) continue;
+                Player p = Bukkit.getPlayer(uuid);
+                if (p == null || !p.isOnline()) continue;
+                spectators.remove(uuid);
+                p.setGameMode(GameMode.SURVIVAL);
+                PlayerVisibilityUtil.showToAll(p);
+                fighters.add(p);
+            }
+        }
+        for (Player a : fighters) {
+            for (Player b : fighters) {
+                if (a.equals(b)) continue;
+                a.showPlayer(b);
+                b.showPlayer(a);
+            }
+        }
     }
 
     private void spectateAtArena(Player p, TournamentMatch match) {
@@ -2323,6 +2660,7 @@ public class TournamentManager {
         if (p == null) return;
         UUID uuid = p.getUniqueId();
         spectators.remove(uuid);
+        interRoundProtected.remove(uuid);
         externalSpectatorArena.remove(uuid);
         stopSpectatorActionBar(uuid);
 
