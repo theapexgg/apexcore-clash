@@ -3,6 +3,7 @@ package gg.theapex.core.listeners;
 import gg.theapex.core.ApexCore;
 import gg.theapex.core.data.PlayerData;
 import gg.theapex.core.inventory.InvSeeHolder;
+import gg.theapex.core.stafflogs.StaffLogType;
 import gg.theapex.core.utils.BukkitSerialization;
 import gg.theapex.core.utils.ChatUtil;
 import org.bukkit.Bukkit;
@@ -18,8 +19,11 @@ import org.bukkit.inventory.Inventory;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.PlayerInventory;
 
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
@@ -33,6 +37,10 @@ public class AdminInventoryListener implements Listener {
     private final Map<UUID, Set<Integer>> onlineInvSeeTouchedSlots = new HashMap<>();
     /** Viewer -> baseline target snapshot at online invsee open (0-39). */
     private final Map<UUID, ItemStack[]> onlineInvSeeBaselines = new HashMap<>();
+    /** Viewer -> target name for online/offline audit entries. */
+    private final Map<UUID, String> invSeeTargetNames = new HashMap<>();
+    /** Viewer -> baseline target snapshot at offline invsee open (0-39). */
+    private final Map<UUID, ItemStack[]> offlineInvSeeBaselines = new HashMap<>();
 
     public AdminInventoryListener(ApexCore plugin) {
         this.plugin = plugin;
@@ -46,6 +54,7 @@ public class AdminInventoryListener implements Listener {
         if (canEditInvSee(admin)) {
             onlineInvSeeTouchedSlots.put(admin.getUniqueId(), new HashSet<>());
             onlineInvSeeBaselines.put(admin.getUniqueId(), snapshotTarget(target));
+            invSeeTargetNames.put(admin.getUniqueId(), target.getName());
         }
         admin.openInventory(inv);
         if (canEditInvSee(admin)) {
@@ -83,6 +92,11 @@ public class AdminInventoryListener implements Listener {
                     if (armor[i] != null) inv.setItem(InvSeeHolder.ARMOR_START + i, armor[i]);
                 }
             }
+        }
+
+        if (canEditInvSee(admin)) {
+            offlineInvSeeBaselines.put(admin.getUniqueId(), snapshotInventoryGui(inv));
+            invSeeTargetNames.put(admin.getUniqueId(), targetName);
         }
 
         admin.openInventory(inv);
@@ -195,6 +209,8 @@ public class AdminInventoryListener implements Listener {
     private void clearOnlineInvSeeState(UUID viewerId) {
         onlineInvSeeTouchedSlots.remove(viewerId);
         onlineInvSeeBaselines.remove(viewerId);
+        offlineInvSeeBaselines.remove(viewerId);
+        invSeeTargetNames.remove(viewerId);
     }
 
     private Set<Integer> touchedSlotsFor(UUID viewerId) {
@@ -226,6 +242,44 @@ public class AdminInventoryListener implements Listener {
             }
         }
         return touched.size() > before;
+    }
+
+    private static ItemStack[] snapshotInventoryGui(Inventory inv) {
+        ItemStack[] snapshot = new ItemStack[40];
+        if (inv == null) return snapshot;
+        for (int i = 0; i < Math.min(40, inv.getSize()); i++) {
+            snapshot[i] = cloneOrNull(inv.getItem(i));
+        }
+        return snapshot;
+    }
+
+    private void logInvSeeChanges(Player admin, UUID targetId, String targetName, ItemStack[] before, ItemStack[] after) {
+        if (plugin.getStaffLogManager() == null || admin == null || before == null || after == null) return;
+        List<String> changes = new ArrayList<>();
+        for (int i = 0; i < 40; i++) {
+            ItemStack b = i < before.length ? before[i] : null;
+            ItemStack a = i < after.length ? after[i] : null;
+            if (stackEquals(b, a)) continue;
+            String action = (b == null || b.getType() == Material.AIR) ? "ADDED"
+                    : (a == null || a.getType() == Material.AIR) ? "REMOVED" : "CHANGED";
+            changes.add("slot=" + i + " " + action + " before=" + describeItem(b) + " after=" + describeItem(a));
+        }
+        if (changes.isEmpty()) return;
+        Map<String, Object> details = new LinkedHashMap<>();
+        details.put("changes", changes);
+        details.put("changeCount", changes.size());
+        details.put("targetOnline", Bukkit.getPlayer(targetId) != null);
+        plugin.getStaffLogManager().append(StaffLogType.INVSEE, admin.getUniqueId(), admin.getName(),
+                targetId, targetName, admin.getName() + " edited " + targetName + "'s inventory (" + changes.size() + " change(s))", details);
+    }
+
+    private static String describeItem(ItemStack item) {
+        if (item == null || item.getType() == Material.AIR) return "AIR";
+        StringBuilder sb = new StringBuilder(item.getType().name()).append(":").append(item.getDurability()).append("x").append(item.getAmount());
+        if (item.hasItemMeta() && item.getItemMeta().hasDisplayName()) {
+            sb.append(" name=").append(item.getItemMeta().getDisplayName().replace('§', '&'));
+        }
+        return sb.toString();
     }
 
     private boolean hasUntouchedDivergence(UUID viewerId, Player target) {
@@ -345,6 +399,8 @@ public class AdminInventoryListener implements Listener {
                             admin.sendMessage(ChatColor.YELLOW + "Target inventory changed while viewing; preserving untouched slots.");
                         }
                         applyTouchedGuiToPlayer(top, target, touched);
+                        logInvSeeChanges(admin, holder.getTargetId(), invSeeTargetNames.getOrDefault(adminId, target.getName()),
+                                onlineInvSeeBaselines.get(adminId), snapshotTarget(target));
                     }
                 }
             } else {
@@ -357,6 +413,8 @@ public class AdminInventoryListener implements Listener {
                     data.setInventoryData(BukkitSerialization.toBase64(mainContents));
                     data.setArmorData(BukkitSerialization.toBase64(armorContents));
                     plugin.getPlayerDataManager().saveDataDirectly(data);
+                    logInvSeeChanges(admin, holder.getTargetId(), invSeeTargetNames.getOrDefault(adminId, data.getName()),
+                            offlineInvSeeBaselines.get(adminId), snapshotInventoryGui(top));
                     admin.sendMessage(ChatColor.GREEN + "Offline inventory saved.");
                 }
             }

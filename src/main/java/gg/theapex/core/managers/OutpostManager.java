@@ -1090,23 +1090,82 @@ public class OutpostManager {
         Collections.shuffle(shuffled);
 
         for (int i = 0; i < Math.min(picks, shuffled.size()); i++) {
-            String[] parts = shuffled.get(i).split(":");
-            try {
-                Material mat = Material.valueOf(parts[0].toUpperCase());
-                // If amount has a range (e.g. DIAMOND:4:8), randomize between min and max
-                int amount;
-                if (parts.length >= 3) {
-                    int min = Integer.parseInt(parts[1]);
-                    int max = Integer.parseInt(parts[2]);
-                    amount = min + r.nextInt(max - min + 1);
-                } else {
-                    amount = parts.length > 1 ? Integer.parseInt(parts[1]) : 1;
-                }
-                items.add(new ItemStack(mat, amount));
-            } catch (Exception ignored) {}
+            LootDropEntry entry = parseLootDropEntry(shuffled.get(i));
+            if (entry == null) continue;
+            int amount = entry.minAmount + r.nextInt(entry.maxAmount - entry.minAmount + 1);
+            ItemStack stack = new ItemStack(entry.material, amount);
+            applyOutpostLootLore(stack, entry.rarity);
+            items.add(stack);
         }
 
         return items;
+    }
+
+    private LootDropEntry parseLootDropEntry(String raw) {
+        if (raw == null || raw.trim().isEmpty()) return null;
+        String[] parts = raw.trim().split(":");
+        int offset = 0;
+        String rarity = "COMMON";
+        if (parts.length >= 4 && isLootRarity(parts[0])) {
+            rarity = parts[0].toUpperCase(Locale.ROOT);
+            offset = 1;
+        }
+        try {
+            Material material = Material.valueOf(parts[offset].toUpperCase(Locale.ROOT));
+            int min = 1;
+            int max = 1;
+            if (parts.length > offset + 2) {
+                min = Math.max(1, Integer.parseInt(parts[offset + 1]));
+                max = Math.max(min, Integer.parseInt(parts[offset + 2]));
+            } else if (parts.length > offset + 1) {
+                min = Math.max(1, Integer.parseInt(parts[offset + 1]));
+                max = min;
+            }
+            return new LootDropEntry(rarity, material, min, max);
+        } catch (Exception ignored) {
+            plugin.getLogger().warning("[Outpost] Invalid loot drop entry: " + raw);
+            return null;
+        }
+    }
+
+    private boolean isLootRarity(String value) {
+        if (value == null) return false;
+        String upper = value.toUpperCase(Locale.ROOT);
+        return upper.equals("COMMON") || upper.equals("RARE") || upper.equals("LEGENDARY") || upper.equals("EPIC");
+    }
+
+    private void applyOutpostLootLore(ItemStack stack, String rarity) {
+        if (stack == null || stack.getType() == Material.AIR) return;
+        ItemMeta meta = stack.getItemMeta();
+        if (meta == null) return;
+        List<String> lore = meta.hasLore() ? new ArrayList<String>(meta.getLore()) : new ArrayList<String>();
+        if (!lore.isEmpty()) lore.add("");
+        lore.add(ChatUtil.color("&8Outpost Reward"));
+        lore.add(ChatUtil.color("&7Rarity: " + rarityColor(rarity) + rarity.toUpperCase(Locale.ROOT)));
+        meta.setLore(lore);
+        stack.setItemMeta(meta);
+    }
+
+    private String rarityColor(String rarity) {
+        if (rarity == null) return "&7";
+        if (rarity.equalsIgnoreCase("LEGENDARY")) return "&6";
+        if (rarity.equalsIgnoreCase("EPIC")) return "&5";
+        if (rarity.equalsIgnoreCase("RARE")) return "&b";
+        return "&7";
+    }
+
+    private static final class LootDropEntry {
+        private final String rarity;
+        private final Material material;
+        private final int minAmount;
+        private final int maxAmount;
+
+        private LootDropEntry(String rarity, Material material, int minAmount, int maxAmount) {
+            this.rarity = rarity == null ? "COMMON" : rarity;
+            this.material = material;
+            this.minAmount = minAmount;
+            this.maxAmount = maxAmount;
+        }
     }
 
 

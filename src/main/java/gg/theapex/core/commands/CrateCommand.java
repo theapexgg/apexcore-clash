@@ -2,6 +2,7 @@ package gg.theapex.core.commands;
 
 import gg.theapex.core.ApexCore;
 import gg.theapex.core.crates.Crate;
+import gg.theapex.core.data.PlayerData;
 import gg.theapex.core.gui.CrateAdminGUI;
 import gg.theapex.core.managers.CrateManager;
 import org.bukkit.Bukkit;
@@ -19,6 +20,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 import java.util.stream.Collectors;
 
 public class CrateCommand implements CommandExecutor, TabCompleter {
@@ -137,12 +139,7 @@ public class CrateCommand implements CommandExecutor, TabCompleter {
                 return true;
             }
 
-            Player target = Bukkit.getPlayer(args[1]);
-            if (target == null) {
-                sender.sendMessage(ChatColor.RED + "Player not found.");
-                return true;
-            }
-
+            String playerName = args[1];
             String crateId = args[2].toLowerCase();
             if (plugin.getCrateManager().getCrate(crateId) == null) {
                 sender.sendMessage(ChatColor.RED + "Crate '" + crateId + "' does not exist.");
@@ -157,8 +154,90 @@ public class CrateCommand implements CommandExecutor, TabCompleter {
                 return true;
             }
 
-            plugin.getCrateManager().giveKey(target, crateId, amount);
-            sender.sendMessage(ChatColor.translateAlternateColorCodes('&', "&b&lCRATES &8» &aGave &f" + amount + " " + crateId + " &akeys to &f" + target.getName() + "&a."));
+            Player target = Bukkit.getPlayer(playerName);
+            if (target != null && target.isOnline()) {
+                plugin.getCrateManager().giveKey(target, crateId, amount);
+                sender.sendMessage(ChatColor.translateAlternateColorCodes('&', "&b&lCRATES &8» &aGave &f" + amount + " " + crateId + " &akeys to &f" + target.getName() + "&a."));
+                return true;
+            }
+
+            if (!plugin.getCrateManager().useVirtualKeys()) {
+                sender.sendMessage(ChatColor.RED + "Player must be online when physical keys are enabled.");
+                return true;
+            }
+            UUID targetId = plugin.getPlayerDataManager().resolveStoredUuidByName(playerName);
+            if (targetId == null) {
+                sender.sendMessage(ChatColor.RED + "Player not found in stored profiles: " + playerName);
+                return true;
+            }
+            plugin.getPlayerDataManager().addVirtualCrateKeys(targetId, crateId, Math.max(1, amount));
+            sender.sendMessage(ChatColor.translateAlternateColorCodes('&', "&b&lCRATES &8» &aGave &f" + amount + " virtual " + crateId + " &akey(s) to offline player &f" + playerName + "&a."));
+            return true;
+        }
+
+        if (subCmd.equals("keys")) {
+            if (!(sender instanceof Player) && args.length < 2) {
+                sender.sendMessage(ChatColor.RED + "Usage: /crate keys <player>");
+                return true;
+            }
+            UUID targetId;
+            String displayName;
+            if (args.length >= 2) {
+                Player online = Bukkit.getPlayer(args[1]);
+                if (online != null) {
+                    targetId = online.getUniqueId();
+                    displayName = online.getName();
+                } else {
+                    targetId = plugin.getPlayerDataManager().resolveStoredUuidByName(args[1]);
+                    displayName = args[1];
+                }
+            } else {
+                Player self = (Player) sender;
+                targetId = self.getUniqueId();
+                displayName = self.getName();
+            }
+            if (targetId == null) {
+                sender.sendMessage(ChatColor.RED + "Player not found in stored profiles.");
+                return true;
+            }
+            PlayerData data = plugin.getPlayerDataManager().getOrLoadData(targetId, displayName);
+            if (data == null) {
+                sender.sendMessage(ChatColor.RED + "Could not load key balance for " + displayName);
+                return true;
+            }
+            sender.sendMessage(ChatColor.translateAlternateColorCodes('&', "&b&lVIRTUAL KEYS &8- &f" + data.getName()));
+            boolean any = false;
+            for (Crate c : plugin.getCrateManager().getCrates()) {
+                int bal = data.getVirtualCrateKeys(c.getId());
+                if (bal > 0) {
+                    any = true;
+                    sender.sendMessage(ChatColor.translateAlternateColorCodes('&', " &8» " + c.getDisplayName() + " &8x&f" + bal));
+                }
+            }
+            if (!any) sender.sendMessage(ChatColor.GRAY + " No virtual keys.");
+            return true;
+        }
+
+        if (subCmd.equals("convert")) {
+            if (!(sender instanceof Player)) {
+                sender.sendMessage(ChatColor.RED + "Players only.");
+                return true;
+            }
+            Player p = (Player) sender;
+            int converted = 0;
+            if (args.length >= 2) {
+                Crate crate = plugin.getCrateManager().getCrate(args[1]);
+                if (crate == null) {
+                    p.sendMessage(ChatColor.RED + "Crate not found.");
+                    return true;
+                }
+                converted += plugin.getCrateManager().convertPhysicalKeys(p, crate);
+            } else {
+                for (Crate crate : plugin.getCrateManager().getCrates()) {
+                    converted += plugin.getCrateManager().convertPhysicalKeys(p, crate);
+                }
+            }
+            p.sendMessage(ChatColor.translateAlternateColorCodes('&', "&b&lCRATES &8» &aConverted &f" + converted + " &aphysical key(s)."));
             return true;
         }
 
@@ -249,7 +328,9 @@ public class CrateCommand implements CommandExecutor, TabCompleter {
         sender.sendMessage(ChatColor.translateAlternateColorCodes('&', " &b/crate logs [page] &8- &7Recent crate opens (&7player filter optional&7)"));
         sender.sendMessage(ChatColor.translateAlternateColorCodes('&', " &b/crate set <type> &8- &7Set block you look at as crate"));
         sender.sendMessage(ChatColor.translateAlternateColorCodes('&', " &b/crate remove &8- &7Remove the crate block you look at"));
-        sender.sendMessage(ChatColor.translateAlternateColorCodes('&', " &b/crate key <player> <type> <amount> &8- &7Give a key"));
+        sender.sendMessage(ChatColor.translateAlternateColorCodes('&', " &b/crate key <player> <type> <amount> &8- &7Give virtual keys"));
+        sender.sendMessage(ChatColor.translateAlternateColorCodes('&', " &b/crate keys [player] &8- &7View virtual key balance"));
+        sender.sendMessage(ChatColor.translateAlternateColorCodes('&', " &b/crate convert [type] &8- &7Convert physical keys into virtual keys"));
         sender.sendMessage(ChatColor.translateAlternateColorCodes('&', "&8&m----------------------------------------"));
         sender.sendMessage("");
     }
@@ -260,7 +341,7 @@ public class CrateCommand implements CommandExecutor, TabCompleter {
         if (!sender.hasPermission("apex.admin")) return completions;
 
         if (args.length == 1) {
-            completions.addAll(Arrays.asList("reload", "admin", "list", "logs", "set", "remove", "key"));
+            completions.addAll(Arrays.asList("reload", "admin", "list", "logs", "set", "remove", "key", "keys", "convert"));
         } else if (args.length == 2) {
             if (args[0].equalsIgnoreCase("logs")) {
                 completions.add("1");

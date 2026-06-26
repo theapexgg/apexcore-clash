@@ -117,8 +117,18 @@ events:
       ice: spleef_arena_play
     floor-y:
       ice: 114
+crates:
+  virtual-keys:
+    enabled: true
+    auto-convert-physical: true
+
 mobcoins:
   booster-item-seconds: 600
+  daily-earn-cap: 1500
+  per-mob:
+    SILVERFISH:
+      min: 1
+      max: 1
 clans:
   strikes:
     max: 3
@@ -467,6 +477,7 @@ xp-withdraw:
   block-in-combat: true
 combat-balance:
   pvp-melee-damage-multiplier: 1.28
+  strength-2-damage-multiplier: 1.18
   max-combined-offense-percent: 12
   weapon-damage-cap-percent: 7
   offense-set-insulation-effectiveness: 0.5
@@ -640,6 +651,9 @@ koth:
   conquest-spawn-points: []
   capture-time: 300
   actionbar-nearby-blocks: 48
+  reward-key-scaling:
+    enabled: true
+    max-online-present: 4
   rewards:
     snow:
       first:
@@ -839,6 +853,21 @@ hardpoint:
       key: event
       key-count: 1
       tokens: 400
+custom-anvil:
+  money-cost: 0
+  token-cost: 0
+  max-protection-level: 2
+
+clearlag:
+  enabled: true
+  interval-seconds: 300
+  broadcast: true
+  remove-dropped-items: true
+  remove-projectiles: true
+  remove-xp-orbs: true
+  remove-hostile-mobs: false
+  protect-named-items: true
+
 outposts:
   lock-duration-ms: 900000
   reward-lock-skip-within-ms: 900000
@@ -866,9 +895,9 @@ outposts:
         interval: 300
         picks: 3
         items:
-        - DIAMOND:4:8
-        - GOLDEN_APPLE:2:4
-        - ENDER_PEARL:4:8
+        - RARE:DIAMOND:4:8
+        - LEGENDARY:GOLDEN_APPLE:2:4
+        - COMMON:ENDER_PEARL:4:8
         interval-min-seconds: 3600
         interval-max-seconds: 10800
         first-interval: 1800

@@ -653,11 +653,47 @@ public class CrateManager {
     public void giveKey(Player p, String crateId, int amount) {
         Crate crate = getCrate(crateId);
         if (crate == null) { p.sendMessage(ChatColor.RED + "Invalid crate."); return; }
+        int safeAmount = Math.max(1, amount);
+        if (useVirtualKeys()) {
+            plugin.getPlayerDataManager().addVirtualCrateKeys(p.getUniqueId(), crate.getId(), safeAmount);
+            p.sendMessage(ChatColor.translateAlternateColorCodes('&',
+                    "&b&lCRATES &8» &aReceived &fx" + safeAmount + " &aVirtual " + crate.getDisplayName() + " &aKey(s)."));
+            return;
+        }
         ItemStack key = crate.getKeyItem().clone();
-        key.setAmount(amount);
+        key.setAmount(safeAmount);
         if (p.getInventory().firstEmpty() != -1) p.getInventory().addItem(key);
         else p.getWorld().dropItemNaturally(p.getLocation(), key);
-        p.sendMessage(ChatColor.GREEN + "Received x" + amount + " " + crate.getDisplayName() + " Key!");
+        p.sendMessage(ChatColor.GREEN + "Received x" + safeAmount + " " + crate.getDisplayName() + " Key!");
+    }
+
+    public boolean useVirtualKeys() {
+        return plugin.getConfig().getBoolean("crates.virtual-keys.enabled", true);
+    }
+
+    public int getVirtualKeyBalance(Player player, Crate crate) {
+        if (player == null || crate == null || plugin.getPlayerDataManager() == null) return 0;
+        return plugin.getPlayerDataManager().getVirtualCrateKeys(player.getUniqueId(), crate.getId());
+    }
+
+    public int convertPhysicalKeys(Player player, Crate crate) {
+        if (player == null || crate == null) return 0;
+        int converted = 0;
+        ItemStack[] contents = player.getInventory().getContents();
+        for (int i = 0; i < contents.length; i++) {
+            ItemStack stack = contents[i];
+            if (!isKey(stack, crate)) continue;
+            converted += Math.max(1, stack.getAmount());
+            contents[i] = null;
+        }
+        if (converted > 0) {
+            player.getInventory().setContents(contents);
+            player.updateInventory();
+            plugin.getPlayerDataManager().addVirtualCrateKeys(player.getUniqueId(), crate.getId(), converted);
+            player.sendMessage(ChatColor.translateAlternateColorCodes('&',
+                    "&b&lCRATES &8» &7Converted &f" + converted + " &7physical key(s) into virtual keys."));
+        }
+        return converted;
     }
 
     public void toggleHologram(String crateId) {
@@ -940,11 +976,24 @@ public class CrateManager {
             CrateOpenGUI.abortStaleSession(player, false);
         }
 
-        ItemStack held = player.getItemInHand();
-        if (!isKey(held, crate)) {
-            player.sendMessage(ChatColor.RED + "You must hold a "
-                    + crate.getDisplayName() + ChatColor.RED + " Key to open this!");
-            return;
+        final boolean virtualKeys = useVirtualKeys();
+        if (virtualKeys) {
+            if (plugin.getConfig().getBoolean("crates.virtual-keys.auto-convert-physical", true)) {
+                convertPhysicalKeys(player, crate);
+            }
+            int balance = getVirtualKeyBalance(player, crate);
+            if (balance <= 0) {
+                player.sendMessage(ChatColor.translateAlternateColorCodes('&',
+                        "&b&lCRATES &8» &cYou need a virtual " + crate.getDisplayName() + " &ckey to open this. &7Balance: &f0"));
+                return;
+            }
+        } else {
+            ItemStack held = player.getItemInHand();
+            if (!isKey(held, crate)) {
+                player.sendMessage(ChatColor.RED + "You must hold a "
+                        + crate.getDisplayName() + ChatColor.RED + " Key to open this!");
+                return;
+            }
         }
 
         final int keySlot = player.getInventory().getHeldItemSlot();
@@ -953,6 +1002,11 @@ public class CrateManager {
                 : (defaultCosmetic != null ? defaultCosmetic : CrateCosmeticType.IN_GAME_UI);
 
         addOpener(player);
+        if (virtualKeys && !plugin.getPlayerDataManager().removeVirtualCrateKeys(player.getUniqueId(), crate.getId(), 1)) {
+            removeOpener(player);
+            player.sendMessage(ChatColor.translateAlternateColorCodes('&', "&b&lCRATES &8» &cYou do not have a virtual key for this crate."));
+            return;
+        }
 
         boolean started;
         if (skipAnimation) {
@@ -967,11 +1021,16 @@ public class CrateManager {
 
         if (!started) {
             removeOpener(player);
+            if (virtualKeys) {
+                plugin.getPlayerDataManager().addVirtualCrateKeys(player.getUniqueId(), crate.getId(), 1);
+            }
             player.sendMessage(ChatColor.RED + "Could not start crate animation. Your key was not used.");
             return;
         }
 
-        CrateOpenGUI.consumeKey(player, keySlot);
+        if (!virtualKeys) {
+            CrateOpenGUI.consumeKey(player, keySlot);
+        }
     }
 
     public boolean isPreviewOpen(Player player) {

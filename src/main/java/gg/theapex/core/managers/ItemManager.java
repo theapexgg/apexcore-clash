@@ -753,7 +753,7 @@ public class ItemManager implements Listener {
         return bottle;
     }
 
-    // ----- Rage Serum — Strength 3, 3-5 seconds -----
+    // ----- Rage Serum — Strength 2, 3-5 seconds (nerfed from Strength 3) -----
     public ItemStack createRageSerum() {
         // data 8265 = Strength II drinkable = orange-red bottle appearance
         ItemStack potion = new ItemStack(Material.POTION, 1, (short) 8265);
@@ -761,21 +761,21 @@ public class ItemManager implements Listener {
         meta.setDisplayName(ChatColor.translateAlternateColorCodes('&', "&c&lRage Serum"));
         List<String> lore = new ArrayList<>();
         lore.add(ChatColor.translateAlternateColorCodes('&', "&8▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬"));
-        lore.add(ChatColor.translateAlternateColorCodes('&', "&e| &cStrength &43"));
+        lore.add(ChatColor.translateAlternateColorCodes('&', "&e| &cStrength &42"));
         lore.add(ChatColor.translateAlternateColorCodes('&', "&e| &7Duration: &f3-5 seconds"));
         lore.add(ChatColor.translateAlternateColorCodes('&', "&8▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬"));
         lore.add(ChatColor.translateAlternateColorCodes('&', "&7Drink to consume"));
-        lore.add(ChatColor.DARK_GRAY + "SpecialPotion:strength3");
+        lore.add(ChatColor.DARK_GRAY + "SpecialPotion:strength2");
         meta.setLore(lore);
         potion.setItemMeta(meta);
         NBTItem nbt = new NBTItem(potion);
         nbt.setString("apex_item_type", "special_potion");
-        nbt.setString("apex_special_potion", "rage_serum");
+        nbt.setString("apex_special_potion", "titan");
         return nbt.getItem();
     }
 
     /** @deprecated use {@link #createRageSerum()} */
-    public ItemStack createStrengthIIICombatPotion() { return createRageSerum(); }
+    public ItemStack createStrengthIIICombatPotion() { return createTitanStimulant(); }
 
     // ----- Titan Stimulant — Strength 2, 3-5 seconds -----
     public ItemStack createTitanStimulant() {
@@ -1877,7 +1877,7 @@ public class ItemManager implements Listener {
         // Legacy lore fallback
         if (meta != null && meta.hasLore()) {
             List<String> lore = meta.getLore();
-            if (lore.contains(ChatColor.DARK_GRAY + "SpecialPotion:strength3")) return "strength3";
+            if (lore.contains(ChatColor.DARK_GRAY + "SpecialPotion:strength2")) return "strength3";
             if (lore.contains(ChatColor.DARK_GRAY + "SpecialPotion:strength2")) return "strength2";
             if (lore.contains(ChatColor.DARK_GRAY + "SpecialPotion:hyper")) return "hyper";
         }
@@ -1887,9 +1887,9 @@ public class ItemManager implements Listener {
     private void applySpecialPotionEffects(Player p, String potionType) {
         if ("strength3".equals(potionType) || "rage_serum".equals(potionType)) {
             int ticks = 60 + stimulantRng.nextInt(41); // 3-5s
-            applyStimulantEffect(p, PotionEffectType.INCREASE_DAMAGE, 2, ticks);
+            applyStimulantEffect(p, PotionEffectType.INCREASE_DAMAGE, 1, ticks);
             p.sendMessage(ChatColor.translateAlternateColorCodes('&',
-                    "&8[&c&lRage Serum&8] &cStrength III &7for &f" + String.format("%.1f", ticks / 20.0D) + "s&7!"));
+                    "&8[&c&lRage Serum&8] &cStrength II &7for &f" + String.format("%.1f", ticks / 20.0D) + "s&7!"));
         } else if ("strength2".equals(potionType) || "titan".equals(potionType)) {
             int ticks = 60 + stimulantRng.nextInt(41); // 3-5s
             applyStimulantEffect(p, PotionEffectType.INCREASE_DAMAGE, 1, ticks);
@@ -1898,7 +1898,7 @@ public class ItemManager implements Listener {
         } else if ("hyper".equals(potionType) || "apex_stim".equals(potionType)) {
             int ticks = 60 + stimulantRng.nextInt(41); // 3-5s
             applyStimulantEffect(p, PotionEffectType.REGENERATION, 3, ticks);
-            applyStimulantEffect(p, PotionEffectType.INCREASE_DAMAGE, 2, ticks);
+            applyStimulantEffect(p, PotionEffectType.INCREASE_DAMAGE, 1, ticks);
             applyStimulantEffect(p, PotionEffectType.DAMAGE_RESISTANCE, 2, ticks);
             applyStimulantEffect(p, PotionEffectType.SLOW, 1, ticks);
             p.sendMessage(ChatColor.translateAlternateColorCodes('&',

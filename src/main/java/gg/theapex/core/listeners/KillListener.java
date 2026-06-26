@@ -124,6 +124,9 @@ public class KillListener implements Listener {
         if (em != null && em.isPlayerInEvent(victim)) {
             event.getDrops().clear();
             event.setKeepLevel(true);
+            if (plugin.getKillDeathHistoryManager() != null) {
+                plugin.getKillDeathHistoryManager().logDeath(victim, killer, "EVENT", false, victimStreakBeforeDeath, -1);
+            }
             assistMap.remove(victim.getUniqueId());
             return;
         }
@@ -133,6 +136,9 @@ public class KillListener implements Listener {
         // Duel fight deaths are fully sandboxed: no stats, killstreak, lightning, or KitPvP broadcast.
         if (plugin.getDuelManager() != null && plugin.getDuelManager().isActiveFightDeath(victim, killer)) {
             event.getDrops().clear();
+            if (plugin.getKillDeathHistoryManager() != null) {
+                plugin.getKillDeathHistoryManager().logDeath(victim, killer, "DUEL", false, victimStreakBeforeDeath, -1);
+            }
             assistMap.remove(victim.getUniqueId());
             return;
         }
@@ -185,6 +191,11 @@ public class KillListener implements Listener {
             } else {
                 statTrakKills = handleStatTrakAndSetBonuses(killer, victim, 0, false);
             }
+        }
+
+        if (plugin.getKillDeathHistoryManager() != null) {
+            String context = inTournament ? "TOURNAMENT" : (inDuel ? "DUEL" : "KITPVP");
+            plugin.getKillDeathHistoryManager().logDeath(victim, killer, context, countKill, victimStreakBeforeDeath, statTrakKills);
         }
 
         broadcastKillMessage(victim, killer, statTrakKills);

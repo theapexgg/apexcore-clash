@@ -49,7 +49,7 @@ public class PlayerAdminCommand implements CommandExecutor {
         String targetName = args[0];
         String action = args[1].toLowerCase(Locale.ROOT);
 
-        if (isStorageInspectAction(action) || isOfflineInfoAction(action)) {
+        if (isStorageInspectAction(action) || isOfflineInfoAction(action) || isOfflineStatsAction(action)) {
             ResolvedTarget resolved = resolveTarget(targetName);
             if (resolved == null) {
                 sender.sendMessage(ChatUtil.color("&cPlayer &f" + targetName + " &cwas not found."));
@@ -57,6 +57,18 @@ public class PlayerAdminCommand implements CommandExecutor {
             }
             if (isOfflineInfoAction(action)) {
                 return handleInfo(sender, resolved);
+            }
+            if (isOfflineStatsAction(action)) {
+                switch (action) {
+                    case "setkills":
+                        return handleSetKills(sender, resolved, args);
+                    case "setdeaths":
+                        return handleSetDeaths(sender, resolved, args);
+                    case "resetstats":
+                        return handleResetStats(sender, resolved);
+                    default:
+                        break;
+                }
             }
             switch (action) {
                 case "gifts":
@@ -128,11 +140,11 @@ public class PlayerAdminCommand implements CommandExecutor {
             case "kill":
                 return handleKill(sender, target);
             case "setkills":
-                return handleSetKills(sender, target, args);
+                return handleSetKills(sender, new ResolvedTarget(target.getUniqueId(), target.getName()), args);
             case "setdeaths":
-                return handleSetDeaths(sender, target, args);
+                return handleSetDeaths(sender, new ResolvedTarget(target.getUniqueId(), target.getName()), args);
             case "resetstats":
-                return handleResetStats(sender, target);
+                return handleResetStats(sender, new ResolvedTarget(target.getUniqueId(), target.getName()));
             case "info":
             case "stats":
                 return handleInfo(sender, new ResolvedTarget(target.getUniqueId(), target.getName()));
@@ -197,6 +209,10 @@ public class PlayerAdminCommand implements CommandExecutor {
 
     private static boolean isOfflineInfoAction(String action) {
         return "info".equals(action) || "stats".equals(action);
+    }
+
+    private static boolean isOfflineStatsAction(String action) {
+        return "setkills".equals(action) || "setdeaths".equals(action) || "resetstats".equals(action);
     }
 
     private static final class ResolvedTarget {
@@ -624,62 +640,62 @@ public class PlayerAdminCommand implements CommandExecutor {
         return true;
     }
 
-    private boolean handleSetKills(CommandSender sender, Player target, String[] args) {
+    private boolean handleSetKills(CommandSender sender, ResolvedTarget target, String[] args) {
         if (args.length < 3) {
             sender.sendMessage(ChatUtil.color("&cUsage: /player <target> setkills <amount>"));
             return true;
         }
         try {
-            int amount = Integer.parseInt(args[2]);
-            if (amount < 0) amount = 0;
-
-            PlayerData data = plugin.getPlayerDataManager().getData(target);
+            int amount = Math.max(0, Integer.parseInt(args[2]));
+            PlayerData data = plugin.getPlayerDataManager().getOrLoadData(target.uuid, target.name);
             if (data == null) {
-                sender.sendMessage(ChatUtil.color("&cPlayerData not loaded for &f" + target.getName()));
+                sender.sendMessage(ChatUtil.color("&cPlayerData not loaded for &f" + target.name));
                 return true;
             }
-
             data.setKills(amount);
-            plugin.getPlayerDataManager().saveData(target.getUniqueId());
+            plugin.getPlayerDataManager().saveDataDirectly(data);
 
-            sender.sendMessage(ChatUtil.color("&aSet &f" + target.getName() + "'s &akills to &f" + amount));
-            target.sendMessage(ChatUtil.color("&8[&6ADMIN&8] &7Your kill count was set to &f" + amount + "&7."));
+            Player online = Bukkit.getPlayer(target.uuid);
+            sender.sendMessage(ChatUtil.color("&aSet &f" + target.name + "'s &akills to &f" + amount));
+            if (online != null && online.isOnline()) {
+                online.sendMessage(ChatUtil.color("&8[&6ADMIN&8] &7Your kill count was set to &f" + amount + "&7."));
+            }
         } catch (NumberFormatException e) {
             sender.sendMessage(ChatUtil.color("&cInvalid number."));
         }
         return true;
     }
 
-    private boolean handleSetDeaths(CommandSender sender, Player target, String[] args) {
+    private boolean handleSetDeaths(CommandSender sender, ResolvedTarget target, String[] args) {
         if (args.length < 3) {
             sender.sendMessage(ChatUtil.color("&cUsage: /player <target> setdeaths <amount>"));
             return true;
         }
         try {
-            int amount = Integer.parseInt(args[2]);
-            if (amount < 0) amount = 0;
-
-            PlayerData data = plugin.getPlayerDataManager().getData(target);
+            int amount = Math.max(0, Integer.parseInt(args[2]));
+            PlayerData data = plugin.getPlayerDataManager().getOrLoadData(target.uuid, target.name);
             if (data == null) {
-                sender.sendMessage(ChatUtil.color("&cPlayerData not loaded for &f" + target.getName()));
+                sender.sendMessage(ChatUtil.color("&cPlayerData not loaded for &f" + target.name));
                 return true;
             }
-
             data.setDeaths(amount);
-            plugin.getPlayerDataManager().saveData(target.getUniqueId());
+            plugin.getPlayerDataManager().saveDataDirectly(data);
 
-            sender.sendMessage(ChatUtil.color("&aSet &f" + target.getName() + "'s &adeaths to &f" + amount));
-            target.sendMessage(ChatUtil.color("&8[&6ADMIN&8] &7Your death count was set to &f" + amount + "&7."));
+            Player online = Bukkit.getPlayer(target.uuid);
+            sender.sendMessage(ChatUtil.color("&aSet &f" + target.name + "'s &adeaths to &f" + amount));
+            if (online != null && online.isOnline()) {
+                online.sendMessage(ChatUtil.color("&8[&6ADMIN&8] &7Your death count was set to &f" + amount + "&7."));
+            }
         } catch (NumberFormatException e) {
             sender.sendMessage(ChatUtil.color("&cInvalid number."));
         }
         return true;
     }
 
-    private boolean handleResetStats(CommandSender sender, Player target) {
-        PlayerData data = plugin.getPlayerDataManager().getData(target);
+    private boolean handleResetStats(CommandSender sender, ResolvedTarget target) {
+        PlayerData data = plugin.getPlayerDataManager().getOrLoadData(target.uuid, target.name);
         if (data == null) {
-            sender.sendMessage(ChatUtil.color("&cPlayerData not loaded for &f" + target.getName()));
+            sender.sendMessage(ChatUtil.color("&cPlayerData not loaded for &f" + target.name));
             return true;
         }
 
@@ -687,10 +703,13 @@ public class PlayerAdminCommand implements CommandExecutor {
         data.setDeaths(0);
         data.setCurrentStreak(0);
         data.setBestStreak(0);
-        plugin.getPlayerDataManager().saveData(target.getUniqueId());
+        plugin.getPlayerDataManager().saveDataDirectly(data);
 
-        sender.sendMessage(ChatUtil.color("&aReset &f" + target.getName() + "'s &aPvP stats."));
-        target.sendMessage(ChatUtil.color("&8[&6ADMIN&8] &cYour PvP stats were reset."));
+        Player online = Bukkit.getPlayer(target.uuid);
+        sender.sendMessage(ChatUtil.color("&aReset &f" + target.name + "'s &aPvP stats."));
+        if (online != null && online.isOnline()) {
+            online.sendMessage(ChatUtil.color("&8[&6ADMIN&8] &cYour PvP stats were reset."));
+        }
         return true;
     }
 

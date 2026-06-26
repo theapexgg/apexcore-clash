@@ -193,6 +193,9 @@ public class OutpostCommand implements CommandExecutor, TabCompleter {
         p.sendMessage(c(" &c/outpost admin edit"));
         p.sendMessage(c("   &7→ Open buff editor GUI"));
         p.sendMessage(c(""));
+        p.sendMessage(c(" &c/outpost admin arsenal [outpost]"));
+        p.sendMessage(c("   &7→ Open Arsenal loot table editor"));
+        p.sendMessage(c(""));
         p.sendMessage(c(" &c/outpost admin setregion <id> <region>"));
         p.sendMessage(c("   &7→ Link outpost to WorldGuard region"));
         p.sendMessage(c(""));
@@ -279,6 +282,10 @@ public class OutpostCommand implements CommandExecutor, TabCompleter {
 
             case "edit":
                 plugin.getOutpostAdminGUI().openHub(p);
+                break;
+
+            case "arsenal":
+                plugin.getArsenalLootEditorGUI().open(p, args.length >= 2 ? args[1] : "arsenal");
                 break;
 
             case "buffs":
@@ -608,7 +615,7 @@ public class OutpostCommand implements CommandExecutor, TabCompleter {
         if (args[0].equalsIgnoreCase("admin") && p.hasPermission("apex.outpost.admin")) {
             if (args.length == 2) {
                 return Arrays.asList("edit", "setregion", "neutralize", "addbuff", "removebuff",
-                        "addreward", "removereward", "reload", "buffs", "rewards").stream()
+                        "addreward", "removereward", "reload", "buffs", "rewards", "arsenal").stream()
                         .filter(s -> s.toLowerCase().startsWith(args[1].toLowerCase()))
                         .collect(Collectors.toList());
             }

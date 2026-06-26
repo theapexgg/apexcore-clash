@@ -213,6 +213,23 @@ public class PlayerDataManager {
                         data.addClaimedReclaim(s);
                 }
 
+                // DB-backed virtual crate keys. Stored as {crateId: amount}.
+                Object vkRaw = doc.get("virtualCrateKeys");
+                if (vkRaw instanceof Document) {
+                    Document vkDoc = (Document) vkRaw;
+                    for (String key : vkDoc.keySet()) {
+                        Object amount = vkDoc.get(key);
+                        if (amount instanceof Number) {
+                            data.setVirtualCrateKeys(key, ((Number) amount).intValue());
+                        }
+                    }
+                } else if (vkRaw instanceof Map) {
+                    for (Map.Entry<?, ?> entry : ((Map<?, ?>) vkRaw).entrySet()) {
+                        if (entry.getKey() == null || !(entry.getValue() instanceof Number)) continue;
+                        data.setVirtualCrateKeys(String.valueOf(entry.getKey()), ((Number) entry.getValue()).intValue());
+                    }
+                }
+
                 // ── Duels / Coinflip stats ─────────────────────────────────
                 for (int i = 0; i < doc.getInteger("duelWins", 0); i++) data.addDuelWin();
                 for (int i = 0; i < doc.getInteger("duelLosses", 0); i++) data.addDuelLoss();
@@ -484,6 +501,7 @@ public class PlayerDataManager {
         final String  staffArmorBackupSnap     = data.getStaffArmorBackup();
         final boolean staffModePersistedSnap   = data.isStaffModePersisted();
         final List<String> jailFlagsSnap      = new ArrayList<>(data.getJailFlags());
+        final Map<String, Integer> virtualCrateKeysSnap = new LinkedHashMap<>(data.getVirtualCrateKeys());
 
         // Inventory / ender / vault
         final String enderChestDataSnap = data.getEnderChestData();
@@ -518,6 +536,13 @@ public class PlayerDataManager {
                 Document vhDoc = new Document();
                 vaultHashesSnap.forEach(vhDoc::append);
 
+                Document virtualKeysDoc = new Document();
+                for (Map.Entry<String, Integer> entry : virtualCrateKeysSnap.entrySet()) {
+                    if (entry.getKey() != null && entry.getValue() != null && entry.getValue() > 0) {
+                        virtualKeysDoc.append(entry.getKey().toLowerCase(Locale.ROOT), entry.getValue());
+                    }
+                }
+
                 Document setFields = new Document()
                         .append("name",            name)
                         .append("kills",           kills)
@@ -550,6 +575,7 @@ public class PlayerDataManager {
                         .append("lastDailyClaim",  lastDailyClaim)
                         .append("claimedPlaytime", claimedPt)
                         .append("claimedReclaims", claimedReclaimsSnap)
+                        .append("virtualCrateKeys", virtualKeysDoc)
                         .append("passRewards",     passSnap)
                         .append("premiumRewards",  premSnap)
                         .append("competitiveDailyMs", competitiveDailyMsSnap)
@@ -937,6 +963,63 @@ public class PlayerDataManager {
         d.addClaimedReclaim(mapId);
         saveData(uuid);
         return true;
+    }
+
+    public int getVirtualCrateKeys(UUID uuid, String crateId) {
+        PlayerData d = getData(uuid);
+        return d != null ? d.getVirtualCrateKeys(crateId) : 0;
+    }
+
+    public void setVirtualCrateKeys(UUID uuid, String crateId, int amount) {
+        if (uuid == null || crateId == null) return;
+        int safe = Math.max(0, amount);
+        PlayerData d = getData(uuid);
+        String key = crateId.trim().toLowerCase(Locale.ROOT);
+        if (d != null) {
+            d.setVirtualCrateKeys(key, safe);
+            saveData(uuid);
+        } else {
+            applyVirtualCrateKeysOffline(uuid, key, Updates.set("virtualCrateKeys." + key, safe));
+        }
+    }
+
+    public void addVirtualCrateKeys(UUID uuid, String crateId, int amount) {
+        if (uuid == null || crateId == null || amount == 0) return;
+        String key = crateId.trim().toLowerCase(Locale.ROOT);
+        if (key.isEmpty()) return;
+        PlayerData d = getData(uuid);
+        if (d != null) {
+            d.addVirtualCrateKeys(key, amount);
+            saveData(uuid);
+        } else {
+            applyVirtualCrateKeysOffline(uuid, key, Updates.inc("virtualCrateKeys." + key, amount));
+        }
+    }
+
+    public boolean removeVirtualCrateKeys(UUID uuid, String crateId, int amount) {
+        if (uuid == null || crateId == null) return false;
+        if (amount <= 0) return true;
+        String key = crateId.trim().toLowerCase(Locale.ROOT);
+        PlayerData d = getData(uuid);
+        if (d == null) return false;
+        if (!d.removeVirtualCrateKeys(key, amount)) return false;
+        saveData(uuid);
+        return true;
+    }
+
+    private void applyVirtualCrateKeysOffline(UUID uuid, String crateId, org.bson.conversions.Bson update) {
+        plugin.getServer().getScheduler().runTaskAsynchronously(plugin, () -> {
+            MongoCollection<Document> collection = getCollection();
+            if (collection == null) return;
+            try {
+                collection.updateOne(
+                        Filters.eq("_id", uuid.toString()),
+                        update,
+                        new UpdateOptions().upsert(false));
+            } catch (Exception e) {
+                plugin.getLogger().warning("[VirtualKeys] Offline update failed for " + uuid + "/" + crateId + ": " + e.getMessage());
+            }
+        });
     }
 
     public int getJailCredits(UUID uuid) {

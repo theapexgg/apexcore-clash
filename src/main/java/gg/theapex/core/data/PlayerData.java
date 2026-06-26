@@ -218,6 +218,9 @@ public class PlayerData {
     private Set<Integer> claimedPremiumRewards = new HashSet<>();
     private Set<String>  claimedReclaimMaps    = new HashSet<>();
 
+    // ── Virtual crate keys (DB-backed anti-dupe balances) ────────────────────
+    private Map<String, Integer> virtualCrateKeys = new HashMap<>();
+
     // ── Kit cooldowns (local copy — manager map is source of truth) ──────────
     private Map<String, Long> kitCooldowns = new HashMap<>();
 
@@ -275,6 +278,7 @@ public class PlayerData {
         if (claimedFreeRewards     == null) claimedFreeRewards     = new HashSet<>();
         if (claimedPremiumRewards  == null) claimedPremiumRewards  = new HashSet<>();
         if (claimedReclaimMaps     == null) claimedReclaimMaps     = new HashSet<>();
+        if (virtualCrateKeys      == null) virtualCrateKeys      = new HashMap<>();
         if (kitCooldowns           == null) kitCooldowns           = new HashMap<>();
         if (dailyQuests            == null) dailyQuests            = new ArrayList<>();
         if (awardedBalances        == null) awardedBalances        = new CopyOnWriteArrayList<>();
@@ -628,6 +632,42 @@ public class PlayerData {
     public Set<String>  getClaimedReclaimMaps()            { return claimedReclaimMaps; }
     public boolean      hasClaimedReclaim(String mapId)    { return claimedReclaimMaps.contains(mapId); }
     public void         addClaimedReclaim(String mapId)    { if (mapId != null) claimedReclaimMaps.add(mapId); }
+
+    // ─────────────────────────────────────────────────────────────────────────
+    // Virtual crate keys
+    // ─────────────────────────────────────────────────────────────────────────
+
+    public Map<String, Integer> getVirtualCrateKeys() { return virtualCrateKeys; }
+
+    public int getVirtualCrateKeys(String crateId) {
+        if (crateId == null) return 0;
+        String key = crateId.trim().toLowerCase(Locale.ROOT);
+        return Math.max(0, virtualCrateKeys.getOrDefault(key, 0));
+    }
+
+    public void setVirtualCrateKeys(String crateId, int amount) {
+        if (crateId == null) return;
+        String key = crateId.trim().toLowerCase(Locale.ROOT);
+        if (key.isEmpty()) return;
+        int safe = Math.max(0, amount);
+        if (safe <= 0) virtualCrateKeys.remove(key);
+        else virtualCrateKeys.put(key, safe);
+    }
+
+    public void addVirtualCrateKeys(String crateId, int amount) {
+        if (amount == 0 || crateId == null) return;
+        String key = crateId.trim().toLowerCase(Locale.ROOT);
+        if (key.isEmpty()) return;
+        setVirtualCrateKeys(key, getVirtualCrateKeys(key) + amount);
+    }
+
+    public boolean removeVirtualCrateKeys(String crateId, int amount) {
+        if (amount <= 0) return true;
+        int current = getVirtualCrateKeys(crateId);
+        if (current < amount) return false;
+        setVirtualCrateKeys(crateId, current - amount);
+        return true;
+    }
 
     // ─────────────────────────────────────────────────────────────────────────
     // Kit cooldowns (local copy — manager map is source of truth)

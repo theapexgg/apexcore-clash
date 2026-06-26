@@ -8,14 +8,18 @@ import gg.theapex.core.managers.KothManager;
 import gg.theapex.core.utils.KothRegionUtil;
 import org.bukkit.ChatColor;
 import org.bukkit.Location;
+import org.bukkit.Material;
+import org.bukkit.World;
 import org.bukkit.command.Command;
 import org.bukkit.command.CommandExecutor;
 import org.bukkit.command.CommandSender;
+import org.bukkit.entity.Item;
 import org.bukkit.entity.Player;
 
 import java.time.LocalTime;
 import java.time.format.DateTimeFormatter;
 import java.util.List;
+import org.bukkit.inventory.ItemStack;
 import java.util.stream.Collectors;
 
 public class KothCommand implements CommandExecutor {
@@ -70,6 +74,7 @@ public class KothCommand implements CommandExecutor {
                 }
                 plugin.getKothRewardsGUI().openHub((Player) sender);
                 break;
+
 
             case "start":
                 if (!checkPerm(sender)) return true;
@@ -260,13 +265,21 @@ public class KothCommand implements CommandExecutor {
 
             case "scan":
                 if (!checkPerm(sender)) return true;
+                if (sender instanceof Player) {
+                    Player scanPlayer = (Player) sender;
+                    ItemStack held = scanPlayer.getItemInHand();
+                    if (held != null && held.getType() != Material.AIR && (args.length == 1 || args[1].equalsIgnoreCase("item"))) {
+                        handleItemScan(sender);
+                        break;
+                    }
+                }
                 boolean fullScan = true;
                 if (args.length > 1) {
                     String mode = args[1].toLowerCase();
                     if (mode.equals("quick")) {
                         fullScan = false;
-                    } else if (!mode.equals("full")) {
-                        sender.sendMessage(c("&cUsage: /koth scan [quick|full]"));
+                    } else if (!mode.equals("full") && !mode.equals("flare")) {
+                        sender.sendMessage(c("&cUsage: /koth scan [item|quick|full|flare]"));
                         return true;
                     }
                 }
@@ -288,6 +301,51 @@ public class KothCommand implements CommandExecutor {
         }
 
         return true;
+    }
+
+    private void handleItemScan(CommandSender sender) {
+        if (!(sender instanceof Player)) {
+            sender.sendMessage(c("&cPlayers only."));
+            return;
+        }
+        Player staff = (Player) sender;
+        ItemStack needle = staff.getItemInHand();
+        if (needle == null || needle.getType() == Material.AIR) {
+            staff.sendMessage(c("&cHold the item you want to scan for."));
+            return;
+        }
+        int holders = 0;
+        int total = 0;
+        staff.sendMessage(c("&6&lKoTH Scan &8» &7Scanning for held item..."));
+        for (Player target : plugin.getServer().getOnlinePlayers()) {
+            int count = countSimilar(target.getInventory().getContents(), needle)
+                    + countSimilar(target.getInventory().getArmorContents(), needle)
+                    + countSimilar(target.getEnderChest().getContents(), needle);
+            if (count > 0) {
+                holders++;
+                total += count;
+                staff.sendMessage(c(" &8» &f" + target.getName() + " &7has &e" + count + "&7 similar item(s)."));
+            }
+        }
+        int dropped = 0;
+        for (World world : plugin.getServer().getWorlds()) {
+            for (Item entity : world.getEntitiesByClass(Item.class)) {
+                ItemStack stack = entity.getItemStack();
+                if (stack != null && stack.isSimilar(needle)) {
+                    dropped += Math.max(1, stack.getAmount());
+                }
+            }
+        }
+        staff.sendMessage(c("&6&lKoTH Scan &8» &7Players: &f" + holders + " &8| &7Total in inventories: &f" + total + " &8| &7Dropped loaded items: &f" + dropped));
+    }
+
+    private int countSimilar(ItemStack[] contents, ItemStack needle) {
+        if (contents == null) return 0;
+        int amount = 0;
+        for (ItemStack stack : contents) {
+            if (stack != null && stack.isSimilar(needle)) amount += Math.max(1, stack.getAmount());
+        }
+        return amount;
     }
 
     private void sendInfo(CommandSender sender) {
@@ -375,7 +433,7 @@ public class KothCommand implements CommandExecutor {
         sender.sendMessage(c("  &f/koth schedule gui        &8— &7Edit auto-start times"));
         sender.sendMessage(c("  &f/koth rewards             &8— &7Edit #1/#2/#3 payouts"));
         sender.sendMessage(c("  &f/koth schedule           &8— &7View schedule"));
-        sender.sendMessage(c("  &f/koth scan [quick|full]  &8— &7Find KoTH Starter flares server-wide"));
+        sender.sendMessage(c("  &f/koth scan [item|quick|full]  &8— &7Scan held item or KoTH flares"));
         sender.sendMessage(c("  &f/koth clearflares <player|*> &8— &7Remove KoTH Starter flares"));
         sender.sendMessage(c("&8&m─────────────────────────────"));
     }

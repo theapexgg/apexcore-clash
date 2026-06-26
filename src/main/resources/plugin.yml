@@ -562,6 +562,11 @@ commands:
     permission: apex.admin
 
 # Default player access — without these, /daily /playtime /rewards show "No permission!"
+  clearlag:
+    description: ApexCore clear lag tools
+    usage: /clearlag [now|reload]
+    permission: apex.admin.clearlag
+
 permissions:
   apex.reclaim:
     description: Allows access to /reclaim through rank-specific permissions

@@ -154,16 +154,8 @@ public class ReclaimCommand implements CommandExecutor {
     }
 
     private void giveKey(Player player, String crateId, int amount) {
-        Crate crate = plugin.getCrateManager().getCrate(crateId);
-        if (crate == null) return;
-        ItemStack key = crate.getKeyItem().clone();
-        key.setAmount(Math.max(1, amount));
-        if (key.getType() == Material.AIR) return;
-        if (player.getInventory().firstEmpty() != -1) {
-            player.getInventory().addItem(key);
-        } else {
-            player.getWorld().dropItemNaturally(player.getLocation(), key);
-        }
+        if (plugin.getCrateManager().getCrate(crateId) == null) return;
+        plugin.getCrateManager().giveKey(player, crateId, Math.max(1, amount));
     }
 
     private static final class KeyReward {

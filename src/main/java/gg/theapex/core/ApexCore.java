@@ -72,6 +72,7 @@ public class ApexCore extends JavaPlugin {
     private RulesManager rulesManager;
     private CommandLogManager commandLogManager;
     private StaffLogManager staffLogManager;
+    private KillDeathHistoryManager killDeathHistoryManager;
     private AltManager altManager;
     private AltAuditManager altAuditManager;
     private GiftManager giftManager;
@@ -178,6 +179,7 @@ public class ApexCore extends JavaPlugin {
     private gg.theapex.core.gui.EmeraldMerchantGUI emeraldMerchantGUI;
     private OutpostGUI outpostGUI;
     private OutpostAdminGUI outpostAdminGUI;
+    private ArsenalLootEditorGUI arsenalLootEditorGUI;
     private ClanTopCache clanTopCache;
     private RegionPortalTask regionPortalTask;
     private BoardTask boardTask;
@@ -198,6 +200,7 @@ public class ApexCore extends JavaPlugin {
     private KingOfTheLadderManager kingOfTheLadderManager;
     private MessageManager messageManager;
     private BackManager backManager;
+    private ClearLagCommand clearLagCommand;
 
     private DiscordLinkManager discordLinkManager;
     private DiscordLinkHttpServer discordLinkHttpServer;
@@ -310,6 +313,8 @@ public class ApexCore extends JavaPlugin {
         this.outpostGUI = new OutpostGUI(this);
         this.outpostAdminGUI = new OutpostAdminGUI(this);
         getServer().getPluginManager().registerEvents(this.outpostAdminGUI, this);
+        this.arsenalLootEditorGUI = new ArsenalLootEditorGUI(this);
+        getServer().getPluginManager().registerEvents(this.arsenalLootEditorGUI, this);
         this.parkourManager = new ParkourManager(this);
         this.combatWebManager = new CombatWebManager(this);
         this.fishingManager = new FishingManager(this);
@@ -378,9 +383,11 @@ public class ApexCore extends JavaPlugin {
         this.staffChatManager = new StaffChatManager(this);
         this.commandLogManager = new CommandLogManager(this);
         this.staffLogManager = new StaffLogManager(this);
+        this.killDeathHistoryManager = new KillDeathHistoryManager(this);
         this.altManager = new AltManager(this);
         this.altAuditManager = new AltAuditManager(this);
         this.messageManager = new MessageManager(this);
+        this.clearLagCommand = new ClearLagCommand(this);
         this.backManager = new BackManager();
         this.giftManager = new GiftManager(this);
         this.npcManager = new NPCManager(this);
@@ -557,7 +564,6 @@ public class ApexCore extends JavaPlugin {
                 new PunishmentLoginListener(this),
                 new ChatListener(this),
                 killListener = new KillListener(this),
-                killListener,
                 new PlayerQuitVisibilityListener(),
                 new RespawnListener(this),
                 new GUIListener(this),
@@ -566,6 +572,7 @@ public class ApexCore extends JavaPlugin {
                 consumablePacketListener,
                 pearlSafetyListener,
                 new CombatMechanicsListener(this),
+                clearLagCommand,
                 new DeathRollbackListener(this),
                 new NightVisionListener(this),
                 new DonorFlightListener(this),
@@ -730,6 +737,7 @@ public class ApexCore extends JavaPlugin {
         reg("combattag", new CombatTagCommand(this));
         reg("baltop", new BalanceTopCommand(balanceTopManager));
         reg("jail", new JailCommand(this));
+        reg("clearlag", clearLagCommand);
         reg("unjail", new JailCommand(this));
         reg("setjaillocation", new JailCommand(this));
         reg("rollback", new RollbackCommand(this, rollbackGUI));
@@ -1034,6 +1042,7 @@ public class ApexCore extends JavaPlugin {
     public RulesGUI getRulesGUI() { return rulesGUI; }
     public CommandLogManager getCommandLogManager() { return commandLogManager; }
     public StaffLogManager getStaffLogManager() { return staffLogManager; }
+    public KillDeathHistoryManager getKillDeathHistoryManager() { return killDeathHistoryManager; }
     public StaffLogBrowseGUI getStaffLogBrowseGUI() { return staffLogBrowseGUI; }
     public StaffLogHubGUI getStaffLogHubGUI() { return staffLogHubGUI; }
     public AltManager getAltManager() { return altManager; }
@@ -1065,6 +1074,7 @@ public class ApexCore extends JavaPlugin {
     public StaffListener getStaffListener() { return staffListener; }
     public OutpostGUI getOutpostGUI() { return outpostGUI; }
     public OutpostAdminGUI getOutpostAdminGUI() { return outpostAdminGUI; }
+    public ArsenalLootEditorGUI getArsenalLootEditorGUI() { return arsenalLootEditorGUI; }
     public ClanTopCache getClanTopCache() { return clanTopCache; }
     public RegionPortalTask getRegionPortalTask() { return regionPortalTask; }
     public BoardTask getBoardTask() { return boardTask; }

@@ -504,8 +504,11 @@ public class GrindingMobManager implements Listener {
     // =========================================================
 
     private void handleMobCoinReward(Player killer) {
-        int min = Math.max(1, plugin.getConfig().getInt("silvermite.mobcoins.amount-min", 2));
-        int max = Math.max(min, plugin.getConfig().getInt("silvermite.mobcoins.amount-max", 4));
+        int min = Math.max(0, plugin.getConfig().getInt("mobcoins.per-mob.SILVERFISH.min",
+                plugin.getConfig().getInt("silvermite.mobcoins.amount-min", 1)));
+        int max = Math.max(min, plugin.getConfig().getInt("mobcoins.per-mob.SILVERFISH.max",
+                plugin.getConfig().getInt("silvermite.mobcoins.amount-max", 1)));
+        if (max <= 0) return;
         int base = min + ThreadLocalRandom.current().nextInt(max - min + 1);
         int before = plugin.getPlayerDataManager().getMobCoins(killer.getUniqueId());
         plugin.getMobCoinManager().addMobCoins(killer, base);

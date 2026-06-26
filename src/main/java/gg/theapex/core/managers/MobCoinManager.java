@@ -64,6 +64,8 @@ public class MobCoinManager implements Listener {
 
     private final Map<UUID, String> openTab              = new ConcurrentHashMap<>();
     private final Map<UUID, Long>   personalBoosterExpiry = new ConcurrentHashMap<>();
+    private final Map<UUID, Integer> dailyEarned          = new ConcurrentHashMap<>();
+    private volatile String dailyEarnKey = new java.text.SimpleDateFormat("yyyy-MM-dd").format(new java.util.Date());
     private volatile long globalBoosterExpiry = 0L;
 
     private volatile long nextRotateAt = 0L;
@@ -88,9 +90,22 @@ public class MobCoinManager implements Listener {
     }
 
     public void addMobCoins(Player player, int baseAmount) {
-        if (baseAmount <= 0) return;
+        if (baseAmount <= 0 || player == null) return;
         double payout = baseAmount * getCurrentMultiplier(player);
         int finalAmount = Math.max(1, (int) Math.round(payout));
+        String today = new java.text.SimpleDateFormat("yyyy-MM-dd").format(new java.util.Date());
+        if (!today.equals(dailyEarnKey)) {
+            dailyEarnKey = today;
+            dailyEarned.clear();
+        }
+        int cap = plugin.getConfig().getInt("mobcoins.daily-earn-cap", 1500);
+        if (cap > 0) {
+            int earned = dailyEarned.getOrDefault(player.getUniqueId(), 0);
+            if (earned >= cap) return;
+            finalAmount = Math.min(finalAmount, cap - earned);
+            if (finalAmount <= 0) return;
+            dailyEarned.put(player.getUniqueId(), earned + finalAmount);
+        }
         plugin.getPlayerDataManager().addMobCoins(player.getUniqueId(), finalAmount);
     }
 
@@ -706,7 +721,7 @@ public class MobCoinManager implements Listener {
         rotatingPool.add(new ShopEntry("Rare Combat Web x3",
                 4200, "3x3 web field trap", items.getRareCombatWeb(3)));
         rotatingPool.add(new ShopEntry("Apex Stim",
-                8800, "Regen IV + Str III + Resist III", items.createApexStim()));
+                8800, "Regen IV + Str II + Resist III", items.createApexStim()));
         rotatingPool.add(new ShopEntry("Titan Stimulant x2",
                 5200, "Strength II burst (3-5s)", stack(items.createTitanStimulant(), 2)));
         rotatingPool.add(new ShopEntry("Bank Note $500",
@@ -788,6 +803,16 @@ public class MobCoinManager implements Listener {
         return clone;
     }
 
+
+    private String virtualCrateIdForShopEntry(String name) {
+        if (name == null) return null;
+        String lower = name.toLowerCase(Locale.ROOT);
+        if (lower.contains("kill") && lower.contains("key")) return "kill";
+        if (lower.contains("event") && lower.contains("key")) return "event";
+        if (lower.contains("koth") && lower.contains("key")) return "koth";
+        return null;
+    }
+
     private String formatDuration(long ms) {
         long totalSec = Math.max(0, ms / 1000L);
         long hours   = totalSec / 3600L;
@@ -812,6 +837,11 @@ public class MobCoinManager implements Listener {
 
     /** Gives shop loot; multi-count entries use one item per slot (no stacked bundles). */
     private void giveShopReward(Player player, ShopEntry entry) {
+        String virtualCrate = virtualCrateIdForShopEntry(entry.name);
+        if (virtualCrate != null && plugin.getCrateManager() != null && plugin.getCrateManager().useVirtualKeys()) {
+            plugin.getCrateManager().giveKey(player, virtualCrate, entry.giveCount);
+            return;
+        }
         if (entry.giveCount <= 1) {
             for (ItemStack leftover : player.getInventory().addItem(entry.reward.clone()).values()) {
                 player.getWorld().dropItemNaturally(player.getLocation(), leftover);

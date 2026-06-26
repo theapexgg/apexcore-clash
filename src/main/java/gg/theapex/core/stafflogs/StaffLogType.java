@@ -17,6 +17,7 @@ public enum StaffLogType {
     CLAN_VAULT("Clan Vault", Material.CHEST, "Clan"),
     CLAN_BANK("Clan Bank", Material.DOUBLE_PLANT, "Clan"),
     ADMIN("Admin Action", Material.COMMAND_MINECART, "Staff"),
+    INVSEE("InvSee Edit", Material.CHEST, "Staff"),
     COMMAND("Command", Material.PAPER, "Staff"),
     ROLLBACK("Rollback", Material.TNT, "Staff");
 
@@ -43,7 +44,7 @@ public enum StaffLogType {
     }
 
     public boolean isSensitive() {
-        return this == ADMIN || this == ROLLBACK;
+        return this == ADMIN || this == ROLLBACK || this == INVSEE;
     }
 
     public static StaffLogType fromAlias(String raw) {
@@ -91,6 +92,10 @@ public enum StaffLogType {
                 return CLAN_BANK;
             case "admin":
                 return ADMIN;
+            case "invsee":
+            case "inventory":
+            case "inventory_edit":
+                return INVSEE;
             case "command":
             case "commands":
             case "cmd":

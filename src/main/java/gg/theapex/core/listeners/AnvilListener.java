@@ -178,10 +178,24 @@ public class AnvilListener implements Listener {
 
             int cost = calculateRepairCost(left, right);
 
+            int tokenCost = plugin.getConfig().getInt("custom-anvil.token-cost", 0);
+            double moneyCost = plugin.getConfig().getDouble("custom-anvil.money-cost", 0.0D);
             if (p.getLevel() < cost && p.getGameMode() != org.bukkit.GameMode.CREATIVE) {
                 p.sendMessage(ChatColor.RED + "You need " + cost + " XP levels to use the anvil!");
                 p.playSound(p.getLocation(), Sound.VILLAGER_NO, 1f, 1f);
                 return;
+            }
+            if (p.getGameMode() != org.bukkit.GameMode.CREATIVE) {
+                if (tokenCost > 0 && plugin.getPlayerDataManager().getTokens(p.getUniqueId()) < tokenCost) {
+                    p.sendMessage(ChatColor.RED + "You need " + tokenCost + " tokens to use the anvil!");
+                    p.playSound(p.getLocation(), Sound.VILLAGER_NO, 1f, 1f);
+                    return;
+                }
+                if (moneyCost > 0 && plugin.getEconomyManager().getBalance(p) < moneyCost) {
+                    p.sendMessage(ChatColor.RED + "You need $" + String.format("%,.0f", moneyCost) + " to use the anvil!");
+                    p.playSound(p.getLocation(), Sound.VILLAGER_NO, 1f, 1f);
+                    return;
+                }
             }
 
             // Clean up any temporary lore we may have added
@@ -213,6 +227,8 @@ public class AnvilListener implements Listener {
             if (success) {
                 if (p.getGameMode() != org.bukkit.GameMode.CREATIVE) {
                     p.setLevel(p.getLevel() - cost);
+                    if (tokenCost > 0) plugin.getPlayerDataManager().removeTokens(p.getUniqueId(), tokenCost);
+                    if (moneyCost > 0) plugin.getEconomyManager().withdraw(p, moneyCost);
                     p.playSound(p.getLocation(), Sound.ANVIL_USE, 1f, 1f);
                 }
 
@@ -363,6 +379,10 @@ public class AnvilListener implements Listener {
             if (!(entry.getKey() instanceof Enchantment)) continue;
             Enchantment enc = (Enchantment) entry.getKey();
             int level = entry.getValue();
+            if (enc.equals(Enchantment.PROTECTION_ENVIRONMENTAL)) {
+                int cap = plugin.getConfig().getInt("custom-anvil.max-protection-level", 2);
+                if (cap > 0) level = Math.min(level, cap);
+            }
             if (result.getType() == Material.ENCHANTED_BOOK) {
                 ((EnchantmentStorageMeta) meta).addStoredEnchant(enc, level, true);
             } else {

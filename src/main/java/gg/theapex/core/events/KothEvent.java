@@ -256,7 +256,6 @@ public class KothEvent extends GameEvent {
 
         for (int rank = 0; rank < Math.min(3, sorted.size()); rank++) {
             KothRewards.Tier tier = rewards.tier(rank);
-            int keyAmount = scaleEventReward(tier.rollKeyCount());
             double deposit = scaleEventReward(tier.getMoney());
             double pts = scaleEventReward(tier.getClanPoints());
             String clanKey   = sorted.get(rank).getKey();
@@ -270,6 +269,8 @@ public class KothEvent extends GameEvent {
 
             Player rep = (rank == 0 && conquestDominantPlayer != null && conquestDominantPlayer.isOnline())
                     ? conquestDominantPlayer : findClanRepresentative(clan);
+            List<Player> keyRecipients = resolvePresentRewardPlayers(clan, rep, regionName);
+            int keyAmount = keyRecipients.size();
 
             if (clan != null) {
                 clan.deposit(deposit, "Conquest " + placements[rank]);
@@ -286,11 +287,11 @@ public class KothEvent extends GameEvent {
                 plugin.getEconomyManager().deposit(rep, deposit);
             }
 
-            if (rep != null && rep.isOnline()) {
-                for (int k = 0; k < keyAmount; k++) {
-                    plugin.getCrateManager().giveKey(rep, tier.getKeyType(), 1);
+            if (!keyRecipients.isEmpty()) {
+                for (Player recipient : keyRecipients) {
+                    plugin.getCrateManager().giveKey(recipient, tier.getKeyType(), 1);
                 }
-                if (rank == 0) {
+                if (rank == 0 && rep != null && rep.isOnline()) {
                     int xp = scaleEventReward(plugin.getConfig().getInt("progression-xp.koth-capture", 180));
                     plugin.getPlayerDataManager().addProgressionXp(rep, xp);
                     awardScaledVanillaXp(rep, "vanilla-xp.koth-capture");
@@ -406,7 +407,8 @@ public class KothEvent extends GameEvent {
             }
             if (rep == null || !rep.isOnline()) rep = findClanRepresentative(clan);
 
-            int keyCount = scaleEventReward(tier.rollKeyCount());
+            List<Player> keyRecipients = resolvePresentRewardPlayers(clan, rep, regionName);
+            int keyCount = keyRecipients.size();
             double deposit = scaleEventReward(tier.getMoney());
             double pts = scaleEventReward(tier.getClanPoints());
 
@@ -431,11 +433,11 @@ public class KothEvent extends GameEvent {
                 } catch (IllegalArgumentException ignored) {}
             }
 
-            if (rep != null && rep.isOnline()) {
-                for (int k = 0; k < keyCount; k++) {
-                    plugin.getCrateManager().giveKey(rep, tier.getKeyType(), 1);
+            if (!keyRecipients.isEmpty()) {
+                for (Player recipient : keyRecipients) {
+                    plugin.getCrateManager().giveKey(recipient, tier.getKeyType(), 1);
                 }
-                if (captureWin) {
+                if (captureWin && rep != null && rep.isOnline()) {
                     int xp = scaleEventReward(plugin.getConfig().getInt("progression-xp.koth-capture", 180));
                     plugin.getPlayerDataManager().addProgressionXp(rep, xp);
                     awardScaledVanillaXp(rep, "vanilla-xp.koth-capture");
@@ -542,6 +544,31 @@ public class KothEvent extends GameEvent {
         for (Player p : Bukkit.getOnlinePlayers()) {
             p.playSound(p.getLocation(), sound, 0.9f, pitch);
         }
+    }
+
+    /**
+     * KoTH anti-abuse payout scaling: one virtual key per online clan member physically present
+     * at the cap when rewards resolve, capped by config. Solo players receive one key.
+     */
+    private List<Player> resolvePresentRewardPlayers(Clan clan, Player fallback, String wgRegion) {
+        int max = Math.max(1, plugin.getConfig().getInt("koth.reward-key-scaling.max-online-present", 4));
+        boolean enabled = plugin.getConfig().getBoolean("koth.reward-key-scaling.enabled", true);
+        List<Player> result = new ArrayList<>();
+        if (!enabled) {
+            if (fallback != null && fallback.isOnline()) result.add(fallback);
+            return result;
+        }
+        if (clan != null) {
+            for (UUID member : clan.getMembers().keySet()) {
+                Player p = Bukkit.getPlayer(member);
+                if (p == null || !p.isOnline() || !isValid(p)) continue;
+                if (wgRegion != null && !wgRegion.isEmpty() && !isInWgRegion(p, wgRegion)) continue;
+                result.add(p);
+                if (result.size() >= max) break;
+            }
+        }
+        if (result.isEmpty() && fallback != null && fallback.isOnline()) result.add(fallback);
+        return result;
     }
 
     /** Finds any online representative player for a given clan. */

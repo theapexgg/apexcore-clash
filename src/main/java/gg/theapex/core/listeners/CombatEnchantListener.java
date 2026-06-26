@@ -43,6 +43,7 @@ public class CombatEnchantListener implements Listener {
     private final Map<UUID, ComboTracker> combos = new ConcurrentHashMap<>();
 
     private double pvpMeleeDamageMultiplier = 1.28D;
+    private double strengthTwoDamageMultiplier = 1.18D;
     private double maxCombinedOffensePercent = 12.0D;
     private int weaponDamageCapPercent = 7;
     private double offenseSetInsulationEffectiveness = 0.5D;
@@ -515,8 +516,23 @@ public class CombatEnchantListener implements Listener {
             finalDamage *= pvpMeleeDamageMultiplier;
         }
 
+        // 1.8 Strength II can push burst damage too high. Normalize the vanilla/custom
+        // Strength II+ contribution down to a configurable Apex multiplier.
+        int strengthAmp = getStrengthAmplifier(attacker);
+        if (!isBow && strengthAmp >= 1) {
+            finalDamage = (finalDamage / 1.30D) * strengthTwoDamageMultiplier;
+        }
+
         e.setDamage(finalDamage);
         maybeSendCombatDebug(attacker, victim, vanillaBaseDamage, finalDamage, weaponDamageBonus, isBow);
+    }
+
+    private int getStrengthAmplifier(Player player) {
+        if (player == null) return -1;
+        for (PotionEffect pe : player.getActivePotionEffects()) {
+            if (pe.getType().equals(PotionEffectType.INCREASE_DAMAGE)) return pe.getAmplifier();
+        }
+        return -1;
     }
 
     public boolean toggleCombatDebug(UUID playerId) {
@@ -845,6 +861,7 @@ public class CombatEnchantListener implements Listener {
     public void reloadCombatBalanceSettings() {
         String root = "combat-balance.";
         pvpMeleeDamageMultiplier = plugin.getConfig().getDouble(root + "pvp-melee-damage-multiplier", 1.28D);
+        strengthTwoDamageMultiplier = plugin.getConfig().getDouble(root + "strength-2-damage-multiplier", 1.18D);
         maxCombinedOffensePercent = plugin.getConfig().getDouble(root + "max-combined-offense-percent", 8.0D);
         weaponDamageCapPercent = plugin.getConfig().getInt(root + "weapon-damage-cap-percent", 5);
         offenseSetInsulationEffectiveness = plugin.getConfig().getDouble(root + "offense-set-insulation-effectiveness", 0.5D);
