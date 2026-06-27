@@ -854,9 +854,18 @@ hardpoint:
       key-count: 1
       tokens: 400
 custom-anvil:
-  money-cost: 0
-  token-cost: 0
-  max-protection-level: 2
+  use-vanilla-xp-cost: true
+  show-cost-lore: true
+  money:
+    enabled: true
+    base: 50
+    per-xp-level: 50
+    result-lore: "&7Anvil Cost: &6{money}"
+  tokens:
+    enabled: false
+    base: 0
+    per-xp-level: 0
+    result-lore: "&7Token Cost: &e{tokens}"
 
 clearlag:
   enabled: true

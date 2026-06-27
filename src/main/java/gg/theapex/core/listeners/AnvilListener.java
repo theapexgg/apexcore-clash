@@ -21,6 +21,7 @@ import org.bukkit.inventory.meta.ItemMeta;
 import org.bukkit.inventory.meta.Repairable;
 import org.bukkit.scheduler.BukkitRunnable;
 
+import java.lang.reflect.Method;
 import java.util.*;
 
 public class AnvilListener implements Listener {
@@ -137,6 +138,8 @@ public class AnvilListener implements Listener {
         }
 
         if (result != null) {
+            int cost = resolveXpCost(inv, first, second);
+            result = withTemporaryAnvilCostLore(result, cost, calculateMoneyCost(cost), calculateTokenCost(cost));
             inv.setItem(2, result);
             if (!inv.getViewers().isEmpty()) {
                 plugin.getServer().getScheduler().runTask(plugin, () ->
@@ -176,10 +179,10 @@ public class AnvilListener implements Listener {
         if (left != null && right != null) {
             e.setCancelled(true);
 
-            int cost = calculateRepairCost(left, right);
+            int cost = resolveXpCost(inv, left, right);
 
-            int tokenCost = plugin.getConfig().getInt("custom-anvil.token-cost", 0);
-            double moneyCost = plugin.getConfig().getDouble("custom-anvil.money-cost", 0.0D);
+            int tokenCost = calculateTokenCost(cost);
+            double moneyCost = calculateMoneyCost(cost);
             if (p.getLevel() < cost && p.getGameMode() != org.bukkit.GameMode.CREATIVE) {
                 p.sendMessage(ChatColor.RED + "You need " + cost + " XP levels to use the anvil!");
                 p.playSound(p.getLocation(), Sound.VILLAGER_NO, 1f, 1f);
@@ -203,12 +206,7 @@ public class AnvilListener implements Listener {
             ItemMeta meta = finalResult.getItemMeta();
             List<String> lore = meta != null ? meta.getLore() : null;
             if (meta != null && lore != null) {
-                for (int i = 0; i < 2; i++) {
-                    if (!lore.isEmpty()) {
-                        String last = lore.get(lore.size() - 1);
-                        if (last.contains("XP Cost") || last.isEmpty()) lore.remove(lore.size() - 1);
-                    }
-                }
+                lore.removeIf(this::isTemporaryAnvilCostLore);
                 meta.setLore(lore);
                 finalResult.setItemMeta(meta);
             }
@@ -270,6 +268,110 @@ public class AnvilListener implements Listener {
                 p.updateInventory();
             }
         }
+    }
+
+
+    // =========================================================================
+    // CONFIGURABLE MONEY / TOKEN COSTS + TEMPORARY RESULT LORE
+    // Money defaults to: base + (vanilla/anvil XP cost * per-xp-level).
+    // The lore is only shown on the anvil result preview and is stripped before
+    // the item is given to the player.
+    // =========================================================================
+    private int resolveXpCost(Inventory inv, ItemStack left, ItemStack right) {
+        if (plugin.getConfig().getBoolean("custom-anvil.use-vanilla-xp-cost", true)) {
+            int vanilla = readVanillaRepairCost(inv);
+            if (vanilla > 0) return vanilla;
+        }
+        return calculateRepairCost(left, right);
+    }
+
+    private int readVanillaRepairCost(Inventory inv) {
+        if (inv == null) return -1;
+        try {
+            Method method = inv.getClass().getMethod("getRepairCost");
+            Object value = method.invoke(inv);
+            if (value instanceof Number) return Math.max(0, ((Number) value).intValue());
+        } catch (Throwable ignored) {
+            // 1.8 forks may not expose this through the public inventory class.
+        }
+        return -1;
+    }
+
+    private double calculateMoneyCost(int xpCost) {
+        boolean enabled = plugin.getConfig().getBoolean("custom-anvil.money.enabled", true);
+        if (!enabled) return 0.0D;
+
+        double oldFlat = plugin.getConfig().getDouble("custom-anvil.money-cost", 0.0D);
+        double base = plugin.getConfig().getDouble("custom-anvil.money.base", oldFlat > 0.0D ? oldFlat : 50.0D);
+        double perLevel = plugin.getConfig().getDouble("custom-anvil.money.per-xp-level", oldFlat > 0.0D ? 0.0D : 50.0D);
+        double cost = base + (Math.max(0, xpCost) * perLevel);
+        return Math.max(0.0D, cost);
+    }
+
+    private int calculateTokenCost(int xpCost) {
+        boolean enabled = plugin.getConfig().getBoolean("custom-anvil.tokens.enabled", false);
+        if (!enabled) return Math.max(0, plugin.getConfig().getInt("custom-anvil.token-cost", 0));
+
+        int oldFlat = plugin.getConfig().getInt("custom-anvil.token-cost", 0);
+        int base = plugin.getConfig().getInt("custom-anvil.tokens.base", oldFlat);
+        int perLevel = plugin.getConfig().getInt("custom-anvil.tokens.per-xp-level", 0);
+        return Math.max(0, base + (Math.max(0, xpCost) * perLevel));
+    }
+
+    private ItemStack withTemporaryAnvilCostLore(ItemStack item, int xpCost, double moneyCost, int tokenCost) {
+        if (item == null || item.getType() == Material.AIR) return item;
+        if (!plugin.getConfig().getBoolean("custom-anvil.show-cost-lore", true)) return item;
+        if (moneyCost <= 0.0D && tokenCost <= 0) return item;
+
+        ItemStack clone = item.clone();
+        ItemMeta meta = clone.getItemMeta();
+        if (meta == null) return clone;
+
+        List<String> lore = meta.hasLore() ? new ArrayList<>(meta.getLore()) : new ArrayList<>();
+        lore.removeIf(this::isTemporaryAnvilCostLore);
+
+        if (moneyCost > 0.0D) {
+            String format = plugin.getConfig().getString("custom-anvil.money.result-lore", "&7Anvil Cost: &6{money}");
+            lore.add(color(formatCostLine(format, xpCost, moneyCost, tokenCost)));
+        }
+        if (tokenCost > 0) {
+            String format = plugin.getConfig().getString("custom-anvil.tokens.result-lore", "&7Token Cost: &e{tokens}");
+            lore.add(color(formatCostLine(format, xpCost, moneyCost, tokenCost)));
+        }
+
+        meta.setLore(lore);
+        clone.setItemMeta(meta);
+        return clone;
+    }
+
+    private String formatCostLine(String line, int xpCost, double moneyCost, int tokenCost) {
+        return line
+                .replace("${cost}", formatMoney(moneyCost))
+                .replace("{xp}", String.valueOf(xpCost))
+                .replace("{levels}", String.valueOf(xpCost))
+                .replace("{money}", formatMoney(moneyCost))
+                .replace("{cost}", formatMoney(moneyCost))
+                .replace("{tokens}", String.valueOf(tokenCost));
+    }
+
+    private String formatMoney(double money) {
+        if (Math.abs(money - Math.rint(money)) < 0.01D) {
+            return "$" + String.format("%,.0f", money);
+        }
+        return "$" + String.format("%,.2f", money);
+    }
+
+    private String color(String line) {
+        return ChatColor.translateAlternateColorCodes('&', line == null ? "" : line);
+    }
+
+    private boolean isTemporaryAnvilCostLore(String line) {
+        if (line == null) return false;
+        String stripped = ChatColor.stripColor(line).trim().toLowerCase();
+        return stripped.startsWith("anvil cost:")
+                || stripped.startsWith("token cost:")
+                || stripped.startsWith("money cost:")
+                || stripped.contains("temporary anvil cost");
     }
 
     // =========================================================================
@@ -379,10 +481,6 @@ public class AnvilListener implements Listener {
             if (!(entry.getKey() instanceof Enchantment)) continue;
             Enchantment enc = (Enchantment) entry.getKey();
             int level = entry.getValue();
-            if (enc.equals(Enchantment.PROTECTION_ENVIRONMENTAL)) {
-                int cap = plugin.getConfig().getInt("custom-anvil.max-protection-level", 2);
-                if (cap > 0) level = Math.min(level, cap);
-            }
             if (result.getType() == Material.ENCHANTED_BOOK) {
                 ((EnchantmentStorageMeta) meta).addStoredEnchant(enc, level, true);
             } else {
@@ -601,6 +699,7 @@ public class AnvilListener implements Listener {
         List<String> extra = new ArrayList<>();
         if (!item.hasItemMeta() || !item.getItemMeta().hasLore()) return extra;
         for (String line : item.getItemMeta().getLore()) {
+            if (isTemporaryAnvilCostLore(line)) continue;
             if (parseEnchantFromLore(line) != null) continue;
             if (item.getType() == Material.ENCHANTED_BOOK) {
                 String s = ChatColor.stripColor(line).trim();
