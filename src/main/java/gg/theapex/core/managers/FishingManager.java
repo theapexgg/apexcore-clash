@@ -360,8 +360,8 @@ public class FishingManager {
         double roll = ThreadLocalRandom.current().nextDouble(100.0);
 
         if (roll < 5.0) return createInstantHealthSplash();
-        if (roll < 7.0) return createSharpWeapon(Material.DIAMOND_SWORD);
-        if (roll < 8.5) return createSharpWeapon(Material.DIAMOND_AXE);
+        if (roll < 5.8) return createSharpWeapon(Material.DIAMOND_SWORD, 3);
+        if (roll < 6.4) return createSharpWeapon(Material.DIAMOND_AXE, 3);
         if (roll < 9.5) return createProtArmor(Material.DIAMOND_CHESTPLATE, "&d&lProtection IV Chestplate");
         if (roll < 10.5) return createProtArmor(Material.DIAMOND_LEGGINGS, "&d&lProtection IV Leggings");
         if (roll < 11.0) {
@@ -444,8 +444,12 @@ public class FishingManager {
     }
 
     private ItemStack createSharpWeapon(Material type) {
+        return createSharpWeapon(type, 5);
+    }
+
+    private ItemStack createSharpWeapon(Material type, int sharpnessLevel) {
         ItemStack item = new ItemStack(type);
-        item.addUnsafeEnchantment(Enchantment.DAMAGE_ALL, 5);
+        item.addUnsafeEnchantment(Enchantment.DAMAGE_ALL, sharpnessLevel);
         ItemMeta meta = item.getItemMeta();
         meta.setLore(Arrays.asList(
                 ChatUtil.color("&8"),

@@ -128,12 +128,17 @@ public class ConsumablePacketListener implements Listener {
         }
 
         if (StackableItemUtil.isEnchantedGoldenApple(hand)
+                && cooldownListener.handleCagedInstantGodApple(player)) {
+            return;
+        }
+
+        if (StackableItemUtil.isEnchantedGoldenApple(hand)
                 && plugin.getCooldownManager().isGodAppleOnCooldown(player)) {
             cooldownListener.blockGodAppleEntityInteract(player);
             return;
         }
 
-        if (ConsumableUseUtil.tryStartUsing(player)) {
+        if (ConsumableUseUtil.tryStartUsing(player, cooldownListener.allowVanillaGodAppleEat(player))) {
             return;
         }
 

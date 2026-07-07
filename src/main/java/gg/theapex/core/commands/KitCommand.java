@@ -26,7 +26,7 @@ public class KitCommand implements CommandExecutor {
         if (args.length >= 1) {
             String sub = args[0].toLowerCase();
 
-            if (sub.equals("admin") || sub.equals("a")) {
+            if (sub.equals("admin") || sub.equals("a") || sub.equals("editor")) {
                 if (!sender.hasPermission("apex.admin")) {
                     sender.sendMessage(PREFIX + ChatColor.RED + "No permission.");
                     return true;
@@ -35,7 +35,17 @@ public class KitCommand implements CommandExecutor {
                     sender.sendMessage(PREFIX + ChatColor.RED + "Run in-game.");
                     return true;
                 }
-                plugin.getKitManager().openAdminGUI((Player) sender, 1);
+                plugin.getKitEditorGUIHandler().openList((Player) sender);
+                return true;
+            }
+
+            if (sub.equals("reload")) {
+                if (!sender.hasPermission("apex.admin")) {
+                    sender.sendMessage(PREFIX + ChatColor.RED + "No permission.");
+                    return true;
+                }
+                plugin.getKitManager().reloadFromConfig();
+                sender.sendMessage(PREFIX + ChatColor.GREEN + "Reloaded kits from kits.yml.");
                 return true;
             }
 

@@ -120,9 +120,13 @@ public class KillListener implements Listener {
         // ── EVENT GUARD ──────────────────────────────────────
         // Mini-game deaths are fully sandboxed: no stats, no killstreak,
         // no lightning, no drops. Each event class handles its own logic.
+        // LMS is the exception — real inventory drops are the point of the finale.
         EventManager em = plugin.getEventManager();
+        boolean lmsDeath = em != null && em.isEventRunning() && em.isServerLmsEvent() && em.isPlayerInEvent(victim);
         if (em != null && em.isPlayerInEvent(victim)) {
-            event.getDrops().clear();
+            if (!lmsDeath) {
+                event.getDrops().clear();
+            }
             event.setKeepLevel(true);
             if (plugin.getKillDeathHistoryManager() != null) {
                 plugin.getKillDeathHistoryManager().logDeath(victim, killer, "EVENT", false, victimStreakBeforeDeath, -1);
@@ -166,6 +170,9 @@ public class KillListener implements Listener {
 
             handleExperiencePreserve(victim, event);
             handleVictim(victim);
+            if (plugin.getMobCoinManager() != null) {
+                plugin.getMobCoinManager().applyDeathPenalty(victim);
+            }
         }
 
         int statTrakKills = -1;
@@ -356,7 +363,7 @@ public class KillListener implements Listener {
             event.getDrops().add(plugin.getItemManager().createHead(victim.getName()));
         }
 
-        if (plugin.getCrateManager() != null && ThreadLocalRandom.current().nextInt(100) < 6) {
+        if (plugin.getCrateManager() != null && ThreadLocalRandom.current().nextInt(100) < 3) {
             plugin.getCrateManager().giveKey(killer, "kill", 1);
         }
 
@@ -411,6 +418,10 @@ public class KillListener implements Listener {
         }
 
         applyCompetitiveQuestKillRewards(killer, victim);
+
+        if (plugin.getMobCoinManager() != null) {
+            plugin.getMobCoinManager().awardPvpKillMobCoins(killer);
+        }
 
         return reward;
     }
@@ -571,17 +582,17 @@ public class KillListener implements Listener {
             case 5:    cash = 200;   killKeys = 0; break;
             case 10:   cash = 500;   killKeys = 1; break;
             case 25:   cash = 1_500; killKeys = 1; break;
-            case 50:   cash = 3_000; killKeys = 2; autoBounty = true; break;
-            case 75:   cash = 5_000; killKeys = 2; break;
-            case 100:  cash = 5_000; killKeys = 3; tagIds = new String[]{"sugar"}; break;
-            case 150:  cash = 5_000; killKeys = 3; break;
-            case 200:  cash = 5_000; killKeys = 4; break;
-            case 300:  cash = 5_000; killKeys = 5; break;
-            case 500:  cash = 5_000; killKeys = 6; tagIds = new String[]{"ez"}; break;
-            case 750:  cash = 5_000; killKeys = 7; break;
-            case 1000: cash = 5_000; killKeys = 8; tagIds = new String[]{"67", "hof2"}; break;
+            case 50:   cash = 3_000; killKeys = 1; autoBounty = true; break;
+            case 75:   cash = 5_000; killKeys = 1; break;
+            case 100:  cash = 5_000; killKeys = 1; tagIds = new String[]{"sugar"}; break;
+            case 150:  cash = 5_000; killKeys = 1; break;
+            case 200:  cash = 5_000; killKeys = 2; break;
+            case 300:  cash = 5_000; killKeys = 2; break;
+            case 500:  cash = 5_000; killKeys = 3; tagIds = new String[]{"ez"}; break;
+            case 750:  cash = 5_000; killKeys = 3; break;
+            case 1000: cash = 5_000; killKeys = 3; tagIds = new String[]{"67", "hof2"}; break;
             default:
-                if (streak > 1000 && streak % 100 == 0) { cash = 5_000; killKeys = 2; }
+                if (streak > 1000 && streak % 100 == 0) { cash = 5_000; killKeys = 1; }
                 break;
         }
 
@@ -624,6 +635,16 @@ public class KillListener implements Listener {
     }
 
     private void broadcastKillMessage(Player victim, Player killer, int statTrakKills) {
+        if (plugin.getDuelManager() != null
+                && (plugin.getDuelManager().isDuelBusy(victim)
+                || (killer != null && plugin.getDuelManager().isDuelBusy(killer)))) {
+            return;
+        }
+        if (plugin.getTournamentManager() != null
+                && (plugin.getTournamentManager().isInActiveMatch(victim)
+                || (killer != null && plugin.getTournamentManager().isInActiveMatch(killer)))) {
+            return;
+        }
         if (killer != null && !killer.equals(victim)) {
             if (statTrakKills > 0) {
                 StatTrakKillMessages.broadcast(victim, killer, killer.getItemInHand(), statTrakKills);

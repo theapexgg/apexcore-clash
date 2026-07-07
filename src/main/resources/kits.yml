@@ -1,0 +1,12 @@
+# KitPvP kits — loaded on startup from plugins/ApexCore/kits.yml
+#
+# First startup: defaults are seeded automatically from built-in templates.
+# Edit in-game: /kit admin  (or /kit editor)
+# Reload:       /kit reload
+#
+# Each kit entry supports:
+#   display-name, description, icon (Material name), cooldown-seconds,
+#   permission (empty = everyone), level-req, menu-visible,
+#   contents + armor (Base64 ItemStack arrays)
+
+kits: {}

@@ -850,7 +850,7 @@ public class DuelManager implements Listener {
 
         if (arena.getState() != DuelState.FIGHTING) return;
 
-        // Death message is set by KillListener for KitPvP broadcast formatting.
+        // KitPvP kill broadcast is suppressed for duels; DuelArena announces the result.
 
         // No duel mode should create transferable loot drops.
         e.getDrops().clear();

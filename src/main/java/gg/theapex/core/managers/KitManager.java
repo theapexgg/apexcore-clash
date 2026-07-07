@@ -2,11 +2,14 @@ package gg.theapex.core.managers;
 
 import gg.theapex.core.ApexCore;
 import gg.theapex.core.data.PlayerData;
+import gg.theapex.core.utils.BukkitSerialization;
 import gg.theapex.core.utils.ChatUtil;
 import gg.theapex.core.utils.ItemBuilder;
 import gg.theapex.core.utils.StackableItemUtil;
 import gg.theapex.core.utils.TitleUtils;
 import org.bukkit.Bukkit;
+import org.bukkit.configuration.file.FileConfiguration;
+import org.bukkit.configuration.file.YamlConfiguration;
 import org.bukkit.ChatColor;
 import org.bukkit.Material;
 import org.bukkit.Sound;
@@ -20,6 +23,8 @@ import org.bukkit.potion.PotionType;
 import org.bukkit.scheduler.BukkitRunnable;
 import org.bukkit.scheduler.BukkitTask;
 
+import java.io.File;
+import java.io.IOException;
 import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
 
@@ -87,10 +92,19 @@ public class KitManager {
     // ── First-login loadout (held separately — not in the kit menu) ───────────
     private KitLoadout firstLoginLoadout;
 
+    private File kitsFile;
+    private FileConfiguration kitsConfig;
+
     public KitManager(ApexCore plugin) {
         this.plugin = plugin;
         buildFirstLoginLoadout();
-        registerKits();
+        ensureKitsFile();
+        loadKitsFromConfig();
+        if (kitMap.isEmpty()) {
+            seedDefaultKits();
+            saveAllKitsToConfig();
+            plugin.getLogger().info("Seeded default kits to kits.yml");
+        }
         startKitReminderTask();
     }
 
@@ -172,12 +186,179 @@ public class KitManager {
     }
 
     // ==========================================================================
-    // KIT REGISTRATION
+    // KIT CONFIG (kits.yml)
     // ==========================================================================
 
-    // Kit armor: P2 U2 max on 247/daily/weekly. Monthly may reach P3 (Serpent mixed, APEX full P3 U3).
-    // P4U3+ via anvil, mobshop, crates, events. P5U5 = crates/BP/grind only.
-    private void registerKits() {
+    private void ensureKitsFile() {
+        kitsFile = new File(plugin.getDataFolder(), "kits.yml");
+        if (!kitsFile.exists()) {
+            plugin.saveResource("kits.yml", false);
+        }
+        kitsConfig = YamlConfiguration.loadConfiguration(kitsFile);
+    }
+
+    public void reloadFromConfig() {
+        kitsConfig = YamlConfiguration.loadConfiguration(kitsFile);
+        kitMap.clear();
+        allKits.clear();
+        loadKitsFromConfig();
+        if (kitMap.isEmpty()) {
+            seedDefaultKits();
+            saveAllKitsToConfig();
+        }
+    }
+
+    private void loadKitsFromConfig() {
+        if (kitsConfig == null) return;
+        if (!kitsConfig.isConfigurationSection("kits")) return;
+        for (String id : kitsConfig.getConfigurationSection("kits").getKeys(false)) {
+            String base = "kits." + id + ".";
+            String display = kitsConfig.getString(base + "display-name", id);
+            String desc = kitsConfig.getString(base + "description", "");
+            String iconName = kitsConfig.getString(base + "icon", "CHEST");
+            Material icon;
+            try {
+                icon = Material.valueOf(iconName.toUpperCase(Locale.ROOT));
+            } catch (IllegalArgumentException ex) {
+                icon = Material.CHEST;
+            }
+            long cooldown = kitsConfig.getLong(base + "cooldown-seconds", 0L);
+            String perm = kitsConfig.getString(base + "permission");
+            if (perm != null && perm.trim().isEmpty()) perm = null;
+            int levelReq = kitsConfig.getInt(base + "level-req", 0);
+            boolean menuVisible = kitsConfig.getBoolean(base + "menu-visible", true);
+
+            String contentsData = kitsConfig.getString(base + "contents", "");
+            String armorData = kitsConfig.getString(base + "armor", "");
+            ItemStack[] contents = BukkitSerialization.itemStackArrayFromBase64(contentsData);
+            ItemStack[] armor = BukkitSerialization.itemStackArrayFromBase64(armorData);
+            KitLoadout loadout = KitLoadout.fromArrays(contents, armor);
+            registerKit(new Kit(id, ChatUtil.color(display), desc, icon, cooldown, perm, levelReq, menuVisible, loadout));
+        }
+    }
+
+    public void saveAllKitsToConfig() {
+        kitsConfig.set("kits", null);
+        for (Kit kit : allKits) {
+            saveKitToConfig(kit);
+        }
+        saveKitsFile();
+    }
+
+    private void saveKitToConfig(Kit kit) {
+        if (kit == null || kitsConfig == null) return;
+        String base = "kits." + kit.getId() + ".";
+        kitsConfig.set(base + "display-name", toConfigColor(kit.getDisplayName()));
+        kitsConfig.set(base + "description", kit.getDescription());
+        kitsConfig.set(base + "icon", kit.getIcon().name());
+        kitsConfig.set(base + "cooldown-seconds", kit.getCooldownSeconds());
+        kitsConfig.set(base + "permission", kit.getPermission() == null ? "" : kit.getPermission());
+        kitsConfig.set(base + "level-req", kit.getLevelReq());
+        kitsConfig.set(base + "menu-visible", kit.isMenuVisible());
+        KitLoadout loadout = kit.getLoadout();
+        if (loadout != null) {
+            kitsConfig.set(base + "contents", BukkitSerialization.toBase64(loadout.toStorageContents()));
+            kitsConfig.set(base + "armor", BukkitSerialization.toBase64(loadout.toStorageArmor()));
+        }
+    }
+
+    private void saveKitsFile() {
+        try {
+            kitsConfig.save(kitsFile);
+        } catch (IOException e) {
+            plugin.getLogger().severe("Failed to save kits.yml: " + e.getMessage());
+        }
+    }
+
+    public void saveKitLoadout(String kitId, ItemStack[] contents, ItemStack[] armor) {
+        Kit kit = getKit(kitId);
+        if (kit == null) return;
+        kit.loadout = KitLoadout.fromArrays(contents, armor);
+        saveKitToConfig(kit);
+        saveKitsFile();
+    }
+
+    public void createKit(String kitId, String displayName, ItemStack[] contents, ItemStack[] armor) {
+        String id = kitId.toLowerCase(Locale.ROOT);
+        KitLoadout loadout = KitLoadout.fromArrays(contents, armor);
+        Kit kit = new Kit(id, ChatUtil.color(displayName), "Custom kit.", Material.DIAMOND_SWORD,
+                86400L, null, 0, true, loadout);
+        registerKit(kit);
+        saveKitToConfig(kit);
+        saveKitsFile();
+    }
+
+    public void deleteKit(String kitId) {
+        if (kitId == null) return;
+        String id = kitId.toLowerCase(Locale.ROOT);
+        Kit removed = kitMap.remove(id);
+        if (removed == null) return;
+        allKits.remove(removed);
+        kitsConfig.set("kits." + id, null);
+        saveKitsFile();
+    }
+
+    public void updateKitMetadata(String kitId, String displayName, String description, Material icon,
+                                  long cooldownSeconds, String permission, int levelReq, boolean menuVisible) {
+        Kit kit = getKit(kitId);
+        if (kit == null) return;
+        kit.displayName = ChatUtil.color(displayName);
+        kit.description = description;
+        kit.icon = icon != null ? icon : Material.CHEST;
+        kit.cooldownSeconds = cooldownSeconds;
+        kit.permission = permission;
+        kit.levelReq = levelReq;
+        kit.menuVisible = menuVisible;
+        saveKitToConfig(kit);
+        saveKitsFile();
+    }
+
+    public void toggleMenuVisible(String kitId) {
+        Kit kit = getKit(kitId);
+        if (kit == null) return;
+        kit.menuVisible = !kit.menuVisible;
+        saveKitToConfig(kit);
+        saveKitsFile();
+    }
+
+    public boolean isValidNewKitId(String id) {
+        if (id == null || id.isEmpty()) return false;
+        if (!id.matches("[a-z0-9_]+")) return false;
+        return getKit(id) == null;
+    }
+
+    public List<String> getEditableKitIds() {
+        List<String> ids = new ArrayList<String>();
+        for (Kit kit : allKits) {
+            ids.add(kit.getId());
+        }
+        ids.sort(String.CASE_INSENSITIVE_ORDER);
+        return ids;
+    }
+
+    public ItemStack[] getKitContents(String kitId) {
+        Kit kit = getKit(kitId);
+        if (kit == null || kit.getLoadout() == null) {
+            return DuelKitManager.normalizeContents(new ItemStack[36]);
+        }
+        return kit.getLoadout().toStorageContents();
+    }
+
+    public ItemStack[] getKitArmor(String kitId) {
+        Kit kit = getKit(kitId);
+        if (kit == null || kit.getLoadout() == null) {
+            return DuelKitManager.normalizeArmor(new ItemStack[4]);
+        }
+        return kit.getLoadout().toStorageArmor();
+    }
+
+    // ==========================================================================
+    // KIT REGISTRATION (seed defaults when kits.yml is empty)
+    // ==========================================================================
+
+    // Kit armor: P2U2 max on 247/daily/weekly; APEX monthly may reach P3U3.
+    // P4U3+ via anvil, mobshop, crates, events. P5U5 = spring/event/apex crates only.
+    private void seedDefaultKits() {
 
         // ── Free kits ──────────────────────────────────────────────────────────
         reg("default", "&7Default", "&7Mixed P1 diamond + Sharp I.\n&7Starter respawn kit.",
@@ -338,7 +519,7 @@ public class KitManager {
                         .boots(armor(Material.DIAMOND_BOOTS, 2, 2))
                         .weapon(weapon(Material.DIAMOND_SWORD, 3, 0, 0))
                         .bow(bow(3, 2, 3))
-                        .extra(gapple(32), cooked(32), arrows(48), fishrod(), godApple(2), enderPearl(16), speed(2, 3),
+                        .extra(gapple(32), cooked(32), arrows(48), fishrod(), godApple(2), enderPearl(8), speed(2, 3),
                                 instantHeal(4), expBottle(48), mysteryBook("Common")));
 
         reg("serpentmonthly", "&aSerpent &7Monthly", "&7Mixed P3/P2 armor + top supplies.\n&7Cooldown: &e30 days&7.",
@@ -401,7 +582,7 @@ public class KitManager {
                                 expBottle(96), mysteryBook("Legendary"), mysteryBook("Rare")));
 
         // ── Special Kit (loadout voucher only — not in /kit menu) ─────────────
-        reg("specialkit", "&6&lBunny &7Kit",
+        regHidden("specialkit", "&6&lBunny &7Kit",
                 "&7Rare voucher loadout.\n&7P4 U3 armor + Sharp V + top bow.",
                 Material.GOLDEN_CARROT, 0, "apex.kit.voucher.special", 0,
                 new KitLoadout()
@@ -459,11 +640,19 @@ public class KitManager {
                         .extra(gapple(8), cooked(32), arrows(48), fishrod(), speed(2, 3), instantHeal(5)));
     }
 
-    /** One-call registration helper. */
+    /** One-call registration helper (seed / in-memory). */
     private void reg(String id, String display, String desc, Material icon,
                      long cooldown, String perm, int levelReq, KitLoadout loadout) {
-        Kit kit = new Kit(id, ChatUtil.color(display), desc, icon, cooldown, perm, levelReq, loadout);
-        kitMap.put(id, kit);
+        registerKit(new Kit(id, ChatUtil.color(display), desc, icon, cooldown, perm, levelReq, true, loadout));
+    }
+
+    private void regHidden(String id, String display, String desc, Material icon,
+                           long cooldown, String perm, int levelReq, KitLoadout loadout) {
+        registerKit(new Kit(id, ChatUtil.color(display), desc, icon, cooldown, perm, levelReq, false, loadout));
+    }
+
+    private void registerKit(Kit kit) {
+        kitMap.put(kit.getId(), kit);
         allKits.add(kit);
     }
 
@@ -1053,8 +1242,11 @@ public class KitManager {
             if (slot == 45) {
                 // Back button — return to sub/admin depending on origin.
                 if ("admin".equals(ph.getFromCategory())) {
-                    if (p.hasPermission("apex.admin")) openAdminGUI(p, 1);
-                    else p.closeInventory();
+                    if (p.hasPermission("apex.admin")) {
+                        plugin.getKitEditorGUIHandler().openList(p);
+                    } else {
+                        p.closeInventory();
+                    }
                 } else {
                     openSubGUI(p, ph.getFromCategory());
                 }
@@ -1067,10 +1259,6 @@ public class KitManager {
                 if (kit != null) attemptClaimKit(p, kit);
             }
             return;
-        }
-
-        if (holder instanceof AdminGUIHolder) {
-            handleAdminClick(p, slot, clickType, holder);
         }
     }
 
@@ -1432,133 +1620,15 @@ public class KitManager {
     // ==========================================================================
 
     public void openAdminGUI(Player staff, int page) {
-        int size = 54;
-        String title = ChatUtil.color("&4&lAPEX KIT ADMIN &8\u00BB &fPage " + page);
-        if (title.length() > 32) title = title.substring(0, 32);
-        Inventory inv = Bukkit.createInventory(new AdminGUIHolder(page, new HashMap<Integer, String>()), size, title);
-
-        // Border
-        ItemStack red   = glass((short) 14, " ");
-        ItemStack black = glass((short) 15, " ");
-        for (int i = 0; i < 54; i++) {
-            if (i < 9 || i >= 45 || i % 9 == 0 || i % 9 == 8) {
-                inv.setItem(i, (i == 0 || i == 8 || i == 45 || i == 53) ? red : black);
-            }
-        }
-
-        // Page kits (28 items per page: rows 1-4, cols 1-7 = slots 10-16, 19-25, 28-34, 37-43)
-        int[] kitSlots = new int[28];
-        int idx = 0;
-        for (int row = 1; row <= 4; row++) {
-            for (int col = 1; col <= 7; col++) {
-                kitSlots[idx++] = row * 9 + col;
-            }
-        }
-
-        List<Kit> sorted = new ArrayList<Kit>(allKits);
-        int perPage = kitSlots.length;
-        int totalPages = Math.max(1, (int) Math.ceil(sorted.size() / (double) perPage));
-        if (page < 1) page = 1;
-        if (page > totalPages) page = totalPages;
-        int start = (page - 1) * perPage;
-        int end   = Math.min(start + perPage, sorted.size());
-
-        HashMap<Integer, String> slotMap = new HashMap<Integer, String>();
-        for (int i = start; i < end; i++) {
-            Kit kit = sorted.get(i);
-            int slot = kitSlots[i - start];
-            slotMap.put(slot, kit.getId());
-            inv.setItem(slot, buildAdminKitIcon(kit));
-        }
-
-        // Replace holder with correct slot map
-        inv = Bukkit.createInventory(new AdminGUIHolder(page, slotMap), size, title);
-        // Re-fill (quick — small inventory)
-        for (int i = 0; i < 54; i++) {
-            if (i < 9 || i >= 45 || i % 9 == 0 || i % 9 == 8) {
-                inv.setItem(i, (i == 0 || i == 8 || i == 45 || i == 53) ? red : black);
-            }
-        }
-        for (Map.Entry<Integer, String> entry : slotMap.entrySet()) {
-            Kit kit = getKit(entry.getValue());
-            if (kit != null) inv.setItem(entry.getKey(), buildAdminKitIcon(kit));
-        }
-
-        // Nav
-        if (page > 1) {
-            inv.setItem(48, new ItemBuilder(Material.ARROW).setName("&e« Previous").setLore("&7Page " + (page - 1)).build());
-        }
-        inv.setItem(49, new ItemBuilder(Material.BOOK).addGlow()
-                .setName("&6&lKIT ADMIN")
-                .setLore(ChatUtil.color("&7Total kits: &f" + allKits.size()),
-                        ChatUtil.color("&7Page: &f" + page + "/" + totalPages),
-                        "",
-                        ChatUtil.color("&7Left-click: &fpreview"),
-                        ChatUtil.color("&7Right-click: &fequip to self"),
-                        ChatUtil.color("&7Shift+click: &fgive to player you're looking at"))
-                .build());
-        if (page < totalPages) {
-            inv.setItem(50, new ItemBuilder(Material.ARROW).setName("&e» Next").setLore("&7Page " + (page + 1)).build());
-        }
-
-        staff.openInventory(inv);
-        sound(staff, Sound.CHEST_OPEN);
+        plugin.getKitEditorGUIHandler().openList(staff);
     }
 
-    private ItemStack buildAdminKitIcon(Kit kit) {
-        List<String> lore = new ArrayList<String>();
-        lore.add("");
-        lore.add(ChatUtil.color("&7ID: &f" + kit.getId()));
-        lore.add(ChatUtil.color("&7Cooldown: &f" + (kit.getCooldownSeconds() > 0 ? formatCooldown(kit.getCooldownSeconds()) : "None")));
-        if (kit.getPermission() != null) lore.add(ChatUtil.color("&7Rank: &f" + kit.getPermission()));
-        if (kit.getLevelReq() > 0)       lore.add(ChatUtil.color("&7Level: &f" + kit.getLevelReq()));
-        lore.add("");
-        lore.add(ChatUtil.color("&eLeft-click &7\u2192 preview"));
-        lore.add(ChatUtil.color("&eRight-click &7\u2192 equip to self"));
-        lore.add(ChatUtil.color("&eShift+click &7\u2192 give to target"));
-        return new ItemBuilder(kit.getIcon()).addGlow()
-                .setName("&6&l" + ChatColor.stripColor(kit.getDisplayName()))
-                .setLore(lore)
-                .build();
+    private String toConfigColor(String colored) {
+        if (colored == null) return "";
+        return colored.replace('\u00A7', '&');
     }
 
-    /**
-     * Click router for the admin GUI — called from GUIListener.
-     */
-    public void handleAdminClick(Player staff, int slot, ClickType click, InventoryHolder holder) {
-        if (!(holder instanceof AdminGUIHolder)) return;
-        AdminGUIHolder h = (AdminGUIHolder) holder;
-
-        if (slot == 48 && h.getPage() > 1) { openAdminGUI(staff, h.getPage() - 1); return; }
-        if (slot == 50) { openAdminGUI(staff, h.getPage() + 1); return; }
-        if (slot == 49) return; // info
-
-        String kitId = h.getKitId(slot);
-        if (kitId == null) return;
-        Kit kit = getKit(kitId);
-        if (kit == null) return;
-
-        if (click == ClickType.LEFT) {
-            openPreviewGUI(staff, kit, "admin");
-        } else if (click == ClickType.RIGHT) {
-            staff.closeInventory();
-            // Force-equip the kit to staff, bypassing cooldown.
-            claimVoucherKit(staff, kitId);
-            staff.sendMessage(PREFIX + ChatUtil.color("&aAdmin-equipped &f" + ChatColor.stripColor(kit.getDisplayName())));
-        } else if (click == ClickType.SHIFT_LEFT || click == ClickType.SHIFT_RIGHT) {
-            Player target = getNearestLookedAtPlayer(staff);
-            if (target == null) {
-                staff.sendMessage(PREFIX + ChatUtil.color("&cNo player in your line of sight within 30 blocks."));
-                sound(staff, Sound.ANVIL_BREAK);
-                return;
-            }
-            claimVoucherKit(target, kitId);
-            staff.sendMessage(PREFIX + ChatUtil.color("&aGave &f" + ChatColor.stripColor(kit.getDisplayName()) + " &ato &f" + target.getName()));
-            target.sendMessage(PREFIX + ChatUtil.color("&7You were given &f" + ChatColor.stripColor(kit.getDisplayName()) + " &7by an admin."));
-        }
-    }
-
-    private Player getNearestLookedAtPlayer(Player staff) {
+    public Player getNearestLookedAtPlayer(Player staff) {
         org.bukkit.util.Vector look = staff.getLocation().getDirection().normalize();
         org.bukkit.Location eye = staff.getEyeLocation();
         Player best = null;
@@ -1597,35 +1667,31 @@ public class KitManager {
         @Override public Inventory getInventory() { return null; }
     }
 
-    public static class AdminGUIHolder implements InventoryHolder {
-        private final int page;
-        private final Map<Integer, String> slotToKit;
-        public AdminGUIHolder(int page, Map<Integer, String> map) { this.page = page; this.slotToKit = map; }
-        public int getPage() { return page; }
-        public String getKitId(int slot) { return slotToKit.get(slot); }
-        @Override public Inventory getInventory() { return null; }
-    }
-
     // ==========================================================================
     // KIT CLASS
     // ==========================================================================
 
     public static class Kit {
-        private final String id, displayName, description, permission;
-        private final long cooldownSeconds;
-        private final int levelReq;
-        private final Material icon;
-        private final KitLoadout loadout;
+        private final String id;
+        String displayName;
+        String description;
+        String permission;
+        long cooldownSeconds;
+        int levelReq;
+        Material icon;
+        boolean menuVisible;
+        KitLoadout loadout;
 
         Kit(String id, String display, String desc, Material icon,
-            long cooldown, String perm, int levelReq, KitLoadout loadout) {
-            this.id              = id;
+            long cooldown, String perm, int levelReq, boolean menuVisible, KitLoadout loadout) {
+            this.id              = id.toLowerCase(Locale.ROOT);
             this.displayName     = display;
             this.description     = desc;
             this.icon            = icon;
             this.cooldownSeconds = cooldown;
             this.permission      = perm;
             this.levelReq        = levelReq;
+            this.menuVisible     = menuVisible;
             this.loadout         = loadout;
         }
 
@@ -1641,6 +1707,7 @@ public class KitManager {
         public long getCooldownSeconds()   { return cooldownSeconds; }
         public Material getIcon()          { return icon; }
         public int getLevelReq()           { return levelReq; }
+        public boolean isMenuVisible()     { return menuVisible; }
         public boolean hasPreview()        { return loadout != null; }
         public KitLoadout getLoadout()     { return loadout; }
     }
@@ -1650,10 +1717,51 @@ public class KitManager {
     // ==========================================================================
 
     public static class KitLoadout {
-        // Package-private so the rich preview can render a mannequin layout.
+        private boolean arrayMode;
+        private ItemStack[] contents;
+        private ItemStack[] armor;
+
+        // Legacy builder fields (seed defaults only)
         ItemStack helm, chest, legs, boots;
         ItemStack weapon, bow;
-        final List<ItemStack> extras = new ArrayList<>();
+        final List<ItemStack> extras = new ArrayList<ItemStack>();
+
+        static KitLoadout fromArrays(ItemStack[] contents, ItemStack[] armor) {
+            KitLoadout loadout = new KitLoadout();
+            loadout.arrayMode = true;
+            loadout.contents = DuelKitManager.normalizeContents(contents);
+            loadout.armor = DuelKitManager.normalizeArmor(armor);
+            return loadout;
+        }
+
+        ItemStack[] toStorageContents() {
+            if (arrayMode && contents != null) {
+                return cloneItemArray(contents);
+            }
+            Inventory inv = Bukkit.createInventory(null, 36);
+            layoutContents(inv);
+            return inv.getContents();
+        }
+
+        ItemStack[] toStorageArmor() {
+            if (arrayMode && armor != null) {
+                return cloneItemArray(armor);
+            }
+            return new ItemStack[] {
+                    boots != null ? boots.clone() : null,
+                    legs != null ? legs.clone() : null,
+                    chest != null ? chest.clone() : null,
+                    helm != null ? helm.clone() : null
+            };
+        }
+
+        private static ItemStack[] cloneItemArray(ItemStack[] src) {
+            ItemStack[] out = new ItemStack[src.length];
+            for (int i = 0; i < src.length; i++) {
+                out[i] = src[i] == null ? null : src[i].clone();
+            }
+            return out;
+        }
 
         public KitLoadout helm(ItemStack i)   { this.helm = i;   return this; }
         public KitLoadout chest(ItemStack i)  { this.chest = i;  return this; }
@@ -1674,11 +1782,35 @@ public class KitManager {
         }
 
         void equip(Player p) {
-            equipLayout(p, false, true);
+            if (arrayMode) {
+                equipArrays(p, false, true);
+            } else {
+                equipLayout(p, false, true);
+            }
         }
 
         void equipVoucher(Player p) {
-            equipLayout(p, true, false);
+            if (arrayMode) {
+                equipArrays(p, true, false);
+            } else {
+                equipLayout(p, true, false);
+            }
+        }
+
+        private void equipArrays(Player p, boolean preserveArmor, boolean clearInventory) {
+            PlayerInventory inv = p.getInventory();
+            if (clearInventory) {
+                inv.clear();
+                inv.setArmorContents(new ItemStack[4]);
+            }
+            if (!preserveArmor || !hasAnyArmorEquipped(inv)) {
+                inv.setArmorContents(cloneItemArray(armor));
+            }
+            ItemStack[] stored = cloneItemArray(contents);
+            for (int i = 0; i < Math.min(36, stored.length); i++) {
+                inv.setItem(i, stored[i]);
+            }
+            p.updateInventory();
         }
 
         private void equipLayout(Player p, boolean preserveArmor, boolean clearInventory) {
@@ -1696,11 +1828,16 @@ public class KitManager {
                 if (boots != null) inv.setBoots(boots.clone());
             }
 
-            List<ItemStack> heals = new ArrayList<>();
-            List<ItemStack> speeds = new ArrayList<>();
-            List<ItemStack> godAppleStacks = new ArrayList<>();
-            List<ItemStack> books = new ArrayList<>();
-            List<ItemStack> misc = new ArrayList<>();
+            layoutContents(inv);
+            p.updateInventory();
+        }
+
+        private void layoutContents(Inventory inv) {
+            List<ItemStack> heals = new ArrayList<ItemStack>();
+            List<ItemStack> speeds = new ArrayList<ItemStack>();
+            List<ItemStack> godAppleStacks = new ArrayList<ItemStack>();
+            List<ItemStack> books = new ArrayList<ItemStack>();
+            List<ItemStack> misc = new ArrayList<ItemStack>();
             ItemStack[] gappleRef = new ItemStack[1];
             ItemStack[] foodRef = new ItemStack[1];
             ItemStack[] arrowRef = new ItemStack[1];
@@ -1743,34 +1880,48 @@ public class KitManager {
 
             int nextSlot = 9;
             for (int slot = 2; slot <= 8 && healIdx < heals.size(); slot++) {
-                if (inv.getItem(slot) == null || inv.getItem(slot).getType() == Material.AIR) {
+                if (isInventorySlotEmpty(inv, slot)) {
                     inv.setItem(slot, heals.get(healIdx++).clone());
                 }
             }
             for (; speedIdx < speeds.size() && nextSlot < 36; nextSlot++) {
-                if (isSlotEmpty(inv, nextSlot)) {
+                if (isInventorySlotEmpty(inv, nextSlot)) {
                     inv.setItem(nextSlot, speeds.get(speedIdx++).clone());
                 }
             }
             for (; healIdx < heals.size() && nextSlot < 36; nextSlot++) {
-                if (isSlotEmpty(inv, nextSlot)) {
+                if (isInventorySlotEmpty(inv, nextSlot)) {
                     inv.setItem(nextSlot, heals.get(healIdx++).clone());
                 }
             }
             for (ItemStack god : godAppleStacks) {
-                nextSlot = placeStack(inv, nextSlot, god);
+                nextSlot = placeStackInInventory(inv, nextSlot, god);
             }
             if (expStack != null) {
-                nextSlot = placeStack(inv, nextSlot, expStack);
+                nextSlot = placeStackInInventory(inv, nextSlot, expStack);
             }
             for (ItemStack book : books) {
-                nextSlot = placeStack(inv, nextSlot, book);
+                nextSlot = placeStackInInventory(inv, nextSlot, book);
             }
             for (ItemStack m : misc) {
-                nextSlot = placeStack(inv, nextSlot, m);
+                nextSlot = placeStackInInventory(inv, nextSlot, m);
             }
+        }
 
-            p.updateInventory();
+        private static boolean isInventorySlotEmpty(Inventory inv, int slot) {
+            ItemStack cur = inv.getItem(slot);
+            return cur == null || cur.getType() == Material.AIR;
+        }
+
+        private static int placeStackInInventory(Inventory inv, int startSlot, ItemStack stack) {
+            if (stack == null) return startSlot;
+            for (int slot = startSlot; slot < 36; slot++) {
+                if (isInventorySlotEmpty(inv, slot)) {
+                    inv.setItem(slot, stack.clone());
+                    return slot + 1;
+                }
+            }
+            return 36;
         }
 
         private static void categorizeExtra(ItemStack item,
@@ -1885,6 +2036,10 @@ public class KitManager {
         }
 
         void fillPreview(Inventory inv) {
+            if (arrayMode) {
+                fillPreviewFromArrays(inv, contents, armor);
+                return;
+            }
             if (helm   != null) inv.setItem(12, helm.clone());
             if (chest  != null) inv.setItem(21, chest.clone());
             if (legs   != null) inv.setItem(30, legs.clone());
@@ -1894,6 +2049,23 @@ public class KitManager {
             int[] extraSlots = {28, 29, 31, 32, 33};
             for (int i = 0; i < Math.min(extras.size(), extraSlots.length); i++) {
                 inv.setItem(extraSlots[i], extras.get(i).clone());
+            }
+        }
+
+        private static void fillPreviewFromArrays(Inventory inv, ItemStack[] contents, ItemStack[] armor) {
+            if (armor != null && armor.length >= 4) {
+                if (armor[3] != null) inv.setItem(12, armor[3].clone());
+                if (armor[2] != null) inv.setItem(21, armor[2].clone());
+                if (armor[1] != null) inv.setItem(30, armor[1].clone());
+                if (armor[0] != null) inv.setItem(39, armor[0].clone());
+            }
+            if (contents == null) return;
+            int[] extraSlots = {14, 23, 28, 29, 31, 32, 33, 34, 41, 42};
+            int idx = 0;
+            for (int i = 0; i < contents.length && idx < extraSlots.length; i++) {
+                ItemStack item = contents[i];
+                if (item == null || item.getType() == Material.AIR) continue;
+                inv.setItem(extraSlots[idx++], item.clone());
             }
         }
 

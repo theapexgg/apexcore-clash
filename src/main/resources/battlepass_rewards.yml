@@ -239,7 +239,7 @@ levels:
       name: "&6&lPremium Key Bundle"
       icon: TRIPWIRE_HOOK
       commands:
-        - "crate key %player% spring 1"
+        - "crate key %player% vote 1"
         - "crate key %player% event 1"
         - "eco give %player% 370"
         - "mobcoins give %player% 45"
@@ -585,7 +585,7 @@ levels:
       name: "&e&lTier 50 Bounty"
       icon: TRIPWIRE_HOOK
       commands:
-        - "crate key %player% spring 1"
+        - "crate key %player% vote 1"
         - "giveitem xpbottle_5k %player%"
         - "eco give %player% 1200"
     premium:
@@ -593,7 +593,7 @@ levels:
       icon: TRIPWIRE_HOOK
       commands:
         - "crate key %player% event 1"
-        - "crate key %player% spring 1"
+        - "crate key %player% vote 1"
         - "mobcoins give %player% 70"
         - "eco give %player% 800"
   51:
@@ -823,10 +823,10 @@ levels:
         - "crate key %player% kill 1"
         - "eco give %player% 370"
     premium:
-      name: "&6&lImmortal Set Piece"
-      icon: DIAMOND_CHESTPLATE
+      name: "&6&lEvent Key"
+      icon: TRIPWIRE_HOOK
       commands:
-        - "giveitem set_immortal_random %player%"
+        - "crate key %player% event 1"
         - "eco give %player% 420"
         - "mobcoins give %player% 57"
   71:
@@ -1171,7 +1171,7 @@ levels:
       icon: EMERALD
       commands:
         - "crate key %player% event 1"
-        - "crate key %player% spring 1"
+        - "crate key %player% vote 1"
         - "eco give %player% 2000"
     premium:
       name: "&6&lAPEX+ Grand Prize"
@@ -1752,7 +1752,7 @@ levels:
       name: "&e&lTier 150 Bounty"
       icon: TRIPWIRE_HOOK
       commands:
-        - "crate key %player% spring 1"
+        - "crate key %player% vote 1"
         - "giveitem xpbottle_5k %player%"
         - "eco give %player% 1500"
     premium:
@@ -1760,7 +1760,7 @@ levels:
       icon: TRIPWIRE_HOOK
       commands:
         - "crate key %player% event 1"
-        - "crate key %player% spring 1"
+        - "crate key %player% vote 1"
         - "mobcoins give %player% 90"
         - "eco give %player% 1000"
   151:
@@ -1992,7 +1992,7 @@ levels:
       icon: TRIPWIRE_HOOK
       commands:
         - "crate key %player% event 1"
-        - "crate key %player% spring 1"
+        - "crate key %player% vote 1"
         - "eco give %player% 520"
   171:
     free:
@@ -2108,7 +2108,7 @@ levels:
       name: "&6&lSpring Key"
       icon: TRIPWIRE_HOOK
       commands:
-        - "crate key %player% spring 1"
+        - "crate key %player% vote 1"
         - "mobcoins give %player% 65"
         - "eco give %player% 530"
   181:
@@ -2334,7 +2334,7 @@ levels:
       icon: EMERALD_BLOCK
       commands:
         - "crate key %player% event 1"
-        - "crate key %player% spring 1"
+        - "crate key %player% vote 1"
         - "crate key %player% parkour 1"
         - "eco give %player% 3500"
     premium:
@@ -2342,7 +2342,7 @@ levels:
       icon: NETHER_STAR
       commands:
         - "crate key %player% apex 1"
-        - "giveitem set_immortal_random %player%"
+        - "crate key %player% spring 1"
         - "giveitem voucher_apex_monthly %player%"
         - "eco give %player% 5000"
         - "mobcoins give %player% 250"

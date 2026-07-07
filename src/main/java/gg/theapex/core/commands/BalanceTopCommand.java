@@ -26,6 +26,15 @@ public class BalanceTopCommand implements CommandExecutor {
 
     @Override
     public boolean onCommand(CommandSender sender, Command command, String label, String[] args) {
+        if (!balanceTop.isEconomyAvailable()) {
+            if (sender instanceof Player) {
+                ChatUtil.msg(sender, " &cEconomy is unavailable right now. &7Contact staff if this persists.");
+            } else {
+                sender.sendMessage("[ApexCore] Economy unavailable — balance top disabled.");
+            }
+            return true;
+        }
+
         balanceTop.updateTop();
 
         int listed = balanceTop.getListedCount();
@@ -93,7 +102,7 @@ public class BalanceTopCommand implements CommandExecutor {
         player.sendMessage(" ");
         player.sendMessage(ChatUtil.color("&8&m            &r &6&lBalance Top &7(Page &f" + page + "&7/&f" + maxPage + "&7) &r&8&m            "));
         if (listed == 0) {
-            ChatUtil.msg(player, " &7Leaderboard is still loading or empty. &8Try again in a moment.");
+            ChatUtil.msg(player, " &7Leaderboard is still loading. &8Try again in a moment.");
         } else {
             int from = (page - 1) * PER_PAGE + 1;
             int end = page * PER_PAGE;

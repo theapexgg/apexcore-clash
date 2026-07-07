@@ -125,7 +125,13 @@ public class PlayerDataManager {
     }
 
     private void initEmpty(UUID uuid, String name) {
-        playerDataMap.put(uuid, new PlayerData(uuid, name));
+        PlayerData data = new PlayerData(uuid, name);
+        double initialBalance = plugin.getConfig().getDouble("economy.initial-balance", 1000.0);
+        if (!Double.isFinite(initialBalance) || initialBalance < 0D) {
+            initialBalance = 0D;
+        }
+        data.setBalance(initialBalance);
+        playerDataMap.put(uuid, data);
         tokensMap.putIfAbsent(uuid, 0);
         mobCoinsMap.putIfAbsent(uuid, 0);
         chatColorMap.putIfAbsent(uuid, "&f");
@@ -135,6 +141,9 @@ public class PlayerDataManager {
         passRewardsMap.putIfAbsent(uuid, new CopyOnWriteArrayList<>());
         premiumRewardsMap.putIfAbsent(uuid, new CopyOnWriteArrayList<>());
         kitCooldownsMap.putIfAbsent(uuid, new ConcurrentHashMap<>());
+        if (plugin.getApexEconomy() != null) {
+            plugin.getApexEconomy().syncFromProfile(uuid, name, initialBalance);
+        }
     }
 
     // ─────────────────────────────────────────────────────────────────────────
@@ -168,6 +177,10 @@ public class PlayerDataManager {
 
                 // Apex Coins
                 data.setApexCoins(doc.getInteger("apexCoins", 0));
+
+                Object balanceRaw = doc.get("balance");
+                double loadedBalance = balanceRaw instanceof Number ? ((Number) balanceRaw).doubleValue() : 0D;
+                data.setBalance(loadedBalance);
                 if (doc.containsKey("awardedBalances")) {
                     Object ab = doc.get("awardedBalances");
                     if (ab instanceof List) {
@@ -367,6 +380,10 @@ public class PlayerDataManager {
             playerDataMap.put(uuid, data);
             data.initCollections();
 
+            if (plugin.getApexEconomy() != null) {
+                plugin.getApexEconomy().syncFromProfile(uuid, data.getName(), data.getBalance());
+            }
+
             if (doc != null && plugin.getCompetitiveQuestManager() != null && doc.containsKey("competitiveQuests")) {
                 Object cq = doc.get("competitiveQuests");
                 if (cq instanceof List) {
@@ -433,6 +450,7 @@ public class PlayerDataManager {
         final int     joinNumber      = data.getJoinNumber();
         // Apex Coins snapshot
         final int apexCoinsSnap = data.getApexCoins();
+        final double balanceSnap = data.getBalance();
         final List<Document> awardedBalancesSnap = new ArrayList<>();
         for (gg.theapex.core.data.AwardedBalanceEntry e : data.getAwardedBalances()) {
             awardedBalancesSnap.add(new Document()
@@ -552,6 +570,7 @@ public class PlayerDataManager {
                         .append("bestStreak",      bestStreak)
                         .append("profileXp",       profileXp)
                         .append("hasPlayed",       hasPlayed)
+                        .append("balance",           balanceSnap)
                         .append("apexCoins",           apexCoinsSnap)
                         .append("awardedBalances",     awardedBalancesSnap)
                         .append("afkPoolRewardDay",     afkPoolRewardDay)
@@ -1067,6 +1086,40 @@ public class PlayerDataManager {
                         new UpdateOptions().upsert(false));
             } catch (Exception e) {
                 plugin.getLogger().warning("[JailCredits] Offline update failed for " + uuid + ": " + e.getMessage());
+            }
+        });
+    }
+
+    public void setBalanceOffline(UUID uuid, double balance, String name) {
+        if (uuid == null) return;
+        double safe = balance;
+        if (!Double.isFinite(safe) || safe < 0D) safe = 0D;
+        applyBalanceOffline(uuid, Updates.set("balance", safe), name, false);
+    }
+
+    /** Upserts balance for one-shot Essentials imports. */
+    public void importBalance(UUID uuid, double balance, String name) {
+        if (uuid == null) return;
+        double safe = balance;
+        if (!Double.isFinite(safe) || safe < 0D) safe = 0D;
+        applyBalanceOffline(uuid, Updates.set("balance", safe), name, true);
+    }
+
+    private void applyBalanceOffline(UUID uuid, org.bson.conversions.Bson balanceUpdate, String name, boolean upsert) {
+        plugin.getServer().getScheduler().runTaskAsynchronously(plugin, () -> {
+            MongoCollection<Document> collection = getCollection();
+            if (collection == null) return;
+            try {
+                org.bson.conversions.Bson update = balanceUpdate;
+                if (name != null && !name.trim().isEmpty()) {
+                    update = Updates.combine(balanceUpdate, Updates.set("name", name.trim()));
+                }
+                collection.updateOne(
+                        Filters.eq("_id", uuid.toString()),
+                        update,
+                        new UpdateOptions().upsert(upsert));
+            } catch (Exception e) {
+                plugin.getLogger().warning("[Balance] Offline update failed for " + uuid + ": " + e.getMessage());
             }
         });
     }

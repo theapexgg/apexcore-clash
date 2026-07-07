@@ -40,13 +40,15 @@ public final class ConsumableUseUtil {
     /**
      * Keeps server-side eat/drink progress when the client sends use-entity packets.
      *
+     * @param allowEnchantedGoldenApple when false, god apples are not started via vanilla eat
      * @return true if the packet should be swallowed (use started or resynced)
      */
-    public static boolean tryStartUsing(Player player) {
+    public static boolean tryStartUsing(Player player, boolean allowEnchantedGoldenApple) {
         if (player == null || !player.isOnline()) return false;
 
         ItemStack hand = player.getItemInHand();
         if (!isMainHandConsumable(hand)) return false;
+        if (!allowEnchantedGoldenApple && StackableItemUtil.isEnchantedGoldenApple(hand)) return false;
 
         try {
             EntityPlayer handle = ((CraftPlayer) player).getHandle();
@@ -73,6 +75,10 @@ public final class ConsumableUseUtil {
         } catch (Throwable ignored) {
             return false;
         }
+    }
+
+    public static boolean tryStartUsing(Player player) {
+        return tryStartUsing(player, true);
     }
 
     /** Resync raised-hand metadata after client-side use-entity flicker. */

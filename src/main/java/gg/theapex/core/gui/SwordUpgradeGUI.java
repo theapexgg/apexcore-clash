@@ -226,14 +226,14 @@ public class SwordUpgradeGUI implements Listener {
         // Refresh cost from config (in case of hot reload)
         upgradeCost = plugin.getConfig().getDouble("sword-upgrades.costs.per-level", 35_000.0);
 
-        if (plugin.getEconomy() == null || !plugin.getEconomy().has(player, upgradeCost)) {
+        if (!plugin.getEconomyManager().has(player, upgradeCost)) {
             player.sendMessage(ChatUtil.color("&cYou need &6$" + String.format("%,.0f", upgradeCost)
                     + " &cto upgrade your weapon."));
             player.playSound(player.getLocation(), Sound.VILLAGER_NO, 1f, 1f);
             return;
         }
 
-        plugin.getEconomy().withdrawPlayer(player, upgradeCost);
+        plugin.getEconomyManager().withdraw(player, upgradeCost);
         int current = getDamageBonus(input);
         int target = Math.min(getWeaponDamageCap(), current + 1);
         ItemStack upgraded = applyDamageBonus(input.clone(), target);

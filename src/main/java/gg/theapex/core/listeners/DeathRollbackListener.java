@@ -43,7 +43,7 @@ public class DeathRollbackListener implements Listener {
             reason = lastDamage.getCause().name();
         }
 
-        boolean dropped = !e.getKeepInventory() && !rm.isGlobalPreventDrops();
+        boolean dropped = !e.getKeepInventory() && (!rm.isGlobalPreventDrops() || lmsDeath);
 
         Player opponent = null;
         if (plugin.getKillListener() != null) {

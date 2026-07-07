@@ -4,8 +4,6 @@ import com.mongodb.client.MongoCollection;
 import com.mongodb.client.MongoCursor;
 import com.mongodb.client.model.Sorts;
 import gg.theapex.core.ApexCore;
-import gg.theapex.core.pets.PetManager;
-import gg.theapex.core.pets.PetType;
 import gg.theapex.core.sets.SetBonus;
 import gg.theapex.core.utils.ChatUtil;
 import org.bson.Document;
@@ -98,7 +96,7 @@ public class MobCoinManager implements Listener {
             dailyEarnKey = today;
             dailyEarned.clear();
         }
-        int cap = plugin.getConfig().getInt("mobcoins.daily-earn-cap", 1500);
+        int cap = plugin.getConfig().getInt("mobcoins.daily-earn-cap", 0);
         if (cap > 0) {
             int earned = dailyEarned.getOrDefault(player.getUniqueId(), 0);
             if (earned >= cap) return;
@@ -107,6 +105,39 @@ public class MobCoinManager implements Listener {
             dailyEarned.put(player.getUniqueId(), earned + finalAmount);
         }
         plugin.getPlayerDataManager().addMobCoins(player.getUniqueId(), finalAmount);
+    }
+
+    /** Awards MobCoins for a counted KitPvP kill (config: mobcoins.pvp-kill-reward). */
+    public void awardPvpKillMobCoins(Player killer) {
+        if (killer == null) return;
+        int base = plugin.getConfig().getInt("mobcoins.pvp-kill-reward", 1);
+        if (base <= 0) return;
+        addMobCoins(killer, base);
+        killer.sendMessage(ChatUtil.color(
+                "&6&lAPEX &8» &7+&6" + base + " &eMobCoin" + (base == 1 ? "" : "s") + " &7(PvP kill)"));
+    }
+
+    /** Deducts MobCoins on KitPvP death (config: mobcoins.death-penalty). Balance floors at 0. */
+    public void applyDeathPenalty(Player victim) {
+        if (victim == null) return;
+        int penalty = plugin.getConfig().getInt("mobcoins.death-penalty", 1);
+        if (penalty <= 0) return;
+        int before = getBalance(victim.getUniqueId());
+        if (before <= 0) return;
+        plugin.getPlayerDataManager().removeMobCoins(victim.getUniqueId(), penalty);
+        int removed = Math.min(penalty, before);
+        victim.sendMessage(ChatUtil.color(
+                "&6&lAPEX &8» &c-" + removed + " &eMobCoin" + (removed == 1 ? "" : "s") + " &7(death)"));
+    }
+
+    /** Awards MobCoins for finishing a minigame event (config: mobcoins.event-participation-reward). */
+    public void awardEventParticipationMobCoins(Player player) {
+        if (player == null) return;
+        int base = plugin.getConfig().getInt("mobcoins.event-participation-reward", 5);
+        if (base <= 0) return;
+        addMobCoins(player, base);
+        player.sendMessage(ChatUtil.color(
+                "&6&lAPEX &8» &7+&6" + base + " &eMobCoin" + (base == 1 ? "" : "s") + " &7(event participation)"));
     }
 
     public boolean spend(UUID uuid, int amount) {
@@ -558,12 +589,14 @@ public class MobCoinManager implements Listener {
                     + "&dVanguard &71.5x &8· &aSerpent/&cAPEX &72x"));
         }
 
-        int min = Math.max(1, plugin.getConfig().getInt("silvermite.mobcoins.amount-min", 2));
-        int max = Math.max(min, plugin.getConfig().getInt("silvermite.mobcoins.amount-max", 4));
-        int earnMin = Math.max(1, (int) Math.round(min * total));
-        int earnMax = Math.max(1, (int) Math.round(max * total));
-        player.sendMessage(ChatUtil.color("&6&lAPEX &8» &7Silvermite: &6" + earnMin + "-" + earnMax
-                + " &eMobCoins &7per kill"));
+        int killReward = plugin.getConfig().getInt("mobcoins.pvp-kill-reward", 1);
+        int deathPenalty = plugin.getConfig().getInt("mobcoins.death-penalty", 1);
+        int hourlyReward = plugin.getConfig().getInt("mobcoins.playtime-hourly-reward", 1);
+        int eventReward = plugin.getConfig().getInt("mobcoins.event-participation-reward", 5);
+        player.sendMessage(ChatUtil.color("&6&lAPEX &8» &7Earn: &6+" + killReward + " &7per PvP kill"
+                + (deathPenalty > 0 ? " &8| &c-" + deathPenalty + " &7per death" : "")
+                + " &8| &6+" + hourlyReward + " &7per hour"
+                + " &8| &6+" + eventReward + " &7per event"));
     }
 
     // ─── Rotation ─────────────────────────────────────────────────────────────
@@ -577,14 +610,8 @@ public class MobCoinManager implements Listener {
     }
 
     private void refreshSpecialSetRotatingPool() {
+        // P5U5 seasonal sets are spring/event/apex crate-only — no MobShop listings.
         specialSetRotatingPool.clear();
-        if (plugin.getItemManager() == null) return;
-        specialSetRotatingPool.add(new ShopEntry("Spring Set Piece",
-                28500, "Random Spring P5U5 armor piece",
-                plugin.getItemManager().createRandomSeasonalSetPiece("Spring")));
-        specialSetRotatingPool.add(new ShopEntry("Easter Set Piece",
-                31000, "Random Easter P5U5 armor piece",
-                plugin.getItemManager().createRandomSeasonalSetPiece("Easter")));
     }
 
     private void rotateStock() {
@@ -625,134 +652,100 @@ public class MobCoinManager implements Listener {
         keyEntries.clear();
 
         ItemManager items = plugin.getItemManager();
-        PetManager pets = plugin.getPetManager();
 
         // ═══════════════════════════════════════════════════════════════════
-        //  TAB 1: ARMOR  (cheap starter + medium P4U3 + very expensive P5U5)
+        //  TAB 1: ARMOR  (starter P3U3 + Blackbeard P4U3 grind ceiling)
         // ═══════════════════════════════════════════════════════════════════
-        essentialEntries.add(new ShopEntry("Prot IV Helmet",
-                180, "Starter armor piece", protectedArmor(Material.DIAMOND_HELMET, 4, 3)));
-        essentialEntries.add(new ShopEntry("Prot IV Chestplate",
-                220, "Starter armor piece", protectedArmor(Material.DIAMOND_CHESTPLATE, 4, 3)));
-        essentialEntries.add(new ShopEntry("Prot IV Leggings",
-                200, "Starter armor piece", protectedArmor(Material.DIAMOND_LEGGINGS, 4, 3)));
-        essentialEntries.add(new ShopEntry("Prot IV Boots",
-                170, "Starter armor piece", protectedArmor(Material.DIAMOND_BOOTS, 4, 3)));
+        essentialEntries.add(new ShopEntry("Prot III Helmet",
+                75, "Starter armor piece", protectedArmor(Material.DIAMOND_HELMET, 3, 3)));
+        essentialEntries.add(new ShopEntry("Prot III Chestplate",
+                75, "Starter armor piece", protectedArmor(Material.DIAMOND_CHESTPLATE, 3, 3)));
+        essentialEntries.add(new ShopEntry("Prot III Leggings",
+                75, "Starter armor piece", protectedArmor(Material.DIAMOND_LEGGINGS, 3, 3)));
+        essentialEntries.add(new ShopEntry("Prot III Boots",
+                75, "Starter armor piece", protectedArmor(Material.DIAMOND_BOOTS, 3, 3)));
 
         essentialEntries.add(new ShopEntry("Blackbeard Helm (P4U3)",
-                5200, "+5% PvP damage set — helmet", items.createBlackbeardSetPieceP4U3(Material.DIAMOND_HELMET)));
+                450, "+5% PvP damage set — helmet", items.createBlackbeardSetPieceP4U3(Material.DIAMOND_HELMET)));
         essentialEntries.add(new ShopEntry("Blackbeard Chest (P4U3)",
-                7200, "+5% PvP damage set — chestplate", items.createBlackbeardSetPieceP4U3(Material.DIAMOND_CHESTPLATE)));
+                600, "+5% PvP damage set — chestplate", items.createBlackbeardSetPieceP4U3(Material.DIAMOND_CHESTPLATE)));
         essentialEntries.add(new ShopEntry("Blackbeard Legs (P4U3)",
-                6500, "+5% PvP damage set — leggings", items.createBlackbeardSetPieceP4U3(Material.DIAMOND_LEGGINGS)));
+                550, "+5% PvP damage set — leggings", items.createBlackbeardSetPieceP4U3(Material.DIAMOND_LEGGINGS)));
         essentialEntries.add(new ShopEntry("Blackbeard Boots (P4U3)",
-                4800, "+5% PvP damage set — boots", items.createBlackbeardSetPieceP4U3(Material.DIAMOND_BOOTS)));
-
-        essentialEntries.add(new ShopEntry("Blackbeard Helm (P5U5)",
-                28500, "Max-enchant Blackbeard helmet", items.createSetPiece(SetBonus.BLACKBEARD, Material.DIAMOND_HELMET)));
-        essentialEntries.add(new ShopEntry("Blackbeard Chest (P5U5)",
-                32000, "Max-enchant Blackbeard chestplate", items.createSetPiece(SetBonus.BLACKBEARD, Material.DIAMOND_CHESTPLATE)));
-        essentialEntries.add(new ShopEntry("Blackbeard Legs (P5U5)",
-                30000, "Max-enchant Blackbeard leggings", items.createSetPiece(SetBonus.BLACKBEARD, Material.DIAMOND_LEGGINGS)));
-        essentialEntries.add(new ShopEntry("Blackbeard Boots (P5U5)",
-                26500, "Max-enchant Blackbeard boots", items.createSetPiece(SetBonus.BLACKBEARD, Material.DIAMOND_BOOTS)));
+                400, "+5% PvP damage set — boots", items.createBlackbeardSetPieceP4U3(Material.DIAMOND_BOOTS)));
 
         // ═══════════════════════════════════════════════════════════════════
-        //  TAB 2: WEAPONS  (medium bows + expensive blades/axes)
+        //  TAB 2: WEAPONS
         // ═══════════════════════════════════════════════════════════════════
         enchantEntries.add(new ShopEntry("Punch II Bow",
-                350, "Entry knockback bow", items.createPunchIIBow()));
-        enchantEntries.add(new ShopEntry("Punch III Bow",
-                10000, "Maximum punch knockback", items.createPunchIIIBow()));
+                60, "Entry knockback bow", items.createPunchIIBow()));
         enchantEntries.add(new ShopEntry("Power V Punch II Bow",
-                12500, "Max power + knockback bow", powerBow()));
+                650, "Max power + knockback bow", powerBow()));
         enchantEntries.add(new ShopEntry("Sharpness V Sword",
-                10000, "Sharpness V + Unbreaking III", sharpSword()));
-        enchantEntries.add(new ShopEntry("Please Leave",
-                10000, "Knockback III + Unbreaking III", items.createPleaseLeaveSword()));
+                70, "Sharpness V + Unbreaking III", sharpSword()));
         enchantEntries.add(new ShopEntry("Blackbeard's Blade",
-                14500, "+5% PvP damage sword", items.createBlackbeardSword()));
+                700, "+5% PvP damage sword", items.createBlackbeardSword()));
         enchantEntries.add(new ShopEntry("Immortal Sword",
-                18500, "+10% PvP damage sword", items.createImmortalSword()));
+                1100, "+10% PvP damage sword", items.createImmortalSword()));
         enchantEntries.add(new ShopEntry("Corsair's Cleave",
-                13800, "+5% PvP damage axe", items.createCorsairsCleave()));
+                1250, "+5% PvP damage axe", items.createCorsairsCleave()));
         enchantEntries.add(new ShopEntry("Warlord's Fury",
-                19500, "+10% PvP damage axe", items.createWarlordsFury()));
+                1300, "+10% PvP damage axe", items.createWarlordsFury()));
         enchantEntries.add(new ShopEntry("Berserker Blade (+5%)",
-                12800, "Standalone +5% PvP damage", items.createDamageSword(5)));
+                1200, "Standalone +5% PvP damage", items.createDamageSword(5)));
         enchantEntries.add(new ShopEntry("Common Enchant Book",
-                3800, "Random Common enchantment", plugin.getEnchantManager().getCustomBook(1)));
+                120, "Random Common enchantment", plugin.getEnchantManager().getCustomBook(1)));
         enchantEntries.add(new ShopEntry("Rare Enchant Book",
-                6200, "Random Rare enchantment", plugin.getEnchantManager().getCustomBook(2)));
+                220, "Random Rare enchantment", plugin.getEnchantManager().getCustomBook(2)));
         enchantEntries.add(new ShopEntry("Legendary Enchant Book",
-                9000, "Random Legendary enchantment", plugin.getEnchantManager().getCustomBook(3)));
+                400, "Random Legendary enchantment", plugin.getEnchantManager().getCustomBook(3)));
         enchantEntries.add(new ShopEntry("Mystery Book (Common)",
-                4200, "High-tier Common book", items.getMysteryBook("Common")));
+                140, "High-tier Common book", items.getMysteryBook("Common")));
         enchantEntries.add(new ShopEntry("Mystery Book (Rare)",
-                7500, "High-tier Rare book", items.getMysteryBook("Rare")));
+                260, "High-tier Rare book", items.getMysteryBook("Rare")));
         enchantEntries.add(new ShopEntry("Mystery Book (Legendary)",
-                9400, "High-tier Legendary book", items.getMysteryBook("Legendary")));
+                420, "High-tier Legendary book", items.getMysteryBook("Legendary")));
 
         // ═══════════════════════════════════════════════════════════════════
-        //  TAB 3: UTIL (rotating) — cheap pots, expensive pets & KoTH starter
+        //  TAB 3: UTIL (rotating)
         // ═══════════════════════════════════════════════════════════════════
         rotatingPool.add(new ShopEntry("Instant Health II x8",
-                150, "Splash heal potions", items.createInstantHealthSplash(1), 8));
+                10, "Splash heal potions", items.createInstantHealthSplash(1), 8));
         rotatingPool.add(new ShopEntry("Instant Health II x16",
-                220, "Bulk splash heals", items.createInstantHealthSplash(1), 16));
-        rotatingPool.add(new ShopEntry("KoTH Starter",
-                19200, "Force-start a KoTH event", items.getKothFlare()));
-        rotatingPool.add(new ShopEntry("Hardpoint Starter",
-                19200, "Force-start a Hardpoint event", items.getHardpointFlare()));
-
-        if (pets != null) {
-            rotatingPool.add(new ShopEntry("Pet Lion (Lv1)",
-                    16800, "40 uses — Strength burst pet", pets.createPetItem(PetType.LION, 1)));
-            rotatingPool.add(new ShopEntry("Pet Rhino (Lv1)",
-                    16800, "40 uses — Absorption pet", pets.createPetItem(PetType.RHINO, 1)));
-            rotatingPool.add(new ShopEntry("Pet Cheetah (Lv1)",
-                    15500, "40 uses — Speed burst pet", pets.createPetItem(PetType.CHEETAH, 1)));
-            rotatingPool.add(new ShopEntry("Pet Cage (Lv1)",
-                    18200, "40 uses — Trap cage pet", pets.createPetItem(PetType.CAGE, 1)));
-        }
-
-        rotatingPool.add(new ShopEntry("Event Key",
-                12500, "1x Event crate key", crateKeyItem("event", "Event Key")));
+                18, "Bulk splash heals", items.createInstantHealthSplash(1), 16));
         rotatingPool.add(new ShopEntry("Rare Combat Web x3",
-                4200, "3x3 web field trap", items.getRareCombatWeb(3)));
+                35, "3x3 web field trap", items.getRareCombatWeb(3)));
         rotatingPool.add(new ShopEntry("Apex Stim",
-                8800, "Regen IV + Str II + Resist III", items.createApexStim()));
+                60, "Regen IV + Str II + Resist III", items.createApexStim()));
         rotatingPool.add(new ShopEntry("Titan Stimulant x2",
-                5200, "Strength II burst (3-5s)", stack(items.createTitanStimulant(), 2)));
-        rotatingPool.add(new ShopEntry("Bank Note $500",
-                3600, "Instant $500 cash", items.createBankNote(500)));
-        rotatingPool.add(new ShopEntry("Bank Note $1,000",
-                6800, "Instant $1,000 cash", items.createBankNote(1000)));
+                40, "Strength II burst (3-5s)", stack(items.createTitanStimulant(), 2)));
         rotatingPool.add(new ShopEntry("Enchanted Golden Apple",
-                18500, "Shop-approved enchanted gapple (combat use)",
+                800, "Shop-approved enchanted gapple (combat use)",
                 gg.theapex.core.utils.StackableItemUtil.createApprovedGoldenApple(1, (short) 1, "mobshop")));
         rotatingPool.add(new ShopEntry("Ender Pearl x2",
-                3800, "Mobility pearls", new ItemStack(Material.ENDER_PEARL, 2)));
+                40, "Mobility pearls", new ItemStack(Material.ENDER_PEARL, 2)));
         rotatingPool.add(new ShopEntry("Nether Star x5",
-                7200, "Bulk trade currency", new ItemStack(Material.NETHER_STAR, 5)));
+                100, "Bulk trade currency", new ItemStack(Material.NETHER_STAR, 5)));
         rotatingPool.add(new ShopEntry("XP Bottle x48",
-                2400, "Massive XP boost", new ItemStack(Material.EXP_BOTTLE, 48)));
+                24, "Massive XP boost", new ItemStack(Material.EXP_BOTTLE, 48)));
         rotatingPool.add(new ShopEntry("Supply Signal x2",
-                11200, "Dual supply drop", stack(items.getSupplySignal(), 2)));
+                125, "Dual supply drop", stack(items.getSupplySignal(), 2)));
         rotatingPool.add(new ShopEntry("Rename Token",
-                8500, "Rename with color codes", items.getRenameToken()));
+                90, "Rename with color codes", items.getRenameToken()));
 
         refreshSpecialSetRotatingPool();
 
         // ═══════════════════════════════════════════════════════════════════
-        //  TAB 4: KEYS  (expensive)
+        //  TAB 4: KEYS
         // ═══════════════════════════════════════════════════════════════════
         keyEntries.add(new ShopEntry("Kill Key",
-                10800, "1x Kill crate key", crateKeyItem("kill", "Kill Key")));
+                350, "1x Kill crate key", crateKeyItem("kill", "Kill Key")));
+        keyEntries.add(new ShopEntry("3x Kill Keys",
+                250, "3x Kill crate keys", crateKeyItem("kill", "Kill Key"), 3));
         keyEntries.add(new ShopEntry("Event Key",
-                12500, "1x Event crate key", crateKeyItem("event", "Event Key")));
+                4500, "1x Event crate key", crateKeyItem("event", "Event Key")));
         keyEntries.add(new ShopEntry("KoTH Key",
-                20000, "1x KoTH crate key", crateKeyItem("koth", "KoTH Key")));
+                7000, "1x KoTH crate key", crateKeyItem("koth", "KoTH Key")));
     }
 
     private ItemStack protectedArmor(Material material, int prot, int unb) {
@@ -899,7 +892,7 @@ public class MobCoinManager implements Listener {
                 lore.add(ChatUtil.color(""));
             }
             lore.add(ChatUtil.color("  &7Price: &6" + cost + " &eMobCoins"));
-            if (cost >= 5000) {
+            if (cost >= 250) {
                 lore.add(ChatUtil.color("  &8» &6Limited rotating stock"));
             }
             lore.add(ChatUtil.color("&8&m─────────────────"));

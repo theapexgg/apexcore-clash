@@ -186,7 +186,9 @@ public class GUIListener implements Listener {
                 || topHolder instanceof KitManager.HubGUIHolder
                 || topHolder instanceof KitManager.SubGUIHolder
                 || topHolder instanceof KitManager.PreviewGUIHolder
-                || topHolder instanceof KitManager.AdminGUIHolder
+                || topHolder instanceof KitEditorGUI
+                || topHolder instanceof KitLoadoutEditorGUI
+                || topHolder instanceof KitSettingsGUI
                 || topHolder instanceof DuelKitSelectorGUI.SelectorHolder;
 
         if (!holderProtected && !isProtectedGuiTitle(title)) return;
@@ -457,7 +459,9 @@ public class GUIListener implements Listener {
             if (menuHolder instanceof KitManager.HubGUIHolder
                     || menuHolder instanceof KitManager.SubGUIHolder
                     || menuHolder instanceof KitManager.PreviewGUIHolder
-                    || menuHolder instanceof KitManager.AdminGUIHolder) {
+                    || menuHolder instanceof KitEditorGUI
+                    || menuHolder instanceof KitLoadoutEditorGUI
+                    || menuHolder instanceof KitSettingsGUI) {
                 event.setCancelled(true);
                 return;
             }
@@ -538,8 +542,7 @@ public class GUIListener implements Listener {
 
         if (invHolder instanceof KitManager.HubGUIHolder ||
                 invHolder instanceof KitManager.SubGUIHolder ||
-                invHolder instanceof KitManager.PreviewGUIHolder ||
-                invHolder instanceof KitManager.AdminGUIHolder) {
+                invHolder instanceof KitManager.PreviewGUIHolder) {
 
             event.setCancelled(true);
 

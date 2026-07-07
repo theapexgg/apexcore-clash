@@ -43,8 +43,16 @@ public class SpawnManager {
     }
 
     public void teleportToSpawn(Player player) {
-        // Exit event cleanly if applicable
         EventManager em = plugin.getEventManager();
+        if (em != null && em.isServerLmsEvent() && em.isEventRunning()) {
+            if (!player.hasPermission("apex.admin")) {
+                player.sendMessage(org.bukkit.ChatColor.translateAlternateColorCodes('&',
+                        "&6&lLMS &8» &cYou cannot return to spawn during the Season Finale."));
+                return;
+            }
+        }
+
+        // Exit event cleanly if applicable
         if (em != null) {
             if (em.isSpectating(player)) {
                 em.stopSpectating(player); // handles teleport + restore internally

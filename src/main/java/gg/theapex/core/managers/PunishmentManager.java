@@ -339,7 +339,15 @@ public class PunishmentManager {
         int tier = parseTierFromReason(reason);
 
         if (type == Punishment.Type.BAN) {
-            plugin.getJailManager().jailPlayer(targetUUID);
+            boolean anticheat = issuerName.equalsIgnoreCase(anticheatIssuer)
+                    || reason.startsWith("Cheating");
+            if (target != null && anticheat
+                    && plugin.getCombatManager() != null
+                    && plugin.getCombatManager().isTagged(target)) {
+                plugin.getJailManager().jailPlayerAfterAnticheatCombatDeath(targetUUID);
+            } else {
+                plugin.getJailManager().jailPlayer(targetUUID);
+            }
 
             if (target != null) {
                 target.sendMessage(ChatUtil.color("&8&m--------------------------------------------------"));

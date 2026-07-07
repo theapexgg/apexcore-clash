@@ -191,17 +191,17 @@ public class PetUpgradeGUI implements Listener {
         int cost = UPGRADE_COSTS.getOrDefault(targetLevel, 0);
 
         // Economy check — hook your vault/economy provider here
-        if (!plugin.getEconomy().has(player, cost)) {
+        if (!plugin.getEconomyManager().has(player, cost)) {
             player.sendMessage(ChatUtil.color(
                     "&cInsufficient funds! You need &6$" + String.format("%,d", cost) +
-                            " &cto upgrade. You have &6$" + String.format("%,.0f", plugin.getEconomy().getBalance(player)) + "&c."
+                            " &cto upgrade. You have &6$" + String.format("%,.0f", plugin.getEconomyManager().getBalance(player)) + "&c."
             ));
             player.playSound(player.getLocation(), Sound.NOTE_BASS, 1f, 0.5f);
             return;
         }
 
         // Deduct cost
-        plugin.getEconomy().withdrawPlayer(player, cost);
+        plugin.getEconomyManager().withdraw(player, cost);
 
         // Apply upgrade
         PetType type = PetType.valueOf(currentNBT.getString("apex_pet"));

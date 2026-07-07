@@ -1,6 +1,7 @@
 package gg.theapex.core.managers;
 
 import gg.theapex.core.ApexCore;
+import gg.theapex.core.economy.ApexEconomy;
 import net.milkbowl.vault.economy.Economy;
 import org.bukkit.Bukkit;
 import org.bukkit.OfflinePlayer;
@@ -11,15 +12,13 @@ import java.util.*;
 
 public class BalanceTopManager {
     private final ApexCore plugin;
-    private final Economy economy;
-    public final List<PlayerBalance> topPlayers = new ArrayList<>();
+    public final List<PlayerBalance> topPlayers = new ArrayList<PlayerBalance>();
     private long lastUpdate = 0;
     private final long UPDATE_INTERVAL = 120000L; // 2min
     private BukkitTask updateTask;
 
     public BalanceTopManager(ApexCore plugin) {
         this.plugin = plugin;
-        this.economy = plugin.getEconomy();
         loadTopPlayers();
         startUpdateTask();
     }
@@ -32,63 +31,111 @@ public class BalanceTopManager {
         }
     }
 
+    public boolean isEconomyAvailable() {
+        return resolveEconomy() != null;
+    }
+
     public void updateTop() {
         if (!plugin.isEnabled()) return;
         if (System.currentTimeMillis() - lastUpdate < UPDATE_INTERVAL) return;
+        if (resolveEconomy() == null) return;
 
-        Bukkit.getScheduler().runTaskAsynchronously(plugin, () -> {
-            if (!plugin.isEnabled()) return;
-            try {
-                Set<UUID> processedUUIDs = new HashSet<>(); // ✅ UNIQUE UUIDs only
-                List<PlayerBalance> allPlayers = new ArrayList<>();
+        Bukkit.getScheduler().runTaskAsynchronously(plugin, new Runnable() {
+            @Override
+            public void run() {
+                if (!plugin.isEnabled()) return;
+                Economy economy = resolveEconomy();
+                if (economy == null) return;
+                try {
+                    List<PlayerBalance> allPlayers = buildLeaderboardEntries(economy);
 
-                // 1. ONLINE PLAYERS (Priority - fresh data)
-                for (Player player : Bukkit.getOnlinePlayers()) {
-                    double balance = economy.getBalance(player);
-                    UUID uuid = player.getUniqueId();
-                    allPlayers.add(new PlayerBalance(uuid, player.getName(), balance));
-                    processedUUIDs.add(uuid); // Mark as processed
-                }
-
-                // 2. OFFLINE PLAYERS (ONLY if not already processed)
-                for (OfflinePlayer offline : Bukkit.getOfflinePlayers()) {
-                    UUID uuid = offline.getUniqueId();
-                    if (processedUUIDs.contains(uuid)) continue; // ✅ SKIP duplicates
-
-                    if (offline.hasPlayedBefore()) {
-                        double balance = economy.getBalance(offline);
-                        allPlayers.add(new PlayerBalance(uuid, offline.getName(), balance));
-                    }
-                }
-
-                // 3. Sort DESC by balance
-                allPlayers.sort(Comparator.comparingDouble((PlayerBalance pb) -> pb.balance).reversed());
-
-                // 4. Main thread update (top 100 only)
-                Bukkit.getScheduler().runTask(plugin, () -> {
-                    if (!plugin.isEnabled()) return;
-                    synchronized (topPlayers) {
-                        topPlayers.clear();
-                        int limit = Math.min(100, allPlayers.size());
-                        for (int i = 0; i < limit; i++) {
-                            topPlayers.add(allPlayers.get(i));
+                    allPlayers.sort(new Comparator<PlayerBalance>() {
+                        @Override
+                        public int compare(PlayerBalance a, PlayerBalance b) {
+                            return Double.compare(b.balance, a.balance);
                         }
-                    }
-                    lastUpdate = System.currentTimeMillis();
-                    plugin.getLogger().info("BalanceTop updated: " + Math.min(100, allPlayers.size()) + "/100 unique players");
-                });
+                    });
 
-            } catch (Exception e) {
-                plugin.getLogger().warning("Async BalanceTop update failed: " + e.getMessage());
+                    final List<PlayerBalance> sorted = allPlayers;
+                    Bukkit.getScheduler().runTask(plugin, new Runnable() {
+                        @Override
+                        public void run() {
+                            if (!plugin.isEnabled()) return;
+                            synchronized (topPlayers) {
+                                topPlayers.clear();
+                                int limit = Math.min(100, sorted.size());
+                                for (int i = 0; i < limit; i++) {
+                                    topPlayers.add(sorted.get(i));
+                                }
+                            }
+                            lastUpdate = System.currentTimeMillis();
+                            plugin.getLogger().info("BalanceTop updated: " + Math.min(100, sorted.size()) + "/100 unique players");
+                        }
+                    });
+
+                } catch (Exception e) {
+                    plugin.getLogger().warning("Async BalanceTop update failed: " + e.getMessage());
+                }
             }
         });
     }
 
+    private List<PlayerBalance> buildLeaderboardEntries(Economy economy) {
+        List<PlayerBalance> allPlayers = new ArrayList<PlayerBalance>();
+        ApexEconomy apexEconomy = plugin.getApexEconomy();
+
+        if (apexEconomy != null && economy == apexEconomy) {
+            Map<UUID, String> liveNames = new HashMap<UUID, String>();
+            for (Player player : Bukkit.getOnlinePlayers()) {
+                liveNames.put(player.getUniqueId(), player.getName());
+            }
+
+            for (ApexEconomy.BalanceEntry entry : apexEconomy.snapshotAllBalances()) {
+                String name = liveNames.containsKey(entry.uuid) ? liveNames.get(entry.uuid) : entry.name;
+                allPlayers.add(new PlayerBalance(entry.uuid, name, entry.balance));
+            }
+            return allPlayers;
+        }
+
+        Set<UUID> processedUUIDs = new HashSet<UUID>();
+        for (Player player : Bukkit.getOnlinePlayers()) {
+            double balance = economy.getBalance(player);
+            UUID uuid = player.getUniqueId();
+            allPlayers.add(new PlayerBalance(uuid, player.getName(), balance));
+            processedUUIDs.add(uuid);
+        }
+
+        for (OfflinePlayer offline : Bukkit.getOfflinePlayers()) {
+            UUID uuid = offline.getUniqueId();
+            if (processedUUIDs.contains(uuid)) continue;
+            if (offline.hasPlayedBefore()) {
+                double balance = economy.getBalance(offline);
+                allPlayers.add(new PlayerBalance(uuid, offline.getName(), balance));
+            }
+        }
+        return allPlayers;
+    }
+
     private void startUpdateTask() {
-        updateTask = Bukkit.getScheduler().runTaskTimerAsynchronously(plugin, () -> {
-            if (!plugin.isEnabled()) return;
-            updateTop();
+        if (resolveEconomy() == null) {
+            plugin.getLogger().info("[BalanceTop] Disabled — no economy provider available.");
+            return;
+        }
+        updateTask = Bukkit.getScheduler().runTaskTimerAsynchronously(plugin, new Runnable() {
+            @Override
+            public void run() {
+                if (!plugin.isEnabled()) return;
+                updateTop();
+            }
         }, 20L, UPDATE_INTERVAL / 50L);
+    }
+
+    private Economy resolveEconomy() {
+        EconomyManager manager = plugin.getEconomyManager();
+        if (manager != null && manager.getEconomy() != null) {
+            return manager.getEconomy();
+        }
+        return plugin.getEconomy();
     }
 
     // ===== PREMIUM FORMATTING =====
@@ -134,8 +181,9 @@ public class BalanceTopManager {
                 }
             }
         }
-        OfflinePlayer offline = Bukkit.getOfflinePlayer(uuid);
-        return economy.getBalance(offline);
+        Economy economy = resolveEconomy();
+        if (economy == null) return 0D;
+        return economy.getBalance(Bukkit.getOfflinePlayer(uuid));
     }
 
     private String getPositionColor(int position) {

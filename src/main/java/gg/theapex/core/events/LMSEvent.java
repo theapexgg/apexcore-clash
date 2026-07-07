@@ -39,7 +39,7 @@ import java.util.concurrent.ThreadLocalRandom;
 
 public class LMSEvent extends GameEvent implements Listener {
 
-    private static final int DEFAULT_TIME_LIMIT_SECONDS = 900;
+    private static final int DEFAULT_TIME_LIMIT_SECONDS = 1800;
     private static final int DEFAULT_START_RADIUS = 150;
     private static final int DEFAULT_FINAL_RADIUS = 15;
     private static final int DEFAULT_SHRINK_DELAY_SECONDS = 60;
@@ -264,7 +264,9 @@ public class LMSEvent extends GameEvent implements Listener {
                     cancel();
                     return;
                 }
-                if (timeLeft == 600 || timeLeft == 300 || timeLeft == 120 || timeLeft == 60 || timeLeft == 30 || timeLeft == 10 || timeLeft <= 5) {
+                if (timeLeft == 1800 || timeLeft == 1200 || timeLeft == 900 || timeLeft == 600
+                        || timeLeft == 300 || timeLeft == 120 || timeLeft == 60 || timeLeft == 30
+                        || timeLeft == 10 || timeLeft <= 5) {
                     Bukkit.broadcastMessage(ChatUtil.color("&6&lLMS &8» &7Time left: &f" + formatTime(timeLeft) + " &8| &7Alive: &f" + alivePlayers.size()));
                 }
                 timeLeft--;

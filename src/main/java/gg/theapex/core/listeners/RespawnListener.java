@@ -27,6 +27,10 @@ public class RespawnListener implements Listener {
     public void onRespawn(PlayerRespawnEvent e) {
         Player player = e.getPlayer();
 
+        if (plugin.getJailManager().isJailed(player)) {
+            return;
+        }
+
         // Duel/tournament death flow owns respawn location + spectator transition.
         if (plugin.getDuelManager() != null && plugin.getDuelManager().isInDuel(player)) {
             return;

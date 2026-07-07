@@ -501,6 +501,19 @@ public class EventManager {
         this.currentEvent = null;
         this.isRunning = false;
 
+        boolean cancelled = isMinigameCancellationReason(reason);
+        if (!cancelled && plugin.getMobCoinManager() != null) {
+            int participationReward = plugin.getConfig().getInt("mobcoins.event-participation-reward", 5);
+            if (participationReward > 0) {
+                for (UUID uuid : new HashSet<>(players)) {
+                    Player p = Bukkit.getPlayer(uuid);
+                    if (p != null && p.isOnline()) {
+                        plugin.getMobCoinManager().awardEventParticipationMobCoins(p);
+                    }
+                }
+            }
+        }
+
         for (UUID uuid : new HashSet<>(players)) {
             Player p = Bukkit.getPlayer(uuid);
             if (p != null) leaveEvent(p);
@@ -515,7 +528,7 @@ public class EventManager {
         lmsParticipants.clear();
         stopScheduler();
 
-        if (isMinigameCancellationReason(reason)) {
+        if (cancelled) {
             announceMinigameCancelled(name, reason);
             return;
         }
@@ -685,6 +698,11 @@ public class EventManager {
 
     public void leaveEvent(Player p) {
         if (!players.contains(p.getUniqueId())) return;
+
+        if (isServerLmsEvent() && isRunning && !p.hasPermission("apex.admin")) {
+            p.sendMessage(ChatUtil.color("&6&lLMS &8» &cYou cannot leave the Season Finale."));
+            return;
+        }
 
         if (currentEvent != null && isRunning) currentEvent.onPlayerQuit(p);
 

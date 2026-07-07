@@ -511,6 +511,42 @@ public class JailManager {
         saveData();
     }
 
+    /**
+     * Anticheat ban while combat-tagged: backup inventory, kill for PvP credit, defer loadout to respawn.
+     */
+    public void jailPlayerAfterAnticheatCombatDeath(UUID u) {
+        jailedPlayers.add(u);
+        Player p = Bukkit.getPlayer(u);
+        if (p != null) {
+            if (plugin.getTournamentManager() != null) {
+                plugin.getTournamentManager().preparePlayerForPunishment(u, p);
+            }
+            saveInventoryFromPlayer(p);
+            CombatManager combat = plugin.getCombatManager();
+            if (combat != null) {
+                combat.applyCombatPunishmentDeath(p);
+            } else {
+                p.setHealth(0.0);
+            }
+        } else {
+            OfflinePlayer offline = Bukkit.getOfflinePlayer(u);
+            boolean transferred = plugin.getTournamentManager() != null
+                    && plugin.getTournamentManager().transferBackupToJailOffline(u, this);
+            if (!transferred) {
+                saveInventoryForJail(u, offline.getName());
+            }
+        }
+        saveData();
+    }
+
+    /** Applies jail loadout and status after a jailed player respawns (e.g. anticheat combat death). */
+    public void finishJailOnRespawn(Player p) {
+        if (p == null || !isJailed(p)) return;
+        applyJailLoadout(p);
+        calculateMiningGoal(p);
+        sendJailStatus(p);
+    }
+
     /** Tournament anticheat path — stores pre-tournament loot for unjail restore. */
     public void persistTournamentBackup(UUID u, String content64, String armor64) {
         persistBackup(u, content64, armor64);

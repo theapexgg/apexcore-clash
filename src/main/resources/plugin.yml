@@ -183,7 +183,7 @@ commands:
 
   kit:
     description: Access kits and loadouts
-    usage: /<command> [list|select]
+    usage: /<command> [kitId|admin|editor|reload|give]
     aliases: [kits]
 
   duel:
@@ -540,6 +540,11 @@ commands:
     description: Pay coins to another player
     usage: /pay <player> <amount>
 
+  balance:
+    description: Check your or another player's balance
+    usage: /balance [player]
+    aliases: [ bal, money ]
+
   back:
     description: Teleport to your previous location
     usage: /back
@@ -560,6 +565,11 @@ commands:
     description: ApexCore administration (map / season reset)
     usage: /apexcore seasonreset [confirm]
     permission: apex.admin
+
+  economyimport:
+    description: Import Essentials userdata balances into ApexEconomy
+    usage: /economyimport <essentials-userdata-folder>
+    permission: apex.admin.economyimport
 
 # Default player access — without these, /daily /playtime /rewards show "No permission!"
   clearlag:
@@ -582,6 +592,9 @@ permissions:
     default: false
   apex.jailcredits.admin:
     description: Allows staff/store commands to give, take, set, and view Jail Credits
+    default: op
+  apex.admin.economyimport:
+    description: Import Essentials userdata balances into ApexEconomy
     default: op
   apex.daily:
     description: Open daily rewards

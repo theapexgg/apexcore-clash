@@ -595,7 +595,7 @@ public class CrateOpenGUI implements Listener {
 
     /** APEX crate: 4-6 rewards per open. */
     public static int rollApexRewardCount() {
-        return 4 + ThreadLocalRandom.current().nextInt(3);
+        return 2 + ThreadLocalRandom.current().nextInt(2);
     }
 
     public static List<CrateReward> rollApexWinners(Crate crate) {

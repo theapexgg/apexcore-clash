@@ -40,6 +40,7 @@ public class QueueManager {
 
     public void onPlayerLeave(Player p) {
         if (plugin.getEventManager().isEventRunning()) return;
+        if (plugin.getEventManager().getCurrentEvent() == null) return;
         int current = plugin.getEventManager().getPlayers().size();
         int max = maxPlayers();
         ApexTheme.line("&6&lMINIGAME &8| &c- &f" + p.getName()

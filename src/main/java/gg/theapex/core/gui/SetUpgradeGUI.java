@@ -289,14 +289,14 @@ public class SetUpgradeGUI implements Listener {
         }
 
         double cost = costs.getOrDefault(targetLevel, 0.0);
-        if (plugin.getEconomy() == null || !plugin.getEconomy().has(player, cost)) {
+        if (!plugin.getEconomyManager().has(player, cost)) {
             player.sendMessage(ChatUtil.color("&cYou need &6$" + String.format("%,.0f", cost) + " &cto upgrade."));
             player.playSound(player.getLocation(), Sound.NOTE_BASS, 1f, 0.8f);
             return;
         }
 
         // Deduct cost and create upgraded piece
-        plugin.getEconomy().withdrawPlayer(player, cost);
+        plugin.getEconomyManager().withdraw(player, cost);
         ItemStack upgraded = plugin.getItemManager().createSetPiece(set, input.getType(), targetLevel);
         upgraded.setDurability(input.getDurability());
         upgraded = plugin.getItemManager().mergeDonorOntoUpgradedSetPiece(upgraded, input);

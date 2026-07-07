@@ -3,26 +3,27 @@
 
 events:
   settings:
-    win-mobcoins: 125
+    win-mobcoins: 10
     winning-team-reward-tokens: 1
   lms:
     min_players: 2
     max_players: 100
-    time-limit-seconds: 900
+    warning-seconds: 120
+    time-limit-seconds: 1800
     start-radius: 150
     final-radius: 15
     shrink:
-      delay-seconds: 60
-      interval-seconds: 30
+      delay-seconds: 900
+      interval-seconds: 60
       radius-step: 10
     outside-border:
       damage: 2.0
   bonus-loot:
     minigame:
-      p5u5-piece-chance-percent: 0.5
+      p5u5-piece-chance-percent: 0.0
       special-set-piece-chance-percent: 0.5
     koth:
-      p5u5-piece-chance-percent: 3.0
+      p5u5-piece-chance-percent: 0.0
       special-set-piece-chance-percent: 2.0
   tdm:
     min_players: 3
@@ -89,7 +90,7 @@ events:
     random-region: ''
     random-world: ''
     rewards:
-      mobcoins: 250
+      mobcoins: 15
     spawn:
       world: world
       x: 2017.8734704627038
@@ -124,11 +125,14 @@ crates:
 
 mobcoins:
   booster-item-seconds: 600
-  daily-earn-cap: 1500
+  pvp-kill-reward: 1
+  death-penalty: 1
+  playtime-hourly-reward: 1
+  event-participation-reward: 5
   per-mob:
     SILVERFISH:
-      min: 1
-      max: 1
+      min: 0
+      max: 0
 clans:
   strikes:
     max: 3
@@ -262,7 +266,7 @@ afk-pool:
       money-max: 200
       display: '&aBonus Cash'
     - tier: crate_key
-      weight: 150
+      weight: 75
       crate: kill
       amount: 1
       display: '&cKill Key'
@@ -295,19 +299,8 @@ afk-pool:
         amount: 1
         weight: 5
         display: '&cKoTH Key'
-    - tier: set_random
-      weight: 0.8
-      sets:
-      - blackbeard
-      - barbossa
-      - armando
-      - davy_jones
-      - aether
-      - oblivion
-      display: '&5Damage Set Piece'
-      broadcast: true
     - tier: crate_key
-      weight: 2
+      weight: 1
       crate: spring
       amount: 1
       display: '&eSpring Key'
@@ -317,10 +310,6 @@ afk-pool:
       display: '&d&lLEGENDARY'
       broadcast: true
       options:
-      - type: set_random
-        set: immortal
-        weight: 1
-        display: '&dImmortal Set Piece'
       - type: crate_key
         crate: apex
         amount: 1
@@ -437,6 +426,7 @@ vanilla-xp:
       max: 8
   duel-win: 8
 economy:
+  initial-balance: 1000.0
   season-reset-starting-balance: 150.0
   min-reward: 9.45
   max-reward: 18.05
@@ -594,9 +584,6 @@ money-pouches:
         Pouch&7!'
 silvermite:
   nether-star-drop-chance-percent: 60.0
-  mobcoins:
-    amount-min: 2
-    amount-max: 4
 fishing:
   region: arena
   time-range:
@@ -613,9 +600,7 @@ fishing:
   lure:
     force-wait-override-enabled: true
   mobcoins:
-    enabled: true
-    amount-min: 1
-    amount-max: 2
+    enabled: false
 spawn:
   world: world
   x: -1026.5
@@ -834,25 +819,25 @@ hardpoint:
       money: 7500
       key: event
       key-count: 2
-      tokens: 600
+      tokens: 40
     second:
       clan-points: 225
       money: 2500
       key: kill
       key-count: 2
-      tokens: 300
+      tokens: 20
     third:
       clan-points: 125
       money: 1250
       key: kill
       key-count: 2
-      tokens: 250
+      tokens: 15
     mvp:
       clan-points: 150
       money: 3000
       key: event
       key-count: 1
-      tokens: 400
+      tokens: 25
 custom-anvil:
   use-vanilla-xp-cost: true
   show-cost-lore: true
@@ -876,6 +861,15 @@ clearlag:
   remove-xp-orbs: true
   remove-hostile-mobs: false
   protect-named-items: true
+  # Dropped items/orbs younger than this are skipped on automatic sweeps so
+  # loot from a fresh kill never vanishes right as the timer fires. Ignored
+  # for manual "/clearlag now" runs, which always force a full clear.
+  min-item-age-seconds: 10
+  # Broadcast a heads-up this many seconds before an automatic sweep so
+  # players can grab their drops. Set to 0 to disable the warning.
+  warning-seconds-before: 10
+  # Worlds listed here are skipped entirely by both automatic and manual clears.
+  excluded-worlds: []
 
 outposts:
   lock-duration-ms: 900000
@@ -902,12 +896,12 @@ outposts:
     rewards:
       loot_drop:
         interval: 300
-        picks: 3
+        picks: 2
         items:
-        - RARE:DIAMOND:4:8
-        - LEGENDARY:GOLDEN_APPLE:2:4
-        - COMMON:ENDER_PEARL:4:8
-        interval-min-seconds: 3600
+        - RARE:DIAMOND:2:4
+        - LEGENDARY:GOLDEN_APPLE:1:2
+        - COMMON:ENDER_PEARL:2:4
+        interval-min-seconds: 7200
         interval-max-seconds: 10800
         first-interval: 1800
   forge:
@@ -928,16 +922,20 @@ outposts:
       crate_keys:
         interval: 180
         use-weighted-keys: true
-        base-keys: 2
-        bonus-third-chance: 0.15
+        base-keys: 1
+        bonus-third-chance: 0.1
         crate: vote
         weighted-pool:
         - crate: vote
-          weight: 45
-        interval-min-seconds: 1800
-        interval-max-seconds: 3600
+          weight: 30
+        - crate: parkour
+          weight: 25
+        - crate: kill
+          weight: 25
+        interval-min-seconds: 3600
+        interval-max-seconds: 7200
         first-interval: 2100
-        amount: 2
+        amount: 1
         crates:
         - vote
         - parkour
@@ -1224,8 +1222,8 @@ vote:
   rewards:
     money: 125
     vote-key: 1
-    mobcoins-min: 50
-    mobcoins-max: 100
+    mobcoins-min: 3
+    mobcoins-max: 6
 autobroadcast:
   enabled: true
   interval: 500
@@ -1248,8 +1246,8 @@ autobroadcast:
     Merchant&7 in the arena'
   - '&b&lDAILY PARKOUR &8» &7Test your skills in the daily parkour! Complete it for
     a chance to win a &bPARKOUR&7, &beSpring&7, or &6&lAPEX Key&7! &e/parkour'
-  - '&6&lMOB SHOP &8» &7Need to upgrade your gear? Earn &6MobCoins &7from &fSilverfish
-    &7and &fFishing&7 and spend them on sets, weapons, pets & keys. &e/mobshop'
+  - '&6&lMOB SHOP &8» &7Earn &6MobCoins &7from &fPvP kills&7, &fplaytime&7, and &fevents&7.
+    Spend them on gear and keys. &e/mobshop'
 motd:
   enabled: true
   header: '&r               &6&lTHE APEX &8» &6&lSEASON 1 &7[1.8]'
@@ -1585,6 +1583,7 @@ portals:
   debug: true
 combat:
   god-apple-cooldown-seconds: 105
+  # Instant god apple in cage pet traps (no eat animation — hits cannot cancel).
   cage-instant-god-apple: true
 rollback:
   auto-rollback: false

@@ -72,13 +72,14 @@ profiles:
         - { weight: 11, entry: "item:supply_sword:lucky" }
         - { weight: 11, entry: "item:punch_bow:2" }
         - { weight: 11, entry: "EXP_BOTTLE 8-11" }
-        - { weight: 13, entry: "item:crate_key:vote:14" }
+        - { weight: 8, entry: "item:crate_key:vote:14" }
       jackpot:
         - { weight: 13, entry: "item:mystery_book:Legendary" }
         - { weight: 13, entry: "item:diamond_piece:2" }
         - { weight: 13, entry: "item:diamond_piece:3" }
         - { weight: 13, entry: "EXP_BOTTLE 12-18" }
-        - { weight: 12, entry: "item:crate_key:event:28" }
+        - { weight: 8, entry: "item:crate_key:kill:1" }
+        - { weight: 6, entry: "item:crate_key:vote:1" }
         - { weight: 12, entry: "item:supply_sword:jackpot" }
         - { weight: 12, entry: "item:mystery_book:Rare" }
         - { weight: 12, entry: "item:supply_sword:jackpot" }
@@ -130,9 +131,9 @@ profiles:
         - { weight: 13, entry: "item:diamond_piece:3" }
         - { weight: 13, entry: "item:diamond_piece:4" }
         - { weight: 13, entry: "EXP_BOTTLE 16-24" }
-        - { weight: 12, entry: "item:crate_key:event:40" }
+        - { weight: 8, entry: "item:crate_key:kill:1" }
+        - { weight: 6, entry: "item:crate_key:vote:1" }
         - { weight: 12, entry: "item:supply_sword:jackpot" }
-        - { weight: 12, entry: "item:crate_key:kill:20" }
         - { weight: 12, entry: "item:supply_sword:jackpot" }
       strength8:
         - { weight: 100, entry: "item:strength_potion_8min" }

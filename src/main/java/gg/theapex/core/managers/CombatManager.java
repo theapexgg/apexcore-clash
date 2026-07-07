@@ -323,6 +323,22 @@ public class CombatManager implements Listener {
         return p != null && combatLogDeaths.remove(p.getUniqueId());
     }
 
+    /**
+     * Kills a combat-tagged player for anticheat punishment, crediting their last attacker.
+     * Does not use {@link #combatLogDeaths} — the victim stays online through a normal death.
+     */
+    public void applyCombatPunishmentDeath(Player victim) {
+        if (victim == null || victim.isDead()) return;
+
+        UUID attackerId = lastAttackerMap.get(victim.getUniqueId());
+        Player attacker = attackerId != null ? Bukkit.getPlayer(attackerId) : null;
+        if (attacker != null && attacker.isOnline() && !attacker.equals(victim)) {
+            victim.damage(victim.getHealth(), attacker);
+        } else {
+            victim.setHealth(0.0);
+        }
+    }
+
     private void loadBlockedCommands() {
         blockedCommands.add("/spawn");
         blockedCommands.add("/home");

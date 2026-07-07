@@ -194,16 +194,21 @@ public class EventCommand implements CommandExecutor, TabCompleter {
     }
 
     private void sendHelp(Player p) {
-        p.sendMessage(ChatUtil.color("&8&m--------&6&l MINI GAME COMMANDS &8&m--------"));
+        p.sendMessage(ChatUtil.color("&8&m--------&6&l EVENT COMMANDS &8&m--------"));
         p.sendMessage(ChatUtil.color(" &6/event join &8- &7Join mini game lobby"));
         p.sendMessage(ChatUtil.color(" &6/event leave &8- &7Quit the mini game"));
         p.sendMessage(ChatUtil.color(" &6/event stats &8- &7View records"));
         if (p.hasPermission("apex.admin")) {
+            p.sendMessage(ChatUtil.color(""));
+            p.sendMessage(ChatUtil.color(" &c&lSEASON FINALE"));
+            p.sendMessage(ChatUtil.color(" &c/event lms start <map> &8- &7Mandatory server-wide LMS"));
+            p.sendMessage(ChatUtil.color(" &7Then &f/apexcore seasonreset confirm &7after winner"));
+            p.sendMessage(ChatUtil.color(""));
+            p.sendMessage(ChatUtil.color(" &c&lMINIGAME HOST"));
             p.sendMessage(ChatUtil.color(" &c/event admin &8- &7Host Menu"));
             p.sendMessage(ChatUtil.color(" &c/event manage &8- &7Edit Maps"));
             p.sendMessage(ChatUtil.color(" &c/event setlocation &8- &7Setup"));
             p.sendMessage(ChatUtil.color(" &c/event review <mode> <map> &8- &7Check setup"));
-            p.sendMessage(ChatUtil.color(" &c/event lms start <map> &8- &7Start server LMS"));
         }
         p.sendMessage(ChatUtil.color("&8&m------------------------------------"));
     }

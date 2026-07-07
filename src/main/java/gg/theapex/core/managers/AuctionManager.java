@@ -176,7 +176,17 @@ public class AuctionManager {
         double saleFee = price * (feePct / 100.0);
         double sellerPayout = Math.max(0, price - saleFee);
 
-        plugin.getEconomyManager().withdraw(buyer, price);
+        // Only pay the seller if the buyer's funds were actually taken — never assume
+        // success from the has() check made moments earlier.
+        if (!plugin.getEconomyManager().withdraw(buyer, price)) {
+            buyer.sendMessage(ChatColor.RED + "Purchase failed: insufficient funds.");
+            // Listing was already removed from the market above; refund it as a collection-bin claim isn't
+            // possible here, so put the listing back so the seller isn't stuck with a vanished auction.
+            synchronized (activeAuctions) {
+                activeAuctions.add(auction);
+            }
+            return;
+        }
         plugin.getEconomyManager().deposit(Bukkit.getOfflinePlayer(auction.getSeller()), sellerPayout);
 
         // Give item

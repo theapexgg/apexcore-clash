@@ -52,26 +52,30 @@ public class GameListener implements Listener {
 
     @EventHandler
     public void onDrop(PlayerDropItemEvent e) {
-        if (manager.isPlayerInEvent(e.getPlayer())) {
-            e.setCancelled(true);
-        }
+        if (!manager.isPlayerInEvent(e.getPlayer())) return;
+        if (isLiveLmsWarzone()) return;
+        e.setCancelled(true);
     }
 
     @EventHandler
     public void onPickup(PlayerPickupItemEvent e) {
-        if (manager.isPlayerInEvent(e.getPlayer())) {
-            e.setCancelled(true);
-        }
+        if (!manager.isPlayerInEvent(e.getPlayer())) return;
+        if (isLiveLmsWarzone()) return;
+        e.setCancelled(true);
     }
 
     @EventHandler
     public void onFoodChange(FoodLevelChangeEvent e) {
-        if (e.getEntity() instanceof Player) {
-            Player p = (Player) e.getEntity();
-            if (manager.isPlayerInEvent(p)) {
-                e.setCancelled(true);
-                p.setFoodLevel(20); // Keep food full
-            }
-        }
+        if (!(e.getEntity() instanceof Player)) return;
+        Player p = (Player) e.getEntity();
+        if (!manager.isPlayerInEvent(p)) return;
+        if (isLiveLmsWarzone()) return;
+        e.setCancelled(true);
+        p.setFoodLevel(20);
+    }
+
+    /** LMS finale uses real KitPvP rules — drops, loot, and hunger apply. */
+    private boolean isLiveLmsWarzone() {
+        return manager.isServerLmsEvent() && manager.isEventRunning();
     }
 }

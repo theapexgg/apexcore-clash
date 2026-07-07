@@ -18,6 +18,7 @@ import gg.theapex.core.utils.ChatUtil;
 import gg.theapex.core.commands.*;
 import gg.theapex.core.discordlink.DiscordLinkHttpServer;
 import gg.theapex.core.discordlink.DiscordLinkManager;
+import gg.theapex.core.economy.ApexEconomy;
 import net.milkbowl.vault.economy.Economy;
 import org.bukkit.Bukkit;
 import org.bukkit.Location;
@@ -29,6 +30,7 @@ import org.bukkit.configuration.file.YamlConfiguration;
 import org.bukkit.entity.Player;
 import org.bukkit.event.Listener;
 import org.bukkit.plugin.RegisteredServiceProvider;
+import org.bukkit.plugin.ServicePriority;
 import org.bukkit.plugin.java.JavaPlugin;
 import org.bukkit.scheduler.BukkitRunnable;
 
@@ -59,6 +61,7 @@ public class ApexCore extends JavaPlugin {
     private File warpsFile;
     private FileConfiguration warpsConfig;
     private Economy vaultEconomy;
+    private ApexEconomy apexEconomy;
 
     private MongoManager mongoManager;
     private ServerMetaStore serverMetaStore;
@@ -96,6 +99,7 @@ public class ApexCore extends JavaPlugin {
     private TournamentManager tournamentManager;
     private gg.theapex.core.gui.TournamentArenaGUIHandler tournamentArenaGUIHandler;
     private gg.theapex.core.gui.TournamentKitEditorGUIHandler tournamentKitEditorGUIHandler;
+    private gg.theapex.core.gui.KitEditorGUIHandler kitEditorGUIHandler;
     private gg.theapex.core.gui.TournamentPrizeEditorGUIHandler tournamentPrizeEditorGUIHandler;
     private gg.theapex.core.gui.TournamentSpecialGUIHandler tournamentSpecialGUIHandler;
     private gg.theapex.core.managers.ClanWarManager clanWarManager;
@@ -282,11 +286,16 @@ public class ApexCore extends JavaPlugin {
         this.serverMetaStore = new ServerMetaStore(this);
         this.playerDataManager = new PlayerDataManager(this);
         this.statsManager = new StatsManager(this);
-        this.economyManager = new EconomyManager(this);
 
         if (!setupVaultEconomy()) {
-            getLogger().warning("Vault not found! Economy features may fail.");
+            if (getServer().getPluginManager().getPlugin("Vault") == null) {
+                getLogger().warning("[Economy] Vault plugin not found — economy features disabled.");
+            } else {
+                getLogger().warning("[Economy] No Vault economy provider available — economy features disabled.");
+            }
         }
+
+        this.economyManager = new EconomyManager(this);
     }
 
     private void setupManagers() {
@@ -294,6 +303,8 @@ public class ApexCore extends JavaPlugin {
         this.itemManager = new ItemManager(this);
         getServer().getPluginManager().registerEvents(itemManager, this);
         this.kitManager = new KitManager(this);
+        this.kitEditorGUIHandler = new gg.theapex.core.gui.KitEditorGUIHandler(this);
+        getServer().getPluginManager().registerEvents(kitEditorGUIHandler, this);
         this.vaultManager = new VaultManager(this);
         this.warpManager = new WarpManager(this);
         this.tradeManager = new TradeManager(this);
@@ -572,7 +583,6 @@ public class ApexCore extends JavaPlugin {
                 consumablePacketListener,
                 pearlSafetyListener,
                 new CombatMechanicsListener(this),
-                clearLagCommand,
                 new DeathRollbackListener(this),
                 new NightVisionListener(this),
                 new DonorFlightListener(this),
@@ -601,6 +611,7 @@ public class ApexCore extends JavaPlugin {
                 new TournamentListener(this),
                 new GameListener(eventManager),
                 new LobbyListener(eventManager),
+                new LmsListener(eventManager),
                 new TokenListener(this),
                 new EnchantListener(this),
                 new AnvilListener(this),
@@ -810,6 +821,7 @@ public class ApexCore extends JavaPlugin {
         reg("ignore", new IgnoreCommand(this));
         reg("spy", new SocialSpyCommand(this));
         reg("pay", new PayCommand(this));
+        reg("balance", new BalanceCommand(this));
         reg("back", new BackCommand(this));
 
         // ── Clan chat toggle / one-off (/cc) ──────────────────────────────
@@ -821,6 +833,11 @@ public class ApexCore extends JavaPlugin {
         reg("apexcore", seasonResetCmd);
         if (getCommand("apexcore") != null) {
             getCommand("apexcore").setTabCompleter(seasonResetCmd);
+        }
+        EconomyImportCommand economyImportCmd = new EconomyImportCommand(this);
+        reg("economyimport", economyImportCmd);
+        if (getCommand("economyimport") != null) {
+            getCommand("economyimport").setTabCompleter(economyImportCmd);
         }
     }
 
@@ -850,10 +867,24 @@ public class ApexCore extends JavaPlugin {
 
     private boolean setupVaultEconomy() {
         if (getServer().getPluginManager().getPlugin("Vault") == null) return false;
+
         RegisteredServiceProvider<Economy> rsp = getServer().getServicesManager().getRegistration(Economy.class);
-        if (rsp == null) return false;
+        if (rsp != null && rsp.getProvider() != null) {
+            vaultEconomy = rsp.getProvider();
+            getLogger().info("[Economy] Using external Vault economy provider: " + vaultEconomy.getName());
+            return true;
+        }
+
+        this.apexEconomy = new ApexEconomy(this);
+        apexEconomy.loadFromMongo();
+        getServer().getServicesManager().register(Economy.class, apexEconomy, this, ServicePriority.Normal);
+
+        rsp = getServer().getServicesManager().getRegistration(Economy.class);
+        if (rsp == null || rsp.getProvider() == null) return false;
+
         vaultEconomy = rsp.getProvider();
-        return vaultEconomy != null;
+        getLogger().info("[Economy] Registered native ApexEconomy (" + apexEconomy.getCachedAccountCount() + " accounts preloaded).");
+        return true;
     }
 
     private void startAsyncDataSaveTask() {
@@ -945,6 +976,7 @@ public class ApexCore extends JavaPlugin {
     public AuctionManager getAuctionManager() { return auctionManager; }
     public EconomyManager getEconomyManager() { return economyManager; }
     public Economy getEconomy() { return vaultEconomy; }
+    public ApexEconomy getApexEconomy() { return apexEconomy; }
     public SpawnManager getSpawnManager() { return spawnManager; }
     public CombatManager getCombatManager() { return combatManager; }
     public KillListener getKillListener() { return killListener; }
@@ -955,6 +987,8 @@ public class ApexCore extends JavaPlugin {
     public StatsManager getStatsManager() { return statsManager; }
     public KothManager getKothManager() { return kothManager; }
     public KitManager getKitManager() { return kitManager; }
+
+    public gg.theapex.core.gui.KitEditorGUIHandler getKitEditorGUIHandler() { return kitEditorGUIHandler; }
     public VaultManager getVaultManager() { return vaultManager; }
     public ShopManager getShopManager() { return shopManager; }
     public TargetEventManager getTargetEventManager() { return targetEventManager; }

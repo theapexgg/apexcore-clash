@@ -2,6 +2,8 @@ package gg.theapex.core.listeners;
 
 import gg.theapex.core.ApexCore;
 import gg.theapex.core.utils.AbsorptionUtil;
+import gg.theapex.core.utils.ConsumableUseUtil;
+import gg.theapex.core.utils.GodAppleUtil;
 import gg.theapex.core.utils.StackableItemUtil;
 import org.bukkit.Material;
 import org.bukkit.block.Block;
@@ -112,10 +114,16 @@ public class CooldownListener implements Listener {
 
         ItemStack item = resolveHeldItem(e);
         if (!StackableItemUtil.isEnchantedGoldenApple(item)) return;
+        if (!wouldStartEating(e)) return;
 
         Player player = e.getPlayer();
+
+        if (handleCagedInstantGodApple(player)) {
+            e.setCancelled(true);
+            return;
+        }
+
         if (!plugin.getCooldownManager().isGodAppleOnCooldown(player)) return;
-        if (!wouldStartEating(e)) return;
 
         e.setCancelled(true);
         plugin.getServer().getScheduler().runTask(plugin, player::updateInventory);
@@ -128,6 +136,22 @@ public class CooldownListener implements Listener {
         if (!StackableItemUtil.isEnchantedGoldenApple(item)) return;
 
         Player player = e.getPlayer();
+
+        if (isCageInstantGodAppleEnabled()
+                && plugin.getPetManager() != null
+                && plugin.getPetManager().isPlayerInCage(player.getUniqueId())) {
+            e.setCancelled(true);
+            if (!plugin.getCooldownManager().isGodAppleOnCooldown(player)) {
+                if (GodAppleUtil.instantConsume(player)) {
+                    plugin.getCooldownManager().applyGodAppleCooldown(player);
+                }
+            } else {
+                sendGodAppleCooldownMessage(player);
+            }
+            plugin.getServer().getScheduler().runTask(plugin, player::updateInventory);
+            return;
+        }
+
         if (!plugin.getCooldownManager().isGodAppleOnCooldown(player)) return;
 
         e.setCancelled(true);
@@ -144,6 +168,12 @@ public class CooldownListener implements Listener {
         if (!StackableItemUtil.isEnchantedGoldenApple(item)) return;
 
         Player player = e.getPlayer();
+
+        if (handleCagedInstantGodApple(player)) {
+            e.setCancelled(true);
+            return;
+        }
+
         if (!plugin.getCooldownManager().isGodAppleOnCooldown(player)) return;
 
         e.setCancelled(true);
@@ -153,6 +183,8 @@ public class CooldownListener implements Listener {
 
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
     public void onGodAppleConsume(PlayerItemConsumeEvent e) {
+        if (e.isCancelled()) return;
+
         ItemStack item = resolveConsumedItem(e);
         if (!StackableItemUtil.isEnchantedGoldenApple(item)) return;
 
@@ -272,7 +304,47 @@ public class CooldownListener implements Listener {
 
     /** Called from {@link ConsumablePacketListener} when entity-interact is swallowed on CD. */
     public void blockGodAppleEntityInteract(Player player) {
+        plugin.getServer().getScheduler().runTask(plugin, player::updateInventory);
         sendGodAppleCooldownMessage(player);
+    }
+
+    /**
+     * {@code combat.cage-instant-god-apple}: instantly apply a held god apple while in a cage pet trap.
+     *
+     * @return true when caged and holding a god apple (including on cooldown)
+     */
+    public boolean handleCagedInstantGodApple(Player player) {
+        if (player == null || !player.isOnline()) return false;
+        if (!isCageInstantGodAppleEnabled()) return false;
+        if (plugin.getPetManager() == null || !plugin.getPetManager().isPlayerInCage(player.getUniqueId())) {
+            return false;
+        }
+        if (!StackableItemUtil.isEnchantedGoldenApple(player.getItemInHand())) return false;
+
+        if (plugin.getCooldownManager().isGodAppleOnCooldown(player)) {
+            plugin.getServer().getScheduler().runTask(plugin, () -> {
+                player.updateInventory();
+                sendGodAppleCooldownMessage(player);
+            });
+            return true;
+        }
+
+        if (GodAppleUtil.instantConsume(player)) {
+            plugin.getCooldownManager().applyGodAppleCooldown(player);
+        }
+        plugin.getServer().getScheduler().runTask(plugin, player::updateInventory);
+        return true;
+    }
+
+    /** False in cage when instant god apples are enabled. */
+    public boolean allowVanillaGodAppleEat(Player player) {
+        if (player == null || !isCageInstantGodAppleEnabled()) return true;
+        if (plugin.getPetManager() == null) return true;
+        return !plugin.getPetManager().isPlayerInCage(player.getUniqueId());
+    }
+
+    private boolean isCageInstantGodAppleEnabled() {
+        return plugin.getConfig().getBoolean("combat.cage-instant-god-apple", true);
     }
 
     private PotionEffect getActiveEffect(Player player, PotionEffectType type) {

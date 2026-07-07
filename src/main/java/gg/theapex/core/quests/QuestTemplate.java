@@ -86,7 +86,7 @@ public enum QuestTemplate {
 
     // === HARD QUESTS (~25–45 min; $6k–$12k cash, Pass XP 210–315) ===
 
-    HARD_KILLS("Elite Assassin", "Eliminate %d enemies", QuestType.KILL_PLAYERS, 30, 6000 / 3.5, 70, createReward(Material.DIAMOND_SWORD, 1, Enchantment.DAMAGE_ALL, 5)),
+    HARD_KILLS("Elite Assassin", "Eliminate %d enemies", QuestType.KILL_PLAYERS, 30, 6000 / 3.5, 70, createReward(Material.DIAMOND_SWORD, 1, Enchantment.DAMAGE_ALL, 3)),
 
     HARD_KILLSTREAKS("Unstoppable", "Achieve %d high killstreaks", QuestType.WIN_KILLSTREAKS, 8, 8000 / 3.5, 75, null),
 

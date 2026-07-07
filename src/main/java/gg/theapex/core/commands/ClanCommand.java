@@ -851,12 +851,12 @@ public class ClanCommand implements CommandExecutor {
         Double amount = parseAmount(args[1]);
         if (amount == null || amount <= 0) { p.sendMessage(ERROR_PREFIX + "Invalid amount."); return; }
 
-        if (plugin.getEconomy().getBalance(p) < amount) {
+        if (plugin.getEconomyManager().getBalance(p) < amount) {
             p.sendMessage(ERROR_PREFIX + "Insufficient funds.");
             return;
         }
 
-        plugin.getEconomy().withdrawPlayer(p, amount);
+        plugin.getEconomyManager().withdraw(p, amount);
         clan.deposit(amount, p.getName());
         clanManager.saveClan(clan);
 
@@ -877,7 +877,7 @@ public class ClanCommand implements CommandExecutor {
         }
 
         if (clan.withdraw(amount, p.getName())) {
-            plugin.getEconomy().depositPlayer(p, amount);
+            plugin.getEconomyManager().deposit(p, amount);
             clanManager.saveClan(clan);
             p.sendMessage(SUCCESS_PREFIX + "Withdrew " + ChatColor.RED + "$" + amount);
         }

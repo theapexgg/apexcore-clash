@@ -235,8 +235,8 @@ public class ClanManager {
         int current = clan.getBardLevel();
         if (current >= BARD_UPGRADE_COSTS.length - 1) return false;
         int cost = BARD_UPGRADE_COSTS[current + 1];
-        if (plugin.getEconomy().getBalance(p) < cost) return false;
-        plugin.getEconomy().withdrawPlayer(p, (double) cost);
+        if (!plugin.getEconomyManager().has(p, cost)) return false;
+        plugin.getEconomyManager().withdraw(p, (double) cost);
         clan.setBardLevel(current + 1);
         saveClan(clan);
         return true;
@@ -247,8 +247,8 @@ public class ClanManager {
         // Index 0 is a baseline placeholder; paid tiers use indices 1..length-1 (same as upgradeBard).
         if (current >= BARD_UPGRADE_COSTS.length - 1) return false;
         int cost = BARD_UPGRADE_COSTS[current + 1];
-        if (plugin.getEconomy().getBalance(p) < cost) return false;
-        plugin.getEconomy().withdrawPlayer(p, (double) cost);
+        if (!plugin.getEconomyManager().has(p, cost)) return false;
+        plugin.getEconomyManager().withdraw(p, (double) cost);
         clan.setBardStrengthLevel(current + 1);
         saveClan(clan);
         return true;
@@ -258,8 +258,8 @@ public class ClanManager {
         int current = clan.getBardSpeedLevel();
         if (current >= BARD_UPGRADE_COSTS.length - 1) return false;
         int cost = BARD_UPGRADE_COSTS[current + 1];
-        if (plugin.getEconomy().getBalance(p) < cost) return false;
-        plugin.getEconomy().withdrawPlayer(p, (double) cost);
+        if (!plugin.getEconomyManager().has(p, cost)) return false;
+        plugin.getEconomyManager().withdraw(p, (double) cost);
         clan.setBardSpeedLevel(current + 1);
         saveClan(clan);
         return true;
@@ -269,8 +269,8 @@ public class ClanManager {
         int current = clan.getBardJumpLevel();
         if (current >= BARD_UPGRADE_COSTS.length - 1) return false;
         int cost = BARD_UPGRADE_COSTS[current + 1];
-        if (plugin.getEconomy().getBalance(p) < cost) return false;
-        plugin.getEconomy().withdrawPlayer(p, (double) cost);
+        if (!plugin.getEconomyManager().has(p, cost)) return false;
+        plugin.getEconomyManager().withdraw(p, (double) cost);
         clan.setBardJumpLevel(current + 1);
         saveClan(clan);
         return true;
@@ -280,8 +280,8 @@ public class ClanManager {
         int current = clan.getVaultLevel();
         if (current >= VAULT_UPGRADE_COSTS.length - 1) return false;
         int cost = VAULT_UPGRADE_COSTS[current + 1];
-        if (plugin.getEconomy().getBalance(p) < cost) return false;
-        plugin.getEconomy().withdrawPlayer(p, (double) cost);
+        if (!plugin.getEconomyManager().has(p, cost)) return false;
+        plugin.getEconomyManager().withdraw(p, (double) cost);
         clan.setVaultLevel(current + 1);
         saveClan(clan);
         return true;

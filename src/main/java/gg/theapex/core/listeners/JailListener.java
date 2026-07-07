@@ -158,13 +158,14 @@ public class JailListener implements Listener {
         if (manager.isJailed(e.getPlayer()) && manager.getJailLocation() != null) {
             e.setRespawnLocation(manager.getJailLocation());
 
-            // Re-issues the pickaxe if the player starves/dies to prevent soft-locks
+            final Player player = e.getPlayer();
             new BukkitRunnable() {
                 @Override
                 public void run() {
-                    e.getPlayer().getInventory().setItem(0, plugin.getJailManager().createJailPickaxe());
+                    if (!player.isOnline() || !manager.isJailed(player)) return;
+                    plugin.getJailManager().finishJailOnRespawn(player);
                 }
-            }.runTaskLater(plugin, 2L);
+            }.runTaskLater(plugin, 1L);
         }
     }
 

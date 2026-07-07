@@ -149,7 +149,12 @@ public class PayCommand implements CommandExecutor, Listener {
                 return;
             }
 
-            plugin.getEconomyManager().withdraw(p, amount);
+            // Only credit the recipient if the withdrawal actually succeeded — never
+            // assume success from a balance check made moments earlier.
+            if (!plugin.getEconomyManager().withdraw(p, amount)) {
+                p.sendMessage(ChatUtil.channel("PAY") + ChatUtil.color("&cPayment failed. Please try again."));
+                return;
+            }
             plugin.getEconomyManager().deposit(target, amount, false);
             lastPayTime.put(p.getUniqueId(), System.currentTimeMillis());
 

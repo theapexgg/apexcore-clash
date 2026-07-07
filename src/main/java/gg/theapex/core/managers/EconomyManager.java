@@ -88,9 +88,25 @@ public class EconomyManager {
         plugin.getCompetitiveQuestManager().addProgress(player, QuestType.EARN_COINS, Math.max(1, delta));
     }
 
-    public void withdraw(Player player, double amount) {
-        if (!isSafeAmount(amount) || economy == null || player == null) return;
-        economy.withdrawPlayer(player, amount);
+    /**
+     * @return true only if the withdrawal actually succeeded. Callers that move money
+     *         from one party to another (pay, wagers, trades) MUST check this before
+     *         crediting the other side — otherwise a failed withdrawal (e.g. a balance
+     *         changed out from under a stale check) can still result in a "free" deposit.
+     */
+    public boolean withdraw(Player player, double amount) {
+        if (!isSafeAmount(amount) || economy == null || player == null) return false;
+        return economy.withdrawPlayer(player, amount).transactionSuccess();
+    }
+
+    public boolean withdraw(OfflinePlayer player, double amount) {
+        if (!isSafeAmount(amount) || economy == null || player == null) return false;
+        return economy.withdrawPlayer(player, amount).transactionSuccess();
+    }
+
+    public boolean has(OfflinePlayer player, double amount) {
+        if (!isSafeAmount(amount)) return false;
+        return economy != null && player != null && economy.has(player, amount);
     }
 
     // --- Reads ---

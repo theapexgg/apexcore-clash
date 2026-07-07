@@ -3,6 +3,7 @@ package gg.theapex.core.data;
 import gg.theapex.core.ApexCore;
 import gg.theapex.core.crates.CrateCosmeticType;
 import gg.theapex.core.managers.CrateManager;
+import gg.theapex.core.managers.EconomyManager;
 
 import org.bukkit.Bukkit;
 import org.bukkit.Location;
@@ -236,6 +237,11 @@ public class PlayerData {
     private boolean      questStreakFreezeAvailable = true;
     /** ISO week key ({@code year * 100 + week}) when a freeze charge was last granted. */
     private int          questStreakFreezeWeekKey = 0;
+
+    // ── Vault economy balance ($) — persisted via balance field on Mongo player doc ──
+    // volatile: written by economy ops (which may run off the main thread via ApexEconomy)
+    // and read by the periodic async autosave task — needs cross-thread visibility.
+    private volatile double balance = 0D;
 
     // ── Apex Coins (AC) — staff-managed real-money balance ──────────────────
     private int    apexCoins      = 0;
@@ -699,6 +705,21 @@ public class PlayerData {
     public void setQuestStreakFreezeAvailable(boolean v) { this.questStreakFreezeAvailable = v; }
     public int  getQuestStreakFreezeWeekKey()          { return questStreakFreezeWeekKey; }
     public void setQuestStreakFreezeWeekKey(int v)     { this.questStreakFreezeWeekKey = v; }
+
+    // ─────────────────────────────────────────────────────────────────────────
+    // Economy balance ($)
+    // ─────────────────────────────────────────────────────────────────────────
+
+    public double getBalance()              { return balance; }
+    public void   setBalance(double amount) {
+        // Reject invalid writes instead of zeroing the balance — a stray NaN/negative
+        // value should never be able to wipe a player's money. ApexEconomy already
+        // sanitizes/clamps amounts before they reach here; this is defense-in-depth
+        // (e.g. against a tampered/corrupted Mongo document loaded on join).
+        if (Double.isFinite(amount) && amount >= 0D) {
+            balance = Math.min(amount, EconomyManager.MAX_SAFE_AMOUNT);
+        }
+    }
 
     // ─────────────────────────────────────────────────────────────────────────
     // Apex Coins (AC)

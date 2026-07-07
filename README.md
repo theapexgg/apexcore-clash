@@ -232,7 +232,9 @@ gg.theapex.core/
 
 ### Economy System
 
-**EconomyManager** - Handles all currency operations
+**ApexEconomy** — native Vault economy provider (MongoDB-backed, in-memory cache). Used automatically when no external economy plugin (Essentials, etc.) is installed.
+
+**EconomyManager** — Handles all currency operations
 
 ```java
 // Access
@@ -242,11 +244,13 @@ EconomyManager economy = plugin.getEconomyManager();
 // Operations
 economy.deposit(player, 1000);        // Add currency
 economy.withdraw(player, 500);        // Remove currency
-economy.getBalance(player.getUniqueId()); // Query balance
+economy.getBalance(player);           // Query balance
 
 // Vault Integration
-Economy vault = plugin.getEconomy();  // Direct Vault access
+Economy vault = plugin.getEconomy();  // Direct Vault access (ApexEconomy or external)
 ```
+
+New players start with `economy.initial-balance` (default `1000`). To import old Essentials balances once: `/economyimport plugins/Essentials/userdata`.
 
 ### Player Data
 

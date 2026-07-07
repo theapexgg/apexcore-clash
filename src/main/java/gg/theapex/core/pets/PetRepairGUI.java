@@ -92,7 +92,7 @@ public class PetRepairGUI implements Listener {
 
         // Confirm (green) — disabled if cost is 0
         if (cost > 0) {
-            double balance = plugin.getEconomy().getBalance(player);
+            double balance = plugin.getEconomyManager().getBalance(player);
             boolean canAfford = balance >= cost;
             gui.setItem(CONFIRM_SLOT, buildConfirmItem(cost, canAfford, balance));
         } else {
@@ -184,15 +184,15 @@ public class PetRepairGUI implements Listener {
 
         int cost = calculateCost(type, level, curUses);
 
-        if (!plugin.getEconomy().has(player, cost)) {
+        if (!plugin.getEconomyManager().has(player, cost)) {
             player.sendMessage(ChatUtil.color(
                     "&cNot enough money! This repair costs &6$" + String.format("%,d", cost)
-                            + " &c— you have &6$" + String.format("%,.0f", plugin.getEconomy().getBalance(player)) + "&c."));
+                            + " &c— you have &6$" + String.format("%,.0f", plugin.getEconomyManager().getBalance(player)) + "&c."));
             player.playSound(player.getLocation(), Sound.NOTE_BASS, 1f, 0.5f);
             return;
         }
 
-        plugin.getEconomy().withdrawPlayer(player, cost);
+        plugin.getEconomyManager().withdraw(player, cost);
         player.setItemInHand(plugin.getPetManager().createPetItem(type, level, maxUses));
 
         int usesRestored = maxUses - curUses;
