@@ -262,6 +262,13 @@ public class MoneyPouchManager {
         return uuid != null && pendingOpens.containsKey(uuid);
     }
 
+    /** Forfeits all pending money-pouch reveals. Returns count removed. */
+    public int clearAllPending() {
+        int count = pendingOpens.size();
+        pendingOpens.clear();
+        return count;
+    }
+
     public void stripFromInventory(Player player) {
         if (player == null || !shouldStripFromDuels()) return;
         ItemStack[] contents = player.getInventory().getContents();

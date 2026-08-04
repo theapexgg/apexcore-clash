@@ -105,6 +105,12 @@ public class ApexEconomy implements Economy {
         }
     }
 
+    /** Clears in-memory balances after a deliberate Mongo player wipe. */
+    public void clearForSeasonReset() {
+        balances.clear();
+        names.clear();
+    }
+
     /** Direct set for admin import / season tooling. */
     public void setBalance(UUID uuid, String name, double balance) {
         if (uuid == null) return;

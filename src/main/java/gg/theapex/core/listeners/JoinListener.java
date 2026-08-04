@@ -58,6 +58,12 @@ public class JoinListener implements Listener {
             plugin.getPlayerDataManager().loadPlayer(p);
         }
 
+        if (plugin.getCrateManager() != null
+                && plugin.getCrateManager().useVirtualKeys()
+                && plugin.getPlayerDataManager().consumeFreshPostWipeProfile(uuid)) {
+            plugin.getCrateManager().forfeitPhysicalKeys(p);
+        }
+
         plugin.getPlayerDataManager().applyPrestigeAttributes(p);
 
         if (plugin.getNicknameManager() != null) {

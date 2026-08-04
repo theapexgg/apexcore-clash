@@ -15,6 +15,7 @@ import org.bson.Document;
 import org.bukkit.Bukkit;
 import org.bukkit.ChatColor;
 import org.bukkit.Location;
+import org.bukkit.OfflinePlayer;
 import org.bukkit.Sound;
 import org.bukkit.entity.Player;
 
@@ -30,6 +31,8 @@ public class PlayerDataManager {
     private final Map<UUID, PlayerData>       playerDataMap      = new ConcurrentHashMap<>();
     // true = player has played before (doc found in Mongo); false = first join
     private final Map<UUID, Boolean>          returningPlayerCache = new ConcurrentHashMap<>();
+    /** Veterans who loaded a fresh profile after Mongo wipe — strip stale physical crate keys on join. */
+    private final Set<UUID>                     freshPostWipeProfiles = ConcurrentHashMap.newKeySet();
     // Allocated during loadProfile for brand-new players (async pre-login)
     private final Map<UUID, Integer>          pendingFirstJoinNumbers = new ConcurrentHashMap<>();
 
@@ -124,13 +127,14 @@ public class PlayerDataManager {
         return defaultValue;
     }
 
-    private void initEmpty(UUID uuid, String name) {
+    private void initEmpty(UUID uuid, String name, boolean returning) {
         PlayerData data = new PlayerData(uuid, name);
-        double initialBalance = plugin.getConfig().getDouble("economy.initial-balance", 1000.0);
-        if (!Double.isFinite(initialBalance) || initialBalance < 0D) {
-            initialBalance = 0D;
+        double balance = plugin.getConfig().getDouble("economy.season-reset-starting-balance", 150.0);
+        if (!Double.isFinite(balance) || balance < 0D) {
+            balance = 0D;
         }
-        data.setBalance(initialBalance);
+        data.setBalance(balance);
+        data.setHasPlayed(returning);
         playerDataMap.put(uuid, data);
         tokensMap.putIfAbsent(uuid, 0);
         mobCoinsMap.putIfAbsent(uuid, 0);
@@ -142,8 +146,14 @@ public class PlayerDataManager {
         premiumRewardsMap.putIfAbsent(uuid, new CopyOnWriteArrayList<>());
         kitCooldownsMap.putIfAbsent(uuid, new ConcurrentHashMap<>());
         if (plugin.getApexEconomy() != null) {
-            plugin.getApexEconomy().syncFromProfile(uuid, name, initialBalance);
+            plugin.getApexEconomy().syncFromProfile(uuid, name, balance);
         }
+    }
+
+    private boolean isReturningPlayer(UUID uuid) {
+        if (uuid == null) return false;
+        OfflinePlayer offline = Bukkit.getOfflinePlayer(uuid);
+        return offline != null && offline.hasPlayedBefore();
     }
 
     // ─────────────────────────────────────────────────────────────────────────
@@ -153,7 +163,12 @@ public class PlayerDataManager {
     public void loadProfile(UUID uuid, String name) {
         try {
             MongoCollection<Document> collection = getCollection();
-            if (collection == null) { initEmpty(uuid, name); return; }
+            if (collection == null) {
+                boolean returning = isReturningPlayer(uuid);
+                initEmpty(uuid, name, returning);
+                returningPlayerCache.put(uuid, returning);
+                return;
+            }
 
             Document doc = collection.find(Filters.eq("_id", uuid.toString())).first();
             PlayerData data = new PlayerData(uuid, name);
@@ -367,13 +382,19 @@ public class PlayerDataManager {
                 returningPlayerCache.put(uuid, true);   // doc found = returning player
 
             } else {
-                initEmpty(uuid, name);
-                returningPlayerCache.put(uuid, false);  // no doc = first join
+                boolean returning = isReturningPlayer(uuid);
+                initEmpty(uuid, name, returning);
+                returningPlayerCache.put(uuid, returning);
+                if (returning) {
+                    freshPostWipeProfiles.add(uuid);
+                }
                 data = playerDataMap.get(uuid);
-                int joinNum = allocateFirstJoinNumber();
-                if (joinNum > 0) {
-                    pendingFirstJoinNumbers.put(uuid, joinNum);
-                    data.setJoinNumber(joinNum);
+                if (!returning) {
+                    int joinNum = allocateFirstJoinNumber();
+                    if (joinNum > 0) {
+                        pendingFirstJoinNumbers.put(uuid, joinNum);
+                        data.setJoinNumber(joinNum);
+                    }
                 }
             }
 
@@ -398,7 +419,9 @@ public class PlayerDataManager {
             }
 
         } catch (Exception e) {
-            initEmpty(uuid, name);
+            boolean returning = isReturningPlayer(uuid);
+            initEmpty(uuid, name, returning);
+            returningPlayerCache.put(uuid, returning);
             plugin.getLogger().warning("[PlayerData] MongoDB read error for " + name + " — fail-safe in-memory state: " + e.getMessage());
         }
     }
@@ -802,6 +825,7 @@ public class PlayerDataManager {
         }
         playerDataMap.clear();
         returningPlayerCache.clear();
+        freshPostWipeProfiles.clear();
         pendingFirstJoinNumbers.clear();
         tokensMap.clear();
         mobCoinsMap.clear();
@@ -886,6 +910,12 @@ public class PlayerDataManager {
      */
     public boolean hasPlayedBefore(UUID uuid) {
         return returningPlayerCache.getOrDefault(uuid, false);
+    }
+
+    /** True once for veterans who rejoined after a deliberate Mongo season wipe. */
+    public boolean consumeFreshPostWipeProfile(UUID uuid) {
+        if (uuid == null) return false;
+        return freshPostWipeProfiles.remove(uuid);
     }
 
     /** Join number allocated at pre-login for a brand-new player, or -1 if unavailable. */

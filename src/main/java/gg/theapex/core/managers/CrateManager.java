@@ -696,6 +696,68 @@ public class CrateManager {
         return converted;
     }
 
+    /** Strips physical crate keys from inventory and ender chest without crediting virtual balances. */
+    public int forfeitPhysicalKeys(Player player) {
+        if (player == null) return 0;
+        ItemStack[] contents = player.getInventory().getContents();
+        int removed = forfeitPhysicalKeysInContents(contents);
+        if (removed > 0) {
+            player.getInventory().setContents(contents);
+            player.updateInventory();
+        }
+        ItemStack[] ender = player.getEnderChest().getContents();
+        int enderRemoved = forfeitPhysicalKeysInContents(ender);
+        if (enderRemoved > 0) {
+            player.getEnderChest().setContents(ender);
+        }
+        return removed + enderRemoved;
+    }
+
+    private int forfeitPhysicalKeysInContents(ItemStack[] contents) {
+        if (contents == null) return 0;
+        int removed = 0;
+        for (int i = 0; i < contents.length; i++) {
+            ItemStack stack = contents[i];
+            if (stack == null || stack.getType() == Material.AIR) continue;
+            if (!isAnyCrateKey(stack)) continue;
+            removed += Math.max(1, stack.getAmount());
+            contents[i] = null;
+        }
+        return removed;
+    }
+
+    private boolean isAnyCrateKey(ItemStack stack) {
+        for (Crate crate : crates.values()) {
+            if (isKey(stack, crate)) return true;
+        }
+        return false;
+    }
+
+    /**
+     * When virtual keys are enabled, credits physical crate keys in loot as virtual balances
+     * and returns only non-key items for dropping or giving.
+     */
+    public List<ItemStack> separatePhysicalKeysFromLoot(Player player, List<ItemStack> loot) {
+        if (player == null || loot == null || !useVirtualKeys() || plugin.getPlayerDataManager() == null) {
+            return loot;
+        }
+        List<ItemStack> kept = new ArrayList<ItemStack>();
+        for (ItemStack stack : loot) {
+            if (stack == null || stack.getType() == Material.AIR) continue;
+            boolean credited = false;
+            for (Crate crate : crates.values()) {
+                if (isKey(stack, crate)) {
+                    int amount = Math.max(1, stack.getAmount());
+                    plugin.getPlayerDataManager().addVirtualCrateKeys(player.getUniqueId(), crate.getId(), amount);
+                    credited = true;
+                    break;
+                }
+            }
+            if (!credited) kept.add(stack);
+        }
+        return kept;
+    }
+
     public void toggleHologram(String crateId) {
         boolean current = cratesConfig.getBoolean("crates." + crateId + ".hologram-enabled", true);
         cratesConfig.set("crates." + crateId + ".hologram-enabled", !current);

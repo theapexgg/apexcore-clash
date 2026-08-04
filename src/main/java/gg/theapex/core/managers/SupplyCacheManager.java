@@ -440,6 +440,10 @@ public class SupplyCacheManager {
         block.setType(Material.AIR);
         adminTestChestKeys.remove(locKey(loc));
 
+        if (plugin.getCrateManager() != null) {
+            loot = plugin.getCrateManager().separatePhysicalKeysFromLoot(player, loot);
+        }
+
         for (ItemStack item : loot) {
             loc.getWorld().dropItemNaturally(loc.clone().add(0.5, 0.5, 0.5), item);
         }

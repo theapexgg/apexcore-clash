@@ -426,7 +426,7 @@ vanilla-xp:
       max: 8
   duel-win: 8
 economy:
-  initial-balance: 1000.0
+  initial-balance: 150.0
   season-reset-starting-balance: 150.0
   min-reward: 9.45
   max-reward: 18.05

@@ -531,6 +531,10 @@ public class DuelManager implements Listener {
         if (uuid != null) pendingSpawnReturn.remove(uuid);
     }
 
+    public void clearAllPendingSpawnReturns() {
+        pendingSpawnReturn.clear();
+    }
+
     /** Reconnect safety after disconnecting mid-duel (mirrors tournament stale-state cleanup). */
     public void releaseDisconnectedDuelist(Player p) {
         if (p == null || !p.isOnline()) return;

@@ -1085,6 +1085,16 @@ public class EventManager {
         return amount != null ? amount : 0;
     }
 
+    /** Discards all queued event keys (map season reset). Returns total keys removed. */
+    public int clearAllPendingEventKeys() {
+        int total = 0;
+        for (Integer amount : pendingEventKeys.values()) {
+            if (amount != null) total += amount;
+        }
+        pendingEventKeys.clear();
+        return total;
+    }
+
     public void givePendingEventKeys(Player p) {
         Integer amount = pendingEventKeys.remove(p.getUniqueId());
         if (amount == null || amount <= 0) return;

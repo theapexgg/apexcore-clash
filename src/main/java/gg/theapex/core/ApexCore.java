@@ -157,6 +157,7 @@ public class ApexCore extends JavaPlugin {
     private JailManager jailManager;
     private RollbackManager rollbackManager;
     private PlayerWipeManager playerWipeManager;
+    private SeasonResetManager seasonResetManager;
     private StaffChatManager staffChatManager;
 
     private WarpGUI warpGUI;
@@ -391,6 +392,7 @@ public class ApexCore extends JavaPlugin {
         this.jailManager = new JailManager(this);
         this.rollbackManager = new RollbackManager(this);
         this.playerWipeManager = new PlayerWipeManager(this);
+        this.seasonResetManager = new SeasonResetManager(this);
         this.staffChatManager = new StaffChatManager(this);
         this.commandLogManager = new CommandLogManager(this);
         this.staffLogManager = new StaffLogManager(this);
@@ -1063,6 +1065,7 @@ public class ApexCore extends JavaPlugin {
     public JailManager getJailManager() { return jailManager; }
     public RollbackManager getRollbackManager() { return rollbackManager; }
     public PlayerWipeManager getPlayerWipeManager() { return playerWipeManager; }
+    public SeasonResetManager getSeasonResetManager() { return seasonResetManager; }
     public RollbackGUI getRollbackGUI() { return rollbackGUI; }
     public JailGUI getJailGUI() { return jailGUI; }
     public WarpGUI getWarpGUI() { return warpGUI; }

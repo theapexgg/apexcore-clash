@@ -101,6 +101,14 @@ public class VoteManager {
         return pendingRewards.contains(username.toLowerCase());
     }
 
+    /** Clears vote party progress and pending vote deliveries for a map season reset. */
+    public void resetForSeasonReset() {
+        partyVotes = 0;
+        serverMeta.saveVotePartyCount(0);
+        pendingRewards.clear();
+        combatDeferredRewards.clear();
+    }
+
     public void checkPending(Player player) {
         if (pendingRewards.remove(player.getName().toLowerCase())) {
             Bukkit.getScheduler().runTaskLater(plugin, () -> {

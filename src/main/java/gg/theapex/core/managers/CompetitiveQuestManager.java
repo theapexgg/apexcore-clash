@@ -559,6 +559,7 @@ public class CompetitiveQuestManager {
     public void resetForNewMapSeason() {
         playerQuests.clear();
         lastProgressSaveMs.clear();
+        pendingKothQuestProgress.clear();
         lastWeeklyResetEpochMs = System.currentTimeMillis();
         saveWeeklyResetEpoch();
     }

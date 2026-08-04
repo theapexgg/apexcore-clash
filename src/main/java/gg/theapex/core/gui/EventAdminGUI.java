@@ -36,7 +36,7 @@ public class EventAdminGUI implements Listener {
     public void open(Player player) { openMain(player); }
 
     public void openMain(Player player) {
-        Inventory inv = Bukkit.createInventory(null, 45, ChatUtil.color("&8» &0Event Control Panel"));
+        Inventory inv = Bukkit.createInventory(null, 45, ChatUtil.color("&8» &fEvent Control Panel"));
         drawBorder(inv);
 
         if (manager.getCurrentEvent() != null) {
@@ -159,7 +159,7 @@ public class EventAdminGUI implements Listener {
         String title = e.getInventory().getTitle();
         if (title == null) return;
 
-        boolean isMain = title.equals(ChatUtil.color("&8» &0Event Control Panel"));
+        boolean isMain = title.equals(ChatUtil.color("&8» &fEvent Control Panel"));
         boolean isConfig = title.startsWith(ChatUtil.color("&8» &0Configure:"));
         if (!isMain && !isConfig) return;
 
@@ -277,7 +277,7 @@ public class EventAdminGUI implements Listener {
         if (e.getView() == null) return;
         String title = e.getView().getTitle();
         if (title == null) return;
-        boolean isMain = title.equals(ChatUtil.color("&8» &0Event Control Panel"));
+        boolean isMain = title.equals(ChatUtil.color("&8» &fEvent Control Panel"));
         boolean isConfig = title.startsWith(ChatUtil.color("&8» &0Configure:"));
         if (!isMain && !isConfig) return;
 

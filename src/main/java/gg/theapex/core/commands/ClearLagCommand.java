@@ -52,8 +52,7 @@ public class ClearLagCommand implements CommandExecutor {
             runClear(null, false);
             return;
         }
-        Bukkit.broadcastMessage(ChatUtil.color("&6&lClearLag &8» &7Clearing dropped items/entities in &f"
-                + warnSeconds + " &7seconds! Grab your drops."));
+        Bukkit.broadcastMessage(ChatUtil.color("&7Ground items will be removed in &6" + warnSeconds + " &7seconds!"));
         warningTask = Bukkit.getScheduler().runTaskLater(plugin, () -> runClear(null, false), warnSeconds * 20L);
     }
 
@@ -65,13 +64,13 @@ public class ClearLagCommand implements CommandExecutor {
         }
         if (args.length == 0 || args[0].equalsIgnoreCase("now")) {
             int removed = runClear(sender, true);
-            sender.sendMessage(ChatUtil.color("&6&lClearLag &8» &aRemoved &f" + removed + " &aentities/items."));
+            sender.sendMessage(ChatUtil.color("&7Cleared &f" + removed + "&7."));
             return true;
         }
         if (args[0].equalsIgnoreCase("reload")) {
             plugin.reloadConfig();
             startTask();
-            sender.sendMessage(ChatUtil.color("&6&lClearLag &8» &aReloaded."));
+            sender.sendMessage(ChatUtil.color("&7Reloaded."));
             return true;
         }
         sender.sendMessage(ChatUtil.color("&cUsage: /clearlag [now|reload]"));
@@ -93,7 +92,7 @@ public class ClearLagCommand implements CommandExecutor {
             }
         }
         if (!manual && removed > 0 && plugin.getConfig().getBoolean("clearlag.broadcast", true)) {
-            Bukkit.broadcastMessage(ChatUtil.color("&6&lClearLag &8» &7Removed &f" + removed + " &7dropped entities/items."));
+            Bukkit.broadcastMessage(ChatUtil.color("&7Cleared &f" + removed + "&7."));
         }
         return removed;
     }

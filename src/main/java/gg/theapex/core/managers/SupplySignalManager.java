@@ -194,6 +194,10 @@ public class SupplySignalManager {
         unregisterSupplyChest(loc);
         removeSupplyHologram(loc);
 
+        if (plugin.getCrateManager() != null) {
+            loot = plugin.getCrateManager().separatePhysicalKeysFromLoot(player, loot);
+        }
+
         for (ItemStack item : loot) {
             loc.getWorld().dropItemNaturally(loc.clone().add(0.5, 0.5, 0.5), item);
         }
