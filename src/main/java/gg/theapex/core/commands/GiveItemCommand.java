@@ -291,10 +291,6 @@ public class GiveItemCommand implements CommandExecutor {
                 return plugin.getItemManager().createHead("Apex");
 
             // ── Kits & Tokens ─────────────────────────────────────────────
-            case "kittokenbard":
-                return plugin.getItemManager().getClassUnlocker("bard");
-            case "kittokenbardplus":
-                return plugin.getItemManager().getClassUnlocker("bard+");
             case "apexpass":
             case "pass":
                 return plugin.getItemManager().createApexPass();

@@ -38,6 +38,11 @@
             <id>placeholderapi</id>
             <url>https://repo.extendedclip.com/content/repositories/placeholderapi/</url>
         </repository>
+        <!-- Lunar Client Apollo API -->
+        <repository>
+            <id>lunarclient</id>
+            <url>https://repo.lunarclient.dev</url>
+        </repository>
     </repositories>
 
     <dependencies>
@@ -122,6 +127,21 @@
             <artifactId>item-nbt-api</artifactId>
             <version>2.11.3</version>
             <scope>compile</scope>
+        </dependency>
+
+        <!-- Lunar Client Apollo (nametag overrides for Lunar users). Provided at
+             runtime by the Apollo-Bukkit plugin, incl. the Adventure classes. -->
+        <dependency>
+            <groupId>com.lunarclient</groupId>
+            <artifactId>apollo-api</artifactId>
+            <version>1.2.8</version>
+            <scope>provided</scope>
+        </dependency>
+        <dependency>
+            <groupId>com.lunarclient</groupId>
+            <artifactId>apollo-extra-adventure4</artifactId>
+            <version>1.2.8</version>
+            <scope>provided</scope>
         </dependency>
 
     </dependencies>

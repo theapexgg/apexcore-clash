@@ -112,7 +112,11 @@ public class SilverfishContestCommand implements CommandExecutor, TabCompleter {
 
     @Override
     public List<String> onTabComplete(CommandSender sender, Command cmd, String label, String[] args) {
+        if (!sender.hasPermission("apex.silverfishcontest.start")
+                && !sender.hasPermission("apex.silverfishcontest.stop")) {
+            return java.util.Collections.emptyList();
+        }
         if (args.length == 1) return Arrays.asList("start", "stop");
-        return null;
+        return java.util.Collections.emptyList();
     }
 }

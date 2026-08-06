@@ -245,7 +245,7 @@ public class CrateAdminGUI implements Listener {
         for (int i = start; i < end; i++) {
             int slot = CENTER_SLOTS[i - start];
             slotMap.put(slot, i);
-            inv.setItem(slot, buildRewardIcon(rewards.get(i)));
+            inv.setItem(slot, buildRewardIcon(crate, rewards.get(i)));
         }
 
         // Help / instruction panel
@@ -484,7 +484,14 @@ public class CrateAdminGUI implements Listener {
         if (type == ClickType.NUMBER_KEY) {
             plugin.getCrateManager().setRewardChance(crateId, rewardIdx, event.getHotbarButton() + 1.0);
         } else if (type == ClickType.DOUBLE_CLICK) {
-            plugin.getCrateManager().updateRewardChance(crateId, rewardIdx, 5.0);
+            // Cycles the map-wide drop cap presets (0/1/3/5/10/25/50).
+            plugin.getCrateManager().cycleRewardMaxDrops(crateId, rewardIdx);
+            Crate updated = plugin.getCrateManager().getCrate(crateId);
+            if (updated != null && rewardIdx < updated.getRewards().size()) {
+                int cap = updated.getRewards().get(rewardIdx).getMaxGlobalDrops();
+                player.sendMessage(color("&7Map-wide drop cap: "
+                        + (cap > 0 ? "&e" + cap : "&aUnlimited")));
+            }
         } else if (type == ClickType.SHIFT_LEFT) {
             plugin.getCrateManager().updateRewardChance(crateId, rewardIdx, 1.0);
         } else if (type == ClickType.SHIFT_RIGHT) {
@@ -543,7 +550,7 @@ public class CrateAdminGUI implements Listener {
         return simpleItem(Material.CHEST, crate.getDisplayName(), lore.toArray(new String[0]));
     }
 
-    private static ItemStack buildRewardIcon(CrateReward reward) {
+    private static ItemStack buildRewardIcon(Crate crate, CrateReward reward) {
         ItemStack icon = CratePreviewGUI.createSmartRewardDisplay(reward).clone();
         ItemMeta meta = icon.getItemMeta();
         if (meta == null) return icon;
@@ -553,13 +560,20 @@ public class CrateAdminGUI implements Listener {
         lore.add(color("&6&lEDITOR"));
         lore.add(color("&7Roll value: &e" + df.format(reward.getChance())));
         lore.add(color("&7Broadcast: " + (reward.isBroadcast() ? "&aON" : "&cOFF")));
+        if (reward.getMaxGlobalDrops() > 0) {
+            int dropped = ApexCore.getInstance().getCrateManager().getRewardDropCount(crate, reward);
+            lore.add(color("&7Map cap: &e" + dropped + "&7/&e" + reward.getMaxGlobalDrops()
+                    + (dropped >= reward.getMaxGlobalDrops() ? " &c(capped)" : "")));
+        } else {
+            lore.add(color("&7Map cap: &aUnlimited"));
+        }
         lore.add("");
         lore.add(color("&7Left-click: &a+0.1"));
         lore.add(color("&7Shift+Left: &a+1"));
-        lore.add(color("&7Double-click: &a+5"));
         lore.add(color("&7Right-click: &c-0.1"));
         lore.add(color("&7Shift+Right: &c-1"));
         lore.add(color("&7Number 1-9: &eset value"));
+        lore.add(color("&7Double-click: &ecycle map drop cap"));
         lore.add(color("&7Middle-click: &etoggle broadcast"));
         lore.add(color("&7Q: &cremove &8| &7Ctrl+Q: &aduplicate"));
         meta.setLore(lore);

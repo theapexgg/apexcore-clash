@@ -232,7 +232,7 @@ public class SilverfishContest {
                         "You placed &a#" + placement + " &fand won &a$" + MONEY.format(cashReward) + "&f!"));
                 if (clanPointsApplied > 0) {
                     personal.append(ChatUtil.color(" &6+"
-                            + ClanManager.formatClanPoints(clanPointsApplied) + " Clan Points &7(to your clan)"));
+                            + ClanManager.formatClanPoints(clanPointsApplied) + " Team Points &7(to your team)"));
                 }
                 personal.append(ChatUtil.color(" &8(Cash deposited to balance)"));
                 online.sendMessage(personal.toString());
@@ -248,7 +248,7 @@ public class SilverfishContest {
                     if (clanPointsApplied > 0) {
                         extraParts = new String[]{
                                 "&a$" + MONEY.format(cashReward),
-                                "&6" + ClanManager.formatClanPoints(clanPointsApplied) + " Contest Clan Points"
+                                "&6" + ClanManager.formatClanPoints(clanPointsApplied) + " Contest Team Points"
                         };
                     }
                     plugin.getEventManager().announceMinigameWinner(

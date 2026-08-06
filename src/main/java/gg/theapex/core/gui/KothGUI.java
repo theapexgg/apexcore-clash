@@ -122,7 +122,7 @@ public class KothGUI implements Listener {
         List<String> lore = new ArrayList<>();
         lore.add(DIVIDER);
         lore.add("&7Two competitive zones live in the &cWarzone&7.");
-        lore.add("&7Capture, defend, and stack rewards for your clan.");
+        lore.add("&7Capture, defend, and stack rewards for your team.");
         lore.add("");
         lore.add("&6&lModes");
         lore.add("&8\u2503 &eSnow KoTH     &8\u2014 &712:00 &7+ &f18:00 &7CET slots.");
@@ -132,7 +132,7 @@ public class KothGUI implements Listener {
         lore.add("");
         lore.add("&6&lTips");
         lore.add("&8\u2503 &7Standings stay live in the action bar.");
-        lore.add("&8\u2503 &7Rewards split to top &63 &7clans / solo cappers.");
+        lore.add("&8\u2503 &7Rewards split to top &63 &7teams / solo cappers.");
         lore.add("&8\u2503 &7All times in &fCET&7.");
         lore.add("");
         if (running) {
@@ -346,7 +346,7 @@ public class KothGUI implements Listener {
                         "&e2. &7Snow/End KoTH: on foot. Dinosaur/Conquest: click to teleport.",
                         "&e3. &7KoTH wins at total hold time. Conquest wins by points.",
                         "",
-                        "&7Top &63 &7clans split keys, cash and points.",
+                        "&7Top &63 &7teams split keys, cash and points.",
                         DIVIDER
                 ).build();
     }

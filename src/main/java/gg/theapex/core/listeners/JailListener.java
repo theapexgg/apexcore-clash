@@ -207,4 +207,19 @@ public class JailListener implements Listener {
             e.setCancelled(true);
         }
     }
+
+    /** Jail pickaxes must never drop into the world (e.g. environmental death in jail). */
+    @EventHandler(priority = EventPriority.HIGHEST)
+    public void onJailDeathDrops(org.bukkit.event.entity.PlayerDeathEvent e) {
+        java.util.Iterator<ItemStack> it = e.getDrops().iterator();
+        while (it.hasNext()) {
+            ItemStack drop = it.next();
+            if (drop == null || drop.getType() != Material.DIAMOND_PICKAXE || !drop.hasItemMeta()) continue;
+            org.bukkit.inventory.meta.ItemMeta meta = drop.getItemMeta();
+            if (meta.hasDisplayName()
+                    && org.bukkit.ChatColor.stripColor(meta.getDisplayName()).contains("Jail Pickaxe")) {
+                it.remove();
+            }
+        }
+    }
 }

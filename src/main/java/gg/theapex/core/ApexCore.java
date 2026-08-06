@@ -1,6 +1,5 @@
 package gg.theapex.core;
 
-import gg.theapex.core.classes.*;
 import gg.theapex.core.duels.*;
 import gg.theapex.core.envoy.*;
 import gg.theapex.core.events.*;
@@ -107,7 +106,6 @@ public class ApexCore extends JavaPlugin {
     private QueueManager queueManager;
     private TargetEventManager targetEventManager;
     private ApexEnvoy envoyManager;
-    private BardManager bardManager;
     private VaultHubGUI vaultHubGUI;
     private ShopManager shopManager;
     private AuctionManager auctionManager;
@@ -310,7 +308,6 @@ public class ApexCore extends JavaPlugin {
         this.warpManager = new WarpManager(this);
         this.tradeManager = new TradeManager(this);
         this.clanManager = new ClanManager(this);
-        this.bardManager = new BardManager(this);
         this.cooldownManager = new CooldownManager(this);
         this.combatManager = new CombatManager(this);
         this.killFarmGuard = new KillFarmGuard(this);
@@ -620,7 +617,6 @@ public class ApexCore extends JavaPlugin {
                 new RepairAnvilListener(this),
                 new BanAliasListener(),
                 this.combatEnchantListener = new CombatEnchantListener(this),
-                new BardListener(this),
                 new JailListener(this),
                 new OutpostBuffListener(this),
                 new PunishmentListener(this),
@@ -660,7 +656,7 @@ public class ApexCore extends JavaPlugin {
     }
 
     private void registerCommands() {
-        reg("clan", new ClanCommand(this));
+        reg("team", new ClanCommand(this));
         reg("ah", new AuctionCommand(this));
         reg("stats", new StatsCommand(this));
         reg("pv", new VaultCommand(this));
@@ -725,6 +721,7 @@ public class ApexCore extends JavaPlugin {
         reg("reclaim", new ReclaimCommand(this));
         reg("pet", new PetCommand(this));
         reg("cooldownbypass", new CooldownBypassCommand(this));
+        reg("cooldown", new CooldownCommand(this));
         reg("setupgrade", new SetUpgradeCommand(setUpgradeGUI));
         reg("upgrade", new UpgradeCommand(upgradeGUI));
         reg("mobcoins", new MobCoinsCommand(this));
@@ -739,11 +736,7 @@ public class ApexCore extends JavaPlugin {
         this.enchantListCommand = new EnchantListCommand(this);
         reg("enchants", enchantListCommand);
 
-
-        TinkerCommand tinker = new TinkerCommand(this);
-        reg("tinker", tinker);
-        getServer().getPluginManager().registerEvents(tinker, this);
-
+        // Tinker removed — Custom Enchants now roll on vanilla enchanting (EnchantListener).
 
         reg("ce", enchantListCommand);
         reg("ct", new CombatTagCommand(this));
@@ -1016,7 +1009,6 @@ public class ApexCore extends JavaPlugin {
     public AFKPoolManager getAfkPoolManager() { return afkPoolManager; }
     public RepairManager getRepairManager() { return repairManager; }
     public ShowcaseManager getShowcaseManager() { return showcaseManager; }
-    public BardManager getBardManager() { return bardManager; }
     public GrindingMobManager getGrindingMobManager() { return grindingMobManager; }
     public MobCoinManager getMobCoinManager() { return mobCoinManager; }
     public gg.theapex.core.managers.BossManager getBossManager() { return bossManager; }

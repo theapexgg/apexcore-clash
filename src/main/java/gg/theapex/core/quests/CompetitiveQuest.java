@@ -45,7 +45,8 @@ public class CompetitiveQuest {
         this.type = type;
         this.difficulty = difficulty;
         this.target = (int) (baseTarget * difficulty.getTargetMultiplier());
-        this.coinReward = baseCoinReward * difficulty.getRewardMultiplier();
+        // Economy nerf: quest cash reduced 30% (Pass XP untouched).
+        this.coinReward = baseCoinReward * difficulty.getRewardMultiplier() * 0.7;
         this.expReward = (int) (baseExpReward * difficulty.getRewardMultiplier());
         this.clanPointReward = clanPointReward;
         this.itemReward = itemReward;
@@ -223,7 +224,7 @@ public class CompetitiveQuest {
     }
 
     /**
-     * Lore lines for quest GUI — cash and Pass XP respect streak multiplier; clan points and items do not.
+     * Lore lines for quest GUI — cash and Pass XP respect streak multiplier; team points and items do not.
      */
     public List<String> getRewardLoreLines(double streakMult) {
         List<String> lines = new ArrayList<>();
@@ -252,7 +253,7 @@ public class CompetitiveQuest {
 
         if (clanPointReward > 0) {
             hasAny = true;
-            lines.add(ChatUtil.color("&7 • &6" + formatClanPointAmount(clanPointReward) + " Clan Points"));
+            lines.add(ChatUtil.color("&7 • &6" + formatClanPointAmount(clanPointReward) + " Team Points"));
         }
 
         String itemLabel = formatItemRewardLabel();

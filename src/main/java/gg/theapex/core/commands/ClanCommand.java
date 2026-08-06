@@ -106,22 +106,22 @@ public class ClanCommand implements CommandExecutor {
             p.sendMessage(LINE);
             p.sendMessage("         " + ChatColor.RED + ChatColor.BOLD + "CLAN ADMIN COMMANDS");
             p.sendMessage("");
-            p.sendMessage(ACCENT + "/clan admin inspect <clan>");
-            p.sendMessage(ACCENT + "/clan admin list [page]");
-            p.sendMessage(ACCENT + "/clan admin history <clan> [page|filter <source>]");
-            p.sendMessage(ACCENT + "/clan admin summary <clan>");
-            p.sendMessage(ACCENT + "/clan admin bank <clan> [add/remove/set <amount>]");
-            p.sendMessage(ACCENT + "/clan admin forcejoin <player> <clan>");
-            p.sendMessage(ACCENT + "/clan admin forcekick <player>");
-            p.sendMessage(ACCENT + "/clan admin disband <clan>");
-            p.sendMessage(ACCENT + "/clan admin points <clan> <add/remove/set> <amount>");
-            p.sendMessage(ACCENT + "/clan admin vault <clan>");
+            p.sendMessage(ACCENT + "/team admin inspect <team>");
+            p.sendMessage(ACCENT + "/team admin list [page]");
+            p.sendMessage(ACCENT + "/team admin history <team> [page|filter <source>]");
+            p.sendMessage(ACCENT + "/team admin summary <team>");
+            p.sendMessage(ACCENT + "/team admin bank <team> [add/remove/set <amount>]");
+            p.sendMessage(ACCENT + "/team admin forcejoin <player> <team>");
+            p.sendMessage(ACCENT + "/team admin forcekick <player>");
+            p.sendMessage(ACCENT + "/team admin disband <team>");
+            p.sendMessage(ACCENT + "/team admin points <team> <add/remove/set> <amount>");
+            p.sendMessage(ACCENT + "/team admin vault <team>");
             p.sendMessage("");
             p.sendMessage(ChatColor.RED + "" + ChatColor.BOLD + "STRIKES SYSTEM:");
-            p.sendMessage(ACCENT + "/clan admin strike <clan> <reason>");
-            p.sendMessage(ACCENT + "/clan admin removestrike <clan>");
-            p.sendMessage(ACCENT + "/clan admin clearstrikes <clan>");
-            p.sendMessage(ACCENT + "/clan admin strikeinfo <clan>");
+            p.sendMessage(ACCENT + "/team admin strike <team> <reason>");
+            p.sendMessage(ACCENT + "/team admin removestrike <team>");
+            p.sendMessage(ACCENT + "/team admin clearstrikes <team>");
+            p.sendMessage(ACCENT + "/team admin strikeinfo <team>");
             p.sendMessage(LINE);
             return;
         }
@@ -130,9 +130,9 @@ public class ClanCommand implements CommandExecutor {
 
        
         if (action.equals("inspect")) {
-            if (args.length < 3) { p.sendMessage(ChatColor.GRAY + "Usage: /clan admin inspect <clanName>"); return; }
+            if (args.length < 3) { p.sendMessage(ChatColor.GRAY + "Usage: /team admin inspect <teamName>"); return; }
             Clan c = plugin.getClanManager().getClanByName(args[2]);
-            if (c == null) { p.sendMessage(ChatColor.RED + "Clan not found."); return; }
+            if (c == null) { p.sendMessage(ChatColor.RED + "Team not found."); return; }
             new ClanAdminGUI(plugin).open(p, c);
             return;
         }
@@ -148,9 +148,9 @@ public class ClanCommand implements CommandExecutor {
         }
 
         if (action.equals("summary")) {
-            if (args.length < 3) { p.sendMessage(ERROR_PREFIX + "Usage: /clan admin summary <clan>"); return; }
+            if (args.length < 3) { p.sendMessage(ERROR_PREFIX + "Usage: /team admin summary <team>"); return; }
             Clan c = clanManager.getClanByName(args[2]);
-            if (c == null) { p.sendMessage(ERROR_PREFIX + "Clan not found."); return; }
+            if (c == null) { p.sendMessage(ERROR_PREFIX + "Team not found."); return; }
             handleAdminSummary(p, c);
             return;
         }
@@ -161,11 +161,11 @@ public class ClanCommand implements CommandExecutor {
         }
 
         if (action.equals("forcejoin")) {
-            if (args.length < 4) { p.sendMessage(ERROR_PREFIX + "Usage: /clan admin forcejoin <player> <clan>"); return; }
+            if (args.length < 4) { p.sendMessage(ERROR_PREFIX + "Usage: /team admin forcejoin <player> <team>"); return; }
             Player t = Bukkit.getPlayer(args[2]);
             if (t == null) { p.sendMessage(ERROR_PREFIX + "Player offline."); return; }
             Clan c = clanManager.getClanByName(args[3]);
-            if (c == null) { p.sendMessage(ERROR_PREFIX + "Clan not found."); return; }
+            if (c == null) { p.sendMessage(ERROR_PREFIX + "Team not found."); return; }
 
             if (clanManager.getClanByPlayer(t) != null) clanManager.leaveClan(t, clanManager.getClanByPlayer(t));
             clanManager.joinClan(t, c);
@@ -173,29 +173,29 @@ public class ClanCommand implements CommandExecutor {
             p.sendMessage(SUCCESS_PREFIX + "Forced " + t.getName() + " into " + c.getName());
         }
         else if (action.equals("forcekick")) {
-            if (args.length < 3) { p.sendMessage(ERROR_PREFIX + "Usage: /clan admin forcekick <player>"); return; }
+            if (args.length < 3) { p.sendMessage(ERROR_PREFIX + "Usage: /team admin forcekick <player>"); return; }
             Player t = Bukkit.getPlayer(args[2]);
             if (t == null) { p.sendMessage(ERROR_PREFIX + "Player offline."); return; }
             Clan c = clanManager.getClanByPlayer(t);
-            if (c == null) { p.sendMessage(ERROR_PREFIX + "Player is not in a clan."); return; }
+            if (c == null) { p.sendMessage(ERROR_PREFIX + "Player is not in a team."); return; }
 
             clanManager.kickMember(t.getUniqueId(), c);
             LogUtil.logAdminAction(p.getName(), "clan forcekick", t.getName() + " from " + c.getName());
             p.sendMessage(SUCCESS_PREFIX + "Force-kicked " + t.getName() + " from " + c.getName());
         }
         else if (action.equals("disband")) {
-            if (args.length < 3) { p.sendMessage(ERROR_PREFIX + "Usage: /clan admin disband <clan>"); return; }
+            if (args.length < 3) { p.sendMessage(ERROR_PREFIX + "Usage: /team admin disband <team>"); return; }
             Clan c = clanManager.getClanByName(args[2]);
-            if (c == null) { p.sendMessage(ERROR_PREFIX + "Clan not found."); return; }
+            if (c == null) { p.sendMessage(ERROR_PREFIX + "Team not found."); return; }
 
             clanManager.disbandClan(c);
             LogUtil.logAdminAction(p.getName(), "clan disband", c.getName());
-            p.sendMessage(SUCCESS_PREFIX + "Admin force-disbanded clan " + c.getName());
+            p.sendMessage(SUCCESS_PREFIX + "Admin force-disbanded team " + c.getName());
         }
         else if (action.equals("points")) {
-            if (args.length < 5) { p.sendMessage(ERROR_PREFIX + "Usage: /clan admin points <clan> <add/remove/set> <amount>"); return; }
+            if (args.length < 5) { p.sendMessage(ERROR_PREFIX + "Usage: /team admin points <team> <add/remove/set> <amount>"); return; }
             Clan c = clanManager.getClanByName(args[2]);
-            if (c == null) { p.sendMessage(ERROR_PREFIX + "Clan not found."); return; }
+            if (c == null) { p.sendMessage(ERROR_PREFIX + "Team not found."); return; }
 
             double amount;
             try { amount = Double.parseDouble(args[4]); } catch (Exception e) { p.sendMessage(ERROR_PREFIX + "Invalid amount."); return; }
@@ -218,25 +218,25 @@ public class ClanCommand implements CommandExecutor {
             }
 
             clanManager.modifyCompetitivePoints(c, delta, false, source, p.getName(), op + " " + amount);
-            LogUtil.logAdminAction(p.getName(), "clan points " + op, c.getName() + " -> " + c.getPoints());
+            LogUtil.logAdminAction(p.getName(), "team points " + op, c.getName() + " -> " + c.getPoints());
             p.sendMessage(SUCCESS_PREFIX + c.getName() + " points updated to " + c.getPoints());
         }
          else if (action.equals("vault")) {
-            if (args.length < 3) { p.sendMessage(ERROR_PREFIX + "Usage: /clan admin vault <clan>"); return; }
+            if (args.length < 3) { p.sendMessage(ERROR_PREFIX + "Usage: /team admin vault <team>"); return; }
             Clan c = clanManager.getClanByName(args[2]);
-            if (c == null) { p.sendMessage(ERROR_PREFIX + "Clan not found."); return; }
+            if (c == null) { p.sendMessage(ERROR_PREFIX + "Team not found."); return; }
             p.openInventory(c.getVault());
-            LogUtil.logAdminAction(p.getName(), "clan vault open", c.getName());
+            LogUtil.logAdminAction(p.getName(), "team vault open", c.getName());
             p.sendMessage(SUCCESS_PREFIX + "Silently opened " + c.getName() + "'s vault.");
         } else if (action.equalsIgnoreCase("strike")) {
             if (args.length < 4) {
-                p.sendMessage(ERROR_PREFIX + "Usage: /clan admin strike <clan> <reason>");
+                p.sendMessage(ERROR_PREFIX + "Usage: /team admin strike <team> <reason>");
                 return;
             }
 
             Clan c = clanManager.getClanByName(args[2]);
             if (c == null) {
-                p.sendMessage(ERROR_PREFIX + "Clan not found.");
+                p.sendMessage(ERROR_PREFIX + "Team not found.");
                 return;
             }
 
@@ -265,18 +265,18 @@ public class ClanCommand implements CommandExecutor {
         }
         else if (action.equalsIgnoreCase("removestrike")) {
             if (args.length < 3) {
-                p.sendMessage(ERROR_PREFIX + "Usage: /clan admin removestrike <clan>");
+                p.sendMessage(ERROR_PREFIX + "Usage: /team admin removestrike <team>");
                 return;
             }
 
             Clan c = clanManager.getClanByName(args[2]);
             if (c == null) {
-                p.sendMessage(ERROR_PREFIX + "Clan not found.");
+                p.sendMessage(ERROR_PREFIX + "Team not found.");
                 return;
             }
 
             if (c.getStrikes() == 0) {
-                p.sendMessage(ERROR_PREFIX + "Clan has no strikes.");
+                p.sendMessage(ERROR_PREFIX + "Team has no strikes.");
                 return;
             }
 
@@ -286,19 +286,19 @@ public class ClanCommand implements CommandExecutor {
             p.sendMessage(SUCCESS_PREFIX + "Removed one strike from " + c.getName() + ". They now have " + c.getStrikes() + " strikes.");
             LogUtil.logAdminAction(p.getName(), "clan removestrike", c.getName());
             for (Player member : c.getOnlineMembers()) {
-                member.sendMessage(ChatColor.GREEN + "✔ A strike has been removed from your clan by " + p.getName() + ".");
+                member.sendMessage(ChatColor.GREEN + "✔ A strike has been removed from your team by " + p.getName() + ".");
                 member.sendMessage(ChatColor.GRAY + "Current Strikes: " + ChatColor.YELLOW + c.getStrikes() + "/3");
             }
         }
         else if (action.equalsIgnoreCase("clearstrikes")) {
             if (args.length < 3) {
-                p.sendMessage(ERROR_PREFIX + "Usage: /clan admin clearstrikes <clan>");
+                p.sendMessage(ERROR_PREFIX + "Usage: /team admin clearstrikes <team>");
                 return;
             }
 
             Clan c = clanManager.getClanByName(args[2]);
             if (c == null) {
-                p.sendMessage(ERROR_PREFIX + "Clan not found.");
+                p.sendMessage(ERROR_PREFIX + "Team not found.");
                 return;
             }
 
@@ -309,18 +309,18 @@ public class ClanCommand implements CommandExecutor {
             p.sendMessage(SUCCESS_PREFIX + "Cleared all " + oldStrikes + " strikes from " + c.getName() + ".");
             LogUtil.logAdminAction(p.getName(), "clan clearstrikes", c.getName());
             for (Player member : c.getOnlineMembers()) {
-                member.sendMessage(ChatColor.GREEN + "✔ All strikes have been cleared from your clan by " + p.getName() + ".");
+                member.sendMessage(ChatColor.GREEN + "✔ All strikes have been cleared from your team by " + p.getName() + ".");
             }
         }
         else if (action.equalsIgnoreCase("strikeinfo")) {
             if (args.length < 3) {
-                p.sendMessage(ERROR_PREFIX + "Usage: /clan admin strikeinfo <clan>");
+                p.sendMessage(ERROR_PREFIX + "Usage: /team admin strikeinfo <team>");
                 return;
             }
 
             Clan c = clanManager.getClanByName(args[2]);
             if (c == null) {
-                p.sendMessage(ERROR_PREFIX + "Clan not found.");
+                p.sendMessage(ERROR_PREFIX + "Team not found.");
                 return;
             }
 
@@ -358,8 +358,8 @@ public class ClanCommand implements CommandExecutor {
     }
 
     private void handleCreate(Player p, String[] args) {
-        if (args.length < 2) { p.sendMessage(ERROR_PREFIX + "Usage: /clan create <name>"); return; }
-        if (clanManager.getClanByPlayer(p) != null) { p.sendMessage(ERROR_PREFIX + "You are already in a clan."); return; }
+        if (args.length < 2) { p.sendMessage(ERROR_PREFIX + "Usage: /team create <name>"); return; }
+        if (clanManager.getClanByPlayer(p) != null) { p.sendMessage(ERROR_PREFIX + "You are already in a team."); return; }
 
         String name = args[1];
         if (!name.matches("[a-zA-Z0-9]{3,10}")) {
@@ -380,12 +380,12 @@ public class ClanCommand implements CommandExecutor {
     private void handleInvite(Player p, Clan clan, String[] args) {
         if (!checkClan(p, clan)) return;
         if (!clan.isCaptain(p.getUniqueId())) { p.sendMessage(ERROR_PREFIX + "No permission."); return; }
-        if (args.length < 2) { p.sendMessage(ERROR_PREFIX + "Usage: /clan invite <player>"); return; }
-        if (clan.getMembers().size() >= clan.getMaxMembers()) { p.sendMessage(ERROR_PREFIX + "Clan is full."); return; }
+        if (args.length < 2) { p.sendMessage(ERROR_PREFIX + "Usage: /team invite <player>"); return; }
+        if (clan.getMembers().size() >= clan.getMaxMembers()) { p.sendMessage(ERROR_PREFIX + "Team is full."); return; }
 
         Player target = Bukkit.getPlayer(args[1]);
         if (target == null) { p.sendMessage(ERROR_PREFIX + "Player not found."); return; }
-        if (clanManager.getClanByPlayer(target) != null) { p.sendMessage(ERROR_PREFIX + "Player is already in a clan."); return; }
+        if (clanManager.getClanByPlayer(target) != null) { p.sendMessage(ERROR_PREFIX + "Player is already in a team."); return; }
 
         clanManager.invitePlayer(target.getUniqueId(), clan);
         p.sendMessage(SUCCESS_PREFIX + "Invited " + VALUE + target.getName() + TEXT + ".");
@@ -396,7 +396,7 @@ public class ClanCommand implements CommandExecutor {
 
         TextComponent acceptBtn = new TextComponent(ChatColor.GREEN + "" + ChatColor.BOLD + "   [ACCEPT]");
         acceptBtn.setHoverEvent(new HoverEvent(HoverEvent.Action.SHOW_TEXT, new ComponentBuilder(ChatColor.GRAY + "Click to join " + clan.getName()).create()));
-        acceptBtn.setClickEvent(new ClickEvent(ClickEvent.Action.RUN_COMMAND, "/clan join " + clan.getName()));
+        acceptBtn.setClickEvent(new ClickEvent(ClickEvent.Action.RUN_COMMAND, "/team join " + clan.getName()));
 
         target.spigot().sendMessage(acceptBtn);
         target.sendMessage("");
@@ -404,12 +404,12 @@ public class ClanCommand implements CommandExecutor {
 
     private void handleJoin(Player p, String[] args) {
         if (clanManager.getClanByPlayer(p) != null) {
-            p.sendMessage(ERROR_PREFIX + "Leave your clan first.");
+            p.sendMessage(ERROR_PREFIX + "Leave your team first.");
             return;
         }
 
         if (args.length < 2) {
-            p.sendMessage(ERROR_PREFIX + "Specify a clan name.");
+            p.sendMessage(ERROR_PREFIX + "Specify a team name.");
             return;
         }
 
@@ -420,7 +420,7 @@ public class ClanCommand implements CommandExecutor {
         }
 
         if (target.getMembers().size() >= target.getMaxMembers()) {
-            p.sendMessage(ERROR_PREFIX + "Clan is full.");
+            p.sendMessage(ERROR_PREFIX + "Team is full.");
             return;
         }
 
@@ -435,7 +435,7 @@ public class ClanCommand implements CommandExecutor {
         if (targetName == null) {
             clan = selfClan;
         } else {
-            // Try by clan name first, then fall back to looking up the clan of a player by that name.
+            // Try by team name first, then fall back to looking up the team of a player by that name.
             clan = clanManager.getClanByName(targetName);
             if (clan == null) {
                 Player target = Bukkit.getPlayerExact(targetName);
@@ -456,7 +456,7 @@ public class ClanCommand implements CommandExecutor {
                 }
             }
         }
-        if (clan == null) { p.sendMessage(ERROR_PREFIX + "Clan or player not found."); return; }
+        if (clan == null) { p.sendMessage(ERROR_PREFIX + "Team or player not found."); return; }
 
         String kdrStr = String.format("%.2f", clan.getKDR());
 
@@ -484,12 +484,6 @@ public class ClanCommand implements CommandExecutor {
                 + TEXT + " (" + VALUE + vaultSlots + TEXT + " slots)  Strikes: " + strikesColor + clan.getStrikes() + "/3"
                 + TEXT + "  FF: " + ffStatus);
 
-        int str = clan.getBardStrengthLevel();
-        int spd = clan.getBardSpeedLevel();
-        int jmp = clan.getBardJumpLevel();
-        p.sendMessage(TEXT + "  Bard: " + ACCENT + "Str " + str + TEXT + " · " + ACCENT + "Spd " + spd
-                + TEXT + " · " + ACCENT + "Jump " + jmp);
-
         if (clan.getNametagColorCode() != null) {
             p.sendMessage(TEXT + "  Nametag: " + clan.getNametagColorFormatted() + "■ " + ChatColor.GREEN + "Unlocked");
         } else {
@@ -499,7 +493,7 @@ public class ClanCommand implements CommandExecutor {
         p.sendMessage(TEXT + "  Roster Cap: " + VALUE + ClanManager.MAX_MEMBERS);
 
         p.sendMessage("");
-        p.sendMessage(TEXT + "  Clan Members:");
+        p.sendMessage(TEXT + "  Team Members:");
 
         final Clan rosterClan = clan;
         List<UUID> sortedMembers = new ArrayList<>(rosterClan.getMembers().keySet());
@@ -543,7 +537,7 @@ public class ClanCommand implements CommandExecutor {
             return;
         }
         if (args.length < 2) {
-            p.sendMessage(ERROR_PREFIX + "Usage: /clan promote <player>");
+            p.sendMessage(ERROR_PREFIX + "Usage: /team promote <player>");
             return;
         }
 
@@ -564,7 +558,7 @@ public class ClanCommand implements CommandExecutor {
             return;
         }
         if (args.length < 2) {
-            p.sendMessage(ERROR_PREFIX + "Usage: /clan demote <player>");
+            p.sendMessage(ERROR_PREFIX + "Usage: /team demote <player>");
             return;
         }
 
@@ -582,7 +576,7 @@ public class ClanCommand implements CommandExecutor {
     private void handleChat(Player p, Clan clan, String[] args) {
         if (!checkClan(p, clan)) return;
         if (args.length < 2) {
-            p.sendMessage(ERROR_PREFIX + "Usage: /clan chat <message>");
+            p.sendMessage(ERROR_PREFIX + "Usage: /team chat <message>");
             return;
         }
 
@@ -591,7 +585,7 @@ public class ClanCommand implements CommandExecutor {
             message.append(args[i]).append(" ");
         }
 
-        String formattedMessage = ChatColor.DARK_AQUA + "[Clan] " + ChatColor.AQUA + p.getName() + ChatColor.DARK_GRAY + " » " + ChatColor.WHITE + message.toString().trim();
+        String formattedMessage = ChatColor.DARK_AQUA + "[Team] " + ChatColor.AQUA + p.getName() + ChatColor.DARK_GRAY + " » " + ChatColor.WHITE + message.toString().trim();
         for (Player member : clan.getOnlineMembers()) {
             member.sendMessage(formattedMessage);
         }
@@ -615,14 +609,14 @@ public class ClanCommand implements CommandExecutor {
     private void handleDisband(Player p, Clan clan) {
         if (!checkClan(p, clan)) return;
         if (!clan.isLeader(p.getUniqueId())) { p.sendMessage(ERROR_PREFIX + "Leader only."); return; }
-        clan.broadcast(ChatColor.RED + "Clan disbanded by " + p.getName());
+        clan.broadcast(ChatColor.RED + "Team disbanded by " + p.getName());
         clanManager.disbandClan(clan);
     }
 
     private void handleLeave(Player p, Clan clan) {
         if (!checkClan(p, clan)) return;
         if (clan.isLeader(p.getUniqueId())) {
-            p.sendMessage(ERROR_PREFIX + "Disband the clan instead.");
+            p.sendMessage(ERROR_PREFIX + "Disband the team instead.");
             return;
         }
 
@@ -637,7 +631,7 @@ public class ClanCommand implements CommandExecutor {
             return;
         }
         if (args.length < 2) {
-            p.sendMessage(ERROR_PREFIX + "Usage: /clan kick <player>");
+            p.sendMessage(ERROR_PREFIX + "Usage: /team kick <player>");
             return;
         }
 
@@ -685,7 +679,7 @@ public class ClanCommand implements CommandExecutor {
         int from = (page - 1) * pageSize;
         int to = Math.min(sorted.size(), from + pageSize);
         if (from >= sorted.size()) {
-            p.sendMessage(ChatColor.ITALIC + " No clans found.");
+            p.sendMessage(ChatColor.ITALIC + " No teams found.");
         } else {
             for (int i = from; i < to; i++) {
                 Clan c = sorted.get(i);
@@ -695,18 +689,18 @@ public class ClanCommand implements CommandExecutor {
             }
         }
         p.sendMessage("");
-        p.sendMessage(TEXT + "Use " + ACCENT + "/clan admin inspect <clan>" + TEXT + " for details.");
+        p.sendMessage(TEXT + "Use " + ACCENT + "/team admin inspect <team>" + TEXT + " for details.");
         p.sendMessage(LINE);
     }
 
     private void handleAdminHistory(Player p, String[] args) {
         if (args.length < 3) {
-            p.sendMessage(ERROR_PREFIX + "Usage: /clan admin history <clan> [page|filter <source>]");
+            p.sendMessage(ERROR_PREFIX + "Usage: /team admin history <team> [page|filter <source>]");
             return;
         }
         Clan c = clanManager.getClanByName(args[2]);
         if (c == null) {
-            p.sendMessage(ERROR_PREFIX + "Clan not found.");
+            p.sendMessage(ERROR_PREFIX + "Team not found.");
             return;
         }
 
@@ -772,12 +766,12 @@ public class ClanCommand implements CommandExecutor {
 
     private void handleAdminBank(Player p, String[] args) {
         if (args.length < 3) {
-            p.sendMessage(ERROR_PREFIX + "Usage: /clan admin bank <clan> [add/remove/set <amount>]");
+            p.sendMessage(ERROR_PREFIX + "Usage: /team admin bank <team> [add/remove/set <amount>]");
             return;
         }
         Clan c = clanManager.getClanByName(args[2]);
         if (c == null) {
-            p.sendMessage(ERROR_PREFIX + "Clan not found.");
+            p.sendMessage(ERROR_PREFIX + "Team not found.");
             return;
         }
 
@@ -797,13 +791,13 @@ public class ClanCommand implements CommandExecutor {
                 logs.stream().limit(10).forEach(log -> p.sendMessage(" " + log));
             }
             p.sendMessage("");
-            p.sendMessage(TEXT + "Edit: " + ACCENT + "/clan admin bank " + c.getName() + " <add/remove/set> <amount>");
+            p.sendMessage(TEXT + "Edit: " + ACCENT + "/team admin bank " + c.getName() + " <add/remove/set> <amount>");
             p.sendMessage(LINE);
             return;
         }
 
         if (args.length < 5) {
-            p.sendMessage(ERROR_PREFIX + "Usage: /clan admin bank <clan> <add/remove/set> <amount>");
+            p.sendMessage(ERROR_PREFIX + "Usage: /team admin bank <team> <add/remove/set> <amount>");
             return;
         }
 
@@ -820,7 +814,7 @@ public class ClanCommand implements CommandExecutor {
         }
 
         clanManager.modifyBankBalance(c, op, amount, p.getName());
-        LogUtil.logAdminAction(p.getName(), "clan bank " + op, c.getName() + " -> $" + String.format("%.2f", c.getBalance()));
+        LogUtil.logAdminAction(p.getName(), "team bank " + op, c.getName() + " -> $" + String.format("%.2f", c.getBalance()));
         p.sendMessage(SUCCESS_PREFIX + c.getName() + " bank balance is now "
                 + ChatColor.GREEN + "$" + String.format("%.2f", c.getBalance()));
     }
@@ -846,7 +840,7 @@ public class ClanCommand implements CommandExecutor {
     }
     private void handleDeposit(Player p, Clan clan, String[] args) {
         if (!checkClan(p, clan)) return;
-        if (args.length < 2) { p.sendMessage(ERROR_PREFIX + "Usage: /clan deposit <amount>"); return; }
+        if (args.length < 2) { p.sendMessage(ERROR_PREFIX + "Usage: /team deposit <amount>"); return; }
 
         Double amount = parseAmount(args[1]);
         if (amount == null || amount <= 0) { p.sendMessage(ERROR_PREFIX + "Invalid amount."); return; }
@@ -866,13 +860,13 @@ public class ClanCommand implements CommandExecutor {
     private void handleWithdraw(Player p, Clan clan, String[] args) {
         if (!checkClan(p, clan)) return;
         if (!clan.isCaptain(p.getUniqueId())) { p.sendMessage(ERROR_PREFIX + "Captains only."); return; }
-        if (args.length < 2) { p.sendMessage(ERROR_PREFIX + "Usage: /clan withdraw <amount>"); return; }
+        if (args.length < 2) { p.sendMessage(ERROR_PREFIX + "Usage: /team withdraw <amount>"); return; }
 
         Double amount = parseAmount(args[1]);
         if (amount == null || amount <= 0) { p.sendMessage(ERROR_PREFIX + "Invalid amount."); return; }
 
         if (clan.getBalance() < amount) {
-            p.sendMessage(ERROR_PREFIX + "Clan does not have enough funds.");
+            p.sendMessage(ERROR_PREFIX + "Team does not have enough funds.");
             return;
         }
 
@@ -903,31 +897,31 @@ public class ClanCommand implements CommandExecutor {
         p.sendMessage("");
 
         // General Commands
-        sendJsonHover(p, "/clan create <name>", "Start a new clan and become the Leader.");
-        sendJsonHover(p, "/clan info [name]", "View leader, rank, upgrades, and roster.");
-        sendJsonHover(p, "/clan top", "Open the Clan Leaderboards GUI.");
-        sendJsonHover(p, "/clan chat <msg>", "Send a private message to clan members.");
+        sendJsonHover(p, "/team create <name>", "Register your roster and become the Team Leader.");
+        sendJsonHover(p, "/team info [name]", "View leader, rank, upgrades, and roster.");
+        sendJsonHover(p, "/team top", "Open the Team Leaderboards GUI.");
+        sendJsonHover(p, "/team chat <msg>", "Send a private message to team members.");
 
         // Progression & Economy
-        sendJsonHover(p, "/clan bank", "View the clan's balance and transaction history.");
-        sendJsonHover(p, "/clan deposit <amount>", "Deposit your personal money into the clan bank.");
-        sendJsonHover(p, "/clan withdraw <amount>", "Withdraw money from the clan bank (Captains+).");
-        sendJsonHover(p, "/clan vault", "Open the shared Clan Vault (Upgradable).");
-        sendJsonHover(p, "/clan upgrades", "Open the Clan Upgrades GUI to buy perks.");
+        sendJsonHover(p, "/team bank", "View the team's balance and transaction history.");
+        sendJsonHover(p, "/team deposit <amount>", "Deposit your personal money into the team bank.");
+        sendJsonHover(p, "/team withdraw <amount>", "Withdraw money from the team bank (Captains+).");
+        sendJsonHover(p, "/team vault", "Open the shared Team Vault (Upgradable).");
+        sendJsonHover(p, "/team upgrades", "Open the Team Upgrades GUI to buy perks.");
 
         // Management Commands
-        sendJsonHover(p, "/clan invite <player>", "Invite a player to your clan (Captains+).");
-        sendJsonHover(p, "/clan join <clan>", "Accept a pending clan invitation.");
-        sendJsonHover(p, "/clan kick <player>", "Kick a member from the clan (Captains+).");
-        sendJsonHover(p, "/clan leave", "Leave your current clan.");
-        sendJsonHover(p, "/clan promote <player>", "Promote a member to Captain (Leader only).");
-        sendJsonHover(p, "/clan demote <player>", "Demote a Captain to Member (Leader only).");
-        sendJsonHover(p, "/clan ff", "Toggle Friendly Fire for your clan (Leader only).");
-        sendJsonHover(p, "/clan disband", "Permanently delete your clan (Leader only).");
+        sendJsonHover(p, "/team invite <player>", "Invite a player to your team (Captains+).");
+        sendJsonHover(p, "/team join <team>", "Accept a pending team invitation.");
+        sendJsonHover(p, "/team kick <player>", "Kick a member from the team (Captains+).");
+        sendJsonHover(p, "/team leave", "Leave your current team.");
+        sendJsonHover(p, "/team promote <player>", "Promote a member to Captain (Leader only).");
+        sendJsonHover(p, "/team demote <player>", "Demote a Captain to Member (Leader only).");
+        sendJsonHover(p, "/team ff", "Toggle Friendly Fire for your team (Leader only).");
+        sendJsonHover(p, "/team disband", "Permanently delete your team (Leader only).");
 
         if (p.hasPermission("apex.admin")) {
             p.sendMessage("");
-            sendJsonHover(p, "/clan admin", "Open the Admin Control Panel for clans.");
+            sendJsonHover(p, "/team admin", "Open the Admin Control Panel for teams.");
         }
 
         p.sendMessage(LINE);
@@ -961,7 +955,7 @@ public class ClanCommand implements CommandExecutor {
 
 
     private boolean checkClan(Player p, Clan clan) {
-        if (clan == null) { p.sendMessage(ERROR_PREFIX + "You are not in a clan."); return false; }
+        if (clan == null) { p.sendMessage(ERROR_PREFIX + "You are not in a team."); return false; }
         return true;
     }
 

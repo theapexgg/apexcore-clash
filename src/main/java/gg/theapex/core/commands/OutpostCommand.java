@@ -546,7 +546,7 @@ public class OutpostCommand implements CommandExecutor, TabCompleter {
             case COIN_BOOST:
                 return ChatColor.GOLD + "+" + buff.getDouble("percent", 0) + "% Coin Drops";
             case POINTS_BOOST:
-                return ChatColor.YELLOW + "+" + buff.getDouble("percent", 0) + "% Clan Points";
+                return ChatColor.YELLOW + "+" + buff.getDouble("percent", 0) + "% Team Points";
             case XP_BOOST:
                 return ChatColor.AQUA + "+" + buff.getDouble("percent", 0) + "% Vanilla XP";
             case NO_HUNGER:

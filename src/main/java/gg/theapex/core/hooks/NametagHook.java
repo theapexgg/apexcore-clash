@@ -18,6 +18,9 @@ public class NametagHook {
     }
 
     public static void update(Player player, Clan clan, String customSuffix) {
+        // Lunar Client (Apollo): team tag above the username; reset when teamless.
+        LunarNametagHook.updateTeamTag(player, clan);
+
         try {
 
             if (TabAPI.getInstance() == null) return;
@@ -32,22 +35,14 @@ public class NametagHook {
                 finalSuffix = customSuffix;
             }
 
-            else if (ApexCore.getInstance().getPlayerDataManager().getData(player).getBounty() > 0) {
-                double bountyVal = ApexCore.getInstance().getPlayerDataManager().getData(player).getBounty();
-
-                if (bountyVal >= 1000) {
-
-                    finalSuffix = ChatColor.translateAlternateColorCodes('&', " &6&l$" + formatShort(bountyVal));
-                } else {
-
-                    finalSuffix = ChatColor.translateAlternateColorCodes('&', " &6$" + (int) bountyVal);
-                }
+            else if (!getBountySuffix(player).isEmpty()) {
+                finalSuffix = getBountySuffix(player);
             }
 
             else if (clan != null) {
                 String tag = clan.getTag();
                 String display = (tag != null && !tag.isEmpty()) ? tag : clan.getName();
-                // Apply clan nametag colour if purchased
+                // Apply team nametag colour if purchased
                 String clanColor = clan.getNametagColorCode() != null
                         ? "§" + clan.getNametagColorCode()
                         : "§7";
@@ -68,6 +63,21 @@ public class NametagHook {
 
         } catch (NoClassDefFoundError | Exception ignored) {
 
+        }
+    }
+
+    /** Legacy-coloured bounty suffix (leading space included), or "" when no bounty. */
+    public static String getBountySuffix(Player player) {
+        try {
+            if (ApexCore.getInstance() == null) return "";
+            double bountyVal = ApexCore.getInstance().getPlayerDataManager().getData(player).getBounty();
+            if (bountyVal <= 0) return "";
+            if (bountyVal >= 1000) {
+                return ChatColor.translateAlternateColorCodes('&', " &6&l$" + formatShort(bountyVal));
+            }
+            return ChatColor.translateAlternateColorCodes('&', " &6$" + (int) bountyVal);
+        } catch (Exception ignored) {
+            return "";
         }
     }
 

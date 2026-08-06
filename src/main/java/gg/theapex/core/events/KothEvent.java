@@ -43,6 +43,8 @@ public class KothEvent extends GameEvent {
     private int timer;
     /** Set when a faction completes {@code maxTime} consecutive seconds on cap (natural win). */
     private String standardCaptureWinnerKey = null;
+    /** Total seconds a standard KoTH has been running (uncaptured auto-cancel timer). */
+    private int standardElapsedSeconds = 0;
 
     // Standard KoTH time leaderboard — tracks cumulative seconds per clan/player
     private final Map<String, Integer> kothTimeHeld = new LinkedHashMap<>();
@@ -330,7 +332,7 @@ public class KothEvent extends GameEvent {
         }
         creditKothPlacementQuests(topFactionKeys, true);
 
-        // Refresh clan top cache immediately after payouts so GUI/NPCs reflect results right away.
+        // Refresh team top cache immediately after payouts so GUI/NPCs reflect results right away.
         if (plugin.getClanTopCache() != null) {
             Bukkit.getScheduler().runTaskAsynchronously(plugin, () -> plugin.getClanTopCache().run());
         }
@@ -547,7 +549,7 @@ public class KothEvent extends GameEvent {
     }
 
     /**
-     * KoTH anti-abuse payout scaling: one virtual key per online clan member physically present
+     * KoTH anti-abuse payout scaling: one virtual key per online team member physically present
      * at the cap when rewards resolve, capped by config. Solo players receive one key.
      */
     private List<Player> resolvePresentRewardPlayers(Clan clan, Player fallback, String wgRegion) {
@@ -751,6 +753,17 @@ public class KothEvent extends GameEvent {
     // STANDARD KOTH TICK — capture = consecutive hold
     // -----------------------------------------------------------------------
     private void tickStandard() {
+        // Auto-cancel if nobody completes a capture within the timeout (default 55m).
+        standardElapsedSeconds++;
+        int cancelSeconds = plugin.getConfig().getInt("koth.auto-cancel-minutes", 55) * 60;
+        if (cancelSeconds > 0 && standardElapsedSeconds >= cancelSeconds && standardCaptureWinnerKey == null) {
+            ApexTheme.broadcastKoth("&f" + displayName
+                    + " &7was &cauto-cancelled &7— not captured within &e"
+                    + (cancelSeconds / 60) + " minutes&7.");
+            plugin.getKothManager().stopKoth();
+            return;
+        }
+
         List<Player> playersInZone = getPlayersInZone();
         Set<String> entitiesInZone = buildEntitySet(playersInZone);
 

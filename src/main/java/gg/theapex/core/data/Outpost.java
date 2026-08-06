@@ -202,7 +202,7 @@ public class Outpost {
         MONEY_PERIODIC,      // Deposits money every X seconds
         CRATE_KEYS,          // Drops crate keys every X seconds
         LOOT_DROP,           // Drops random loot every X seconds
-        CLAN_POINTS_DRIP,    // Drips clan points every X seconds
+        CLAN_POINTS_DRIP,    // Drips team points every X seconds
         XP_MULTIPLIER        // Passive XP boost (not periodic, just buff)
     }
 
@@ -217,7 +217,7 @@ public class Outpost {
         ABSORPTION,          // Absorption hearts
         COIN_BOOST,          // +X% coins from kills
         XP_BOOST,            // +X% vanilla XP gain (OutpostBuffListener)
-        POINTS_BOOST,        // +X% clan points from all sources
+        POINTS_BOOST,        // +X% team points from all sources
         NO_HUNGER            // Clan members: hunger decreases cancelled
     }
 

@@ -96,9 +96,12 @@ public class KothCommand implements CommandExecutor {
 
             case "stop":
                 if (!checkPerm(sender)) return true;
+                if (!plugin.getKothManager().isRunning()) {
+                    sender.sendMessage(c("&cNo KoTH is currently running."));
+                    return true;
+                }
                 plugin.getKothManager().stopKoth();
-                plugin.getEventManager().endEvent("Force Stopped");
-                sender.sendMessage(c("&c✗ Stopped active event."));
+                sender.sendMessage(c("&c✗ Stopped active KoTH."));
                 break;
 
             // /koth setregion <snow|end|dinosaur|conquest|koth> [regionName]
@@ -428,7 +431,7 @@ public class KothCommand implements CommandExecutor {
         sender.sendMessage(c("  &f/koth setconquestspawn add|clear|list|remove <#>"));
         sender.sendMessage(c("  &f/koth setdinosaurspawn add|clear|list|remove <#>"));
         sender.sendMessage(c("  &f/koth setcap add|clear|list|remove <#>"));
-        sender.sendMessage(c("  &f/koth setup              &8— &7WG + caps + spawns GUI"));
+        sender.sendMessage(c("  &f/koth editor             &8— &7Interactive editor (zones, timing, start/stop)"));
         sender.sendMessage(c("  &f/koth where              &8— &7WG regions at feet"));
         sender.sendMessage(c("  &f/koth schedule gui        &8— &7Edit auto-start times"));
         sender.sendMessage(c("  &f/koth rewards             &8— &7Edit #1/#2/#3 payouts"));

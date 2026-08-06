@@ -494,7 +494,7 @@ public class TargetEventManager implements Listener {
                 centerText("&c&l" + targetName + " &7is now the target"),
                 centerText("&7Time: &f" + duration),
                 "",
-                centerText("&c&lREWARD &8» &a&l" + reward + " &7+ &6&l" + getRewardClanPoints() + " Clan Points"),
+                centerText("&c&lREWARD &8» &a&l" + reward + " &7+ &6&l" + getRewardClanPoints() + " Team Points"),
                 ""
         };
 

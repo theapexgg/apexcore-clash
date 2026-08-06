@@ -45,6 +45,13 @@ public class KillListener implements Listener {
     private final Map<UUID, Map<UUID, AssistRecord>> assistMap = new ConcurrentHashMap<>();
     /** Players who already earned one WIN_KILLSTREAKS tick this life (first reach of 5). */
     private final Set<UUID> killStreakQuestCredited = ConcurrentHashMap.newKeySet();
+    /**
+     * Dedup guard: 1.8 can fire PlayerDeathEvent twice for one death when setHealth(0)
+     * races a damage kill (combat-log, jail, admin kill). One entry per victim death;
+     * repeats inside the window are dropped so kill messages/rewards never double up.
+     */
+    private final Map<UUID, Long> recentlyProcessedDeaths = new ConcurrentHashMap<>();
+    private static final long DEATH_DEDUP_WINDOW_MS = 1000L;
 
     public KillListener(ApexCore plugin) {
         this.plugin = plugin;
@@ -85,6 +92,7 @@ public class KillListener implements Listener {
         UUID uuid = event.getPlayer().getUniqueId();
         assistMap.remove(uuid);
         killStreakQuestCredited.remove(uuid);
+        recentlyProcessedDeaths.remove(uuid);
         if (plugin.getKillFarmGuard() != null) {
             plugin.getKillFarmGuard().onPlayerQuit(uuid);
         }
@@ -97,6 +105,15 @@ public class KillListener implements Listener {
     @EventHandler(priority = EventPriority.HIGHEST)
     public void onPlayerDeath(PlayerDeathEvent event) {
         Player victim = event.getEntity();
+
+        // Drop duplicate PlayerDeathEvents for the same death (see recentlyProcessedDeaths).
+        long now = System.currentTimeMillis();
+        Long lastProcessed = recentlyProcessedDeaths.put(victim.getUniqueId(), now);
+        if (lastProcessed != null && (now - lastProcessed) < DEATH_DEDUP_WINDOW_MS) {
+            event.setDeathMessage(null);
+            return;
+        }
+
         Player killer = resolveDeathKiller(victim);
         int victimStreakBeforeDeath = plugin.getPlayerDataManager() != null
                 ? plugin.getPlayerDataManager().getStreak(victim.getUniqueId())
@@ -672,6 +689,7 @@ public class KillListener implements Listener {
             entry.getValue().values().removeIf(r -> (now - r.lastHitAt) > 15000);
             return entry.getValue().isEmpty();
         });
+        recentlyProcessedDeaths.values().removeIf(t -> (now - t) > DEATH_DEDUP_WINDOW_MS);
     }
 
     private static class AssistRecord {

@@ -11,10 +11,10 @@ import org.bukkit.entity.Player;
 /**
  * /cc [message]
  *
- * - /cc           → toggles clan chat lock ON/OFF
- * - /cc <message> → sends a one-off clan chat message without toggling
+ * - /cc           → toggles team chat lock ON/OFF
+ * - /cc <message> → sends a one-off team chat message without toggling
  *
- * When chat is locked ON, ALL regular chat is routed to clan chat via
+ * When chat is locked ON, ALL regular chat is routed to team chat via
  * AsyncPlayerChatEvent in ClanChatListener.
  */
 public class ClanChatCommand implements CommandExecutor {
@@ -32,7 +32,7 @@ public class ClanChatCommand implements CommandExecutor {
 
         Clan clan = plugin.getClanManager().getClanByPlayer(p);
         if (clan == null) {
-            p.sendMessage(ChatColor.RED + "✖ " + ChatColor.GRAY + "You are not in a clan.");
+            p.sendMessage(ChatColor.RED + "✖ " + ChatColor.GRAY + "You are not in a team.");
             return true;
         }
 

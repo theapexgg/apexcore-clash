@@ -568,31 +568,7 @@ public class GUIListener implements Listener {
                 return;
             }
 
-            if (item.getType() == Material.BLAZE_POWDER) {
-                if (plugin.getClanManager().upgradeBardStrength(p, clan)) {
-                    p.playSound(p.getLocation(), Sound.LEVEL_UP, 1f, 1f);
-                    openSafe(p, () -> new ClanUpgradeGUI(plugin).open(p, clan));
-                } else {
-                    p.playSound(p.getLocation(), Sound.VILLAGER_NO, 1f, 1f);
-                }
-
-            } else if (item.getType() == Material.SUGAR) {
-                if (plugin.getClanManager().upgradeBardSpeed(p, clan)) {
-                    p.playSound(p.getLocation(), Sound.LEVEL_UP, 1f, 1f);
-                    openSafe(p, () -> new ClanUpgradeGUI(plugin).open(p, clan));
-                } else {
-                    p.playSound(p.getLocation(), Sound.VILLAGER_NO, 1f, 1f);
-                }
-
-            } else if (item.getType() == Material.FEATHER) {
-                if (plugin.getClanManager().upgradeBardJump(p, clan)) {
-                    p.playSound(p.getLocation(), Sound.LEVEL_UP, 1f, 1f);
-                    openSafe(p, () -> new ClanUpgradeGUI(plugin).open(p, clan));
-                } else {
-                    p.playSound(p.getLocation(), Sound.VILLAGER_NO, 1f, 1f);
-                }
-
-            } else if (item.getType() == Material.CHEST) {
+            if (item.getType() == Material.CHEST) {
                 if (plugin.getClanManager().upgradeVault(p, clan)) {
                     p.playSound(p.getLocation(), Sound.LEVEL_UP, 1f, 1f);
                     openSafe(p, () -> new ClanUpgradeGUI(plugin).open(p, clan));
@@ -600,7 +576,7 @@ public class GUIListener implements Listener {
                     p.playSound(p.getLocation(), Sound.VILLAGER_NO, 1f, 1f);
                 }
 
-            } else if (item.getType() == Material.TRAP_DOOR) {  // ← member slot upgrade
+            } else if (item.getType() == Material.TRAP_DOOR || item.getType() == Material.IRON_DOOR) {
                 if (plugin.getClanManager().upgradeMemberSlot(p, clan)) {
                     p.playSound(p.getLocation(), Sound.LEVEL_UP, 1f, 1f);
                     p.sendMessage(ChatColor.GREEN + "Purchased +1 member slot! Max: " + clan.getMaxMembers());
@@ -609,7 +585,7 @@ public class GUIListener implements Listener {
                     p.playSound(p.getLocation(), Sound.VILLAGER_NO, 1f, 1f);
                     p.sendMessage(ChatColor.RED + "Insufficient funds or max slots reached.");
                 }
-            } else if (item.getType() == Material.INK_SACK) {  // ← nametag colour upgrade
+            } else if (item.getType() == Material.INK_SACK) {
                 if (plugin.getClanManager().purchaseNametagColor(p, clan)) {
                     p.playSound(p.getLocation(), Sound.LEVEL_UP, 1f, 1f);
                     String colorName = ChatColor.getByChar(clan.getNametagColorCode().charAt(0)) != null
@@ -620,7 +596,7 @@ public class GUIListener implements Listener {
                     openSafe(p, () -> new ClanUpgradeGUI(plugin).open(p, clan));
                 } else {
                     p.playSound(p.getLocation(), Sound.VILLAGER_NO, 1f, 1f);
-                    p.sendMessage(ChatColor.RED + "Insufficient clan funds ($5,000 required).");
+                    p.sendMessage(ChatColor.RED + "Insufficient team funds ($5,000 required).");
                 }
             }
             return;

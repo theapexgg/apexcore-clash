@@ -8,15 +8,15 @@ import org.bukkit.inventory.ItemStack;
 
 public enum SetBonus {
 
-    BLACKBEARD("Blackbeard's Set", 0.05, SetType.PVP_DAMAGE),
-    BARBOSSA("Barbossa's Set", 0.08, SetType.PVP_DAMAGE_COINS),
+    BLACKBEARD("Blackbeard's Set", 0.03, SetType.PVP_DAMAGE),
+    BARBOSSA("Barbossa's Set", 0.04, SetType.PVP_DAMAGE_COINS),
     DAVY_JONES("Davy Jones's Set", 0.20, SetType.FISH_ECONOMY),
     ARMANDO("Armando's Set", 0.10, SetType.NETHERSTAR_ECONOMY),
     /** Full set: less damage taken (scales with level like other sets). */
-    AETHER("Aether Set", 0.05, SetType.PVP_TAKEN_REDUCTION),
-    OBLIVION("Oblivion Set", 0.10, SetType.PVP_TAKEN_REDUCTION),
+    AETHER("Aether Set", 0.04, SetType.PVP_TAKEN_REDUCTION),
+    OBLIVION("Oblivion Set", 0.05, SetType.PVP_TAKEN_REDUCTION),
     /** Same percent: less damage taken + more damage dealt (PvP only, see CombatEnchantListener). */
-    IMMORTAL("Immortal Set", 0.07, SetType.PVP_TUNING_MIRROR);
+    IMMORTAL("Immortal Set", 0.04, SetType.PVP_TUNING_MIRROR);
 
     /** NBT key on set armor — must match {@link gg.theapex.core.managers.SetBonusManager#TAG_SET}. */
     public static final String NBT_TAG_SET = "apex_set";
@@ -149,8 +149,8 @@ public enum SetBonus {
     }
 
     public enum SetType {
-        PVP_DAMAGE,              // +5% PvP damage (Blackbeard)
-        PVP_DAMAGE_COINS,        // +8% PvP damage + double coins on kill (Barbossa)
+        PVP_DAMAGE,              // ~3% PvP damage (Blackbeard)
+        PVP_DAMAGE_COINS,        // ~4% PvP damage + double coins on kill (Barbossa)
         FISH_ECONOMY,            // +20% fishing sell price (Davy Jones)
         NETHERSTAR_ECONOMY,      // +% nether star sell price (Armando)
         PVP_TAKEN_REDUCTION,     // % less incoming PvP damage (Aether / Oblivion)

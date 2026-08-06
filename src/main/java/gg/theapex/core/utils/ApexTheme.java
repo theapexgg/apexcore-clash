@@ -75,9 +75,9 @@ public final class ApexTheme {
         return ChatUtil.channel("OUTPOST") + ChatUtil.color("&f" + outpostName + " &8· &c&lLocked &7" + timeLeft);
     }
 
-    /** Solo player in a capture zone without a clan. */
+    /** Solo player in a capture zone without a team. */
     public static String barOutpostSolo(String outpostName) {
-        return ChatUtil.channel("OUTPOST") + ChatUtil.color("&7Need a clan to cap &e" + outpostName);
+        return ChatUtil.channel("OUTPOST") + ChatUtil.color("&7Need a team to cap &e" + outpostName);
     }
 
     private static String outpostVerbColor(String verb) {
@@ -181,7 +181,7 @@ public final class ApexTheme {
         body.add("&7Rewards &8» &6" + winnerName);
         body.add("&8- &a$" + String.format(Locale.US, "%,.0f", deposit));
         body.add("&8- &e" + keyCount + " Keys");
-        body.add("&8- &6" + (int) clanPts + " Clan Points");
+        body.add("&8- &6" + (int) clanPts + " Team Points");
         announce("&6&lKOTH &8| &aHill Secured", body.toArray(new String[0]));
     }
 

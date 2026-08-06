@@ -52,6 +52,12 @@ public class MsgCommand implements CommandExecutor {
             case TARGET_OFFLINE:
                 p.sendMessage(ChatUtil.channel("PM") + ChatUtil.color("&cPlayer not found."));
                 break;
+            case MUTED:
+                p.sendMessage(ChatUtil.channel("PM") + ChatUtil.color("&cYou cannot send private messages while muted."));
+                break;
+            case RATE_LIMITED:
+                p.sendMessage(ChatUtil.channel("PM") + ChatUtil.color("&cYou are messaging too fast — slow down."));
+                break;
             default:
                 break;
         }

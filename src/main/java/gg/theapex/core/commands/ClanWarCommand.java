@@ -26,7 +26,7 @@ import java.util.*;
  *   advance                          — move to next round
  *   pause                            — pause the war series
  *   resume                           — resume after pause
- *   forfeit <clanTag>                — eliminate a clan (forfeit)
+ *   forfeit <clanTag>                — eliminate a team (forfeit)
  *   setprize <text...>               — update prize line live
  *   end [champion]                   — end season + crown champion
  *   panel                            — open admin GUI panel
@@ -34,7 +34,7 @@ import java.util.*;
  */
 public class ClanWarCommand implements CommandExecutor {
 
-    private static final String PREFIX = "§6§l⚔ CLAN WAR §8»";
+    private static final String PREFIX = "§6§l⚔ TEAM WAR §8»";
     private static final String PERM   = "apex.admin";
 
     private final ApexCore plugin;
@@ -93,7 +93,7 @@ public class ClanWarCommand implements CommandExecutor {
 
             case "status": {
                 sender.sendMessage("§8§m                                          ");
-                sender.sendMessage("  §6§l⚔  Clan War Status §8— §e" + cwm.getSeasonName());
+                sender.sendMessage("  §6§l⚔  Team War Status §8— §e" + cwm.getSeasonName());
                 sender.sendMessage("  §7State:  §f" + cwm.getState().name()
                         + "  §8|  §7Format: §f" + cwm.getTeamSize() + "v" + cwm.getTeamSize()
                         + "  §8|  §7Round: §f" + cwm.getCurrentRound());
@@ -114,7 +114,7 @@ public class ClanWarCommand implements CommandExecutor {
                 if (!admin(sender)) return true;
                 int size = 5;
                 String name = "Season 1";
-                String prize = "$100 PayPal Prize + 500 Clan Points";
+                String prize = "$100 PayPal Prize + 500 Team Points";
                 if (args.length > 1) { try { size = Integer.parseInt(args[1]); } catch (NumberFormatException ignored) {} }
                 if (args.length > 2) name  = args[2].replace("_", " ");
                 if (args.length > 3) prize = String.join(" ", Arrays.copyOfRange(args, 3, args.length));
@@ -185,7 +185,7 @@ public class ClanWarCommand implements CommandExecutor {
 
             case "reset": {
                 if (!admin(sender)) return true;
-                cwm.openRegistration(5, "Season 1", "$100 PayPal Prize + 500 Clan Points", sender);
+                cwm.openRegistration(5, "Season 1", "$100 PayPal Prize + 500 Team Points", sender);
                 sender.sendMessage(PREFIX + " §7Season data wiped — fresh registration opened.");
                 break;
             }
@@ -207,10 +207,10 @@ public class ClanWarCommand implements CommandExecutor {
 
     private void sendHelp(CommandSender s, ClanWarManager cwm) {
         s.sendMessage("§8§m                                               ");
-        s.sendMessage("  §6§l⚔  APEX CLAN WAR SERIES §8— §7Help");
+        s.sendMessage("  §6§l⚔  APEX TEAM WAR SERIES §8— §7Help");
         s.sendMessage("  §8» §7Season: §e" + cwm.getSeasonName() + "  §8| §7State: §f" + cwm.getState().name());
         s.sendMessage("");
-        s.sendMessage("  §e/cw register <tag>       §8— §7Enter your clan");
+        s.sendMessage("  §e/cw register <tag>       §8— §7Enter your team");
         s.sendMessage("  §e/cw bracket              §8— §7Current round matches");
         s.sendMessage("  §e/cw standings            §8— §7Season leaderboard");
         s.sendMessage("  §e/cw status               §8— §7Full info snapshot");

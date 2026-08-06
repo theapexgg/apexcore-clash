@@ -5,7 +5,7 @@ author: Felix
 api-version: 1.8
 load: POSTWORLD
 depend: [Vault]
-softdepend: [WorldGuard, PlaceholderAPI]
+softdepend: [WorldGuard, PlaceholderAPI, Apollo-Bukkit]
 
 commands:
   apexpass:
@@ -30,8 +30,10 @@ commands:
   staffmode:
     description: Toggle staff mode
     aliases: [ sm ]
+    permission: apex.staff.mode
   vanish:
     description: Toggle vanish
+    permission: apex.staff.vanish
   freeze:
     description: Freeze a player
     permission: apex.staff.freeze
@@ -49,6 +51,11 @@ commands:
     usage: /cooldownbypass <egap|pets|all|status> [player] [on|off]
     aliases: [cdbypass, cbypass]
     permission: apex.cooldownbypass.admin
+
+  cooldown:
+    description: View your active item and combat cooldowns
+    usage: /cooldown
+    aliases: [cooldowns, cd]
 
   setupgrade:
     description: Upgrade equipped special set
@@ -153,9 +160,9 @@ commands:
     aliases: [t, tourney]
 
   clanwar:
-    description: Clan War Series — bracket-style 5v5/10v10 clan tournaments
+    description: Team War Series — bracket-style 5v5/10v10 team tournaments
     usage: /<command> [register|bracket|standings|status|open|seed|win|end]
-    aliases: [cw, clanwars]
+    aliases: [cw, clanwars, teamwar, teamwars]
 
   tag:
     description: Manage player tags
@@ -170,6 +177,7 @@ commands:
   chat:
     description: Chat controls
     usage: /chat <lock|unlock|clear>
+    permission: apex.staff.chat
 
   chatcolor:
     description: Open chat color selector
@@ -201,13 +209,14 @@ commands:
     permission: apex.admin
 
   quests:
-    description: View your Daily Quests and Clan Missions
+    description: View your Daily Quests and Team Missions
     usage: /<command>
     aliases: [quest, missions]
 
   invsee:
     description: Inspect inventory
     usage: /invsee <player>
+    permission: apex.staff
 
   endersee:
     description: Inspect ender chest
@@ -234,10 +243,10 @@ commands:
     usage: /<command>
     aliases: [rockpaperscissors]
 
-  clan:
-    description: Apex Clans main command
+  team:
+    description: Apex Teams main command
     usage: /<command>
-    aliases: [c]
+    aliases: [clan, c, f]
 
   forcetarget:
     description: Force start a target event (Admin)
@@ -355,10 +364,6 @@ commands:
     permission: apex.admin
     aliases: [supplycache, supplyadmin]
 
-  tinker:
-    description: View custom enchants on your held item
-    usage: /<command>
-
   baltop:
     description: Paginated top balances (10 per page, up to 100)
     usage: "/<command> [page|next|prev]"
@@ -467,6 +472,7 @@ commands:
   acban:
     description: Anticheat ladder ban (console/Karhu)
     usage: /acban <player> [category]
+    permission: apex.punish.ac
   punishments:
     description: List and manage active punishments
     usage: /punishments [BAN|MUTE|BLACKLIST|KICK|WARN]
@@ -516,6 +522,7 @@ commands:
   npc:
     description: Manage NPC with this command
     usage: /npc
+    permission: apex.admin
 
   msg:
     description: Send a private message to a player
@@ -552,9 +559,9 @@ commands:
     permission-message: "&cYou don't have permission to use /back."
 
   cc:
-    description: Toggle or send a Clan Chat message
+    description: Toggle or send a Team Chat message
     usage: /cc [message]
-    aliases: [clanchat]
+    aliases: [clanchat, teamchat, tc]
 
   portal:
     description: Admin — manage WorldGuard-region portals

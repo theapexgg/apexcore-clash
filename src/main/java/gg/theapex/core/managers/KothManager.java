@@ -851,6 +851,30 @@ public class KothManager {
     }
     public List<KothSchedule> getSchedules() { return schedules; }
     public int getCaptureTimeSeconds() { return captureTime; }
+
+    /** Editor: persists {@code koth.capture-time} (consecutive-hold seconds to win). */
+    public void setCaptureTimeSeconds(int seconds) {
+        this.captureTime = Math.max(30, seconds);
+        plugin.getConfig().set("koth.capture-time", this.captureTime);
+        plugin.saveConfig();
+    }
+
+    /** Editor: persists {@code koth.conquest-duration-minutes} (timed match length). */
+    public void setConquestDurationMinutes(int minutes) {
+        this.conquestDurationMinutes = Math.max(1, minutes);
+        plugin.getConfig().set("koth.conquest-duration-minutes", this.conquestDurationMinutes);
+        plugin.saveConfig();
+    }
+
+    public int getAutoCancelMinutes() {
+        return plugin.getConfig().getInt("koth.auto-cancel-minutes", 55);
+    }
+
+    /** Editor: persists {@code koth.auto-cancel-minutes} (0 = never auto-cancel). */
+    public void setAutoCancelMinutes(int minutes) {
+        plugin.getConfig().set("koth.auto-cancel-minutes", Math.max(0, minutes));
+        plugin.saveConfig();
+    }
     public String getKothRegion() { return kothRegion; }
     public String getEndRegion() { return (endRegion != null && !endRegion.isEmpty()) ? endRegion : kothRegion; }
     public String getDinosaurRegion() { return (dinosaurRegion != null && !dinosaurRegion.isEmpty()) ? dinosaurRegion : kothRegion; }

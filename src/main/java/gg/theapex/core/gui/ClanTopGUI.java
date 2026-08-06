@@ -18,11 +18,11 @@ import java.util.List;
 import java.util.Locale;
 
 /**
- * Season clan leaderboard — podium layout, APEX-branded. Title must stay in sync with {@link #TITLE}.
+ * Season team leaderboard — podium layout, APEX-branded. Title must stay in sync with {@link #TITLE}.
  */
 public class ClanTopGUI {
 
-    public static final String TITLE = ChatUtil.color("&8&lTHE APEX &8» &6Clan Standings");
+    public static final String TITLE = ChatUtil.color("&8&lTHE APEX &8» &6Team Standings");
 
     private static final DecimalFormat DF_POINTS = new DecimalFormat("#,##0.##", DecimalFormatSymbols.getInstance(Locale.US));
     private static final DecimalFormat DF_KDR = new DecimalFormat("0.00", DecimalFormatSymbols.getInstance(Locale.US));
@@ -86,13 +86,13 @@ public class ClanTopGUI {
         List<String> lore = new ArrayList<>();
         lore.add(ChatUtil.color("&8Season 2 competitive ladder"));
         lore.add("");
-        lore.add(ChatUtil.color("&7Top clans by &6season points&7."));
+        lore.add(ChatUtil.color("&7Top teams by &6season points&7."));
         lore.add(ChatUtil.color("&7Skulls show the &fleader &7face."));
         lore.add("");
         lore.add(ChatUtil.color("&8&m▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬"));
 
         ItemStack icon = new ItemBuilder(Material.DIAMOND_SWORD)
-                .setName("&6&lAPEX &8// &f&lClan Season &7· &e&lII")
+                .setName("&6&lAPEX &8// &f&lTeam Season &7· &e&lII")
                 .setLore(lore)
                 .addGlow()
                 .build();
@@ -103,9 +103,9 @@ public class ClanTopGUI {
         List<String> lore = new ArrayList<>();
         lore.add(ChatUtil.color("&8&m▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬"));
         lore.add(ChatUtil.color("&7&lSeason 2 &8— &7rewards:"));
-        lore.add(ChatUtil.color("  &6Clan Top 1 &8\u2E3B &f$350 USD"));
-        lore.add(ChatUtil.color("  &eClan Top 2 &8\u2E3B &f$200 USD"));
-        lore.add(ChatUtil.color("  &7Clan Top 3 &8\u2E3B &f$50 Store Credit"));
+        lore.add(ChatUtil.color("  &6Team Top 1 &8\u2E3B &f$350 USD"));
+        lore.add(ChatUtil.color("  &eTeam Top 2 &8\u2E3B &f$200 USD"));
+        lore.add(ChatUtil.color("  &7Team Top 3 &8\u2E3B &f$50 Store Credit"));
         lore.add("");
         lore.add(ChatUtil.color("&6Scoring"));
         lore.add(ChatUtil.color("  &8▪ &7Kill &8→ &a+5 &7pts"));
@@ -127,7 +127,7 @@ public class ClanTopGUI {
         short data = (short) (rank == 1 ? 1 : (rank == 2 ? 8 : 12)); // gold / silver / brown
         return new ItemBuilder(Material.STAINED_GLASS_PANE, 1, data)
                 .setName(label)
-                .setLore("&8No clan ranked here yet.")
+                .setLore("&8No team ranked here yet.")
                 .build();
     }
 
@@ -194,9 +194,9 @@ public class ClanTopGUI {
     }
 
     private enum RankStyle {
-        R1("&6&l", "&6&lClan Top 1 &8\u2E3B &f$350 USD"),
-        R2("&f&l", "&f&lClan Top 2 &8\u2E3B &f$200 USD"),
-        R3("&c&l", "&c&lClan Top 3 &8\u2E3B &f$50 Store Credit"),
+        R1("&6&l", "&6&lTeam Top 1 &8\u2E3B &f$350 USD"),
+        R2("&f&l", "&f&lTeam Top 2 &8\u2E3B &f$200 USD"),
+        R3("&c&l", "&c&lTeam Top 3 &8\u2E3B &f$50 Store Credit"),
         OTHER("&7&l", null);
 
         final String namePrefix;

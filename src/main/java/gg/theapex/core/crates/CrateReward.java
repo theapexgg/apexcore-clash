@@ -16,6 +16,9 @@ public class CrateReward {
     /** Optional rich-item preview (overrides displayMaterial in the GUI when set). */
     private ItemStack previewItem;
 
+    /** Map-wide drop cap — max times this reward can drop this map (0 = unlimited). */
+    private int maxGlobalDrops;
+
     public CrateReward(String name, Material displayMaterial, double chance, boolean broadcast,
                        List<String> commands, List<String> items, int amount) {
         this.name = name;
@@ -37,4 +40,7 @@ public class CrateReward {
 
     public ItemStack getPreviewItem() { return previewItem; }
     public void setPreviewItem(ItemStack previewItem) { this.previewItem = previewItem; }
+
+    public int getMaxGlobalDrops() { return maxGlobalDrops; }
+    public void setMaxGlobalDrops(int max) { this.maxGlobalDrops = Math.max(0, max); }
 }

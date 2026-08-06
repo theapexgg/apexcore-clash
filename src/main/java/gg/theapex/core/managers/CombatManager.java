@@ -118,6 +118,51 @@ public class CombatManager implements Listener {
         }
     }
 
+    /**
+     * Bow-boost disable zones: cancels self-arrow hits (no damage, no knockback boost)
+     * inside configured WorldGuard regions (e.g. Mesa Special KoTH) and active boss zones.
+     */
+    @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
+    public void onSelfBowBoost(EntityDamageByEntityEvent e) {
+        if (!(e.getEntity() instanceof Player) || !(e.getDamager() instanceof Arrow)) return;
+        Arrow arrow = (Arrow) e.getDamager();
+        if (!(arrow.getShooter() instanceof Player)) return;
+        Player victim = (Player) e.getEntity();
+        if (!victim.equals(arrow.getShooter())) return;
+
+        if (isBowBoostDisabledAt(victim)) {
+            e.setCancelled(true);
+            arrow.remove();
+            TitleUtils.sendActionBar(victim, ChatColor.translateAlternateColorCodes('&',
+                    "&cBow-boosting is disabled in this area."));
+        }
+    }
+
+    private boolean isBowBoostDisabledAt(Player p) {
+        // Active boss fights always disallow bow-boosting inside the zone.
+        if (plugin.getBossManager() != null
+                && plugin.getBossManager().isInsideActiveBossZone(p.getLocation())) {
+            return true;
+        }
+
+        List<String> regions = plugin.getConfig().getStringList("combat.no-bow-boost-regions");
+        if (regions.isEmpty()) return false;
+        try {
+            com.sk89q.worldguard.protection.managers.RegionManager rm =
+                    com.sk89q.worldguard.bukkit.WGBukkit.getRegionManager(p.getWorld());
+            if (rm == null) return false;
+            for (com.sk89q.worldguard.protection.regions.ProtectedRegion region
+                    : rm.getApplicableRegions(p.getLocation())) {
+                for (String blocked : regions) {
+                    if (region.getId().equalsIgnoreCase(blocked)) return true;
+                }
+            }
+        } catch (Throwable ignored) {
+            // WorldGuard missing/incompatible — don't break combat.
+        }
+        return false;
+    }
+
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
     public void onDamage(EntityDamageByEntityEvent e) {
         if (!(e.getEntity() instanceof Player)) return;
@@ -177,14 +222,15 @@ public class CombatManager implements Listener {
     }
 
     /**
-     * Allow essential clan communication/coordination mid-fight without opening
-     * vault/bank/teleport-style exploits from the rest of /clan.
+     * Allow essential team communication/coordination mid-fight without opening
+     * vault/bank/teleport-style exploits from the rest of /team.
      */
     private static boolean isClanCombatCommandExempt(String messageLower) {
         String[] parts = messageLower.trim().split("\\s+");
         if (parts.length < 2) return false;
         String root = parts[0];
-        if (!root.equals("/clan") && !root.equals("/c")) return false;
+        if (!root.equals("/clan") && !root.equals("/team")
+                && !root.equals("/c") && !root.equals("/f")) return false;
         String sub = parts[1];
         return sub.equals("ff") || sub.equals("friendlyfire")
                 || sub.equals("chat") || sub.equals("c");
@@ -346,6 +392,7 @@ public class CombatManager implements Listener {
         blockedCommands.add("/tpaccept");
         blockedCommands.add("/tpdeny");
         blockedCommands.add("/clan");
+        blockedCommands.add("/team");
         blockedCommands.add("/c");
         blockedCommands.add("/f");
         blockedCommands.add("/warp");

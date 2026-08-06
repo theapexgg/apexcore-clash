@@ -95,7 +95,7 @@ public class GuideCommand implements CommandExecutor, Listener {
                 "&8┃ &f1. &7Grab a kit: &e/kit",
                 "&8┃ &f2. &7Use &e/spawn &7then fight in the &cwarzone &7for gold",
                 "&8┃ &f3. &7Gear up: &e/shop &7· &e/ah &7· &e/fix",
-                "&8┃ &f4. &7Team up: &e/clan &7(create / vault / top)",
+                "&8┃ &f4. &7Team up: &e/team &7(create / vault / top)",
                 "&8┃ &f5. &7Rewards: &e/rewards &7· &e/pass &7· &e/vote",
                 "",
                 "&8▸ &7Staff / appeals: &9/discord"));
@@ -119,11 +119,11 @@ public class GuideCommand implements CommandExecutor, Listener {
                 "&8┃ &e/fc &7— fishing contest (scheduled)",
                 "&8┃ &7Keys, books & gear can drop from catches"));
 
-        inv.setItem(23, icon(Material.BANNER, (short) 1, "&e&lClans",
-                "&7Roster, vault, season ladder.",
+        inv.setItem(23, icon(Material.BANNER, (short) 1, "&e&lTeams",
+                "&7Build your team — roster, vault, season ladder.",
                 "",
-                "&8┃ &e/clan &7— main menu",
-                "&8┃ &e/clan top &7— season standings"));
+                "&8┃ &e/team &7— main menu",
+                "&8┃ &e/team top &7— season standings"));
 
         inv.setItem(24, icon(Material.SKULL_ITEM, (short) 3, "&c&lCombat & Bounties",
                 "&7Bounties, heads, duels & teams.",
@@ -135,7 +135,7 @@ public class GuideCommand implements CommandExecutor, Listener {
 
         inv.setItem(25, icon(Material.BEACON, "&3&lOutposts",
                 "&7Capture plates in the warzone.",
-                "&8┃ &7Buffs for your clan when held"));
+                "&8┃ &7Buffs for your team when held"));
 
         inv.setItem(28, icon(Material.CHEST, "&6&lSupply Caches",
                 "&7Timed caches drop in the warzone envoy region.",
@@ -175,7 +175,7 @@ public class GuideCommand implements CommandExecutor, Listener {
 
         inv.setItem(42, icon(Material.BOOK_AND_QUILL, "&f&lStats & Enchants",
                 "&8┃ &e/stats &7— your stats & leaderboards",
-                "&8┃ &e/tinker &7— read custom enchants on held item",
+                "&8┃ &e/enchants &7— browse custom enchants (roll them by enchanting!)",
                 "&8┃ &e/enchants &7— enchant list / reference"));
 
         inv.setItem(37, icon(Material.RED_ROSE, "&d&lGifts & Grind",
@@ -184,15 +184,15 @@ public class GuideCommand implements CommandExecutor, Listener {
                 "&8┃ &6Star Merchant NPC &7— sell grind nether stars"));
 
         inv.setItem(38, icon(Material.WATCH, "&7&lOther",
-                "&8┃ &e/quests &7— dailies & clan missions",
+                "&8┃ &e/quests &7— dailies & team missions",
                 "&8┃ &e/lottery &7· &e/nightvision",
                 "&8┃ &e/vote &7· &e/namemc &7(reward) · &e/outpost"));
 
         inv.setItem(SLOT_RULES, icon(Material.BOOK, "&c&lNetwork Rules",
                 "&7Server policies & punishments.",
                 "",
-                "&8┃ &7Combat, exploits, chat, clans…",
-                "&8┃ &7Clan strike system explained",
+                "&8┃ &7Combat, exploits, chat, teams…",
+                "&8┃ &7Team strike system explained",
                 "",
                 "&8▸ &7Click to open &e/rules"));
 
@@ -217,14 +217,14 @@ public class GuideCommand implements CommandExecutor, Listener {
         int deaths = d != null ? d.getDeaths() : 0;
         double kdr = deaths <= 0 ? kills : (double) kills / Math.max(1, deaths);
 
-        String clanLine = "&8┃ &7Clan: &7—";
+        String clanLine = "&8┃ &7Team: &7—";
         Clan clan = plugin.getClanManager().getClanByPlayer(p);
         if (clan != null) {
             String tag = clan.getTag();
             if (tag != null && !tag.isEmpty()) {
-                clanLine = "&8┃ &7Clan: &f[" + tag.toUpperCase() + "] &7" + clan.getName();
+                clanLine = "&8┃ &7Team: &f[" + tag.toUpperCase() + "] &7" + clan.getName();
             } else {
-                clanLine = "&8┃ &7Clan: &f" + clan.getName();
+                clanLine = "&8┃ &7Team: &f" + clan.getName();
             }
         }
 

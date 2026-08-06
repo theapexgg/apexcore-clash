@@ -281,6 +281,9 @@ public class CrateManager {
                 }
 
                 CrateReward reward = new CrateReward(rName, previewMat, chance, broadcast, cmds, processedItems, globalAmount);
+                if (map.containsKey("max-drops")) {
+                    reward.setMaxGlobalDrops(((Number) map.get("max-drops")).intValue());
+                }
                 if (richPreview != null) reward.setPreviewItem(richPreview);
                 trySetPetPreview(reward);
                 trySetSetPreview(reward);
@@ -778,6 +781,74 @@ public class CrateManager {
         reload(); // ✅ consistent with toggleHologram
     }
 
+    // ── Map-wide drop caps ────────────────────────────────────────────────────
+
+    /** Cap presets cycled by the admin GUI (0 = unlimited). */
+    private static final int[] MAX_DROPS_PRESETS = {0, 1, 3, 5, 10, 25, 50};
+
+    private static String rewardCountKey(String crateId, CrateReward reward) {
+        String plain = ChatColor.stripColor(ChatColor.translateAlternateColorCodes('&',
+                reward.getName() == null ? "reward" : reward.getName()));
+        return "drop-counts." + crateId + "." + plain.toLowerCase().replaceAll("[^a-z0-9]+", "_");
+    }
+
+    /** How many times this reward has dropped this map. */
+    public int getRewardDropCount(Crate crate, CrateReward reward) {
+        return cratesConfig.getInt(rewardCountKey(crate.getId(), reward), 0);
+    }
+
+    /** True when the reward has a cap and it has been reached map-wide. */
+    public boolean isRewardCapped(Crate crate, CrateReward reward) {
+        return reward.getMaxGlobalDrops() > 0
+                && getRewardDropCount(crate, reward) >= reward.getMaxGlobalDrops();
+    }
+
+    /** Rewards still eligible to drop; falls back to the full table if all are capped. */
+    public List<CrateReward> getEligibleRewards(Crate crate) {
+        List<CrateReward> eligible = new ArrayList<>();
+        for (CrateReward reward : crate.getRewards()) {
+            if (!isRewardCapped(crate, reward)) eligible.add(reward);
+        }
+        return eligible.isEmpty() ? crate.getRewards() : eligible;
+    }
+
+    private void incrementRewardDropCount(Crate crate, CrateReward reward) {
+        if (reward.getMaxGlobalDrops() <= 0) return;
+        String key = rewardCountKey(crate.getId(), reward);
+        cratesConfig.set(key, cratesConfig.getInt(key, 0) + 1);
+        saveConfig();
+    }
+
+    /** Cycles the reward's map-wide cap through the presets (admin GUI). */
+    public void cycleRewardMaxDrops(String crateId, int index) {
+        List<Map<?, ?>> list = cratesConfig.getMapList("crates." + crateId + ".rewards");
+        if (index < 0 || index >= list.size()) return;
+        Map<String, Object> reward = new LinkedHashMap<>((Map<String, Object>) list.get(index));
+        int current = reward.containsKey("max-drops") ? ((Number) reward.get("max-drops")).intValue() : 0;
+        int next = MAX_DROPS_PRESETS[0];
+        for (int i = 0; i < MAX_DROPS_PRESETS.length; i++) {
+            if (MAX_DROPS_PRESETS[i] == current) {
+                next = MAX_DROPS_PRESETS[(i + 1) % MAX_DROPS_PRESETS.length];
+                break;
+            }
+        }
+        if (next <= 0) {
+            reward.remove("max-drops");
+        } else {
+            reward.put("max-drops", next);
+        }
+        list.set(index, reward);
+        cratesConfig.set("crates." + crateId + ".rewards", list);
+        saveConfig();
+        loadCrates();
+    }
+
+    /** Admin reset for map-wide drop counters (new map/season). */
+    public void resetRewardDropCounts(String crateId) {
+        cratesConfig.set("drop-counts." + crateId, null);
+        saveConfig();
+    }
+
     public void updateRewardChance(String crateId, int index, double change) {
         List<Map<?, ?>> list = cratesConfig.getMapList("crates." + crateId + ".rewards");
         if (index < 0 || index >= list.size()) return;
@@ -1113,6 +1184,11 @@ public class CrateManager {
     /** Records a completed crate open for {@code /crate logs}. */
     public void recordOpen(Player player, Crate crate, List<CrateReward> rewards) {
         if (player == null || crate == null || rewards == null || rewards.isEmpty()) return;
+
+        // Map-wide drop cap counters (only counts rewards that have a cap set).
+        for (CrateReward reward : rewards) {
+            if (reward != null) incrementRewardDropCount(crate, reward);
+        }
 
         List<String> rewardLabels = new ArrayList<>();
         for (CrateReward reward : rewards) {

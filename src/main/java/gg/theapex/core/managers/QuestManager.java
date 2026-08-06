@@ -30,11 +30,11 @@ public class QuestManager {
     public void generateClanMissions(Clan clan) {
         if (clan == null) return;
         List<Quest> missions = new ArrayList<>();
-        missions.add(new Quest("Clan Warrior I", QuestType.CLAN_KILLS, 10,
+        missions.add(new Quest("Team Warrior I", QuestType.CLAN_KILLS, 10,
                 new ItemStack(Material.GOLDEN_APPLE, 4)));
-        missions.add(new Quest("Clan Warrior II", QuestType.CLAN_KILLS, 25,
+        missions.add(new Quest("Team Warrior II", QuestType.CLAN_KILLS, 25,
                 new ItemStack(Material.DIAMOND, 3)));
-        missions.add(new Quest("Clan Warrior III", QuestType.CLAN_KILLS, 50,
+        missions.add(new Quest("Team Warrior III", QuestType.CLAN_KILLS, 50,
                 new ItemStack(Material.EXP_BOTTLE, 16)));
         clan.setActiveMissions(missions);
     }

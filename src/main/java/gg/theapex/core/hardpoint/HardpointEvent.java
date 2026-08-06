@@ -175,13 +175,8 @@ public class HardpointEvent implements Listener {
         }
 
         // ── Award points ──────────────────────────────────────────────────────
-        if (!contested) {
-            // Check zone point cap
-            if (currentZonePointsAwarded >= manager.getMaxPointsPerZone()) {
-                // Cap reached, no more points for this zone
-                return;
-            }
-
+        boolean zoneCapped = currentZonePointsAwarded >= manager.getMaxPointsPerZone();
+        if (!contested && !zoneCapped) {
             int pointsThisTick = manager.getPointsPerSecond();
 
             if (controllingClanId != null) {
@@ -196,6 +191,38 @@ public class HardpointEvent implements Listener {
                 }
                 currentZonePointsAwarded += pointsThisTick;
             }
+        }
+
+        sendZoneActionBars(clansInZone, soloPlayersInZone, zoneCapped);
+    }
+
+    /** Per-second status/info action bar for everyone standing in the active zone. */
+    private void sendZoneActionBars(Map<String, List<Player>> clansInZone,
+                                    List<Player> soloPlayersInZone, boolean zoneCapped) {
+        String zone = buildDisplayName(activeZoneName);
+        String status;
+        if (contested) {
+            status = "&cContested";
+        } else if (zoneCapped) {
+            status = "&7Zone capped";
+        } else if (controllingClanId != null) {
+            Clan holding = plugin.getClanManager().getClanById(controllingClanId);
+            status = "&a" + (holding != null ? holding.getName() : "Unknown") + " holding";
+        } else if (!soloPlayersInZone.isEmpty()) {
+            status = "&aScoring solo";
+        } else {
+            status = "&7Open";
+        }
+
+        String bar = cc("&6&lHARDPOINT &8| &f" + zone + " &8| " + status
+                + " &8| &7Rotates &e" + formatTime(zoneTimeRemaining));
+        for (List<Player> members : clansInZone.values()) {
+            for (Player p : members) {
+                TitleUtils.sendActionBar(p, bar);
+            }
+        }
+        for (Player p : soloPlayersInZone) {
+            TitleUtils.sendActionBar(p, bar);
         }
     }
 
@@ -289,7 +316,7 @@ public class HardpointEvent implements Listener {
         List<String> resultLines = new ArrayList<String>();
 
         if (sortedClans.isEmpty()) {
-            resultLines.add("&7No clan scored this round.");
+            resultLines.add("&7No team scored this round.");
         } else {
             int rank = 1;
             for (Map.Entry<String, Integer> entry : sortedClans) {
@@ -400,8 +427,8 @@ public class HardpointEvent implements Listener {
             player.sendMessage(cc("  &8| &7MobCoins &8| &6+" + mobCoinsEarned));
         }
         if (clanPointsAwarded > 0) {
-            player.sendMessage(cc("  &8| &7Clan Points &8| &6+"
-                    + (int) Math.round(clanPointsAwarded) + " &7(to your clan)"));
+            player.sendMessage(cc("  &8| &7Team Points &8| &6+"
+                    + (int) Math.round(clanPointsAwarded) + " &7(to your team)"));
         }
         String bottleKey = hardpointBottleKey(tier);
         if (bottleKey != null) {
@@ -577,7 +604,7 @@ public class HardpointEvent implements Listener {
         manager.announceLive();
 
         for (Player p : Bukkit.getOnlinePlayers()) {
-            TitleUtils.sendTitle(p, cc("&6&lHARDPOINT"), cc("&7Top 3 clans win &6Clan Points &7+ Rewards"), 10, 55, 15);
+            TitleUtils.sendTitle(p, cc("&6&lHARDPOINT"), cc("&7Top 3 teams win &6Team Points &7+ Rewards"), 10, 55, 15);
             p.playSound(p.getLocation(), Sound.WITHER_SPAWN, 0.55f, 1.15f);
         }
     }

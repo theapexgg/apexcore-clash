@@ -168,19 +168,22 @@ public class ChatListener implements Listener {
     // -------------------------------------------------------------------------
 
     private void sendNormalChat(Player sender, Set<Player> recipients, String message) {
-        final String prefix = buildPrefixLegacy(sender);
-        final String full = prefix + ChatColor.DARK_GRAY + " \u00BB "
+        TextComponent root = buildChatPrefixComponent(sender);
+        String body = ChatColor.DARK_GRAY + " \u00BB "
                 + ChatColor.translateAlternateColorCodes('&', resolveMessageColorLegacy(sender))
                 + message;
+        for (BaseComponent b : TextComponent.fromLegacyText(body)) {
+            root.addExtra(b);
+        }
 
         for (Player r : recipients) {
-            if (r != null && r.isOnline()) r.sendMessage(full);
+            if (r != null && r.isOnline()) r.spigot().sendMessage(root);
         }
-        Bukkit.getConsoleSender().sendMessage(full);
+        Bukkit.getConsoleSender().sendMessage(root.toLegacyText());
     }
 
     private void sendJsonChat(Player sender, Set<Player> recipients, String message) {
-        final String prefix = buildPrefixLegacy(sender) + ChatColor.DARK_GRAY + " \u00BB "
+        final String prefix = ChatColor.DARK_GRAY + " \u00BB "
                 + ChatColor.translateAlternateColorCodes('&', resolveMessageColorLegacy(sender));
 
         // Inventory snapshot with atomic CAS cooldown — no check-then-act race
@@ -199,7 +202,7 @@ public class ChatListener implements Listener {
             }
         }
 
-        TextComponent root = new TextComponent("");
+        TextComponent root = buildChatPrefixComponent(sender);
         for (BaseComponent b : TextComponent.fromLegacyText(prefix)) {
             root.addExtra(b);
         }
@@ -336,7 +339,8 @@ public class ChatListener implements Listener {
     // PREFIX BUILDER
     // -------------------------------------------------------------------------
 
-    private String buildPrefixLegacy(Player p) {
+    /** [0] = translated legacy prefix before the name, [1] = translated colored display name. */
+    private String[] buildPrefixParts(Player p) {
         StringBuilder sb = new StringBuilder();
 
         if (plugin.getChatTagManager() != null) {
@@ -382,8 +386,60 @@ public class ChatListener implements Listener {
         String displayName = plugin.getNicknameManager() != null
                 ? plugin.getNicknameManager().getDisplayName(p)
                 : p.getName();
-        sb.append(nameColor).append(displayName);
-        return ChatColor.translateAlternateColorCodes('&', sb.toString());
+        return new String[] {
+                ChatColor.translateAlternateColorCodes('&', sb.toString()),
+                ChatColor.translateAlternateColorCodes('&', nameColor + displayName)
+        };
+    }
+
+    /**
+     * Chat prefix as a component — the sender's name shows a Player Info hover
+     * and click suggests {@code /msg <name> }.
+     */
+    private TextComponent buildChatPrefixComponent(Player p) {
+        String[] parts = buildPrefixParts(p);
+        TextComponent root = new TextComponent("");
+        for (BaseComponent b : TextComponent.fromLegacyText(parts[0])) {
+            root.addExtra(b);
+        }
+
+        HoverEvent hover = new HoverEvent(HoverEvent.Action.SHOW_TEXT,
+                new ComponentBuilder(buildPlayerInfoHover(p)).create());
+        ClickEvent click = new ClickEvent(ClickEvent.Action.SUGGEST_COMMAND, "/msg " + p.getName() + " ");
+        for (BaseComponent b : TextComponent.fromLegacyText(parts[1])) {
+            b.setHoverEvent(hover);
+            b.setClickEvent(click);
+            root.addExtra(b);
+        }
+        return root;
+    }
+
+    private String buildPlayerInfoHover(Player p) {
+        StringBuilder sb = new StringBuilder();
+        sb.append(ChatColor.WHITE).append(p.getName()).append("\n");
+
+        PlayerData data = plugin.getPlayerDataManager() != null
+                ? plugin.getPlayerDataManager().getData(p.getUniqueId()) : null;
+        if (data != null) {
+            sb.append(ChatColor.GRAY).append("Level: ")
+                    .append(ChatColor.GOLD).append(data.getProfileLevel()).append("\n");
+            sb.append(ChatColor.GRAY).append("Kills: ")
+                    .append(ChatColor.GREEN).append(data.getKills())
+                    .append(ChatColor.GRAY).append("  Deaths: ")
+                    .append(ChatColor.RED).append(data.getDeaths()).append("\n");
+            sb.append(ChatColor.GRAY).append("Streak: ")
+                    .append(ChatColor.YELLOW).append(data.getCurrentStreak()).append("\n");
+        }
+
+        Clan clan = plugin.getClanManager() != null
+                ? plugin.getClanManager().getClanByPlayer(p) : null;
+        if (clan != null) {
+            sb.append(ChatColor.GRAY).append("Team: ")
+                    .append(ChatColor.YELLOW).append(clan.getName()).append("\n");
+        }
+
+        sb.append("\n").append(ChatColor.DARK_GRAY).append("Click to message");
+        return sb.toString();
     }
 
     // -------------------------------------------------------------------------

@@ -26,7 +26,18 @@ public class MessageManager {
 
     private static final String PERMISSION = "apex.staff";
 
-    public enum SendResult { SUCCESS, TARGET_OFFLINE, IGNORED, BLOCKED_STATE }
+    // ── Spam limits ──────────────────────────────────────────────────────────
+    /** Minimum gap between PMs. */
+    private static final long MIN_INTERVAL_MS = 1500L;
+    /** Max PMs inside the sliding window. */
+    private static final int WINDOW_MAX = 6;
+    private static final long WINDOW_MS = 15000L;
+
+    private final Map<UUID, Long> lastSentAt = new ConcurrentHashMap<>();
+    private final Map<UUID, Long> windowStart = new ConcurrentHashMap<>();
+    private final Map<UUID, Integer> windowCount = new ConcurrentHashMap<>();
+
+    public enum SendResult { SUCCESS, TARGET_OFFLINE, IGNORED, BLOCKED_STATE, MUTED, RATE_LIMITED }
 
     public MessageManager(ApexCore plugin) {
         this.plugin = plugin;
@@ -39,6 +50,18 @@ public class MessageManager {
 
         // Frozen players cannot message
         if (plugin.getStaffManager().isFrozen(from)) return SendResult.BLOCKED_STATE;
+
+        // Muted players are fully blocked from /msg (staff can still PM).
+        if (plugin.getPunishmentManager() != null
+                && plugin.getPunishmentManager().isMuted(from)
+                && !from.hasPermission(PERMISSION)) {
+            return SendResult.MUTED;
+        }
+
+        // Spam rate limit (staff exempt).
+        if (!from.hasPermission(PERMISSION) && isRateLimited(from.getUniqueId())) {
+            return SendResult.RATE_LIMITED;
+        }
 
         // Respect ignore list (target ignoring sender)
         Set<UUID> toIgnores = ignoreList.get(to.getUniqueId());
@@ -70,6 +93,26 @@ public class MessageManager {
         Bukkit.getConsoleSender().sendMessage(spyLine);
 
         return SendResult.SUCCESS;
+    }
+
+    /** Sliding-window PM rate limit — min gap plus a per-window cap. */
+    private boolean isRateLimited(UUID uuid) {
+        long now = System.currentTimeMillis();
+
+        Long last = lastSentAt.get(uuid);
+        if (last != null && (now - last) < MIN_INTERVAL_MS) return true;
+
+        Long start = windowStart.get(uuid);
+        if (start == null || (now - start) > WINDOW_MS) {
+            windowStart.put(uuid, now);
+            windowCount.put(uuid, 1);
+        } else {
+            int count = windowCount.getOrDefault(uuid, 0);
+            if (count >= WINDOW_MAX) return true;
+            windowCount.put(uuid, count + 1);
+        }
+        lastSentAt.put(uuid, now);
+        return false;
     }
 
     // ── Reply ────────────────────────────────────────────────────────────────
@@ -130,6 +173,9 @@ public class MessageManager {
     public void unload(UUID uuid) {
         lastContact.remove(uuid);
         socialSpy.remove(uuid);
+        lastSentAt.remove(uuid);
+        windowStart.remove(uuid);
+        windowCount.remove(uuid);
         // Drop the quitting player's ignore set — keeps the map bounded
         // over long uptimes. Also purge any dangling references TO them
         // so other players' sets don't leak stale UUIDs.

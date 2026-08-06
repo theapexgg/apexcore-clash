@@ -180,7 +180,7 @@ public final class TagsAdminGUI implements Listener {
                 "&eClick to reload"));
         inv.setItem(49, simpleItem(Material.PAPER, "&b&lPreview Format",
                 "&7Shows sample chat layout:",
-                "&7[Level] [Clan] Rank Name &f[TAG]",
+                "&7[Level] [Team] Rank Name &f[TAG]",
                 "",
                 "&eClick for sample"));
         if (page < totalPages) {
@@ -260,7 +260,7 @@ public final class TagsAdminGUI implements Listener {
                 "&7Needs voucher item to unlock."));
 
         inv.setItem(31, simpleItem(Material.EYE_OF_ENDER, "&b&lLive Preview",
-                "&7Sample: &f[12] [Clan] Rank Steve " + color(draft.formattedTagRaw),
+                "&7Sample: &f[12] [Team] Rank Steve " + color(draft.formattedTagRaw),
                 "",
                 "&eClick to print in chat"));
 
@@ -326,7 +326,7 @@ public final class TagsAdminGUI implements Listener {
             player.sendMessage(ApexTheme.prefix("&aReloaded tags.yml."));
             openMain(player, page);
         } else if (slot == 49) {
-            player.sendMessage(ApexTheme.prefix("&7Sample: &f[12] [Clan] &7Rank &fSteve &6&lOG"));
+            player.sendMessage(ApexTheme.prefix("&7Sample: &f[12] [Team] &7Rank &fSteve &6&lOG"));
         }
     }
 
@@ -389,7 +389,7 @@ public final class TagsAdminGUI implements Listener {
                 refreshEditor(player, draft);
                 break;
             case 31:
-                player.sendMessage(ApexTheme.prefix("&7Preview: &f[12] [Clan] Rank Steve " + color(draft.formattedTagRaw)));
+                player.sendMessage(ApexTheme.prefix("&7Preview: &f[12] [Team] Rank Steve " + color(draft.formattedTagRaw)));
                 break;
             case 40:
                 tags.upsertTag(draft.toTag(), true);

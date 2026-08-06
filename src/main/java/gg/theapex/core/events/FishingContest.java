@@ -22,11 +22,10 @@ public class FishingContest {
 
     // ── Constants ─────────────────────────────────────────────────────────────
     private static final String PREFIX       = ChatUtil.color("&a&lFISHING CONTEST &8» &f");
-    private static final String SEPARATOR    = ChatUtil.color("&8&m━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━");
     private static final DecimalFormat MONEY = new DecimalFormat("#,##0");
 
-    /** Announce remaining time at these second marks. */
-    private static final int[] ANNOUNCE_AT = {300, 180, 60, 30, 10};
+    /** Announce remaining time at these second marks (quiet chat — only two warnings). */
+    private static final int[] ANNOUNCE_AT = {60, 10};
 
     /** Economy rewards per placement (index 0 = 1st place) — loaded from config. */
     private static final double[] DEFAULT_REWARDS = {750.0, 400.0, 200.0, 100.0, 50.0};
@@ -151,8 +150,9 @@ public class FishingContest {
                 k -> new PlayerScore(uuid, player.getName(), 0));
         score.addScore(1);
 
-        player.sendMessage(PREFIX + ChatUtil.color(
-                "&a+1 Fish &8(&7Total: &a" + score.getScore() + " &7fish&8)"));
+        // Action bar instead of chat — no per-catch chat spam.
+        TitleUtils.sendActionBar(player, ChatUtil.color(
+                "&a&lCONTEST &8| &a+1 Fish &8(&7Total: &a" + score.getScore() + "&8)"));
 
         // Only broadcast a leader change when the player actually takes the lead.
         if (score.getScore() > leaderScore) {
@@ -183,13 +183,9 @@ public class FishingContest {
     // ── Broadcast Helpers ─────────────────────────────────────────────────────
 
     private void broadcastStart() {
-        broadcast(SEPARATOR);
-        broadcast(ChatUtil.color("           &a&lFISHING CONTEST STARTED"));
-        broadcast(SEPARATOR);
-        broadcast(PREFIX + ChatUtil.color("&fCast your rod to compete!"));
-        broadcast(PREFIX + ChatUtil.color("&fTime limit: &a" + formatTime(maxTime)));
-        broadcast(PREFIX + ChatUtil.color("&fHead to the &afishing pond &fto participate."));
-        broadcast(SEPARATOR);
+        // Quiet chat: one line — the title carries the announcement.
+        broadcast(PREFIX + ChatUtil.color("&fStarted! Catch the most fish in &a"
+                + formatTime(maxTime) + " &fat the &afishing pond&f."));
 
         // Title to all online players so it pops even for those not at the pond
         for (Player p : Bukkit.getOnlinePlayers()) {
@@ -201,14 +197,13 @@ public class FishingContest {
     }
 
     private void announceResults(List<PlayerScore> top) {
-        broadcast(SEPARATOR);
-        broadcast(ChatUtil.color("           &a&lFISHING CONTEST &8» &f&lRESULTS"));
-        broadcast(SEPARATOR);
+        // Quiet chat: results header + top 3 only. Placements 4-5 are still paid,
+        // and everyone can view the full board with /fishing.
+        broadcast(PREFIX + ChatUtil.color("&f&lRESULTS"));
 
-        String[] rankFormats = {"&6&l#1", "&e&l#2", "&7&l#3", "&8#4", "&8#5"};
-        for (int i = 0; i < top.size(); i++) {
+        String[] rankFormats = {"&6&l#1", "&e&l#2", "&7&l#3"};
+        for (int i = 0; i < top.size() && i < rankFormats.length; i++) {
             PlayerScore s = top.get(i);
-            String rank  = rankFormats[Math.min(i, rankFormats.length - 1)];
             StringBuilder reward = new StringBuilder();
             if (i < rewards.length) {
                 reward.append(ChatUtil.color(" &8(&a+$" + MONEY.format(scaledReward(i)) + "&8)"));
@@ -217,10 +212,9 @@ public class FishingContest {
                 reward.append(ChatUtil.color(" &6+" + ClanManager.formatClanPoints(scaledClanPointReward(i)) + " CP"));
             }
             broadcast(ChatUtil.color(
-                    "  " + rank + " &f" + s.getName()
+                    "  " + rankFormats[i] + " &f" + s.getName()
                             + " &8- &a" + s.getScore() + " fish" + reward));
         }
-        broadcast(SEPARATOR);
     }
 
     private void rewardTop(List<PlayerScore> top) {
@@ -241,7 +235,7 @@ public class FishingContest {
                         "You placed &a#" + placement + " &fand won &a$" + MONEY.format(cashReward) + "&f!"));
                 if (clanPointsApplied > 0) {
                     personal.append(ChatUtil.color(" &6+"
-                            + ClanManager.formatClanPoints(clanPointsApplied) + " Clan Points &7(to your clan)"));
+                            + ClanManager.formatClanPoints(clanPointsApplied) + " Team Points &7(to your team)"));
                 }
                 personal.append(ChatUtil.color(" &8(Cash deposited to balance)"));
                 online.sendMessage(personal.toString());
@@ -258,7 +252,7 @@ public class FishingContest {
                     if (clanPointsApplied > 0) {
                         extraParts = new String[]{
                                 "&a$" + MONEY.format(cashReward),
-                                "&6" + ClanManager.formatClanPoints(clanPointsApplied) + " Contest Clan Points"
+                                "&6" + ClanManager.formatClanPoints(clanPointsApplied) + " Contest Team Points"
                         };
                     }
                     plugin.getEventManager().announceMinigameWinner(

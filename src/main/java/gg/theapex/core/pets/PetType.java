@@ -144,7 +144,8 @@ public enum PetType {
 
         switch (this) {
 
-            case LION:    return 1;
+            // Strength I — Strength II was too dominant in KitPvP fights.
+            case LION:    return 0;
 
             case RHINO:   return level < 3 ? 1 : 2;
 
@@ -182,7 +183,7 @@ public enum PetType {
 
         switch (this) {
 
-            case LION:    return "&7Grants &cStrength II &7for &f" + getDurationSeconds(level) + "s";
+            case LION:    return "&7Grants &cStrength I &7for &f" + getDurationSeconds(level) + "s";
 
             case RHINO:   return "&7Grants &6Absorption &7(" + (level == 1 ? "3" : level == 2 ? "4" : "5") + " golden hearts)";
 

@@ -70,7 +70,7 @@ public class ClanAdminGUI implements Listener {
         for (int s : new int[]{0,1,2,3,4,5,6,7,8,9,17,18,26,27,35,36,44,45,46,47,48,49,50,51,52,53})
             inv.setItem(s, black);
 
-        // ── Clan Info ──────────────────────────────────────────────────────
+        // ── Team Info ──────────────────────────────────────────────────────
         List<String> infoLore = new ArrayList<>();
         infoLore.add(cc("&8⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯"));
         infoLore.add(cc("&7Tag: &f[" + clan.getTag() + "]"));
@@ -90,12 +90,12 @@ public class ClanAdminGUI implements Listener {
         // ── Vault ─────────────────────────────────────────────────────────
         inv.setItem(SLOT_VAULT, makeItem(Material.CHEST,
                 cc("&6&lVIEW VAULT"),
-                Collections.singletonList(cc("&7Click to silently open the clan item vault."))));
+                Collections.singletonList(cc("&7Click to silently open the team item vault."))));
 
         // ── Point History ─────────────────────────────────────────────────
         inv.setItem(SLOT_POINT_HIST, makeItem(Material.BOOK,
                 cc("&6&lPOINT HISTORY"),
-                Arrays.asList(cc("&7View audited clan point changes."),
+                Arrays.asList(cc("&7View audited team point changes."),
                         cc("&7Sources, amounts, players, timestamps."))));
 
         // ── Point Breakdown ───────────────────────────────────────────────
@@ -114,7 +114,7 @@ public class ClanAdminGUI implements Listener {
         inv.setItem(SLOT_EDIT_BANK, makeItem(Material.EMERALD_BLOCK,
                 cc("&2&lEDIT BANK"),
                 Arrays.asList(cc("&7Use chat command:"),
-                        cc("&e/clan admin bank " + clan.getName() + " <add/remove/set> <amount>"))));
+                        cc("&e/team admin bank " + clan.getName() + " <add/remove/set> <amount>"))));
 
         // ── Issue Strike ──────────────────────────────────────────────────
         inv.setItem(SLOT_STRIKE, makeItem(Material.REDSTONE,
@@ -137,32 +137,32 @@ public class ClanAdminGUI implements Listener {
         // ── Force Disband ─────────────────────────────────────────────────
         inv.setItem(SLOT_DISBAND, makeItem(Material.TNT,
                 cc("&4&lFORCE DISBAND"),
-                Arrays.asList(cc("&cShift+Click to permanently disband this clan."),
+                Arrays.asList(cc("&cShift+Click to permanently disband this team."),
                         cc("&8This cannot be undone."))));
 
         // ── Edit Points ───────────────────────────────────────────────────
         inv.setItem(SLOT_POINTS, makeItem(Material.GOLD_INGOT,
                 cc("&6&lEDIT POINTS"),
                 Arrays.asList(cc("&7Use chat command:"),
-                        cc("&e/clan admin points " + clan.getName() + " <add/remove/set> <amount>"))));
+                        cc("&e/team admin points " + clan.getName() + " <add/remove/set> <amount>"))));
 
         // ── Set Announcement ──────────────────────────────────────────────
         inv.setItem(SLOT_ANNOUNCE, makeItem(Material.SIGN,
                 cc("&b&lSET ANNOUNCEMENT"),
                 Arrays.asList(cc("&7Use chat command:"),
-                        cc("&e/clan admin announce " + clan.getName() + " <message>"))));
+                        cc("&e/team admin announce " + clan.getName() + " <message>"))));
 
         // ── Rename ────────────────────────────────────────────────────────
         inv.setItem(SLOT_RENAME, makeItem(Material.NAME_TAG,
                 cc("&d&lRENAME CLAN"),
                 Arrays.asList(cc("&7Use chat command:"),
-                        cc("&e/clan admin rename " + clan.getName() + " <newname>"))));
+                        cc("&e/team admin rename " + clan.getName() + " <newname>"))));
 
         // ── Transfer Leader ───────────────────────────────────────────────
         inv.setItem(SLOT_TRANSFER, makeItem(Material.GOLD_HELMET,
                 cc("&e&lTRANSFER LEADERSHIP"),
                 Arrays.asList(cc("&7Use chat command:"),
-                        cc("&e/clan admin transfer " + clan.getName() + " <player>"))));
+                        cc("&e/team admin transfer " + clan.getName() + " <player>"))));
 
         staff.openInventory(inv);
     }
@@ -177,7 +177,7 @@ public class ClanAdminGUI implements Listener {
         if (e.getCurrentItem() == null || e.getCurrentItem().getType() == Material.AIR) return;
         if (!staff.hasPermission("apex.admin")) return;
 
-        // Extract clan name from GUI title
+        // Extract team name from GUI title
         String clanName = ChatColor.stripColor(e.getView().getTitle()).replace("Admin: ", "").trim();
         Clan clan = plugin.getClanManager().getClanByName(clanName);
         if (clan == null) { staff.closeInventory(); return; }
@@ -188,7 +188,7 @@ public class ClanAdminGUI implements Listener {
             case SLOT_VAULT:
                 staff.closeInventory();
                 staff.openInventory(clan.getVault());
-                gg.theapex.core.utils.LogUtil.logAdminAction(staff.getName(), "clan vault open (gui)", clan.getName());
+                gg.theapex.core.utils.LogUtil.logAdminAction(staff.getName(), "team vault open (gui)", clan.getName());
                 staff.sendMessage(ChatColor.GREEN + "✔ " + ChatColor.GRAY
                         + "Opened " + clan.getName() + "'s vault.");
                 break;
@@ -211,7 +211,7 @@ public class ClanAdminGUI implements Listener {
             case SLOT_EDIT_BANK:
                 staff.closeInventory();
                 staff.sendMessage(ChatColor.GRAY + "Use: " + ChatColor.YELLOW
-                        + "/clan admin bank " + clan.getName() + " <add/remove/set> <amount>");
+                        + "/team admin bank " + clan.getName() + " <add/remove/set> <amount>");
                 break;
 
             case SLOT_STRIKE:
@@ -246,10 +246,10 @@ public class ClanAdminGUI implements Listener {
                 if (e.isShiftClick()) {
                     staff.closeInventory();
                     Bukkit.broadcastMessage(ChatColor.DARK_RED + "" + ChatColor.BOLD
-                            + "⚠ " + ChatColor.RED + "Clan " + clan.getName()
+                            + "⚠ " + ChatColor.RED + "Team " + clan.getName()
                             + " has been force-disbanded by staff!");
                     plugin.getClanManager().disbandClan(clan);
-                    staff.sendMessage(ChatColor.GREEN + "✔ Clan disbanded.");
+                    staff.sendMessage(ChatColor.GREEN + "✔ Team disbanded.");
                 } else {
                     staff.sendMessage(ChatColor.RED + "Shift+Click to confirm disband.");
                 }
@@ -273,7 +273,7 @@ public class ClanAdminGUI implements Listener {
         // NOTE: For production use a proper ConversationAPI or ChatInputManager.
         // This is a lightweight placeholder that directs staff to the command.
         staff.sendMessage(ChatColor.GRAY + "Use: " + ChatColor.YELLOW
-                + "/clan admin strike " + clan.getName() + " <reason>");
+                + "/team admin strike " + clan.getName() + " <reason>");
     }
 
     // ── Helpers ───────────────────────────────────────────────────────────

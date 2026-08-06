@@ -91,22 +91,22 @@ shop:
     display-name: '&cStrength I (8:00)'
   - slot: 23
     price: 320.0
-    material: SUGAR
+    material: POTION
     amount: 1
     data: 0
-    display-name: '&b&lSpeed III &7(Bard)'
+    display-name: '&bSpeed II (8:00)'
   - slot: 24
     price: 420.0
-    material: BLAZE_POWDER
+    material: POTION
     amount: 1
     data: 0
-    display-name: '&c&lStrength II &7(Bard)'
+    display-name: '&cStrength I Potion'
   - slot: 25
     price: 240.0
-    material: FEATHER
+    material: POTION
     amount: 1
     data: 0
-    display-name: '&e&lJump Boost V &7(Bard)'
+    display-name: '&eJump Boost Potion'
   - slot: 28
     price: 480.0
     material: EXP_BOTTLE

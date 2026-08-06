@@ -229,6 +229,14 @@ public class SupplyCacheManager {
     // ── Loot rolling ─────────────────────────────────────────────────────────
 
     public SupplyDropLoot.RollOutcome roll(Random random, Profile profile) {
+        return roll(random, profile, 1.0);
+    }
+
+    /**
+     * @param luckMult scales the high-value tier weights (strength8/jackpot/lucky) —
+     *                 used by Rare/Legendary rarity supply chests.
+     */
+    public SupplyDropLoot.RollOutcome roll(Random random, Profile profile, double luckMult) {
         SupplyProfileData data = profiles.get(profile);
         if (data == null) {
             return new SupplyDropLoot.RollOutcome(new ItemStack(Material.EXP_BOTTLE), false, false);
@@ -237,14 +245,14 @@ public class SupplyCacheManager {
         Map<String, Integer> weights = data.getTierWeights();
         int roll = random.nextInt(1000);
 
-        int strength8 = weights.getOrDefault("strength8", 0);
+        int strength8 = scaleWeight(weights.getOrDefault("strength8", 0), luckMult);
         if (roll < strength8) {
             ItemStack item = tagPullTier(rollTierEntry(profile, "strength8", random), true, false);
             return new SupplyDropLoot.RollOutcome(item, true, false);
         }
 
-        int jackpot = weights.getOrDefault("jackpot", 0);
-        int lucky = weights.getOrDefault("lucky", 0);
+        int jackpot = scaleWeight(weights.getOrDefault("jackpot", 0), luckMult);
+        int lucky = scaleWeight(weights.getOrDefault("lucky", 0), luckMult);
         int uncommon = weights.getOrDefault("uncommon", 0);
         int usable = weights.getOrDefault("usable", 0);
 
@@ -267,6 +275,24 @@ public class SupplyCacheManager {
             return new SupplyDropLoot.RollOutcome(rollTierEntry(profile, "usable", random), false, false);
         }
         return new SupplyDropLoot.RollOutcome(rollTierEntry(profile, "junk", random), false, false);
+    }
+
+    private static int scaleWeight(int weight, double luckMult) {
+        if (luckMult <= 1.0) return weight;
+        return (int) Math.min(333, Math.round(weight * luckMult));
+    }
+
+    /** Weighted Common/Rare/Legendary rarity roll (supply.yml {@code rarity-weights}, default 60/30/10). */
+    public SupplyDropLoot.Rarity rollDropRarity(Random random) {
+        int common = Math.max(0, supplyConfig.getInt("rarity-weights.common", 60));
+        int rare = Math.max(0, supplyConfig.getInt("rarity-weights.rare", 30));
+        int legendary = Math.max(0, supplyConfig.getInt("rarity-weights.legendary", 10));
+        int total = common + rare + legendary;
+        if (total <= 0) return SupplyDropLoot.Rarity.COMMON;
+        int pick = random.nextInt(total);
+        if (pick < legendary) return SupplyDropLoot.Rarity.LEGENDARY;
+        if (pick < legendary + rare) return SupplyDropLoot.Rarity.RARE;
+        return SupplyDropLoot.Rarity.COMMON;
     }
 
     public static void notifyLuckyFromLoot(Player player, List<ItemStack> loot) {
@@ -349,23 +375,31 @@ public class SupplyCacheManager {
     }
 
     public void fillEnvoyChest(Inventory inv, Random random, int rolls) {
+        fillEnvoyChest(inv, random, rolls, 1.0);
+    }
+
+    public void fillEnvoyChest(Inventory inv, Random random, int rolls, double luckMult) {
         inv.clear();
         boolean emeraldsPlaced = false;
         for (int i = 0; i < rolls; i++) {
-            ItemStack item = rollUnique(inv, random, Profile.ENVOY, emeraldsPlaced);
+            ItemStack item = rollUnique(inv, random, Profile.ENVOY, emeraldsPlaced, luckMult);
             inv.addItem(item);
             if (containsGrindEmeralds(item)) emeraldsPlaced = true;
         }
     }
 
     private ItemStack rollUnique(Inventory inv, Random random, Profile profile, boolean emeraldsPlaced) {
+        return rollUnique(inv, random, profile, emeraldsPlaced, 1.0);
+    }
+
+    private ItemStack rollUnique(Inventory inv, Random random, Profile profile, boolean emeraldsPlaced, double luckMult) {
         SignalSettings settings = signalSettings;
-        ItemStack item = roll(random, profile).item;
+        ItemStack item = roll(random, profile, luckMult).item;
         if (!settings.isOneEmeraldStackPerCache() || !emeraldsPlaced || !containsGrindEmeralds(item)) {
             return item;
         }
         for (int attempt = 0; attempt < 12; attempt++) {
-            item = roll(random, profile).item;
+            item = roll(random, profile, luckMult).item;
             if (!containsGrindEmeralds(item)) return item;
         }
         return StackableItemUtil.createVanillaStack(Material.EXP_BOTTLE, 2 + random.nextInt(3));

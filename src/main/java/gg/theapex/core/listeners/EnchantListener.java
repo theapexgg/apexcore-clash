@@ -135,6 +135,95 @@ public class EnchantListener implements Listener {
     }
 
     // ─────────────────────────────────────────────────────────────────────────
+    // CUSTOM ENCHANT ROLL ON VANILLA ENCHANT (Tinker replacement)
+    // ─────────────────────────────────────────────────────────────────────────
+
+    /**
+     * When a player enchants at a vanilla table, roll a chance for a Custom Enchant
+     * to be applied directly to the item. Combat CEs (weapon/bow) and Legendary
+     * tier are the rarest rolls.
+     */
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
+    public void onVanillaEnchant(org.bukkit.event.enchantment.EnchantItemEvent e) {
+        final Player p = e.getEnchanter();
+        ItemStack item = e.getItem();
+        if (item == null || !isValidGear(item)) return;
+
+        double chance = plugin.getConfig().getDouble("enchanting.ce-on-vanilla-chance", 0.20);
+        if (java.util.concurrent.ThreadLocalRandom.current().nextDouble() >= chance) return;
+
+        final ApexEnchant picked = pickWeightedEnchant(item);
+        if (picked == null) return;
+
+        int level = 1;
+        if (picked.getMaxLevel() >= 2
+                && java.util.concurrent.ThreadLocalRandom.current().nextInt(100) < 10) {
+            level = 2;
+        }
+
+        if (!checkCap(picked, item) || hasEnchantLore(item, picked)) return;
+
+        // Apply to a clone of the enchanted stack and write it back to slot 0 immediately
+        // so a fast take cannot race a next-tick apply onto the wrong item.
+        ItemStack blessed = gg.theapex.core.utils.CustomEnchantUtil.setLevel(item.clone(), picked, level);
+        e.getInventory().setItem(0, blessed);
+
+        p.sendMessage(ChatColor.GOLD + "" + ChatColor.BOLD + "ENCHANT " + ChatColor.DARK_GRAY + "» "
+                + ChatColor.GRAY + "Your item was blessed with "
+                + picked.getRarity().getColor() + picked.getDisplayName() + " " + toRoman(level)
+                + ChatColor.GRAY + "!");
+        p.playSound(p.getLocation(), Sound.ANVIL_USE, 1f, 1.4f);
+    }
+
+    /** Rarity-weighted pick among CEs valid for this item; combat CEs are halved. */
+    private ApexEnchant pickWeightedEnchant(ItemStack gear) {
+        List<ApexEnchant> candidates = new ArrayList<>();
+        List<Integer> weights = new ArrayList<>();
+        int totalWeight = 0;
+
+        for (ApexEnchant ae : ApexEnchant.values()) {
+            if (ae.getWeight() <= 0) continue; // retired / disabled
+            if (!canApply(ae, gear.getType())) continue;
+            if (hasEnchantLore(gear, ae)) continue;
+            if (getConflict(ae, gear) != null) continue;
+
+            int w;
+            switch (ae.getRarityTier()) {
+                case 3:  w = 6;  break; // legendary — rarest
+                case 2:  w = 24; break;
+                default: w = 70; break;
+            }
+            // Combat CEs (weapon/bow) roll half as often as utility.
+            if (ae.getType() == ApexEnchant.EnchantType.WEAPON
+                    || ae.getType() == ApexEnchant.EnchantType.BOW) {
+                w = Math.max(1, w / 2);
+            }
+            // Further bias using per-enchant weight (legendary combat CEs are very low).
+            w = Math.max(1, (w * Math.max(1, ae.getWeight())) / 50);
+            candidates.add(ae);
+            weights.add(w);
+            totalWeight += w;
+        }
+        if (candidates.isEmpty() || totalWeight <= 0) return null;
+
+        int roll = java.util.concurrent.ThreadLocalRandom.current().nextInt(totalWeight);
+        for (int i = 0; i < candidates.size(); i++) {
+            roll -= weights.get(i);
+            if (roll < 0) return candidates.get(i);
+        }
+        return candidates.get(candidates.size() - 1);
+    }
+
+    private boolean hasEnchantLore(ItemStack gear, ApexEnchant enchant) {
+        return gg.theapex.core.utils.CustomEnchantUtil.getLevel(gear, enchant) > 0;
+    }
+
+    /** Adds the CE lore + NBT onto gear in-place (replaces item meta/NBT via returned stack copy). */
+    private ItemStack withEnchant(ItemStack gear, ApexEnchant enchant, int level) {
+        return gg.theapex.core.utils.CustomEnchantUtil.setLevel(gear, enchant, level);
+    }
+
+    // ─────────────────────────────────────────────────────────────────────────
     // DRAG-DROP BOOK APPLY
     // ─────────────────────────────────────────────────────────────────────────
 
@@ -172,11 +261,11 @@ public class EnchantListener implements Listener {
             String check = ae.getDisplayName();
             if (raw.startsWith(check)) {
                 foundEnchant = ae;
-                foundLevel   = parseRoman(raw.substring(check.length()).trim());
+                foundLevel   = gg.theapex.core.utils.CustomEnchantUtil.parseRoman(raw.substring(check.length()).trim());
                 break;
             }
         }
-        if (foundEnchant == null) return;
+        if (foundEnchant == null || foundLevel <= 0) return;
 
         if (!(e.getWhoClicked() instanceof Player)) return;
         Player p = (Player) e.getWhoClicked();
@@ -208,25 +297,11 @@ public class EnchantListener implements Listener {
             return;
         }
 
-        // Scan existing lore for this enchant
-        ItemMeta gearMeta  = gear.getItemMeta();
-        List<String> lore  = gearMeta.hasLore() ? new ArrayList<>(gearMeta.getLore()) : new ArrayList<>();
-        int existingIndex  = -1;
-        int existingLevel  = 0;
-        String checkName   = foundEnchant.getDisplayName();
-
-        for (int i = 0; i < lore.size(); i++) {
-            String clean = ChatColor.stripColor(lore.get(i)).trim();
-            if (clean.startsWith(checkName)) {
-                existingIndex = i;
-                existingLevel = parseRoman(clean.substring(checkName.length()).trim());
-                break;
-            }
-        }
+        int existingLevel = gg.theapex.core.utils.CustomEnchantUtil.getLevel(gear, foundEnchant);
 
         // Same merge rules as AnvilListener: higher book replaces; equal level upgrades +1 (I+I=II).
         int applyLevel = foundLevel;
-        if (existingIndex != -1) {
+        if (existingLevel > 0) {
             if (foundLevel < existingLevel) {
                 denyApply(p, e, bookRefund);
                 p.sendMessage(ChatColor.RED + "Item already has "
@@ -246,21 +321,15 @@ public class EnchantListener implements Listener {
             }
         }
 
-        String newLine = foundEnchant.getRarity().getColor()
-                + foundEnchant.getDisplayName() + " " + toRoman(applyLevel);
-
-        if (existingIndex != -1) {
-            lore.set(existingIndex, newLine);
+        if (existingLevel > 0) {
             p.sendMessage(ChatColor.GOLD + "Upgraded " + foundEnchant.getDisplayName()
                     + " " + toRoman(existingLevel) + " → " + toRoman(applyLevel));
         } else {
-            lore.add(newLine);
             p.sendMessage(ChatColor.GOLD + "" + ChatColor.BOLD
                     + "Applied " + foundEnchant.getDisplayName() + " " + toRoman(applyLevel));
         }
 
-        gearMeta.setLore(lore);
-        gear.setItemMeta(gearMeta);
+        e.setCurrentItem(withEnchant(gear, foundEnchant, applyLevel));
         e.setCancelled(true);
 
         // FIX: safe cursor decrement (was wiping cursor to null which causes client desync on 1.8)
@@ -307,20 +376,13 @@ public class EnchantListener implements Listener {
 
     /** Poison and Wither are mutually exclusive. */
     private ApexEnchant getConflict(ApexEnchant incoming, ItemStack gear) {
-        if (!gear.hasItemMeta() || !gear.getItemMeta().hasLore()) return null;
-        if (incoming == ApexEnchant.POISON) {
-            for (String line : gear.getItemMeta().getLore()) {
-                if (ChatColor.stripColor(line).trim().startsWith(ApexEnchant.WITHER.getDisplayName())) {
-                    return ApexEnchant.WITHER;
-                }
-            }
+        if (incoming == ApexEnchant.POISON
+                && gg.theapex.core.utils.CustomEnchantUtil.getLevel(gear, ApexEnchant.WITHER) > 0) {
+            return ApexEnchant.WITHER;
         }
-        if (incoming == ApexEnchant.WITHER) {
-            for (String line : gear.getItemMeta().getLore()) {
-                if (ChatColor.stripColor(line).trim().startsWith(ApexEnchant.POISON.getDisplayName())) {
-                    return ApexEnchant.POISON;
-                }
-            }
+        if (incoming == ApexEnchant.WITHER
+                && gg.theapex.core.utils.CustomEnchantUtil.getLevel(gear, ApexEnchant.POISON) > 0) {
+            return ApexEnchant.POISON;
         }
         return null;
     }
@@ -361,33 +423,14 @@ public class EnchantListener implements Listener {
     private static final int MAX_CUSTOM_ENCHANTS = 5;
 
     private boolean checkCap(ApexEnchant incoming, ItemStack gear) {
-        if (!gear.hasItemMeta() || !gear.getItemMeta().hasLore()) return true;
         int cap = MAX_CUSTOM_ENCHANTS;
-        int count  = 0;
-        String checkName = incoming.getDisplayName();
-
-        for (String line : gear.getItemMeta().getLore()) {
-            String clean = ChatColor.stripColor(line).trim();
-            if (clean.isEmpty()) continue;
-            for (ApexEnchant ae : ApexEnchant.values()) {
-                if (clean.startsWith(ae.getDisplayName())) {
-                    if (!ae.getDisplayName().equals(checkName)) count++;
-                    break;
-                }
-            }
+        int count = 0;
+        for (ApexEnchant ae : ApexEnchant.values()) {
+            if (ae.getWeight() <= 0) continue;
+            if (ae == incoming) continue;
+            if (gg.theapex.core.utils.CustomEnchantUtil.getLevel(gear, ae) > 0) count++;
         }
         return count < cap;
-    }
-
-    private int parseRoman(String s) {
-        if (s == null || s.trim().isEmpty()) return 1;
-        s = s.trim().toUpperCase();
-        if (s.equals("I"))   return 1;
-        if (s.equals("II"))  return 2;
-        if (s.equals("III")) return 3;
-        if (s.equals("IV"))  return 4;
-        if (s.equals("V"))   return 5;
-        try { return Integer.parseInt(s); } catch (NumberFormatException ex) { return 1; }
     }
 
     private String toRoman(int n) {

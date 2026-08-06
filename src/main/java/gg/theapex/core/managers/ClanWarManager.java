@@ -13,7 +13,7 @@ import org.bukkit.entity.Player;
 import java.util.*;
 
 /**
- * APEX Clan War Series — 5v5 / 10v10 bracket-style seasonal clan tournament.
+ * APEX Team War Series — 5v5 / 10v10 bracket-style seasonal clan tournament.
  *
  * <pre>
  * State machine:
@@ -38,7 +38,7 @@ public class ClanWarManager {
     private static final int POINTS_THIRD     = 100;
 
     private static final String HEADER = "§8§m                                                       ";
-    private static final String PREFIX = "§6§l⚔ CLAN WAR §8»";
+    private static final String PREFIX = "§6§l⚔ TEAM WAR §8»";
 
     // ── State ─────────────────────────────────────────────────────────────────
 
@@ -48,8 +48,8 @@ public class ClanWarManager {
     private CWState preState     = CWState.IDLE; // state before pause
     private int     teamSize     = 5;
     private String  seasonName   = "Season 1";
-    private String  prizeInfo    = "$100 PayPal Prize + 500 Clan Points";
-    private String  prizeDetails = "Staff will contact the winning clan via Discord.";
+    private String  prizeInfo    = "$100 PayPal Prize + 500 Team Points";
+    private String  prizeDetails = "Staff will contact the winning team via Discord.";
 
     // Registered clans — tag (lowercase) → confirmed roster UUIDs
     private final Map<String, List<UUID>> registeredClans = new LinkedHashMap<>();
@@ -72,7 +72,7 @@ public class ClanWarManager {
     // ── Season lifecycle ──────────────────────────────────────────────────────
 
     /**
-     * Open registration for a new Clan War Series season.
+     * Open registration for a new Team War Series season.
      */
     public void openRegistration(int size, String name, String prize, CommandSender admin) {
         if (state != CWState.IDLE && state != CWState.ENDED) {
@@ -93,20 +93,20 @@ public class ClanWarManager {
         // ── Server-wide announcement ──────────────────────────────────────────
         Bukkit.broadcastMessage(HEADER);
         Bukkit.broadcastMessage("");
-        Bukkit.broadcastMessage("        §6§l⚔  A P E X  §8— §e§l" + name.toUpperCase() + " §6§lCLAN WAR SERIES");
+        Bukkit.broadcastMessage("        §6§l⚔  A P E X  §8— §e§l" + name.toUpperCase() + " §6§lTEAM WAR SERIES");
         Bukkit.broadcastMessage("");
         Bukkit.broadcastMessage("  §7Format: §f§l" + teamSize + "v" + teamSize + " §7bracket-style tournament");
         Bukkit.broadcastMessage("  §7Prize:  §f§l" + prizeInfo);
-        Bukkit.broadcastMessage("  §8» §7Clan Points awarded for all placements!");
-        Bukkit.broadcastMessage("  §8» §7Representing your clan? Register now.");
+        Bukkit.broadcastMessage("  §8» §7Team Points awarded for all placements!");
+        Bukkit.broadcastMessage("  §8» §7Representing your team? Register now.");
         Bukkit.broadcastMessage("");
 
         // Clickable register button
         TextComponent registerBtn = new TextComponent("         §a§l[ ▶  REGISTER YOUR CLAN  ◀ ]");
         registerBtn.setClickEvent(new ClickEvent(ClickEvent.Action.SUGGEST_COMMAND, "/clanwar register "));
         registerBtn.setHoverEvent(new HoverEvent(HoverEvent.Action.SHOW_TEXT,
-                new ComponentBuilder("§aClick to register your clan!")
-                        .append("\n§7Command: §e/clanwar register <clanTag>").create()));
+                new ComponentBuilder("§aClick to register your team!")
+                        .append("\n§7Command: §e/clanwar register <teamTag>").create()));
         for (Player p : Bukkit.getOnlinePlayers()) {
             p.spigot().sendMessage(registerBtn);
             p.playSound(p.getLocation(), Sound.LEVEL_UP, 0.8f, 1.2f);
@@ -117,11 +117,11 @@ public class ClanWarManager {
     }
 
     /**
-     * Register a clan for the current season.
+     * Register a team for the current season.
      */
     public void registerClan(String clanTag, List<UUID> roster, CommandSender registrar) {
         if (state != CWState.REGISTRATION) {
-            registrar.sendMessage(PREFIX + " §cClan War registration is not open.");
+            registrar.sendMessage(PREFIX + " §cTeam War registration is not open.");
             return;
         }
         if (roster.size() < teamSize) {
@@ -137,7 +137,7 @@ public class ClanWarManager {
         registeredClans.put(tag, new ArrayList<>(roster));
         seasonPoints.putIfAbsent(tag, 0);
         registrar.sendMessage(PREFIX + " §a✔ §e" + clanTag.toUpperCase()
-                + " §7has been registered! §8(" + registeredClans.size() + " clans total)");
+                + " §7has been registered! §8(" + registeredClans.size() + " teams total)");
         broadcastAll(PREFIX + " §e§l" + clanTag.toUpperCase()
                 + " §7has entered the arena for §f" + seasonName + "§7!");
     }
@@ -151,17 +151,17 @@ public class ClanWarManager {
             return;
         }
         if (registeredClans.size() < 2) {
-            admin.sendMessage(PREFIX + " §cNeed at least 2 registered clans. Currently: " + registeredClans.size());
+            admin.sendMessage(PREFIX + " §cNeed at least 2 registered teams. Currently: " + registeredClans.size());
             return;
         }
         currentRound = 1;
         state = CWState.BRACKET_READY;
         buildNewRound(new ArrayList<>(registeredClans.keySet()), admin);
-        admin.sendMessage(PREFIX + " §7Bracket seeded for §e" + registeredClans.size() + " §7clans. Round 1 ready.");
+        admin.sendMessage(PREFIX + " §7Bracket seeded for §e" + registeredClans.size() + " §7teams. Round 1 ready.");
     }
 
     /**
-     * Pause the running Clan War. No results can be reported while paused.
+     * Pause the running Team War. No results can be reported while paused.
      */
     public void pause(CommandSender admin) {
         if (state == CWState.PAUSED) {
@@ -174,8 +174,8 @@ public class ClanWarManager {
         }
         preState = state;
         state = CWState.PAUSED;
-        admin.sendMessage(PREFIX + " §e⏸ Clan War Series is now §6PAUSED§7.");
-        broadcastAll(PREFIX + " §6⏸ The Clan War Series has been §e§lPAUSED §8— §7Please stand by.");
+        admin.sendMessage(PREFIX + " §e⏸ Team War Series is now §6PAUSED§7.");
+        broadcastAll(PREFIX + " §6⏸ The Team War Series has been §e§lPAUSED §8— §7Please stand by.");
     }
 
     /**
@@ -183,18 +183,18 @@ public class ClanWarManager {
      */
     public void resume(CommandSender admin) {
         if (state != CWState.PAUSED) {
-            admin.sendMessage(PREFIX + " §cClan War is not paused.");
+            admin.sendMessage(PREFIX + " §cTeam War is not paused.");
             return;
         }
         state = preState;
-        admin.sendMessage(PREFIX + " §a▶ Clan War Series §7resumed. State: §f" + state.name());
-        broadcastAll(PREFIX + " §a▶ The Clan War Series has §a§lRESUMED §8— §7Matches continue!");
+        admin.sendMessage(PREFIX + " §a▶ Team War Series §7resumed. State: §f" + state.name());
+        broadcastAll(PREFIX + " §a▶ The Team War Series has §a§lRESUMED §8— §7Matches continue!");
         for (Player p : Bukkit.getOnlinePlayers())
             p.playSound(p.getLocation(), Sound.LEVEL_UP, 0.8f, 1.5f);
     }
 
     /**
-     * Forfeit (remove) a clan from the current bracket, awarding a bye to their opponent if any.
+     * Forfeit (remove) a team from the current bracket, awarding a bye to their opponent if any.
      */
     public void forfeitClan(String clanTag, CommandSender admin) {
         String tag = clanTag.toLowerCase();
@@ -214,7 +214,7 @@ public class ClanWarManager {
 
         admin.sendMessage(PREFIX + " §e§l" + clanTag.toUpperCase() + " §7forfeited and removed from the bracket.");
         broadcastAll(PREFIX + " §c§l" + clanTag.toUpperCase()
-                + " §7has been §cforfeited §7from the Clan War Series.");
+                + " §7has been §cforfeited §7from the Team War Series.");
 
         if (opponent != null) {
             // Award bye win
@@ -222,7 +222,7 @@ public class ClanWarManager {
             seasonPoints.put(opponent, seasonPoints.getOrDefault(opponent, 0) + POINTS_PER_WIN);
             awardClanPoints(opponent, POINTS_PER_WIN, "clanwar-win");
             broadcastAll(PREFIX + " §e§l" + opponent.toUpperCase()
-                    + " §7receives a BYE — §a+" + POINTS_PER_WIN + " Clan Points");
+                    + " §7receives a BYE — §a+" + POINTS_PER_WIN + " Team Points");
         }
         checkBracketProgress(admin);
     }
@@ -232,7 +232,7 @@ public class ClanWarManager {
      */
     public void reportMatchWin(String winnerTag, String loserTag, CommandSender admin) {
         if (state == CWState.PAUSED) {
-            admin.sendMessage(PREFIX + " §cClan War is paused. Resume first.");
+            admin.sendMessage(PREFIX + " §cTeam War is paused. Resume first.");
             return;
         }
         if (state != CWState.BRACKET_READY && state != CWState.RUNNING) {
@@ -242,11 +242,11 @@ public class ClanWarManager {
         state = CWState.RUNNING;
         String w = winnerTag.toLowerCase(), l = loserTag.toLowerCase();
         if (!registeredClans.containsKey(w)) {
-            admin.sendMessage(PREFIX + " §cWinner clan §e" + winnerTag + " §cnot found in bracket.");
+            admin.sendMessage(PREFIX + " §cWinner team §e" + winnerTag + " §cnot found in bracket.");
             return;
         }
         if (!registeredClans.containsKey(l)) {
-            admin.sendMessage(PREFIX + " §cLoser clan §e" + loserTag + " §cnot found in bracket.");
+            admin.sendMessage(PREFIX + " §cLoser team §e" + loserTag + " §cnot found in bracket.");
             return;
         }
 
@@ -256,9 +256,9 @@ public class ClanWarManager {
 
         Bukkit.broadcastMessage(HEADER);
         Bukkit.broadcastMessage("");
-        Bukkit.broadcastMessage("  §6§lCLAN WAR RESULT §8— §7Round " + currentRound);
+        Bukkit.broadcastMessage("  §6§lTEAM WAR RESULT §8— §7Round " + currentRound);
         Bukkit.broadcastMessage("");
-        Bukkit.broadcastMessage("  §a§l✔  " + winnerTag.toUpperCase() + " §7advances! §8(+" + POINTS_PER_WIN + " Clan Points)");
+        Bukkit.broadcastMessage("  §a§l✔  " + winnerTag.toUpperCase() + " §7advances! §8(+" + POINTS_PER_WIN + " Team Points)");
         Bukkit.broadcastMessage("  §c§l✖  " + loserTag.toUpperCase() + " §7is eliminated.");
         Bukkit.broadcastMessage("");
         Bukkit.broadcastMessage(HEADER);
@@ -290,12 +290,12 @@ public class ClanWarManager {
             currentRound++;
             buildNewRound(new ArrayList<>(registeredClans.keySet()), admin);
             admin.sendMessage(PREFIX + " §7Advanced to Round §e" + currentRound
-                    + " §7with §e" + registeredClans.size() + " §7clans.");
+                    + " §7with §e" + registeredClans.size() + " §7teams.");
         } else if (!bracket.isEmpty()) {
             admin.sendMessage(PREFIX + " §cThere are still §e" + bracket.size()
                     + " §cmatches pending in Round " + currentRound + ".");
         } else {
-            admin.sendMessage(PREFIX + " §cNot enough clans remaining to advance.");
+            admin.sendMessage(PREFIX + " §cNot enough teams remaining to advance.");
         }
     }
 
@@ -380,7 +380,7 @@ public class ClanWarManager {
         if (bracket.isEmpty()) {
             admin.sendMessage(PREFIX + " §7Round §e" + currentRound
                     + " §7complete. §e" + registeredClans.size()
-                    + " §7clans remaining. Use §f/cw advance §7to begin Round "
+                    + " §7teams remaining. Use §f/cw advance §7to begin Round "
                     + (currentRound + 1) + ".");
         }
     }
@@ -430,7 +430,7 @@ public class ClanWarManager {
     private void loadSeasonData() {
         if (!plugin.getConfig().isConfigurationSection("clanwar.season")) return;
         seasonName = plugin.getConfig().getString("clanwar.season.name", "Season 1");
-        prizeInfo  = plugin.getConfig().getString("clanwar.season.prize", "$100 PayPal Prize + 500 Clan Points");
+        prizeInfo  = plugin.getConfig().getString("clanwar.season.prize", "$100 PayPal Prize + 500 Team Points");
         plugin.getConfig().getMapList("clanwar.season.points").forEach(row -> {
             if (row.containsKey("clan") && row.containsKey("pts")) {
                 try {
@@ -463,8 +463,8 @@ public class ClanWarManager {
         preState = CWState.IDLE;
         teamSize = 5;
         seasonName = "Season 1";
-        prizeInfo = "$100 PayPal Prize + 500 Clan Points";
-        prizeDetails = "Staff will contact the winning clan via Discord.";
+        prizeInfo = "$100 PayPal Prize + 500 Team Points";
+        prizeDetails = "Staff will contact the winning team via Discord.";
         registeredClans.clear();
         bracket.clear();
         bracketWins.clear();
@@ -479,7 +479,7 @@ public class ClanWarManager {
     private void awardClanPoints(String clanTag, int pts, String source) {
         gg.theapex.core.data.Clan clan = plugin.getClanManager().getClanByName(clanTag);
         if (clan != null) {
-            plugin.getClanManager().modifyCompetitivePoints(clan, pts, false, source, "system", "Clan War Series");
+            plugin.getClanManager().modifyCompetitivePoints(clan, pts, false, source, "system", "Team War Series");
         }
     }
 

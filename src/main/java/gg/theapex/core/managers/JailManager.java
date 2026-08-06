@@ -562,6 +562,7 @@ public class JailManager {
                 p.getInventory().clear();
                 restoreInventory(p);
             }
+            stripJailPickaxes(p);
             if (wasJailed) {
                 p.sendMessage(ChatUtil.color("&a&lFREEDOM! &aYou have been released from jail."));
                 p.teleport(p.getWorld().getSpawnLocation());
@@ -606,13 +607,17 @@ public class JailManager {
         if (active == null) {
             if (jailedPlayers.contains(u)) {
                 unjailPlayer(u);
-            } else if (hasPendingInventoryRestore(u)) {
+            } else {
+                // Not jailed (e.g. released while offline) — restore any pending backup and
+                // always scrub leftover jail pickaxes from the persisted inventory.
                 new BukkitRunnable() {
                     @Override
                     public void run() {
-                        if (p.isOnline() && !isJailed(u) && hasPendingInventoryRestore(u)) {
+                        if (!p.isOnline() || isJailed(u)) return;
+                        if (hasPendingInventoryRestore(u)) {
                             restoreInventory(p);
                         }
+                        stripJailPickaxes(p);
                     }
                 }.runTaskLater(plugin, 1L);
             }
@@ -724,10 +729,15 @@ public class JailManager {
     }
 
     private void saveInventoryFromPlayer(Player p) {
+        // Never persist the jail pickaxe into a backup — it would be restored on release.
+        ItemStack[] contents = p.getInventory().getContents();
+        ItemStack[] armor = p.getInventory().getArmorContents();
+        stripJailPickaxes(contents);
+        stripJailPickaxes(armor);
         persistBackup(
                 p.getUniqueId(),
-                BukkitSerialization.toBase64(p.getInventory().getContents()),
-                BukkitSerialization.toBase64(p.getInventory().getArmorContents())
+                BukkitSerialization.toBase64(contents),
+                BukkitSerialization.toBase64(armor)
         );
     }
 
@@ -820,6 +830,44 @@ public class JailManager {
         return meta.hasDisplayName() && ChatColor.stripColor(meta.getDisplayName()).contains("Jail Pickaxe");
     }
 
+    /** Nulls out any jail pickaxes in the array. @return true if anything was removed. */
+    private boolean stripJailPickaxes(ItemStack[] items) {
+        if (items == null) return false;
+        boolean removed = false;
+        for (int i = 0; i < items.length; i++) {
+            if (isJailPickaxe(items[i])) {
+                items[i] = null;
+                removed = true;
+            }
+        }
+        return removed;
+    }
+
+    /** Removes every jail pickaxe from a live player's inventory, armor and cursor. */
+    public void stripJailPickaxes(Player p) {
+        if (p == null) return;
+        boolean removed = false;
+
+        ItemStack[] contents = p.getInventory().getContents();
+        if (stripJailPickaxes(contents)) {
+            p.getInventory().setContents(contents);
+            removed = true;
+        }
+        ItemStack[] armor = p.getInventory().getArmorContents();
+        if (stripJailPickaxes(armor)) {
+            p.getInventory().setArmorContents(armor);
+            removed = true;
+        }
+        if (isJailPickaxe(p.getItemOnCursor())) {
+            p.setItemOnCursor(null);
+            removed = true;
+        }
+        if (removed) {
+            p.updateInventory();
+            plugin.getLogger().info("[JailManager] Stripped leftover jail pickaxe(s) from " + p.getName());
+        }
+    }
+
     private boolean hasNonJailGear(Player p) {
         for (ItemStack item : p.getInventory().getContents()) {
             if (item == null || item.getType() == Material.AIR) continue;
@@ -859,11 +907,17 @@ public class JailManager {
         try {
             if (content64 != null && !content64.isEmpty()) {
                 ItemStack[] contents = BukkitSerialization.itemStackArrayFromBase64(content64);
-                if (contents != null) p.getInventory().setContents(contents);
+                if (contents != null) {
+                    stripJailPickaxes(contents);
+                    p.getInventory().setContents(contents);
+                }
             }
             if (armor64 != null && !armor64.isEmpty()) {
                 ItemStack[] armor = BukkitSerialization.itemStackArrayFromBase64(armor64);
-                if (armor != null) p.getInventory().setArmorContents(armor);
+                if (armor != null) {
+                    stripJailPickaxes(armor);
+                    p.getInventory().setArmorContents(armor);
+                }
             }
             p.updateInventory();
 

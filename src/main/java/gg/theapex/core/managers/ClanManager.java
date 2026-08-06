@@ -61,9 +61,9 @@ public class ClanManager {
         if (strike != null && !strike.isEmpty()) {
             strikeAnnounceLines.addAll(strike);
         } else {
-            strikeAnnounceLines.add("&6%clan% &7has received a &c&lclan strike &7(&e%strikes%/%max%&7).");
+            strikeAnnounceLines.add("&6%clan% &7has received a &c&lteam strike &7(&e%strikes%/%max%&7).");
             strikeAnnounceLines.add("&8(&7%reason%&7)");
-            strikeAnnounceLines.add("&7-%penalty_percent%% clan points applied.");
+            strikeAnnounceLines.add("&7-%penalty_percent%% team points applied.");
         }
 
         if (disband != null && !disband.isEmpty()) {
@@ -107,7 +107,7 @@ public class ClanManager {
         clansByName.put(clan.getName().toLowerCase(), clan);
         clan.getMembers().keySet().forEach(uuid -> {
             playerClanCache.put(uuid, clan);
-            // Cache name for any currently online member so /clan info works immediately
+            // Cache name for any currently online member so /team info works immediately
             Player p = Bukkit.getPlayer(uuid);
             if (p != null) clan.cacheMemberName(uuid, p.getName());
         });
@@ -149,7 +149,7 @@ public class ClanManager {
     public void disbandClan(Clan clan) {
         if (clan == null) return;
 
-        // ── 1. Pay back the clan bank balance to the leader (or first online member) ──
+        // ── 1. Pay back the team bank balance to the leader (or first online member) ──
         double balance = clan.getBalance();
         if (balance > 0) {
             UUID payoutUuid = clan.getLeader();
@@ -157,7 +157,7 @@ public class ClanManager {
             if (payoutPlayer != null) {
                 plugin.getEconomyManager().deposit(payoutPlayer, balance);
                 payoutPlayer.sendMessage(ChatColor.GOLD + "You received " + ChatColor.GREEN + "$" + String.format("%,.2f", balance)
-                        + ChatColor.GOLD + " from your disbanded clan bank.");
+                        + ChatColor.GOLD + " from your disbanded team bank.");
             } else if (payoutUuid != null) {
                 // Offline leader — pay the Vault OfflinePlayer account.
                 plugin.getEconomyManager().deposit(Bukkit.getOfflinePlayer(payoutUuid), balance);
@@ -301,7 +301,7 @@ public class ClanManager {
         return true;
     }
 
-    /** Costs $5,000 from clan bank. Returns false if already unlocked or insufficient funds. */
+    /** Costs $5,000 from team bank. Returns false if already unlocked or insufficient funds. */
     public static final int NAMETAG_COLOR_COST = 5_000;
     /** Ordered list of colour codes available for purchase / cycling. */
     private static final String[] NAMETAG_COLOR_CYCLE = {"6", "c", "a", "b", "d", "e", "9", "f"};
@@ -380,7 +380,7 @@ public class ClanManager {
         return Math.max(0, penalties.get(penalties.size() - 1));
     }
 
-    /** Deducts configured % of current clan points for this strike tier. Returns amount removed. */
+    /** Deducts configured % of current team points for this strike tier. Returns amount removed. */
     public double applyStrikePointPenalty(Clan clan, int strikeNumber) {
         if (clan == null || strikeNumber <= 0) return 0;
         int percent = getStrikePenaltyPercent(strikeNumber);
@@ -418,7 +418,7 @@ public class ClanManager {
     }
 
     /**
-     * Issues a clan strike: public announce, member follow-up, point penalty or force-disband.
+     * Issues a team strike: public announce, member follow-up, point penalty or force-disband.
      */
     public StrikeIssueResult issueStrike(Player staff, Clan clan, String reason) {
         clan.addStrike(reason, staff.getName());
@@ -448,7 +448,7 @@ public class ClanManager {
                                        int disbandAt, String staffName) {
         for (Player member : clan.getOnlineMembers()) {
             member.sendMessage(ChatColor.DARK_RED + "" + ChatColor.BOLD + "⚠ CLAN STRIKE RECEIVED ⚠");
-            member.sendMessage(ChatColor.RED + "Your clan has received a strike from " + staffName + ".");
+            member.sendMessage(ChatColor.RED + "Your team has received a strike from " + staffName + ".");
             member.sendMessage(ChatColor.RED + "Reason: " + ChatColor.GRAY + reason);
             member.sendMessage(ChatColor.RED + "Current Strikes: " + ChatColor.YELLOW + currentStrikes + "/" + strikeMax);
             if (currentStrikes >= disbandAt) {
@@ -564,7 +564,7 @@ public class ClanManager {
     }
 
     /**
-     * Awards clan points to the player's clan from config. Returns amount actually applied (after outpost boost).
+     * Awards team points to the player's clan from config. Returns amount actually applied (after outpost boost).
      */
     public double awardClanPoints(Player player, String configKey, boolean applyMultiplier) {
         return awardClanPoints(player, getConfiguredClanPoints(configKey), applyMultiplier, false, configKey);
@@ -589,7 +589,7 @@ public class ClanManager {
         if (clan == null) return 0;
         double applied = modifyCompetitivePoints(clan, amount, applyMultiplier, source, player.getName(), "");
         if (notifyPlayer && applied > 0) {
-            TitleUtils.sendActionBar(player, ChatUtil.color("&6+" + formatClanPoints(applied) + " Clan Points"));
+            TitleUtils.sendActionBar(player, ChatUtil.color("&6+" + formatClanPoints(applied) + " Team Points"));
         }
         return applied;
     }
@@ -613,7 +613,7 @@ public class ClanManager {
         saveClan(clan);
     }
 
-    /** Totals applied clan points grouped by source key. */
+    /** Totals applied team points grouped by source key. */
     public Map<String, Double> summarizePointHistory(Clan clan) {
         Map<String, Double> totals = new LinkedHashMap<>();
         if (clan == null || clan.getPointHistory() == null) return totals;

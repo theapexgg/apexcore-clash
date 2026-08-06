@@ -20,7 +20,7 @@ import java.util.List;
 
 /**
  * GUI for configuring per-role vault permissions.
- * Open via: /clan vaultperms  (Leader only)
+ * Open via: /team vaultperms  (Leader only)
  *
  * Layout (27-slot):
  *   Row 1 header: RECRUIT | MEMBER | CAPTAIN | (LEADER always full access)

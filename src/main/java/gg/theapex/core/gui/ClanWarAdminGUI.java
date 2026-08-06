@@ -22,7 +22,7 @@ import org.bukkit.inventory.meta.ItemMeta;
 import java.util.*;
 
 /**
- * Admin control panel for the Clan War Series.
+ * Admin control panel for the Team War Series.
  *
  * Rows:
  *  0 — Border + title header
@@ -34,7 +34,7 @@ import java.util.*;
  */
 public class ClanWarAdminGUI implements InventoryHolder, Listener {
 
-    public static final String TITLE = ChatColor.DARK_RED + "" + ChatColor.BOLD + "Staff" + ChatColor.DARK_GRAY + " ✦ " + ChatColor.GOLD + "Clan War Panel";
+    public static final String TITLE = ChatColor.DARK_RED + "" + ChatColor.BOLD + "Staff" + ChatColor.DARK_GRAY + " ✦ " + ChatColor.GOLD + "Team War Panel";
 
     // Action slots
     private static final int SLOT_PAUSE   = 45;
@@ -77,7 +77,7 @@ public class ClanWarAdminGUI implements InventoryHolder, Listener {
 
         // ── Row 0: Header ─────────────────────────────────────────────────────
         inventory.setItem(4, makeItem(Material.NETHER_STAR,
-                ChatColor.GOLD + "" + ChatColor.BOLD + "APEX Clan War Series",
+                ChatColor.GOLD + "" + ChatColor.BOLD + "APEX Team War Series",
                 ChatColor.GRAY + "Staff control panel.",
                 ChatColor.GRAY + "Season: " + ChatColor.WHITE + cwm.getSeasonName(),
                 ChatColor.GRAY + "Prize:  " + ChatColor.YELLOW + cwm.getPrizeInfo()));
@@ -97,7 +97,7 @@ public class ClanWarAdminGUI implements InventoryHolder, Listener {
 
         // Registered clans count tile
         inventory.setItem(12, makeItem(Material.BOOK,
-                ChatColor.AQUA + "Registered Clans: " + ChatColor.WHITE + cwm.getRegisteredClans().size(),
+                ChatColor.AQUA + "Registered Teams: " + ChatColor.WHITE + cwm.getRegisteredClans().size(),
                 buildClanList(cwm)));
 
         // Bracket pending tile
@@ -159,7 +159,7 @@ public class ClanWarAdminGUI implements InventoryHolder, Listener {
         inventory.setItem(SLOT_PAUSE, makeItem(
                 paused ? Material.EMERALD : Material.GOLD_INGOT,
                 paused ? ChatColor.GREEN + "▶ RESUME War" : ChatColor.YELLOW + "⏸ PAUSE War",
-                paused ? ChatColor.GRAY + "Resume the Clan War Series." : ChatColor.GRAY + "Pause — no results can be reported."));
+                paused ? ChatColor.GRAY + "Resume the Team War Series." : ChatColor.GRAY + "Pause — no results can be reported."));
 
         // Advance round
         inventory.setItem(SLOT_ADVANCE, makeItem(Material.ARROW,
@@ -169,8 +169,8 @@ public class ClanWarAdminGUI implements InventoryHolder, Listener {
 
         // Forfeit clan input
         inventory.setItem(SLOT_FORFEIT, makeItem(Material.REDSTONE,
-                ChatColor.RED + "✖ Forfeit a Clan",
-                ChatColor.GRAY + "Click, then type the clan tag in chat.",
+                ChatColor.RED + "✖ Forfeit a Team",
+                ChatColor.GRAY + "Click, then type the team tag in chat.",
                 ChatColor.GRAY + "Their bracket opponent gets a BYE."));
 
         // Set prize
@@ -182,7 +182,7 @@ public class ClanWarAdminGUI implements InventoryHolder, Listener {
         // Seed bracket
         inventory.setItem(SLOT_SEED, makeItem(Material.BOOK,
                 ChatColor.YELLOW + "⚡ Generate Bracket",
-                ChatColor.GRAY + "Seeds a bracket from registered clans.",
+                ChatColor.GRAY + "Seeds a bracket from registered teams.",
                 ChatColor.GRAY + "Registration must be open."));
 
         // End season
@@ -246,7 +246,7 @@ public class ClanWarAdminGUI implements InventoryHolder, Listener {
             case SLOT_FORFEIT: {
                 p.closeInventory();
                 awaitingForfeit.add(p.getUniqueId());
-                p.sendMessage(ChatColor.GOLD + "✦ " + ChatColor.GRAY + "Type the §eclan tag §7to forfeit (or §ccancel§7):");
+                p.sendMessage(ChatColor.GOLD + "✦ " + ChatColor.GRAY + "Type the §eteam tag §7to forfeit (or §ccancel§7):");
                 break;
             }
             case SLOT_SETPRIZE: {

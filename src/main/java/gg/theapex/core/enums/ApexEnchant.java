@@ -24,8 +24,9 @@ public enum ApexEnchant {
     // ===================================
     WITHER("Wither", "wither", 3, EnchantType.WEAPON, EnchantRarity.RARE,
             "Has a chance to wither enemies on hit.", 55),
+    /** Legacy — no longer rolls or applies combat effects. Kept so old gear lore still parses. */
     EXECUTE("Execute", "execute", 2, EnchantType.WEAPON, EnchantRarity.RARE,
-            "Deals extra damage to enemies below 20% health.", 50),
+            "Retired. No longer applies in combat.", 0),
     WEB("Web", "web", 3, EnchantType.BOW, EnchantRarity.RARE,
             "Has a chance to trap enemies in cobwebs on arrow hit.", 45),
     BLAZE("Blaze", "blaze", 1, EnchantType.ARMOR, EnchantRarity.RARE,
@@ -39,21 +40,22 @@ public enum ApexEnchant {
     // TIER 3: LEGENDARY
     // ===================================
     LIFE_LEECH("Life Leech", "life_leech", 2, EnchantType.WEAPON, EnchantRarity.LEGENDARY,
-            "Steals health from enemies you hit.", 20),
+            "Steals a small amount of health from enemies you hit.", 8),
     PLASMA("Plasma", "plasma", 2, EnchantType.WEAPON, EnchantRarity.LEGENDARY,
-            "Deals bonus damage that ignores armor.", 15),
+            "Has a rare chance to deal bonus damage on hit (armor still applies).", 6),
     THUNDERSTRIKE("Thunderstrike", "thunderstrike", 3, EnchantType.WEAPON, EnchantRarity.LEGENDARY,
-            "Has a chance to strike lightning and blind foes.", 25),
+            "Has a rare chance to strike lightning and briefly slow foes.", 8),
     EXPLOSIVE("Explosive", "explosive", 3, EnchantType.BOW, EnchantRarity.LEGENDARY,
             "Has a chance to explode when your arrow lands.", 30),
+    /** Legacy — no longer rolls or applies Strength. Kept so old gear lore still parses. */
     BERSERKER("Berserker", "berserker", 3, EnchantType.ARMOR, EnchantRarity.LEGENDARY,
-            "Full armor set: taking hits may grant Strength II.", 15),
+            "Retired. No longer applies in combat.", 0),
     INSULATION("Insulation", "insulation", 3, EnchantType.ARMOR, EnchantRarity.LEGENDARY,
             "Reduces PvP damage taken. Wearing all 4 pieces adds a bonus.", 18),
     QUICK_BITE("QuickBite", "quickbite", 3, EnchantType.FISHING_ROD, EnchantRarity.LEGENDARY,
             "Shortens how long you wait for a bite.", 40),
     COMBO("Combo", "combo", 2, EnchantType.WEAPON, EnchantRarity.LEGENDARY,
-            "Bonus damage when you land 3 or more hits in a row.", 25);
+            "Bonus damage when you land 3 or more hits in a row on the same target.", 20);
 
     // ===================================
     // FIELDS
@@ -146,13 +148,13 @@ public enum ApexEnchant {
         int safeLevel = Math.min(level, maxLevel);
         switch (this) {
             // WEAPON
-            case LIFE_LEECH:    return safeLevel == 1 ? 0.5 : 1.0; // half-hearts leeched
-            case PLASMA:        return safeLevel == 1 ? 1.0 : 1.5; // true dmg half-hearts
-            case THUNDERSTRIKE: return safeLevel * 20;   // blind ticks (1s/2s/3s)
-            case EXECUTE:       return 1.5 * safeLevel;  // flat bonus half-hearts (+1.5/3.0)
-            case POISON:        return safeLevel * 20;   // ticks: 20/40/60 (= 1s/2s/3s of Poison II)
-            case WITHER:        return safeLevel * 15;   // ticks: 15/30/45
-            case COMBO:         return safeLevel * 1.5;  // max bonus half-hearts per chain (+0.75/1.5)
+            case LIFE_LEECH:    return safeLevel == 1 ? 0.3 : 0.5; // half-hearts leeched
+            case PLASMA:        return safeLevel == 1 ? 0.5 : 0.75; // bonus dmg half-hearts (armor applies)
+            case THUNDERSTRIKE: return safeLevel * 15;   // slow ticks
+            case EXECUTE:       return 0;                // retired
+            case POISON:        return safeLevel * 15;   // ticks
+            case WITHER:        return safeLevel * 12;   // ticks
+            case COMBO:         return safeLevel * 0.6;  // max bonus half-hearts per chain
             // BOW
             case CRIPPLE:       return safeLevel * 20;   // slow ticks: 20/40/60
             case WEB:           return 3 + safeLevel;    // seconds: 4/5/6
@@ -163,7 +165,7 @@ public enum ApexEnchant {
             // % PvP damage reduction per armor piece (see CombatEnchantListener)
             case INSULATION:    return safeLevel == 1 ? 0.75 : safeLevel == 2 ? 1.0 : 1.25;
 
-            case BERSERKER:     return safeLevel == 1 ? 20 : safeLevel == 2 ? 50 : 100; // str II ticks
+            case BERSERKER:     return 0; // retired
             // BOOTS
             case AUTOSPEED:     return (safeLevel >= 2) ? 1 : 0; // speed amp: 0/1
             case JUMPBOOST:     return safeLevel - 1;    // jump amp: 0/1/2

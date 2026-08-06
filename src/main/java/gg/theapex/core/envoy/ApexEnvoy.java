@@ -507,10 +507,12 @@ public class ApexEnvoy implements Listener, CommandExecutor {
         int rMax = es.getLootRollsMax();
         if (rMax < rMin) rMax = rMin;
         int rolls = rMin + random.nextInt(rMax - rMin + 1);
-        SupplyDropLoot.fillEnvoyChest(plugin, chest.getInventory(), random, rolls);
+        // Per-chest rarity: Legendary/Rare chests roll extra loot with boosted jackpot odds.
+        SupplyDropLoot.Rarity rarity = SupplyDropLoot.rollRarity(plugin, random);
+        SupplyDropLoot.fillEnvoyChest(plugin, chest.getInventory(), random, rolls, rarity);
         chest.update(true);
 
-        spawnHologram(loc);
+        spawnHologram(loc, rarity);
         startChestParticles(loc);
     }
 
@@ -518,7 +520,7 @@ public class ApexEnvoy implements Listener, CommandExecutor {
      * Hologram — positioned 1.5 blocks above the chest block top (Y + 1.5 + 0.5 base offset = Y + 2.0).
      * DecentHolograms renders from the bottom line upward, so we set top-Y and add lines down.
      */
-    private void spawnHologram(Location loc) {
+    private void spawnHologram(Location loc, SupplyDropLoot.Rarity rarity) {
         try {
             // ── FIX: replace ':' with '_' — DHAPI only allows alphanumeric, _ and - ──
             String id = "envoy_" + locKey(loc).replace(":", "_");
@@ -530,6 +532,8 @@ public class ApexEnvoy implements Listener, CommandExecutor {
 
             DHAPI.addHologramLine(holo, new ItemStack(ENVOY_HOLO_ICONS[0]));
             DHAPI.addHologramLine(holo, cc("&6&lSupply Cache"));
+            DHAPI.addHologramLine(holo, rarity.getColor() + "" + org.bukkit.ChatColor.BOLD
+                    + rarity.getDisplay().toUpperCase());
             DHAPI.addHologramLine(holo, cc("&7Punch to open"));
 
             activeHolograms.add(id);

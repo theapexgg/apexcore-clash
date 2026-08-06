@@ -155,7 +155,7 @@ public class KothRewardsGUI implements Listener {
         inv.setItem(MONEY_MINUS_BIG, icon(Material.REDSTONE_BLOCK, "&c&l-$1,000"));
         inv.setItem(MONEY_MINUS, icon(Material.GOLD_NUGGET, "&6&l-$100"));
         inv.setItem(MONEY_DISPLAY, icon(Material.GOLD_BLOCK, "&e&l$" + formatMoney(tier.getMoney()),
-                "&7Clan bank / solo balance"));
+                "&7Team bank / solo balance"));
         inv.setItem(MONEY_PLUS, icon(Material.GOLD_INGOT, "&a&l+$100"));
         inv.setItem(MONEY_PLUS_BIG, icon(Material.EMERALD_BLOCK, "&a&l+$1,000"));
 
@@ -168,7 +168,7 @@ public class KothRewardsGUI implements Listener {
         inv.setItem(MAX_KEYS_PLUS, icon(new ItemStack(Material.WOOL, 1, (short) 5), "&aMax keys +1"));
 
         inv.setItem(CLAN_MINUS, icon(Material.REDSTONE, "&c&l-500 Pts"));
-        inv.setItem(CLAN_DISPLAY, icon(Material.NETHER_STAR, "&6&l" + (int) tier.getClanPoints() + " Clan Pts"));
+        inv.setItem(CLAN_DISPLAY, icon(Material.NETHER_STAR, "&6&l" + (int) tier.getClanPoints() + " Team Pts"));
         inv.setItem(CLAN_PLUS, icon(Material.EMERALD, "&a&l+500 Pts"));
 
         inv.setItem(KEY_TYPE, icon(Material.ENDER_CHEST, "&b&lKey type: &f" + tier.getKeyType(),

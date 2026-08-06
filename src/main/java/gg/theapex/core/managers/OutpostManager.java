@@ -51,7 +51,7 @@ public class OutpostManager {
     private final Map<String, Map<OutpostRewardType, VariableRewardJob>> variableRewardJobs = new ConcurrentHashMap<>();
 
     /**
-     * Next clan-points drip amount already rolled for holo / UI (e.g. "12 Clan Points in …").
+     * Next clan-points drip amount already rolled for holo / UI (e.g. "12 Team Points in …").
      * Key = config outpost id (e.g. {@code shrine}, {@code drip}).
      */
     private final Map<String, Double> nextClanPointsDripPreview = new ConcurrentHashMap<>();
@@ -71,7 +71,7 @@ public class OutpostManager {
     // Contested broadcast throttle: prevents spam — max once per 30s per outpost
     private final Map<String, Long> lastContestedBroadcastTime = new ConcurrentHashMap<>();
 
-    /** Solo players in an outpost WG region: occasional capture hint (no progress without a clan). */
+    /** Solo players in an outpost WG region: occasional capture hint (no progress without a team). */
     private final Map<UUID, Long> soloOutpostHintThrottle = new ConcurrentHashMap<>();
 
     /** Throttle post-capture lock action bars: key {@code outpostId:playerUuid}. */
@@ -210,7 +210,7 @@ public class OutpostManager {
             long last = soloOutpostHintThrottle.getOrDefault(p.getUniqueId(), 0L);
             if (now - last < interval) continue;
             soloOutpostHintThrottle.put(p.getUniqueId(), now);
-            TitleUtils.sendActionBar(p, ChatUtil.color("&eJoin a clan to capture &f" + op.getDisplayName()));
+            TitleUtils.sendActionBar(p, ChatUtil.color("&eJoin a team to capture &f" + op.getDisplayName()));
         }
     }
 
@@ -329,7 +329,7 @@ public class OutpostManager {
                 lastContestedBroadcastTime.put(outpost.getId(), now);
                 ApexTheme.announce(
                         "&6&lOutpost Contested",
-                        "&f" + outpost.getDisplayName() + " &7is being contested by &f" + byClan.size() + " clans&7."
+                        "&f" + outpost.getDisplayName() + " &7is being contested by &f" + byClan.size() + " teams&7."
                 );
             }
         }
@@ -717,7 +717,7 @@ public class OutpostManager {
                 String amt = Math.abs(pts - Math.rint(pts)) < 0.001
                         ? String.valueOf((int) Math.rint(pts))
                         : String.valueOf(pts);
-                return "&f" + amt + " &7clan points";
+                return "&f" + amt + " &7team points";
             }
             case MONEY_PERIODIC: {
                 int amount = cfg != null ? cfg.getInt("amount", 0) : 0;
@@ -912,7 +912,7 @@ public class OutpostManager {
         Clan owner = controllerCache.get(outpost.getId());
         if (owner == null) return;
 
-        // Defensive: if the clan no longer exists (disbanded after outpost was captured),
+        // Defensive: if the team no longer exists (disbanded after outpost was captured),
         // neutralize now and abort so stale rewards are never paid out.
         if (plugin.getClanManager().getClanById(owner.getId()) == null) {
             neutralizeOutpost(outpost);
@@ -926,7 +926,7 @@ public class OutpostManager {
                 plugin.getClanManager().saveClan(owner);
                 broadcastToClan(owner,
                         ChatUtil.color("&eOutpost payout"),
-                        ChatUtil.color("&a$" + String.format("%,d", amount) + " &7sent to your clan bank from &f"
+                        ChatUtil.color("&a$" + String.format("%,d", amount) + " &7sent to your team bank from &f"
                                 + outpost.getDisplayName() + "&7."),
                         Sound.ORB_PICKUP);
                 break;
@@ -957,7 +957,7 @@ public class OutpostManager {
                         broadcastToClan(owner,
                                 ChatUtil.color("&eOutpost reward"),
                                 ChatUtil.color("&e" + keyAmount + "x " + crateTypeFinal.toUpperCase()
-                                        + " Key" + (keyAmount > 1 ? "s" : "") + " &7sent to your clan vault."),
+                                        + " Key" + (keyAmount > 1 ? "s" : "") + " &7sent to your team vault."),
                                 Sound.LEVEL_UP);
                     }
                 }
@@ -970,7 +970,7 @@ public class OutpostManager {
                     depositToVault(owner, loot);
                     broadcastToClan(owner,
                             ChatUtil.color("&eOutpost reward"),
-                            ChatUtil.color("&7Loot from &f" + outpost.getDisplayName() + " &7sent to your clan vault."),
+                            ChatUtil.color("&7Loot from &f" + outpost.getDisplayName() + " &7sent to your team vault."),
                             Sound.LEVEL_UP);
                 }
                 break;
@@ -980,7 +980,7 @@ public class OutpostManager {
                 double points = preview != null ? preview : rollClanPointsDripAmount(config);
                 plugin.getClanManager().modifyCompetitivePoints(owner, points, true,
                         "outpost-drip", "system", outpost.getId());
-                // Roll the *following* payout so holos show "12 Clan Points in 7m …" until it fires
+                // Roll the *following* payout so holos show "12 Team Points in 7m …" until it fires
                 nextClanPointsDripPreview.put(outpost.getId(), rollClanPointsDripAmount(config));
                 break;
             }
@@ -1037,7 +1037,7 @@ public class OutpostManager {
         }
         broadcastToClan(owner,
                 ChatUtil.color("&eOutpost reward"),
-                ChatUtil.color("&7Keys sent to your clan vault."),
+                ChatUtil.color("&7Keys sent to your team vault."),
                 Sound.LEVEL_UP);
     }
 
@@ -1322,8 +1322,8 @@ public class OutpostManager {
     }
 
     /**
-     * Called by {@link ClanManager#disbandClan} before the clan is removed from caches.
-     * Neutralizes every outpost the clan currently controls so rewards stop immediately.
+     * Called by {@link ClanManager#disbandClan} before the team is removed from caches.
+     * Neutralizes every outpost the team currently controls so rewards stop immediately.
      */
     public void handleClanDisband(Clan clan) {
         if (clan == null) return;
@@ -1726,7 +1726,7 @@ public class OutpostManager {
         return holoRow(subject + holoDropsInSuffix(time));
     }
 
-    /** %apex_outpost_holo_points_<id>% — e.g. {@code &8┃ &f12 &7clan points drops in &e34m 2s} */
+    /** %apex_outpost_holo_points_<id>% — e.g. {@code &8┃ &f12 &7team points drops in &e34m 2s} */
     public String getHoloClanPointsLine(String rawId) {
         String id = resolveOutpostIdKey(rawId);
         Outpost op = getOutpost(id);
@@ -1736,7 +1736,7 @@ public class OutpostManager {
 
         String amt = getClanPointsDripNextAmountColored(id);
         String time = getNextRewardTimeCompact(id, OutpostRewardType.CLAN_POINTS_DRIP);
-        return holoRow(amt + ChatColor.GRAY + " clan points" + holoDropsInSuffix(time));
+        return holoRow(amt + ChatColor.GRAY + " team points" + holoDropsInSuffix(time));
     }
 
     /** %apex_outpost_holo_buff_<id>% — buff-only or hybrid outposts (e.g. Shrine) */
@@ -1751,7 +1751,7 @@ public class OutpostManager {
             if (pct > 0) {
                 return holoRow(ChatColor.YELLOW + "Capturing… " + ChatColor.WHITE + pct + "%");
             }
-            return holoRow(ChatColor.GRAY + "Capture for clan buffs");
+            return holoRow(ChatColor.GRAY + "Capture for team buffs");
         }
 
         List<String> parts = new ArrayList<>();
@@ -1760,7 +1760,7 @@ public class OutpostManager {
             if (parts.size() >= 2) break;
         }
         if (parts.isEmpty()) {
-            return holoRow(ChatColor.GRAY + "Clan buffs active");
+            return holoRow(ChatColor.GRAY + "Team buffs active");
         }
         return holoRow(String.join(ChatColor.DARK_GRAY + " · " + ChatColor.GRAY, parts));
     }
@@ -1872,7 +1872,7 @@ public class OutpostManager {
             case COIN_BOOST:
                 return ChatColor.GOLD + "+" + (int) buff.getDouble("percent", 0) + "% Coins";
             case POINTS_BOOST:
-                return ChatColor.YELLOW + "+" + (int) buff.getDouble("percent", 0) + "% Clan Pts";
+                return ChatColor.YELLOW + "+" + (int) buff.getDouble("percent", 0) + "% Team Pts";
             case XP_BOOST:
                 return ChatColor.AQUA + "+" + (int) buff.getDouble("percent", 0) + "% XP";
             case NO_HUNGER:
@@ -1999,7 +1999,7 @@ public class OutpostManager {
             case COIN_BOOST:
                 return ChatColor.GOLD + "+" + buff.getDouble("percent", 0) + "% Coin Drops";
             case POINTS_BOOST:
-                return ChatColor.YELLOW + "+" + buff.getDouble("percent", 0) + "% Clan Points";
+                return ChatColor.YELLOW + "+" + buff.getDouble("percent", 0) + "% Team Points";
             case XP_BOOST:
                 return ChatColor.AQUA + "+" + buff.getDouble("percent", 0) + "% Vanilla XP";
             case NO_HUNGER:
@@ -2167,7 +2167,7 @@ public class OutpostManager {
                 lines.add("&7         &8· &7Anyone can flip the cap again");
                 break;
         }
-        lines.add("&7Capture: &fClans only &8· &7Solo players cannot progress");
+        lines.add("&7Capture: &fTeams only &8· &7Solo players cannot progress");
         return lines;
     }
 
@@ -2421,7 +2421,7 @@ public class OutpostManager {
     }
 
     /**
-     * Next clan-points drip amount already rolled for this cycle (holo line: "12 Clan Points in …").
+     * Next clan-points drip amount already rolled for this cycle (holo line: "12 Team Points in …").
      * Example return: {@code &f12} — no leading plus. When no clan holds the site yet (no payout timer),
      * returns the configured min–max range instead of a fake roll.
      */
@@ -2466,8 +2466,8 @@ public class OutpostManager {
         Outpost op = getOutpost(id);
         if (op == null) return "&7—";
         Clan owner = getOutpostOwner(id);
-        if (owner == null) return "&7Capture to activate clan buffs";
-        return "&f" + owner.getName() + " &7has active clan buffs";
+        if (owner == null) return "&7Capture to activate team buffs";
+        return "&f" + owner.getName() + " &7has active team buffs";
     }
 
     private String normalizeOutpostLookupInput(String raw) {

@@ -88,8 +88,14 @@ public class VoteGUI implements Listener {
         List<String> lore = new ArrayList<>();
         lore.add(ChatUtil.color("&7Vote daily for rewards."));
         lore.add("");
-        lore.add(ChatUtil.color("&7Per vote: &a$100 &7· &650-100 MobCoins"));
-        lore.add(ChatUtil.color("&7           &e1 Vote Key &7· &bApex XP"));
+        lore.add(ChatUtil.color("&fRewards per vote"));
+        lore.add(ChatUtil.color(" &8- &e1x Vote Crate Key"));
+        lore.add(ChatUtil.color(" &8- &6+10 Team Points"));
+        lore.add(ChatUtil.color(" &8- &a$" + (int) plugin.getConfig().getDouble("vote.rewards.money", 400)));
+        int mobMin = plugin.getConfig().getInt("vote.rewards.mobcoins-min", 50);
+        int mobMax = Math.max(mobMin, plugin.getConfig().getInt("vote.rewards.mobcoins-max", 100));
+        lore.add(ChatUtil.color(" &8- &6" + mobMin + (mobMax > mobMin ? "-" + mobMax : "") + " MobCoins &7· &bApex XP"));
+        lore.add(ChatUtil.color(" &8- &d10% chance &7of an &eextra key"));
         if (WeekendRewardBoost.isVoteActive(plugin)) {
             lore.add("");
             lore.add(ChatUtil.color("&e&lWEEKEND &8» &aDouble vote rewards active!"));

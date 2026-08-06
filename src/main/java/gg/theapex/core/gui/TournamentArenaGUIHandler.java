@@ -300,7 +300,7 @@ public class TournamentArenaGUIHandler implements Listener {
     }
 
     /**
-     * LOWEST so we run before clan chat / global chat rewrite cancel the event.
+     * LOWEST so we run before team chat / global chat rewrite cancel the event.
      */
     @EventHandler(priority = EventPriority.LOWEST, ignoreCancelled = true)
     public void onChat(AsyncPlayerChatEvent e) {

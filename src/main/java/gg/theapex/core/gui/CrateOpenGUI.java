@@ -288,16 +288,7 @@ public class CrateOpenGUI implements Listener {
         }
 
         private CrateReward getRandomReward() {
-            if (crate.getRewards().isEmpty()) return null;
-            double totalWeight = crate.getTotalChance();
-            if (totalWeight <= 0) return crate.getRewards().get(0);
-            double r = ThreadLocalRandom.current().nextDouble() * totalWeight;
-            double current = 0.0;
-            for (CrateReward reward : crate.getRewards()) {
-                current += reward.getChance();
-                if (r < current) return reward;
-            }
-            return crate.getRewards().get(crate.getRewards().size() - 1);
+            return pickWeightedReward(crate);
         }
 
         private void updateGlass() {
@@ -489,7 +480,8 @@ public class CrateOpenGUI implements Listener {
                 for (int i = 0; i < 5; i++) out.add("giveitem book_legendary " + playerName);
                 break;
             case "BARD_SET":
-                out.add("giveitem kittokenbardplus " + playerName);
+                // Bard retired — grant a legendary book instead of a class token
+                out.add("giveitem book_legendary " + playerName);
                 break;
             case "P5U5_PIECE":
                 out.add("giveitem p5u5_piece " + playerName);
@@ -640,15 +632,19 @@ public class CrateOpenGUI implements Listener {
 
     private static CrateReward pickWeightedReward(Crate crate) {
         if (crate == null || crate.getRewards() == null || crate.getRewards().isEmpty()) return null;
-        double totalWeight = crate.getTotalChance();
-        if (totalWeight <= 0) return crate.getRewards().get(0);
+        // Map-wide drop caps: capped rewards are excluded from the roll.
+        List<CrateReward> pool = ApexCore.getInstance().getCrateManager().getEligibleRewards(crate);
+        if (pool.isEmpty()) return null;
+        double totalWeight = 0.0;
+        for (CrateReward reward : pool) totalWeight += reward.getChance();
+        if (totalWeight <= 0) return pool.get(0);
         double r = ThreadLocalRandom.current().nextDouble() * totalWeight;
         double current = 0.0;
-        for (CrateReward reward : crate.getRewards()) {
+        for (CrateReward reward : pool) {
             current += reward.getChance();
             if (r < current) return reward;
         }
-        return crate.getRewards().get(crate.getRewards().size() - 1);
+        return pool.get(pool.size() - 1);
     }
 
     private static boolean isUnstackable(ItemStack item) {

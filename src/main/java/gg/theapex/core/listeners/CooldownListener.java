@@ -299,7 +299,11 @@ public class CooldownListener implements Listener {
         lastGodAppleMsgAt.put(id, now);
 
         double timeLeft = plugin.getCooldownManager().getGodAppleCooldown(player);
-        player.sendMessage("§c§lCOOLDOWN §8» §7You cannot eat another god apple for §c" + df.format(timeLeft) + "s§7.");
+        int total = (int) Math.ceil(timeLeft);
+        String formatted = total >= 60
+                ? (total / 60) + "m " + (total % 60) + "s"
+                : df.format(timeLeft) + "s";
+        player.sendMessage("§c§lCOOLDOWN §8» §7You cannot eat another god apple for §c" + formatted + "§7.");
     }
 
     /** Called from {@link ConsumablePacketListener} when entity-interact is swallowed on CD. */

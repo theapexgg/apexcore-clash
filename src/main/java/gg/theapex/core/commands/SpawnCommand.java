@@ -76,7 +76,7 @@ public class SpawnCommand implements CommandExecutor {
         startLocations.put(uuid, origin);
 
         player.sendMessage(ChatUtil.channel("SPAWN") + ChatUtil.color("&7Teleporting in &e" + WARMUP_SECONDS + "s&7. Don't move or take damage."));
-        TitleUtils.sendActionBar(player, ChatUtil.color("&6&lSPAWN &8» &7Warmup &8| &f" + WARMUP_SECONDS + "s"));
+        TitleUtils.sendActionBar(player, ChatUtil.color("&7Teleporting in &6" + WARMUP_SECONDS + "&7s..."));
 
         BukkitTask task = new BukkitRunnable() {
             int remaining = WARMUP_SECONDS;
@@ -113,7 +113,7 @@ public class SpawnCommand implements CommandExecutor {
                     cancelWarmup(uuid);
                     doTeleport(player);
                 } else {
-                    TitleUtils.sendActionBar(player, ChatUtil.color("&6&lSPAWN &8» &7Warmup &8| &f" + remaining + "s"));
+                    TitleUtils.sendActionBar(player, ChatUtil.color("&7Teleporting in &6" + remaining + "&7s..."));
                 }
             }
         }.runTaskTimer(plugin, 20L, 20L);

@@ -56,7 +56,7 @@ public class GrindingMobManager implements Listener {
     private static final double CHANCE_SUPPLY_SIGNAL = 0.25;  // 2.55% cumulative
     private static final double CHANCE_COMBAT_WEB    = 1.00;  // 3.55% cumulative
     private static final double CHANCE_STRENGTH_3MIN = 0.15;  // per-kill roll (standalone)
-    // ~96.53% = no bonus drop (mobcoins still paid; clan points are a separate roll)
+    // ~96.53% = no bonus drop (mobcoins still paid; team points are a separate roll)
 
     // --- STATE ---
     private Location fallbackCorner1;
@@ -596,7 +596,7 @@ public class GrindingMobManager implements Listener {
             return;
         }
 
-        // ~96.53% = no bonus drop — mobcoins and clan points already paid
+        // ~96.53% = no bonus drop — mobcoins and team points already paid
     }
 
     private void notifyDrop(Player p, String dropName, Sound sound) {

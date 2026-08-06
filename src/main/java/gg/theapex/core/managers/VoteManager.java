@@ -142,6 +142,11 @@ public class VoteManager {
             }
 
             int keys = 1 * multiplier;
+            // Low-chance bonus: 10% for one extra vote key
+            if (ThreadLocalRandom.current().nextInt(100) < 10) {
+                keys += 1;
+                player.sendMessage(ChatUtil.color("&b&lVOTE &8» &6Lucky! &7You received an &eextra Vote Key&7!"));
+            }
             if (plugin.getCrateManager() != null) {
                 plugin.getCrateManager().giveKey(player, "vote", keys);
             }
@@ -186,7 +191,7 @@ public class VoteManager {
             line.append("&7 · &6").append(mobCoins).append(" MobCoins");
         }
         if (clanPointsAwarded > 0) {
-            line.append("&7 · &6+").append(clanPointsAwarded).append(" clan pts");
+            line.append("&7 · &6+").append(clanPointsAwarded).append(" team pts");
         }
         player.sendMessage("");
         player.sendMessage(ChatUtil.color("  &d&lVOTE &8— &fThanks for supporting the server"));

@@ -7,6 +7,7 @@ import gg.theapex.core.events.OITCEvent;
 import gg.theapex.core.managers.CombatManager;
 import gg.theapex.core.sets.SetBonus;
 import gg.theapex.core.utils.ChatUtil;
+import gg.theapex.core.utils.CustomEnchantUtil;
 import gg.theapex.core.utils.TitleUtils;
 import net.minecraft.server.v1_8_R3.EntityLightning;
 import net.minecraft.server.v1_8_R3.PacketPlayOutSpawnEntityWeather;
@@ -15,14 +16,16 @@ import org.bukkit.craftbukkit.v1_8_R3.CraftWorld;
 import org.bukkit.craftbukkit.v1_8_R3.entity.CraftPlayer;
 import org.bukkit.entity.Arrow;
 import org.bukkit.entity.Player;
+import org.bukkit.entity.Projectile;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
 import org.bukkit.event.entity.EntityDamageByEntityEvent;
-import org.bukkit.event.entity.EntityDamageEvent;
 import org.bukkit.event.entity.EntityShootBowEvent;
+import org.bukkit.event.entity.ProjectileHitEvent;
 import org.bukkit.event.player.PlayerQuitEvent;
 import org.bukkit.inventory.ItemStack;
+import org.bukkit.metadata.FixedMetadataValue;
 import org.bukkit.potion.PotionEffect;
 import org.bukkit.potion.PotionEffectType;
 import org.bukkit.scheduler.BukkitRunnable;
@@ -44,51 +47,49 @@ public class CombatEnchantListener implements Listener {
 
     private double pvpMeleeDamageMultiplier = 1.28D;
     private double strengthTwoDamageMultiplier = 1.18D;
-    private double maxCombinedOffensePercent = 12.0D;
-    private int weaponDamageCapPercent = 7;
+    private double maxCombinedOffensePercent = 6.0D;
+    private int weaponDamageCapPercent = 5;
     private double offenseSetInsulationEffectiveness = 0.5D;
-    private double maxTotalCustomDrPercent = 15.0D;
-    private int drSetMaxWeaponBonusPercent = 5;
-    private double executeFlatHeartsPerLevel = 1.0D;
-    private double executeHpThreshold = 0.20D;
-    private double plasmaProcChanceBase = 0.04D;
-    private double plasmaProcChancePerLevel = 0.015D;
-    private double plasmaTrueDamageLevel1 = 0.5D;
-    private double plasmaTrueDamageLevel2 = 0.75D;
-    private double lifeLeechProcChanceBase = 0.05D;
-    private double lifeLeechProcChancePerLevel = 0.015D;
-    private double lifeLeechHealLevel1 = 0.4D;
-    private double lifeLeechHealLevel2 = 0.75D;
-    private long lifeLeechCooldownMs = 3000L;
-    private double poisonProcChanceBase = 0.12D;
-    private double poisonProcChancePerLevel = 0.025D;
-    private int poisonDurationTicksPerLevel = 20;
-    private long poisonCooldownMs = 5000L;
-    private double witherProcChanceBase = 0.06D;
-    private double witherProcChancePerLevel = 0.015D;
-    private int witherDurationTicksPerLevel = 15;
-    private long witherCooldownMs = 5000L;
-    private double thunderProcChanceBase = 0.04D;
-    private double thunderProcChancePerLevel = 0.015D;
-    private int thunderBlindTicksPerLevel = 20;
-    private long thunderCooldownMs = 8000L;
-    private double repulseProcChanceBase = 0.08D;
-    private double repulseProcChancePerLevel = 0.02D;
+    private double maxTotalCustomDrPercent = 10.0D;
+    private int drSetMaxWeaponBonusPercent = 3;
+    private double plasmaProcChanceBase = 0.02D;
+    private double plasmaProcChancePerLevel = 0.01D;
+    private double plasmaBonusDamageLevel1 = 0.5D;
+    private double plasmaBonusDamageLevel2 = 0.75D;
+    private long plasmaCooldownMs = 8000L;
+    private double lifeLeechProcChanceBase = 0.025D;
+    private double lifeLeechProcChancePerLevel = 0.01D;
+    private double lifeLeechHealLevel1 = 0.3D;
+    private double lifeLeechHealLevel2 = 0.5D;
+    private long lifeLeechCooldownMs = 4000L;
+    private double poisonProcChanceBase = 0.06D;
+    private double poisonProcChancePerLevel = 0.015D;
+    private int poisonDurationTicksPerLevel = 15;
+    private long poisonCooldownMs = 6000L;
+    private double witherProcChanceBase = 0.04D;
+    private double witherProcChancePerLevel = 0.01D;
+    private int witherDurationTicksPerLevel = 12;
+    private long witherCooldownMs = 6000L;
+    private double thunderProcChanceBase = 0.025D;
+    private double thunderProcChancePerLevel = 0.01D;
+    private int thunderSlowTicksPerLevel = 15;
+    private long thunderCooldownMs = 10000L;
+    private double repulseProcChanceBase = 0.06D;
+    private double repulseProcChancePerLevel = 0.015D;
     private double repulseKnockbackBase = 1.0D;
-    private double repulseKnockbackPerLevel = 0.15D;
-    private double repulseKnockbackY = 0.35D;
-    private long repulseCooldownMs = 8000L;
-    private double insulationMaxPercent = 5.5D;
+    private double repulseKnockbackPerLevel = 0.12D;
+    private double repulseKnockbackY = 0.3D;
+    private long repulseCooldownMs = 10000L;
+    private double insulationMaxPercent = 4.0D;
     private double insulationFullSetMultiplier = 1.10D;
 
     private int comboWindowMs = 2500;
     private int comboStartHits = 3;
-    private double comboBonusPerLevel = 0.15;
-    private double comboMaxBonusPerLevel = 0.75;
+    private double comboBonusPerLevel = 0.12;
+    private double comboMaxBonusPerLevel = 0.6;
     // Snapshot bow used for each projectile so enchants remain accurate
     // even if shooter swaps hotbar item before arrow lands.
     private final Map<UUID, ItemStack> projectileBowSnapshot = new ConcurrentHashMap<>();
-    private final Map<UUID, BerserkerTracker> berserkerStreaks = new ConcurrentHashMap<>();
     private final Set<UUID> combatDebugPlayers = ConcurrentHashMap.newKeySet();
 
     private static class ComboTracker {
@@ -102,26 +103,15 @@ public class CombatEnchantListener implements Listener {
         }
     }
 
-    private static class BerserkerTracker {
-        UUID target;
-        int hits;
-        /** Last outgoing hit or counter-hit from {@link #target} — victim hits back do not break the streak. */
-        long lastEngaged;
-        BerserkerTracker(UUID target, long time) {
-            this.target      = target;
-            this.hits        = 1;
-            this.lastEngaged = time;
-        }
-    }
-
     public CombatEnchantListener(ApexCore plugin) {
         this.plugin = plugin;
         reloadCombatBalanceSettings();
-        // Purge expired cooldowns every 60 s
+        // Purge expired cooldowns / idle combo streaks / stale bow snapshots
         new BukkitRunnable() {
             @Override public void run() {
                 long now = System.currentTimeMillis();
                 cooldowns.entrySet().removeIf(e -> e.getValue() < now);
+                combos.entrySet().removeIf(e -> now - e.getValue().lastHit > comboWindowMs * 2L);
             }
         }.runTaskTimerAsynchronously(plugin, 1200L, 1200L);
     }
@@ -133,9 +123,6 @@ public class CombatEnchantListener implements Listener {
     @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
     public void onCombat(EntityDamageByEntityEvent e) {
         if (!(e.getEntity() instanceof Player)) return;
-
-        // Prevent Plasma's recursive CUSTOM-cause damage from re-entering
-        if (e.getCause() == EntityDamageEvent.DamageCause.CUSTOM) return;
 
         Player victim   = (Player) e.getEntity();
         Player attacker = null;
@@ -152,8 +139,6 @@ public class CombatEnchantListener implements Listener {
         }
 
         if (attacker == null || attacker.equals(victim)) return;
-        preserveBerserkerStreakOnCounterHit(victim, attacker);
-        if (onCooldown(victim, "plasmaprocessing")) return;
         if (plugin.getEventManager() != null
                 && plugin.getEventManager().isEventRunning()
                 && plugin.getEventManager().getCurrentEvent() instanceof OITCEvent
@@ -168,11 +153,11 @@ public class CombatEnchantListener implements Listener {
         int weaponDamageBonus = 0;
 
         // ═══════════════════════════════════════════════════════════════════
-        // MELEE ENCHANTS
+        // MELEE ENCHANTS (skip when fist — armor CEs still run below)
         // ═══════════════════════════════════════════════════════════════════
         if (!isBow) {
             ItemStack weapon = attacker.getItemInHand();
-            if (weapon == null || weapon.getType() == Material.AIR) return;
+            if (weapon != null && weapon.getType() != Material.AIR) {
 
             weaponDamageBonus = getWeaponDamageBonus(weapon);
             if (!tournamentNeutralized && isDefenseLaneSet(attacker)) {
@@ -195,20 +180,18 @@ public class CombatEnchantListener implements Listener {
                 }
             }
 
-            // ── PLASMA ─────────────────────────────────────────────────────
-            // Chance: 5.5%/7% | True dmg: 0.5/0.75 hearts | Victim CD: 6s
+            // ── PLASMA (armor-respecting bonus on this hit — no Prot skip) ──
             int plasma = getEnchantLevel(weapon, ApexEnchant.PLASMA);
             if (plasma > 0 && !onCooldown(victim, "plasma")) {
                 double chance = plasmaProcChanceBase + plasma * plasmaProcChancePerLevel;
                 if (roll(chance)) {
-                    double trueDmg = plasma == 1 ? plasmaTrueDamageLevel1 : plasmaTrueDamageLevel2;
-                    setCooldown(victim, "plasmaprocessing", 100);
-                    victim.damage(trueDmg, attacker);
+                    double bonus = plasma == 1 ? plasmaBonusDamageLevel1 : plasmaBonusDamageLevel2;
+                    finalDamage += bonus;
                     victim.getWorld().spigot().playEffect(
                             victim.getLocation().add(0, 1.2, 0),
                             Effect.WITCH_MAGIC, 0, 0, 0.4f, 0.4f, 0.4f, 0.1f, 20, 30);
                     victim.getWorld().playSound(victim.getLocation(), Sound.FIZZ, 0.7f, 0.4f);
-                    setCooldown(victim, "plasma", 6000);
+                    setCooldown(victim, "plasma", plasmaCooldownMs);
                     notifyEnchantProc(attacker, "&6Used Plasma");
                 }
             }
@@ -228,8 +211,6 @@ public class CombatEnchantListener implements Listener {
             }
 
             // ── WITHER ─────────────────────────────────────────────────────
-            // Chance: 10%/12%/14% | Duration: T1=15t, T2=30t, T3=45t
-            // Cooldown on VICTIM: 5000ms
             int wither = getEnchantLevel(weapon, ApexEnchant.WITHER);
             if (wither > 0 && !onCooldown(victim, "wither")) {
                 double chance = witherProcChanceBase + wither * witherProcChancePerLevel;
@@ -241,27 +222,15 @@ public class CombatEnchantListener implements Listener {
                 }
             }
 
-            // ── EXECUTE (passive — fires unconditionally below 20% HP) ─────
-            // Flat bonus: +1.5/3.0 half-hearts
-            int execute = getEnchantLevel(weapon, ApexEnchant.EXECUTE);
-            if (execute > 0 && victim.getHealth() < victim.getMaxHealth() * executeHpThreshold) {
-                finalDamage += executeFlatHeartsPerLevel * execute;
-                attacker.getWorld().spigot().playEffect(
-                        victim.getLocation().add(0, 1, 0),
-                        Effect.CRIT, 0, 0, 0.3f, 0.3f, 0.3f, 0.1f, 12, 20);
-            }
-
-            // ── THUNDERSTRIKE ───────────────────────────────────────────────
-            // Chance: 7%/9%/11% | Blind: 1s/2s/3s
-            // Cooldown on VICTIM: 8000ms — lightning is dramatic, must be rare
+            // ── THUNDERSTRIKE (FX + brief Slow — no Blind) ─────────────────
             int thunder = getEnchantLevel(weapon, ApexEnchant.THUNDERSTRIKE);
 
             if (thunder > 0 && !onCooldown(victim, "thunder")) {
                 double chance = thunderProcChanceBase + thunder * thunderProcChancePerLevel;
                 if (roll(chance)) {
                     fakeLightning(victim.getLocation());
-                    int blindTicks = thunder * thunderBlindTicksPerLevel;
-                    victim.addPotionEffect(new PotionEffect(PotionEffectType.BLINDNESS, blindTicks, 0, true));
+                    int slowTicks = thunder * thunderSlowTicksPerLevel;
+                    victim.addPotionEffect(new PotionEffect(PotionEffectType.SLOW, slowTicks, 0, true));
                     setCooldown(victim, "thunder", thunderCooldownMs);
                     notifyEnchantProc(attacker, "&6Used Thunderstrike");
                 }
@@ -304,6 +273,7 @@ public class CombatEnchantListener implements Listener {
                             + " &e+" + String.format("%.1f", bonusOut[0]));
                 }
             }
+            } // end weapon != AIR
         }
 
         // ═══════════════════════════════════════════════════════════════════
@@ -318,7 +288,8 @@ public class CombatEnchantListener implements Listener {
             if (bow == null || bow.getType() != Material.BOW) {
                 bow = attacker.getItemInHand();
             }
-            if (bow == null || bow.getType() != Material.BOW) return;
+            // Missing/wrong bow: skip bow CEs only — armor DR still applies below
+            if (bow != null && bow.getType() == Material.BOW) {
 
             // ── CRIPPLE ─────────────────────────────────────────────────────
             // Chance: 11%/14%/17% | Slow I: 1s/2s/3s
@@ -341,6 +312,8 @@ public class CombatEnchantListener implements Listener {
             if (web > 0 && !onCooldown(victim, "web")) {
                 double chance = 0.05 + web * 0.025;
                 if (roll(chance)) {
+                    // Always start CD on a successful roll so failed places don't re-roll every hit
+                    setCooldown(victim, "web", 10000);
                     org.bukkit.block.Block feet = victim.getLocation().getBlock();
                     org.bukkit.block.Block head = feet.getRelative(0, 1, 0);
                     if (feet.getType() == Material.AIR && head.getType() == Material.AIR) {
@@ -353,8 +326,6 @@ public class CombatEnchantListener implements Listener {
                                 if (head.getType() == Material.WEB) head.setType(Material.AIR);
                             }
                         }.runTaskLater(plugin, removeTick);
-
-                        setCooldown(victim, "web", 10000);
                     }
                 }
             }
@@ -375,45 +346,7 @@ public class CombatEnchantListener implements Listener {
                     setCooldown(victim, "explosive", 3000);
                 }
             }
-        }
-
-        // ── BERSERKER (full armor set on attacker) ──────────────────────────
-        // After 5/4/4 consecutive hits on same victim (combo.window-ms), roll 4%/5%/6%
-        // Attacker gains Strength II: 1s/2.5s/5s | Cooldown: 15000ms
-        if (!onCooldown(attacker, "berserker") && hasFullSet(attacker, ApexEnchant.BERSERKER)) {
-            int berserk = getArmorEnchantMax(attacker, ApexEnchant.BERSERKER);
-            if (berserk > 0) {
-                UUID attackerUuid = attacker.getUniqueId();
-                UUID victimUuid = victim.getUniqueId();
-                long now = System.currentTimeMillis();
-                final boolean[] procOut = {false};
-
-                berserkerStreaks.compute(attackerUuid, (id, existing) -> {
-                    BerserkerTracker tracker;
-                    if (existing == null || !existing.target.equals(victimUuid)
-                            || now - existing.lastEngaged > comboWindowMs) {
-                        tracker = new BerserkerTracker(victimUuid, now);
-                    } else {
-                        existing.hits++;
-                        existing.lastEngaged = now;
-                        tracker = existing;
-                    }
-                    if (tracker.hits >= getBerserkerHitThreshold(berserk)
-                            && roll(getBerserkerProcChance(berserk))) {
-                        procOut[0] = true;
-                        return null;
-                    }
-                    return tracker;
-                });
-
-                if (procOut[0]) {
-                    int ticks = berserk == 1 ? 20 : berserk == 2 ? 50 : 100;
-                    attacker.addPotionEffect(new PotionEffect(PotionEffectType.INCREASE_DAMAGE, ticks, 1, true));
-                    attacker.getWorld().playSound(attacker.getLocation(), Sound.ZOMBIE_PIG_ANGRY, 0.8f, 0.5f);
-                    setCooldown(attacker, "berserker", 15000);
-                    notifyEnchantProc(attacker, "&6Used Berserker");
-                }
-            }
+            } // end valid bow
         }
 
         // ═══════════════════════════════════════════════════════════════════
@@ -450,23 +383,7 @@ public class CombatEnchantListener implements Listener {
             finalDamage *= (1.0 - (totalCustomDrPct / 100.0D));
         }
 
-        // ── BERSERKER (full set required) ───────────────────────────────────
-        // Strength II on receiving a hit. Chance: 7%/9%/11%
-        // Duration: 1s/2.5s/5s | Cooldown: 15000ms
-        if (!onCooldown(victim, "berserker") && hasFullSet(victim, ApexEnchant.BERSERKER)) {
-            int berserk = getArmorEnchantMax(victim, ApexEnchant.BERSERKER);
-            double chance = 0.05 + berserk * 0.02;
-            if (roll(chance)) {
-                int ticks = berserk == 1 ? 20 : berserk == 2 ? 50 : 100;
-                victim.addPotionEffect(new PotionEffect(PotionEffectType.INCREASE_DAMAGE, ticks, 1, true));
-                victim.getWorld().playSound(victim.getLocation(), Sound.ZOMBIE_PIG_ANGRY, 0.8f, 0.5f);
-                setCooldown(victim, "berserker", 15000);
-            }
-        }
-
         // ── REPULSE ─────────────────────────────────────────────────────────
-        // Chance: 15%/18%/21% | Knockback: 1.5/1.8/2.1 multiplier
-        // Cooldown on VICTIM: 5000ms
         int repulse = getArmorEnchantMax(victim, ApexEnchant.REPULSE);
         if (repulse > 0 && !onCooldown(victim, "repulse")) {
             double chance = repulseProcChanceBase + repulse * repulseProcChancePerLevel;
@@ -637,41 +554,49 @@ public class CombatEnchantListener implements Listener {
         projectileBowSnapshot.put(e.getProjectile().getUniqueId(), bow.clone());
     }
 
+    /** Clear bow snapshot on any projectile land/despawn so misses cannot leak forever. */
+    @EventHandler(priority = EventPriority.MONITOR)
+    public void onProjectileHit(ProjectileHitEvent e) {
+        Projectile projectile = e.getEntity();
+        if (projectile == null) return;
+        projectileBowSnapshot.remove(projectile.getUniqueId());
+    }
+
     // ─────────────────────────────────────────────────────────────────────────
     // PASSIVE UPDATER — called from EnchantTask (every 4 ticks / 0.2s)
     // ─────────────────────────────────────────────────────────────────────────
 
+    private static final String META_SPEED = "apex_ce_passive_speed";
+    private static final String META_JUMP = "apex_ce_passive_jump";
+    private static final String META_FIRE = "apex_ce_passive_fire";
+
     public void updatePassives(Player p) {
 
         // ── AUTOSPEED ──────────────────────────────────────────────────────
-        // T1 = Speed I (amp 0), T2 = Speed II (amp 1)
         int speed = getBootsEnchant(p, ApexEnchant.AUTOSPEED);
         if (speed > 0) {
             int amp = (speed >= 2) ? 1 : 0;
-            applyPermanentEffect(p, PotionEffectType.SPEED, amp);
+            applyOwnedPermanentEffect(p, PotionEffectType.SPEED, amp, META_SPEED);
         } else {
-            removePermanentEffect(p, PotionEffectType.SPEED);
+            removeOwnedPermanentEffect(p, PotionEffectType.SPEED, META_SPEED);
         }
 
         // ── JUMPBOOST ──────────────────────────────────────────────────────
-        // T1 = Jump I (amp 0), T2 = Jump II (amp 1), T3 = Jump III (amp 2)
         int jumpLevel = getBootsEnchant(p, ApexEnchant.JUMPBOOST);
         if (jumpLevel > 0) {
             int amp = jumpLevel - 1;
-            applyPermanentEffect(p, PotionEffectType.JUMP, amp);
+            applyOwnedPermanentEffect(p, PotionEffectType.JUMP, amp, META_JUMP);
         } else {
-            removePermanentEffect(p, PotionEffectType.JUMP);
+            removeOwnedPermanentEffect(p, PotionEffectType.JUMP, META_JUMP);
         }
 
         // ── BLAZE ──────────────────────────────────────────────────────────
         int blaze = getArmorEnchantMax(p, ApexEnchant.BLAZE);
         if (blaze > 0) {
-            applyPermanentEffect(p, PotionEffectType.FIRE_RESISTANCE, 0);
+            applyOwnedPermanentEffect(p, PotionEffectType.FIRE_RESISTANCE, 0, META_FIRE);
         } else {
-            removePermanentEffect(p, PotionEffectType.FIRE_RESISTANCE);
+            removeOwnedPermanentEffect(p, PotionEffectType.FIRE_RESISTANCE, META_FIRE);
         }
-
-        // Regrowth enchant removed in Season 2.
     }
 
     // ─────────────────────────────────────────────────────────────────────────
@@ -682,7 +607,8 @@ public class CombatEnchantListener implements Listener {
         return ThreadLocalRandom.current().nextDouble() < chance;
     }
 
-    private void applyPermanentEffect(Player p, PotionEffectType type, int amplifier) {
+    /** Only touch permanent effects this enchant system owns (metadata-tagged). */
+    private void applyOwnedPermanentEffect(Player p, PotionEffectType type, int amplifier, String metaKey) {
         PotionEffect current = null;
         for (PotionEffect pe : p.getActivePotionEffects()) {
             if (pe.getType().equals(type)) { current = pe; break; }
@@ -690,12 +616,16 @@ public class CombatEnchantListener implements Listener {
         if (current != null) {
             if (current.getAmplifier() > amplifier) return;
             if (current.getAmplifier() == amplifier && current.getDuration() < Integer.MAX_VALUE - 1000) return;
-            if (current.getAmplifier() == amplifier && current.getDuration() > 100_000) return;
+            if (current.getAmplifier() == amplifier && current.getDuration() > 100_000
+                    && p.hasMetadata(metaKey)) return;
         }
         p.addPotionEffect(new PotionEffect(type, Integer.MAX_VALUE, amplifier, false, false), true);
+        p.setMetadata(metaKey, new FixedMetadataValue(plugin, amplifier));
     }
 
-    private void removePermanentEffect(Player p, PotionEffectType type) {
+    private void removeOwnedPermanentEffect(Player p, PotionEffectType type, String metaKey) {
+        if (!p.hasMetadata(metaKey)) return;
+        p.removeMetadata(metaKey, plugin);
         for (PotionEffect pe : p.getActivePotionEffects()) {
             if (!pe.getType().equals(type)) continue;
             if (pe.getDuration() > 100_000) {
@@ -727,24 +657,7 @@ public class CombatEnchantListener implements Listener {
     // ─────────────────────────────────────────────────────────────────────────
 
     public int getEnchantLevel(ItemStack item, ApexEnchant enchant) {
-        if (item == null || !item.hasItemMeta() || !item.getItemMeta().hasLore()) return 0;
-        String target = enchant.getDisplayName().toLowerCase();
-        for (String line : item.getItemMeta().getLore()) {
-            String clean = ChatColor.stripColor(line).trim().toLowerCase();
-            if (clean.startsWith(target)) {
-                String suffix = clean.substring(target.length()).trim().toUpperCase();
-                int parsed = 1;
-                if (suffix.equals("II")) parsed = 2;
-                else if (suffix.equals("III")) parsed = 3;
-                else if (suffix.equals("IV")) parsed = 4;
-                else if (suffix.equals("V")) parsed = 5;
-                else if (!suffix.isEmpty() && !suffix.equals("I")) {
-                    try { parsed = Integer.parseInt(suffix); } catch (NumberFormatException ignored) { parsed = 1; }
-                }
-                return Math.max(1, Math.min(parsed, enchant.getMaxLevel()));
-            }
-        }
-        return 0;
+        return CustomEnchantUtil.getLevel(item, enchant);
     }
 
     public int getArmorEnchantMax(Player p, ApexEnchant enchant) {
@@ -819,32 +732,11 @@ public class CombatEnchantListener implements Listener {
         UUID uuid = e.getPlayer().getUniqueId();
         combos.remove(uuid);
         combos.entrySet().removeIf(entry -> uuid.equals(entry.getValue().target));
-        berserkerStreaks.remove(uuid);
-        berserkerStreaks.entrySet().removeIf(entry -> uuid.equals(entry.getValue().target));
         cooldowns.keySet().removeIf(key -> key.startsWith(uuid.toString()));
-    }
-
-    /** Victim hitting back does not reset hit count — only refreshes the engagement window. */
-    private void preserveBerserkerStreakOnCounterHit(Player defender, Player damager) {
-        long now = System.currentTimeMillis();
-        UUID damagerUuid = damager.getUniqueId();
-        berserkerStreaks.compute(defender.getUniqueId(), (id, existing) -> {
-            if (existing != null && existing.target.equals(damagerUuid)) {
-                existing.lastEngaged = now;
-                return existing;
-            }
-            return existing;
-        });
-    }
-
-    private static int getBerserkerHitThreshold(int level) {
-        return level <= 1 ? 5 : 4;
-    }
-
-    private static double getBerserkerProcChance(int level) {
-        if (level <= 1) return 0.04;
-        if (level == 2) return 0.05;
-        return 0.06;
+        Player p = e.getPlayer();
+        p.removeMetadata(META_SPEED, plugin);
+        p.removeMetadata(META_JUMP, plugin);
+        p.removeMetadata(META_FIRE, plugin);
     }
 
     private void notifyEnchantProc(Player player, String rawAmpersandMessage) {
@@ -862,40 +754,42 @@ public class CombatEnchantListener implements Listener {
         String root = "combat-balance.";
         pvpMeleeDamageMultiplier = plugin.getConfig().getDouble(root + "pvp-melee-damage-multiplier", 1.28D);
         strengthTwoDamageMultiplier = plugin.getConfig().getDouble(root + "strength-2-damage-multiplier", 1.18D);
-        maxCombinedOffensePercent = plugin.getConfig().getDouble(root + "max-combined-offense-percent", 8.0D);
+        maxCombinedOffensePercent = plugin.getConfig().getDouble(root + "max-combined-offense-percent", 6.0D);
         weaponDamageCapPercent = plugin.getConfig().getInt(root + "weapon-damage-cap-percent", 5);
         offenseSetInsulationEffectiveness = plugin.getConfig().getDouble(root + "offense-set-insulation-effectiveness", 0.5D);
         maxTotalCustomDrPercent = plugin.getConfig().getDouble(root + "max-total-custom-dr-percent", 10.0D);
         drSetMaxWeaponBonusPercent = plugin.getConfig().getInt(root + "dr-set-max-weapon-bonus-percent", 3);
-        executeFlatHeartsPerLevel = plugin.getConfig().getDouble(root + "execute.flat-hearts-per-level", 0.75D);
-        executeHpThreshold = plugin.getConfig().getDouble(root + "execute.hp-threshold", 0.20D);
-        plasmaProcChanceBase = plugin.getConfig().getDouble(root + "plasma.proc-chance-base", 0.04D);
-        plasmaProcChancePerLevel = plugin.getConfig().getDouble(root + "plasma.proc-chance-per-level", 0.015D);
-        plasmaTrueDamageLevel1 = plugin.getConfig().getDouble(root + "plasma.true-damage-hearts-level-1", 0.5D);
-        plasmaTrueDamageLevel2 = plugin.getConfig().getDouble(root + "plasma.true-damage-hearts-level-2", 0.75D);
-        lifeLeechProcChanceBase = plugin.getConfig().getDouble(root + "life-leech.proc-chance-base", 0.05D);
-        lifeLeechProcChancePerLevel = plugin.getConfig().getDouble(root + "life-leech.proc-chance-per-level", 0.015D);
-        lifeLeechHealLevel1 = plugin.getConfig().getDouble(root + "life-leech.heal-half-hearts-level-1", 0.4D);
-        lifeLeechHealLevel2 = plugin.getConfig().getDouble(root + "life-leech.heal-half-hearts-level-2", 0.75D);
-        lifeLeechCooldownMs = plugin.getConfig().getLong(root + "life-leech.cooldown-ms", 3000L);
-        poisonProcChanceBase = plugin.getConfig().getDouble(root + "poison.proc-chance-base", 0.12D);
-        poisonProcChancePerLevel = plugin.getConfig().getDouble(root + "poison.proc-chance-per-level", 0.025D);
-        poisonDurationTicksPerLevel = plugin.getConfig().getInt(root + "poison.duration-ticks-per-level", 20);
-        poisonCooldownMs = plugin.getConfig().getLong(root + "poison.cooldown-ms", 5000L);
-        witherProcChanceBase = plugin.getConfig().getDouble(root + "wither.proc-chance-base", 0.06D);
-        witherProcChancePerLevel = plugin.getConfig().getDouble(root + "wither.proc-chance-per-level", 0.015D);
-        witherDurationTicksPerLevel = plugin.getConfig().getInt(root + "wither.duration-ticks-per-level", 15);
-        witherCooldownMs = plugin.getConfig().getLong(root + "wither.cooldown-ms", 5000L);
-        thunderProcChanceBase = plugin.getConfig().getDouble(root + "thunderstrike.proc-chance-base", 0.04D);
-        thunderProcChancePerLevel = plugin.getConfig().getDouble(root + "thunderstrike.proc-chance-per-level", 0.015D);
-        thunderBlindTicksPerLevel = plugin.getConfig().getInt(root + "thunderstrike.blind-ticks-per-level", 20);
-        thunderCooldownMs = plugin.getConfig().getLong(root + "thunderstrike.cooldown-ms", 8000L);
-        repulseProcChanceBase = plugin.getConfig().getDouble(root + "repulse.proc-chance-base", 0.08D);
-        repulseProcChancePerLevel = plugin.getConfig().getDouble(root + "repulse.proc-chance-per-level", 0.02D);
+        plasmaProcChanceBase = plugin.getConfig().getDouble(root + "plasma.proc-chance-base", 0.02D);
+        plasmaProcChancePerLevel = plugin.getConfig().getDouble(root + "plasma.proc-chance-per-level", 0.01D);
+        plasmaBonusDamageLevel1 = plugin.getConfig().getDouble(root + "plasma.bonus-damage-hearts-level-1",
+                plugin.getConfig().getDouble(root + "plasma.true-damage-hearts-level-1", 0.5D));
+        plasmaBonusDamageLevel2 = plugin.getConfig().getDouble(root + "plasma.bonus-damage-hearts-level-2",
+                plugin.getConfig().getDouble(root + "plasma.true-damage-hearts-level-2", 0.75D));
+        plasmaCooldownMs = plugin.getConfig().getLong(root + "plasma.cooldown-ms", 8000L);
+        lifeLeechProcChanceBase = plugin.getConfig().getDouble(root + "life-leech.proc-chance-base", 0.025D);
+        lifeLeechProcChancePerLevel = plugin.getConfig().getDouble(root + "life-leech.proc-chance-per-level", 0.01D);
+        lifeLeechHealLevel1 = plugin.getConfig().getDouble(root + "life-leech.heal-half-hearts-level-1", 0.3D);
+        lifeLeechHealLevel2 = plugin.getConfig().getDouble(root + "life-leech.heal-half-hearts-level-2", 0.5D);
+        lifeLeechCooldownMs = plugin.getConfig().getLong(root + "life-leech.cooldown-ms", 4000L);
+        poisonProcChanceBase = plugin.getConfig().getDouble(root + "poison.proc-chance-base", 0.06D);
+        poisonProcChancePerLevel = plugin.getConfig().getDouble(root + "poison.proc-chance-per-level", 0.015D);
+        poisonDurationTicksPerLevel = plugin.getConfig().getInt(root + "poison.duration-ticks-per-level", 15);
+        poisonCooldownMs = plugin.getConfig().getLong(root + "poison.cooldown-ms", 6000L);
+        witherProcChanceBase = plugin.getConfig().getDouble(root + "wither.proc-chance-base", 0.04D);
+        witherProcChancePerLevel = plugin.getConfig().getDouble(root + "wither.proc-chance-per-level", 0.01D);
+        witherDurationTicksPerLevel = plugin.getConfig().getInt(root + "wither.duration-ticks-per-level", 12);
+        witherCooldownMs = plugin.getConfig().getLong(root + "wither.cooldown-ms", 6000L);
+        thunderProcChanceBase = plugin.getConfig().getDouble(root + "thunderstrike.proc-chance-base", 0.025D);
+        thunderProcChancePerLevel = plugin.getConfig().getDouble(root + "thunderstrike.proc-chance-per-level", 0.01D);
+        thunderSlowTicksPerLevel = plugin.getConfig().getInt(root + "thunderstrike.slow-ticks-per-level",
+                plugin.getConfig().getInt(root + "thunderstrike.blind-ticks-per-level", 15));
+        thunderCooldownMs = plugin.getConfig().getLong(root + "thunderstrike.cooldown-ms", 10000L);
+        repulseProcChanceBase = plugin.getConfig().getDouble(root + "repulse.proc-chance-base", 0.06D);
+        repulseProcChancePerLevel = plugin.getConfig().getDouble(root + "repulse.proc-chance-per-level", 0.015D);
         repulseKnockbackBase = plugin.getConfig().getDouble(root + "repulse.knockback-base", 1.0D);
-        repulseKnockbackPerLevel = plugin.getConfig().getDouble(root + "repulse.knockback-per-level", 0.15D);
-        repulseKnockbackY = plugin.getConfig().getDouble(root + "repulse.knockback-y", 0.35D);
-        repulseCooldownMs = plugin.getConfig().getLong(root + "repulse.cooldown-ms", 8000L);
+        repulseKnockbackPerLevel = plugin.getConfig().getDouble(root + "repulse.knockback-per-level", 0.12D);
+        repulseKnockbackY = plugin.getConfig().getDouble(root + "repulse.knockback-y", 0.3D);
+        repulseCooldownMs = plugin.getConfig().getLong(root + "repulse.cooldown-ms", 10000L);
         insulationMaxPercent = plugin.getConfig().getDouble(root + "insulation.max-percent", 4.0D);
         insulationFullSetMultiplier = plugin.getConfig().getDouble(root + "insulation.full-set-multiplier", 1.10D);
         comboWindowMs = plugin.getConfig().getInt(root + "combo.window-ms", 2500);
@@ -917,7 +811,6 @@ public class CombatEnchantListener implements Listener {
     public void shutdown() {
         cooldowns.clear();
         combos.clear();
-        berserkerStreaks.clear();
         projectileBowSnapshot.clear();
         combatDebugPlayers.clear();
     }

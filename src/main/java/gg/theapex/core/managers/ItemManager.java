@@ -269,11 +269,24 @@ public class ItemManager implements Listener {
         if (upMeta == null) return upgraded;
 
         List<String> prepend = new ArrayList<>();
+        java.util.Map<ApexEnchant, Integer> kept = new java.util.LinkedHashMap<>();
+        java.util.Set<ApexEnchant> seen = new java.util.HashSet<>();
+        final int CAP = 5;
 
         if (donor.hasItemMeta() && donor.getItemMeta().hasLore()) {
             for (String line : donor.getItemMeta().getLore()) {
-                if (resolveApexEnchantFromGearLoreLine(line) != null) {
-                    prepend.add(line);
+                ApexEnchant ae = resolveApexEnchantFromGearLoreLine(line);
+                if (ae != null) {
+                    if (ae.getWeight() <= 0) continue; // retired
+                    if (seen.contains(ae)) continue;
+                    // Poison/Wither conflict
+                    if (ae == ApexEnchant.POISON && kept.containsKey(ApexEnchant.WITHER)) continue;
+                    if (ae == ApexEnchant.WITHER && kept.containsKey(ApexEnchant.POISON)) continue;
+                    if (kept.size() >= CAP) continue;
+                    int level = gg.theapex.core.utils.CustomEnchantUtil.getLevel(donor, ae);
+                    if (level <= 0) level = 1;
+                    kept.put(ae, level);
+                    seen.add(ae);
                     continue;
                 }
                 String plain = ChatColor.stripColor(line);
@@ -285,20 +298,22 @@ public class ItemManager implements Listener {
             }
         }
 
+        // Apply custom enchants via util (lore + NBT), rarity-sorted
+        List<ApexEnchant> ordered = new ArrayList<>(kept.keySet());
+        ordered.sort((a, b) -> Integer.compare(b.getRarityTier(), a.getRarityTier()));
+        for (ApexEnchant ae : ordered) {
+            upgraded = gg.theapex.core.utils.CustomEnchantUtil.setLevel(upgraded, ae, kept.get(ae));
+        }
+
+        upMeta = upgraded.getItemMeta();
+        if (upMeta == null) return upgraded;
+
         if (!prepend.isEmpty()) {
-            prepend.sort((a, b) -> {
-                ApexEnchant aa = resolveApexEnchantFromGearLoreLine(a);
-                ApexEnchant bb = resolveApexEnchantFromGearLoreLine(b);
-                int ta = aa != null ? aa.getRarityTier() : 0;
-                int tb = bb != null ? bb.getRarityTier() : 0;
-                int cmp = Integer.compare(tb, ta);
-                if (cmp != 0) return cmp;
-                return 0;
-            });
             List<String> merged = new ArrayList<>(prepend.size() + (upMeta.hasLore() ? upMeta.getLore().size() : 0) + 1);
-            merged.addAll(prepend);
-            merged.add("");
+            // Keep CE lore first (already written by setLevel), then StatTrak extras, then rest
             if (upMeta.hasLore()) merged.addAll(upMeta.getLore());
+            merged.add("");
+            merged.addAll(prepend);
             upMeta.setLore(merged);
             upgraded.setItemMeta(upMeta);
         }
@@ -1084,7 +1099,7 @@ public class ItemManager implements Listener {
         sword.addUnsafeEnchantment(org.bukkit.enchantments.Enchantment.DAMAGE_ALL, 5);
         sword.addUnsafeEnchantment(org.bukkit.enchantments.Enchantment.DURABILITY, 3);
         ItemMeta meta = sword.getItemMeta();
-        meta.setDisplayName(ChatColor.GOLD + "" + ChatColor.BOLD + "Berserker Blade " + ChatColor.GRAY + "(+" + percentBonus + "%)");
+        meta.setDisplayName(ChatColor.GOLD + "" + ChatColor.BOLD + "PvP Blade " + ChatColor.GRAY + "(+" + percentBonus + "%)");
         List<String> lore = new ArrayList<>();
         lore.add(ChatColor.DARK_GRAY + "" + ChatColor.STRIKETHROUGH + "--------------------");
         lore.add(ChatColor.GRAY + "Special Ability:");
@@ -1103,7 +1118,7 @@ public class ItemManager implements Listener {
         axe.addUnsafeEnchantment(org.bukkit.enchantments.Enchantment.DAMAGE_ALL, 5);
         axe.addUnsafeEnchantment(org.bukkit.enchantments.Enchantment.DURABILITY, 3);
         ItemMeta meta = axe.getItemMeta();
-        meta.setDisplayName(ChatColor.GOLD + "" + ChatColor.BOLD + "Berserker Axe "
+        meta.setDisplayName(ChatColor.GOLD + "" + ChatColor.BOLD + "PvP Axe "
                 + ChatColor.GRAY + "(+" + percentBonus + "%)");
         List<String> lore = new ArrayList<>();
         lore.add(ChatColor.DARK_GRAY + "" + ChatColor.STRIKETHROUGH + "--------------------");
@@ -1119,14 +1134,14 @@ public class ItemManager implements Listener {
 
     /** Synergy blade for {@link SetBonus#BLACKBEARD} — percent from combat-balance.synergy-weapons. */
     public ItemStack createBlackbeardSword() {
-        int pct = plugin.getConfig().getInt("combat-balance.synergy-weapons.blackbeard-percent", 3);
+        int pct = plugin.getConfig().getInt("combat-balance.synergy-weapons.blackbeard-percent", 2);
         return createSetSynergyDamageSword(
                 "&4&lBlackbeard's Blade", "&c", pct, "Blackbeard's Set");
     }
 
     /** Synergy blade for {@link SetBonus#IMMORTAL} — percent from combat-balance.synergy-weapons. */
     public ItemStack createImmortalSword() {
-        int pct = plugin.getConfig().getInt("combat-balance.synergy-weapons.immortal-percent", 4);
+        int pct = plugin.getConfig().getInt("combat-balance.synergy-weapons.immortal-percent", 2);
         ItemStack sword = createSetSynergyDamageSword(
                 "&d&lImmortal Sword", "&5", pct, "Immortal Set");
         NBTItem nbt = new NBTItem(sword);
@@ -1172,14 +1187,16 @@ public class ItemManager implements Listener {
         return nbt.getItem();
     }
 
-    /** Sharp 5 axe — +5% PvP damage. */
+    /** Sharp 5 axe — small Blackbeard synergy %. */
     public ItemStack createCorsairsCleave() {
-        return createDamageAxe("&4&lCorsair's Cleave", "&c", 5, "Blackbeard's Set");
+        int pct = plugin.getConfig().getInt("combat-balance.synergy-weapons.blackbeard-percent", 2);
+        return createDamageAxe("&4&lCorsair's Cleave", "&c", pct, "Blackbeard's Set");
     }
 
-    /** Sharp 5 axe — +7% PvP damage. */
+    /** Sharp 5 axe — Immortal synergy; capped at weapon damage cap. */
     public ItemStack createWarlordsFury() {
-        ItemStack axe = createDamageAxe("&5&lWarlord's Fury", "&d", 7, "Immortal Set");
+        int pct = Math.min(5, getWeaponDamageCapPercent());
+        ItemStack axe = createDamageAxe("&5&lWarlord's Fury", "&d", pct, "Immortal Set");
         NBTItem nbt = new NBTItem(axe);
         nbt.setString("apex_set_synergy", SetBonus.IMMORTAL.name());
         return nbt.getItem();
@@ -1187,6 +1204,7 @@ public class ItemManager implements Listener {
 
     private ItemStack createDamageAxe(String displayName, String accentColor,
                                       int percentBonus, String synergySetName) {
+        percentBonus = Math.min(getWeaponDamageCapPercent(), Math.max(0, percentBonus));
         ItemStack axe = new ItemStack(Material.DIAMOND_AXE);
         axe.addUnsafeEnchantment(org.bukkit.enchantments.Enchantment.DAMAGE_ALL, 5);
         axe.addUnsafeEnchantment(org.bukkit.enchantments.Enchantment.DURABILITY, 3);
@@ -1237,8 +1255,7 @@ public class ItemManager implements Listener {
             ApexEnchant.LIFE_LEECH,
             ApexEnchant.PLASMA,
             ApexEnchant.THUNDERSTRIKE,
-            ApexEnchant.COMBO,
-            ApexEnchant.EXECUTE
+            ApexEnchant.COMBO
     };
 
     /** APEX crate +10% sword/axe — max-tier custom weapon enchants (see crates.yml). */
@@ -1277,6 +1294,9 @@ public class ItemManager implements Listener {
         newLore.addAll(extra);
         meta.setLore(newLore);
         result.setItemMeta(meta);
+        for (ApexEnchant ae : PREMIUM_WEAPON_CUSTOMS) {
+            result = gg.theapex.core.utils.CustomEnchantUtil.setLevel(result, ae, ae.getMaxLevel());
+        }
         return result;
     }
 

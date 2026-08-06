@@ -29,7 +29,6 @@ public class EnchantManager {
     // --- TABLE LOCATIONS ---
     private final List<Location> mainTables = new CopyOnWriteArrayList<>();
     private File tableFile;
-    private FileConfiguration tableConfig;
 
     // --- CACHED GUIS ---
     public static final String TITLE_HELP = ChatColor.translateAlternateColorCodes('&', "&8&lApex Enchantments");
@@ -40,6 +39,8 @@ public class EnchantManager {
 
     public EnchantManager(ApexCore plugin) {
         this.plugin = plugin;
+        this.tableFile = new File(plugin.getDataFolder(), "enchant_tables.yml");
+        loadTables();
         buildCachedHelpMenu();
         buildCachedEnchanterMenu();
     }
@@ -49,7 +50,9 @@ public class EnchantManager {
     // =========================================================================
 
     public boolean isTableLocation(Location loc) {
+        if (loc == null || loc.getWorld() == null) return false;
         for (Location stored : mainTables) {
+            if (stored.getWorld() == null) continue;
             if (stored.getWorld().equals(loc.getWorld()) &&
                     stored.getBlockX() == loc.getBlockX() &&
                     stored.getBlockY() == loc.getBlockY() &&
@@ -60,16 +63,70 @@ public class EnchantManager {
         return false;
     }
 
+    public boolean addTable(Location loc) {
+        if (loc == null || loc.getWorld() == null) return false;
+        if (isTableLocation(loc)) return false;
+        mainTables.add(loc.getBlock().getLocation());
+        saveTablesAsync();
+        return true;
+    }
+
+    public boolean removeTable(Location loc) {
+        if (loc == null || loc.getWorld() == null) return false;
+        boolean removed = mainTables.removeIf(stored ->
+                stored.getWorld() != null
+                        && stored.getWorld().equals(loc.getWorld())
+                        && stored.getBlockX() == loc.getBlockX()
+                        && stored.getBlockY() == loc.getBlockY()
+                        && stored.getBlockZ() == loc.getBlockZ());
+        if (removed) saveTablesAsync();
+        return removed;
+    }
+
+    public List<Location> getTables() {
+        return new ArrayList<>(mainTables);
+    }
+
+    private void loadTables() {
+        mainTables.clear();
+        if (!tableFile.exists()) return;
+        try {
+            FileConfiguration cfg = YamlConfiguration.loadConfiguration(tableFile);
+            List<String> serialized = cfg.getStringList("main_tables");
+            if (serialized == null) return;
+            for (String entry : serialized) {
+                if (entry == null || entry.isEmpty()) continue;
+                String[] parts = entry.split(",");
+                if (parts.length < 4) continue;
+                org.bukkit.World world = Bukkit.getWorld(parts[0]);
+                if (world == null) continue;
+                try {
+                    int x = Integer.parseInt(parts[1].trim());
+                    int y = Integer.parseInt(parts[2].trim());
+                    int z = Integer.parseInt(parts[3].trim());
+                    mainTables.add(new Location(world, x, y, z));
+                } catch (NumberFormatException ignored) { }
+            }
+            plugin.getLogger().info("Loaded " + mainTables.size() + " Enchanter table location(s).");
+        } catch (Exception e) {
+            plugin.getLogger().warning("Failed to load enchant_tables.yml: " + e.getMessage());
+        }
+    }
+
     private void saveTablesAsync() {
+        final List<Location> snapshot = new ArrayList<>(mainTables);
+        final File file = tableFile;
         Bukkit.getScheduler().runTaskAsynchronously(plugin, () -> {
             try {
                 YamlConfiguration asyncConfig = new YamlConfiguration();
-                List<String> serialized = new ArrayList<>(mainTables.size());
-                for (Location loc : mainTables) {
-                    serialized.add(loc.getWorld().getName() + "," + loc.getBlockX() + "," + loc.getBlockY() + "," + loc.getBlockZ());
+                List<String> serialized = new ArrayList<>(snapshot.size());
+                for (Location loc : snapshot) {
+                    if (loc.getWorld() == null) continue;
+                    serialized.add(loc.getWorld().getName() + "," + loc.getBlockX() + ","
+                            + loc.getBlockY() + "," + loc.getBlockZ());
                 }
                 asyncConfig.set("main_tables", serialized);
-                asyncConfig.save(tableFile);
+                asyncConfig.save(file);
             } catch (Exception e) {
                 plugin.getLogger().severe("Failed to async save table locations!");
                 e.printStackTrace();
@@ -110,17 +167,17 @@ public class EnchantManager {
         List<ApexEnchant> candidates = new ArrayList<>();
         int totalWeight = 0;
         for (ApexEnchant e : ApexEnchant.values()) {
-            if (e.getRarityTier() == tier) {
-                candidates.add(e);
-                totalWeight += Math.max(1, e.getWeight());
-            }
+            if (e.getRarityTier() != tier) continue;
+            if (e.getWeight() <= 0) continue; // retired / disabled
+            candidates.add(e);
+            totalWeight += e.getWeight();
         }
-        if (candidates.isEmpty()) return null;
+        if (candidates.isEmpty() || totalWeight <= 0) return null;
 
         int rnd = ThreadLocalRandom.current().nextInt(totalWeight);
         int current = 0;
         for (ApexEnchant e : candidates) {
-            current += Math.max(1, e.getWeight());
+            current += e.getWeight();
             if (rnd < current) return e;
         }
         return candidates.get(candidates.size() - 1);
@@ -226,11 +283,16 @@ public class EnchantManager {
     }
 
     public void openEnchanterGUI(Player p) {
-        p.openInventory(cachedEnchanterMenu);
+        // Clone so concurrent viewers don't share click state / item ghosts
+        Inventory clone = Bukkit.createInventory(null, cachedEnchanterMenu.getSize(), TITLE_ENCHANTER);
+        clone.setContents(cachedEnchanterMenu.getContents());
+        p.openInventory(clone);
     }
 
     public void openHelpGUI(Player p) {
-        p.openInventory(cachedHelpMenu);
+        Inventory clone = Bukkit.createInventory(null, cachedHelpMenu.getSize(), TITLE_HELP);
+        clone.setContents(cachedHelpMenu.getContents());
+        p.openInventory(clone);
     }
 
     private ItemStack createItem(Material mat, int data, String name, String... lore) {

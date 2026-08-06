@@ -406,17 +406,7 @@ public class PetManager implements Listener {
                     // If remainingTicks <= 0, the potion would have expired naturally anyway
                 }
 
-                // ── Priority 2: fallback to Bard passive if applicable ──────────────
-                if (plugin.getBardManager().isActiveBard(player)) {
-                    int bardAmp = plugin.getBardManager().getBardPassiveAmplifier(effectType);
-                    if (bardAmp >= 0) {
-                        player.addPotionEffect(
-                                new PotionEffect(effectType, Integer.MAX_VALUE, bardAmp, true, false),
-                                true);
-                    }
-                }
-
-                // ── Priority 3: EnchantTask passives (AutoSpeed/JumpBoost) ─────────
+                // ── Priority 2: EnchantTask passives (AutoSpeed/JumpBoost) ─────────
                 // These are re-applied automatically every second by EnchantTask,
                 // so no explicit restore needed here — they'll kick back in within 1s.
             }

@@ -49,6 +49,10 @@ public class RepairManager {
             msg(p, "&cThis item cannot be repaired.");
             return false;
         }
+        if (gg.theapex.core.utils.ItemSinkUtil.isUnrepairable(item)) {
+            msg(p, "&cThis item is &7Unrepairable &c— it cannot be fixed.");
+            return false;
+        }
         if (item.getDurability() == 0) {
             msg(p, "&cThis item is already fully repaired.");
             return false;

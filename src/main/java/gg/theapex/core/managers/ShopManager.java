@@ -513,18 +513,18 @@ public class ShopManager {
         addItem(pageOneItems, 15, createItem(Material.FISHING_ROD, 1, 0, "&6Fishing Rod"), 80);
 
         // Row 2
-        addItem(pageOneItems, 20, createCleanItem(Material.SUGAR, 1, 0, "&b&lSpeed III &7(Bard)"), 200);
+        addItem(pageOneItems, 20, createPotion(PotionType.SPEED, 2, true, "&bSpeed II (8:00)"), 200);
         addItem(pageOneItems, 21, createSplashPotion(PotionType.SLOWNESS, 1, "&7Slowness Potion"), 500);
         addItem(pageOneItems, 22, createPotion(PotionType.FIRE_RESISTANCE, 1, true, "&6Fire Resistance (8:00)"), 120);
         addItem(pageOneItems, 23, createPotion(PotionType.SPEED, 2, false, "&bSpeed II Potion"), 50);
         addItem(pageOneItems, 24, createStackableItem(Material.ARROW, 32, 0), 40);
 
         // Row 3
-        addItem(pageOneItems, 29, createCleanItem(Material.BLAZE_POWDER, 1, 0, "&c&lStrength II &7(Bard)"), 280);
+        addItem(pageOneItems, 29, createPotion(PotionType.STRENGTH, 1, false, "&cStrength I Potion"), 280);
         addItem(pageOneItems, 30, createCleanItem(Material.EXP_BOTTLE, 64, 0, "&a64x Experience Bottle"), 800);
         addItem(pageOneItems, 31, createPotion(PotionType.STRENGTH, 1, true, "&cStrength I (8:00)"), 1800);
-        addItem(pageOneItems, 32, createCleanItem(Material.FEATHER, 1, 0, "&e&lJump Boost V &7(Bard)"), 150);
-        addItem(pageOneItems, 33, createStackableItem(Material.GOLDEN_APPLE, 1, 1), 1250);
+        addItem(pageOneItems, 32, createPotion(PotionType.JUMP, 1, false, "&eJump Boost Potion"), 150);
+        addItem(pageOneItems, 33, createStackableItem(Material.GOLDEN_APPLE, 1, 1), 5000);
 
         // Row 4
         addItem(pageOneItems, 28, createItem(Material.IRON_HELMET, 1, 0, "&fIron Helmet"), 120);

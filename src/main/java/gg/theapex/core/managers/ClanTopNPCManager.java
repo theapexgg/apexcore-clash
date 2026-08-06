@@ -12,7 +12,7 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * Maintains a 3-NPC podium that mirrors current clan top standings.
+ * Maintains a 3-NPC podium that mirrors current team top standings.
  * NPCs are normal packet NPCs with fixed IDs so admins can move/remove safely.
  */
 public class ClanTopNPCManager {
@@ -28,7 +28,7 @@ public class ClanTopNPCManager {
     }
 
     /**
-     * Spawns (or moves) a single Clan Top NPC at the admin's exact location.
+     * Spawns (or moves) a single Team Top NPC at the admin's exact location.
      * @param rank 1, 2, or 3
      */
     public void spawnOne(Player admin, int rank) {
@@ -51,11 +51,11 @@ public class ClanTopNPCManager {
 
         npcManager.saveData();
         refreshNow();
-        admin.sendMessage(ChatUtil.color("&6&lNPC &8» &aPlaced &6ClanTop #" + rank + " &7at your location."));
+        admin.sendMessage(ChatUtil.color("&6&lNPC &8» &aPlaced &6Team Top #" + rank + " &7at your location."));
     }
 
     /**
-     * Moves a single Clan Top NPC to the admin's exact location.
+     * Moves a single Team Top NPC to the admin's exact location.
      * @param rank 1, 2, or 3
      */
     public void moveOne(Player admin, int rank) {
@@ -66,16 +66,16 @@ public class ClanTopNPCManager {
         NPCManager npcManager = plugin.getNPCManager();
         String id = IDS[rank - 1];
         if (npcManager.getNPC(id) == null) {
-            admin.sendMessage(ChatUtil.color("&cClanTop #" + rank + " hasn't been spawned yet. Use &f/npc clantop spawn " + rank + "&c first."));
+            admin.sendMessage(ChatUtil.color("&cTeam Top #" + rank + " hasn't been spawned yet. Use &f/npc clantop spawn " + rank + "&c first."));
             return;
         }
         npcManager.moveNPC(id, admin.getLocation().clone());
         npcManager.saveData();
-        admin.sendMessage(ChatUtil.color("&6&lNPC &8» &aMoved &6ClanTop #" + rank + " &7to your location."));
+        admin.sendMessage(ChatUtil.color("&6&lNPC &8» &aMoved &6Team Top #" + rank + " &7to your location."));
     }
 
     /**
-     * Removes one specific Clan Top NPC, or all three if rank == 0.
+     * Removes one specific Team Top NPC, or all three if rank == 0.
      */
     public void removeOne(Player admin, int rank) {
         NPCManager npcManager = plugin.getNPCManager();
@@ -84,7 +84,7 @@ public class ClanTopNPCManager {
                 if (npcManager.getNPC(id) != null) npcManager.removeNPC(id);
             }
             npcManager.saveData();
-            admin.sendMessage(ChatUtil.color("&6&lNPC &8» &cRemoved all Clan Top NPCs."));
+            admin.sendMessage(ChatUtil.color("&6&lNPC &8» &cRemoved all Team Top NPCs."));
         } else {
             if (rank < 1 || rank > IDS.length) {
                 admin.sendMessage(ChatUtil.color("&cRank must be 1, 2, or 3 (or omit to remove all)."));
@@ -92,12 +92,12 @@ public class ClanTopNPCManager {
             }
             String id = IDS[rank - 1];
             if (npcManager.getNPC(id) == null) {
-                admin.sendMessage(ChatUtil.color("&cClanTop #" + rank + " is not currently spawned."));
+                admin.sendMessage(ChatUtil.color("&cTeam Top #" + rank + " is not currently spawned."));
                 return;
             }
             npcManager.removeNPC(id);
             npcManager.saveData();
-            admin.sendMessage(ChatUtil.color("&6&lNPC &8» &cRemoved &6ClanTop #" + rank + "&c."));
+            admin.sendMessage(ChatUtil.color("&6&lNPC &8» &cRemoved &6Team Top #" + rank + "&c."));
         }
     }
 

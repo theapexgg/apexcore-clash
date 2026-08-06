@@ -89,7 +89,10 @@ public class MobCoinManager implements Listener {
 
     public void addMobCoins(Player player, int baseAmount) {
         if (baseAmount <= 0 || player == null) return;
-        double payout = baseAmount * getCurrentMultiplier(player);
+        // Global economy nerf knob — scales every MobCoin source (default 0.75x).
+        double globalScale = plugin.getConfig().getDouble("mobcoins.global-earn-multiplier", 0.75);
+        if (globalScale <= 0) globalScale = 1.0;
+        double payout = baseAmount * globalScale * getCurrentMultiplier(player);
         int finalAmount = Math.max(1, (int) Math.round(payout));
         String today = new java.text.SimpleDateFormat("yyyy-MM-dd").format(new java.util.Date());
         if (!today.equals(dailyEarnKey)) {
@@ -684,14 +687,14 @@ public class MobCoinManager implements Listener {
         enchantEntries.add(new ShopEntry("Sharpness V Sword",
                 70, "Sharpness V + Unbreaking III", sharpSword()));
         enchantEntries.add(new ShopEntry("Blackbeard's Blade",
-                700, "+5% PvP damage sword", items.createBlackbeardSword()));
+                700, "+2% PvP damage sword", items.createBlackbeardSword()));
         enchantEntries.add(new ShopEntry("Immortal Sword",
-                1100, "+10% PvP damage sword", items.createImmortalSword()));
+                1100, "+2% PvP damage sword", items.createImmortalSword()));
         enchantEntries.add(new ShopEntry("Corsair's Cleave",
-                1250, "+5% PvP damage axe", items.createCorsairsCleave()));
+                1250, "+2% PvP damage axe", items.createCorsairsCleave()));
         enchantEntries.add(new ShopEntry("Warlord's Fury",
-                1300, "+10% PvP damage axe", items.createWarlordsFury()));
-        enchantEntries.add(new ShopEntry("Berserker Blade (+5%)",
+                1300, "+5% PvP damage axe", items.createWarlordsFury()));
+        enchantEntries.add(new ShopEntry("PvP Blade (+5%)",
                 1200, "Standalone +5% PvP damage", items.createDamageSword(5)));
         enchantEntries.add(new ShopEntry("Common Enchant Book",
                 120, "Random Common enchantment", plugin.getEnchantManager().getCustomBook(1)));
@@ -720,7 +723,7 @@ public class MobCoinManager implements Listener {
         rotatingPool.add(new ShopEntry("Titan Stimulant x2",
                 40, "Strength II burst (3-5s)", stack(items.createTitanStimulant(), 2)));
         rotatingPool.add(new ShopEntry("Enchanted Golden Apple",
-                800, "Shop-approved enchanted gapple (combat use)",
+                2000, "Shop-approved enchanted gapple (combat use)",
                 gg.theapex.core.utils.StackableItemUtil.createApprovedGoldenApple(1, (short) 1, "mobshop")));
         rotatingPool.add(new ShopEntry("Ender Pearl x2",
                 40, "Mobility pearls", new ItemStack(Material.ENDER_PEARL, 2)));

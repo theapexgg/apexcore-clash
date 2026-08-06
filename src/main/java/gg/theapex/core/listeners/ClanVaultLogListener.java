@@ -62,7 +62,7 @@ public class ClanVaultLogListener implements Listener {
         clan.saveVaultState();
         plugin.getClanManager().saveClan(clan);
 
-        String summary = player.getName() + " modified clan vault " + clan.getName();
+        String summary = player.getName() + " modified team vault " + clan.getName();
         Map<String, Object> details = new LinkedHashMap<String, Object>();
         details.put("clanId", clan.getId());
         details.put("clanName", clan.getName());
@@ -80,7 +80,7 @@ public class ClanVaultLogListener implements Listener {
 
     private Clan resolveClanFromTitle(String title) {
         if (title == null) return null;
-        String prefix = ChatColor.DARK_GRAY + "Clan Vault: ";
+        String prefix = ChatColor.DARK_GRAY + "Team Vault: ";
         if (!title.startsWith(prefix)) return null;
         String clanName = title.substring(prefix.length());
         return plugin.getClanManager().getClanByName(clanName);

@@ -53,6 +53,53 @@ public class EnchantListCommand implements CommandExecutor, Listener {
             return adminGuiBridge.onCommand(sender, command, label, new String[]{"gui"});
         }
 
+        // Admin utility: /ce table add|remove|list  (look at an enchantment table)
+        if (args.length >= 1 && args[0].equalsIgnoreCase("table")) {
+            if (!sender.hasPermission("apex.admin")) {
+                sender.sendMessage(ChatColor.RED + "No permission.");
+                return true;
+            }
+            if (!(sender instanceof Player)) {
+                sender.sendMessage(ChatColor.RED + "Players only.");
+                return true;
+            }
+            Player player = (Player) sender;
+            String sub = args.length >= 2 ? args[1].toLowerCase() : "list";
+            if ("list".equals(sub)) {
+                List<org.bukkit.Location> tables = plugin.getEnchantManager().getTables();
+                player.sendMessage(ChatColor.GOLD + "Enchanter tables (" + tables.size() + "):");
+                for (org.bukkit.Location loc : tables) {
+                    player.sendMessage(ChatColor.GRAY + " - " + loc.getWorld().getName()
+                            + " " + loc.getBlockX() + "," + loc.getBlockY() + "," + loc.getBlockZ());
+                }
+                return true;
+            }
+            @SuppressWarnings("deprecation")
+            org.bukkit.block.Block target = player.getTargetBlock((java.util.HashSet<Byte>) null, 6);
+            if (target == null || target.getType() != org.bukkit.Material.ENCHANTMENT_TABLE) {
+                player.sendMessage(ChatColor.RED + "Look at an Enchantment Table within 6 blocks.");
+                return true;
+            }
+            if ("add".equals(sub)) {
+                if (plugin.getEnchantManager().addTable(target.getLocation())) {
+                    player.sendMessage(ChatColor.GREEN + "Registered Enchanter table.");
+                } else {
+                    player.sendMessage(ChatColor.YELLOW + "That table is already registered.");
+                }
+                return true;
+            }
+            if ("remove".equals(sub)) {
+                if (plugin.getEnchantManager().removeTable(target.getLocation())) {
+                    player.sendMessage(ChatColor.GREEN + "Unregistered Enchanter table.");
+                } else {
+                    player.sendMessage(ChatColor.YELLOW + "That table was not registered.");
+                }
+                return true;
+            }
+            player.sendMessage(ChatColor.RED + "Usage: /" + label + " table <add|remove|list>");
+            return true;
+        }
+
         // Admin utility: /ce give <player> <enchant> <level>
         if (args.length >= 1 && args[0].equalsIgnoreCase("give")) {
             if (!sender.hasPermission("apex.admin")) {
@@ -285,9 +332,7 @@ public class EnchantListCommand implements CommandExecutor, Listener {
             case WITHER:
             case CRIPPLE:
             case THUNDERSTRIKE:
-            case BERSERKER:
                 return "Duration";
-            case EXECUTE:
             case COMBO:
             case LIFE_LEECH:
             case PLASMA:
@@ -295,6 +340,9 @@ public class EnchantListCommand implements CommandExecutor, Listener {
             case REPULSE:
             case INSULATION:
                 return "Scaling";
+            case EXECUTE:
+            case BERSERKER:
+                return "Retired";
             case AUTOSPEED:
             case JUMPBOOST:
             case BLAZE:
@@ -309,9 +357,10 @@ public class EnchantListCommand implements CommandExecutor, Listener {
             case LIFE_LEECH:
                 return valueByLevel(e, lvl -> hearts(e.getValue(lvl))) + " hearts healed";
             case PLASMA:
-                return valueByLevel(e, lvl -> hearts(e.getValue(lvl))) + " hearts (ignores armor)";
+                return valueByLevel(e, lvl -> hearts(e.getValue(lvl))) + " bonus hearts (armor applies)";
             case EXECUTE:
-                return valueByLevel(e, lvl -> "+" + hearts(e.getValue(lvl))) + " hearts vs low HP";
+            case BERSERKER:
+                return "Retired — no combat effect";
             case COMBO:
                 return valueByLevel(e, lvl -> "+" + hearts(e.getValue(lvl))) + " hearts max bonus";
             case POISON:
@@ -323,15 +372,13 @@ public class EnchantListCommand implements CommandExecutor, Listener {
                 return e.getMaxLevel() == 1 ? "Speed I" : "Speed I / Speed II";
             case JUMPBOOST:
                 return "Jump I / II / III";
-            case BERSERKER:
-                return valueByLevel(e, lvl -> shortSeconds(e.getValue(lvl))) + " Strength II";
             case WEB:
                 return valueByLevel(e, lvl -> String.format("%.0fs", e.getValue(lvl))) + " trap";
             case REPULSE:
                 return valueByLevel(e, lvl -> String.format("%.1fx", e.getValue(lvl))) + " knockback";
             case INSULATION:
                 return valueByLevel(e, lvl -> String.format("%.2f%%", e.getValue(lvl)))
-                        + " per piece (up to 5.5% full set)";
+                        + " per piece (custom DR capped in combat-balance)";
             case MULTI_CATCH:
                 return valueByLevel(e, lvl -> "+" + String.format("%.0f", e.getValue(lvl))) + " bonus fish";
             case QUICK_BITE:

@@ -46,7 +46,7 @@ public class LmsListener implements Listener {
         String root = parseRootCommand(e.getMessage());
         if (root == null) return;
 
-        if (root.equals("clan") || root.equals("c")) {
+        if (root.equals("clan") || root.equals("team") || root.equals("c") || root.equals("f")) {
             if (isClanLmsExempt(e.getMessage())) return;
             e.setCancelled(true);
             p.sendMessage(ChatUtil.color(BLOCK_MSG));
@@ -88,7 +88,8 @@ public class LmsListener implements Listener {
         String[] parts = message.trim().toLowerCase(Locale.ROOT).split("\\s+");
         if (parts.length < 2) return false;
         String root = parts[0];
-        if (!root.equals("/clan") && !root.equals("/c")) return false;
+        if (!root.equals("/clan") && !root.equals("/team")
+                && !root.equals("/c") && !root.equals("/f")) return false;
         String sub = parts[1];
         return sub.equals("ff") || sub.equals("friendlyfire")
                 || sub.equals("chat") || sub.equals("c");

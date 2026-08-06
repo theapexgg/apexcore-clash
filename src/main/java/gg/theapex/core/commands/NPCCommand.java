@@ -95,7 +95,7 @@ public class NPCCommand implements CommandExecutor, TabCompleter {
             String action = args.get(1).toLowerCase();
             if (action.equals("refresh")) {
                 plugin.getClanTopNPCManager().refreshNow();
-                p.sendMessage(ChatUtil.color("&6&lNPC &8» &aRefreshed Clan Top labels."));
+                p.sendMessage(ChatUtil.color("&6&lNPC &8» &aRefreshed Team Top labels."));
                 return true;
             }
             if (action.equals("spawn") || action.equals("move")) {
@@ -312,7 +312,7 @@ public class NPCCommand implements CommandExecutor, TabCompleter {
         p.sendMessage(ChatUtil.color(" &6/npc commands \"<name>\" &8- &7List click commands for this NPC"));
         p.sendMessage(ChatUtil.color(" &6/npc delcmd \"<name>\" <index> &8- &7Delete one command by index"));
         p.sendMessage(ChatUtil.color(" &6/npc add \"<name>\" cooldown <sec> &8- &7Set click cooldown"));
-        p.sendMessage(ChatUtil.color(" &6/npc clantop <spawn|move|remove|refresh> &8- &7Manage top-3 clan podium NPCs"));
+        p.sendMessage(ChatUtil.color(" &6/npc clantop <spawn|move|remove|refresh> &8- &7Manage top-3 team podium NPCs"));
         p.sendMessage(ChatUtil.color("&8&m---------------------------------------"));
     }
 

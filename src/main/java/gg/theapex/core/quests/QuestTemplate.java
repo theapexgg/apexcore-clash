@@ -66,7 +66,7 @@ public enum QuestTemplate {
 
     NORMAL_BOW("Sharpshooter", "Get %d bow kills", QuestType.BOW_KILLS, 10, 1000, 45, null),
 
-    NORMAL_CLAN("Clan Warrior", "Get %d kills for your clan", QuestType.CLAN_KILLS, 20, 1500, 55, null),
+    NORMAL_CLAN("Team Warrior", "Get %d kills for your team", QuestType.CLAN_KILLS, 20, 1500, 55, null),
 
     NORMAL_FISH_SELL("Master Trader", "Sell fish worth $%d", QuestType.SELL_FISH, 12000, 1100, 50, null),
 
@@ -92,7 +92,7 @@ public enum QuestTemplate {
 
     HARD_END_STREAKS("Streak Ender", "End %d enemy killstreaks", QuestType.END_KILLSTREAK, 6, 7000 / 3.5, 72, null),
 
-    HARD_CLAN_ASSASSIN("Rival Slayer", "Get %d rival clan kills", QuestType.CLAN_ASSASSINATION, 12, 9500 / 3.5, 85, createReward(Material.NETHER_STAR, 3)),
+    HARD_CLAN_ASSASSIN("Rival Slayer", "Get %d rival team kills", QuestType.CLAN_ASSASSINATION, 12, 9500 / 3.5, 85, createReward(Material.NETHER_STAR, 3)),
 
     HARD_KOTH("Hill Dominator", "Win %d KOTH events", QuestType.WIN_KOTH, 1, 12000 / 3.5, 80, null),
 
@@ -114,7 +114,7 @@ public enum QuestTemplate {
 
     WEEKLY_KILLS("Legendary Warrior", "Eliminate %d players this week", QuestType.KILL_PLAYERS, 150, 2200, 250, createReward(Material.DIAMOND_CHESTPLATE, 1, Enchantment.PROTECTION_ENVIRONMENTAL, 4)),
 
-    WEEKLY_CLAN("Clan Champion", "Get %d clan kills this week", QuestType.CLAN_KILLS, 100, 2600, 300, createReward(Material.NETHER_STAR, 5)),
+    WEEKLY_CLAN("Team Champion", "Get %d team kills this week", QuestType.CLAN_KILLS, 100, 2600, 300, createReward(Material.NETHER_STAR, 5)),
 
     WEEKLY_DAMAGE("Apex Predator", "Deal %d hearts this week", QuestType.DEAL_DAMAGE, 3500, 2800, 350, null),
 

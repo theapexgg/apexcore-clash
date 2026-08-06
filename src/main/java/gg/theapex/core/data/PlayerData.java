@@ -228,7 +228,7 @@ public class PlayerData {
     // ── Kit cooldowns (local copy — manager map is source of truth) ──────────
     private Map<String, Long> kitCooldowns = new HashMap<>();
 
-    // ── Daily quests (legacy clan missions only; competitive quests use competitiveDailyMs + Mongo list) ──
+    // ── Daily quests (legacy team missions only; competitive quests use competitiveDailyMs + Mongo list) ──
     private List<Object> dailyQuests   = new ArrayList<>();
     private long         lastQuestReset = 0;
     /** Epoch ms when this player's competitive daily quests were last rolled. */

@@ -102,6 +102,12 @@ public class AnvilListener implements Listener {
             return;
         }
 
+        // Item sinks: Unrepairable and 24/7 Starter gear cannot be repaired/merged in anvils.
+        if (isAnvilBlocked(first) || isAnvilBlocked(second)) {
+            inv.setItem(2, null);
+            return;
+        }
+
         if (first == null || second == null ||
                 first.getType() == Material.AIR || second.getType() == Material.AIR) {
             inv.setItem(2, null);
@@ -173,6 +179,13 @@ public class AnvilListener implements Listener {
             e.setCancelled(true);
             inv.setItem(2, null);
             p.sendMessage(ChatColor.RED + "That item cannot be renamed in an anvil.");
+            return;
+        }
+
+        if (isAnvilBlocked(left) || isAnvilBlocked(right)) {
+            e.setCancelled(true);
+            inv.setItem(2, null);
+            p.sendMessage(ChatColor.RED + "Unrepairable and Starter items cannot be used in anvils.");
             return;
         }
 
@@ -436,18 +449,25 @@ public class AnvilListener implements Listener {
         loadEnchants(sacrifice, sacrificeEnchants);
 
         // --- 3. MERGE WITH CONFLICT + CAP CHECKS ---
+        boolean droppedSacrificeCe = false;
         for (Map.Entry<Object, Integer> entry : sacrificeEnchants.entrySet()) {
             Object key  = entry.getKey();
             int level   = entry.getValue();
 
             // 3a. Item slot compatibility
-            if (!canApply(key, result.getType())) continue;
+            if (!canApply(key, result.getType())) {
+                if (key instanceof ApexEnchant) droppedSacrificeCe = true;
+                continue;
+            }
 
             // 3b. Conflict check (e.g. Poison blocks Wither)
             if (key instanceof ApexEnchant) {
                 ApexEnchant incoming = (ApexEnchant) key;
                 ApexEnchant conflict = CONFLICTS.get(incoming);
-                if (conflict != null && targetEnchants.containsKey(conflict)) continue; // Blocked
+                if (conflict != null && targetEnchants.containsKey(conflict)) {
+                    droppedSacrificeCe = true;
+                    continue; // Blocked
+                }
             }
 
             // 3c. Max custom enchant cap per item type
@@ -457,10 +477,18 @@ public class AnvilListener implements Listener {
                         .filter(k -> k instanceof ApexEnchant)
                         .count();
                 // Only block if the key is NEW (not an upgrade)
-                if (!targetEnchants.containsKey(key) && current >= cap) continue;
+                if (!targetEnchants.containsKey(key) && current >= cap) {
+                    droppedSacrificeCe = true;
+                    continue;
+                }
             }
 
             mergeIntoMap(targetEnchants, key, level);
+        }
+
+        // Refuse merge if a sacrifice custom enchant would be silently lost
+        if (droppedSacrificeCe) {
+            return null;
         }
 
         // --- 4. APPLY TO RESULT ITEM ---
@@ -520,6 +548,13 @@ public class AnvilListener implements Listener {
         result.setItemMeta(meta);
         for (Map.Entry<Enchantment, Integer> entry : vanillaToApply) {
             result.addUnsafeEnchantment(entry.getKey(), entry.getValue());
+        }
+        // Persist custom enchant levels in NBT for combat readers
+        for (ApexEnchant ae : sortedCustoms) {
+            Integer lvl = targetEnchants.get(ae);
+            if (lvl != null && lvl > 0) {
+                result = gg.theapex.core.utils.CustomEnchantUtil.setLevel(result, ae, lvl);
+            }
         }
         return result;
     }
@@ -650,13 +685,12 @@ public class AnvilListener implements Listener {
                 mergeIntoMap(map, e.getKey(), e.getValue());
         }
 
-        if (meta.hasLore()) {
-            for (String line : meta.getLore()) {
-                ApexEnchant ae = parseEnchantFromLore(line);
-                if (ae == null) continue;
-                int level = parseLevelFromLore(line, ae);
-                if (!map.containsKey(ae)) map.put(ae, level);
-                else mergeIntoMap(map, ae, level);
+        // Prefer NBT custom enchants, then lore fallback
+        for (ApexEnchant ae : ApexEnchant.values()) {
+            int nbtLevel = gg.theapex.core.utils.CustomEnchantUtil.getLevel(item, ae);
+            if (nbtLevel > 0) {
+                if (!map.containsKey(ae)) map.put(ae, nbtLevel);
+                else mergeIntoMap(map, ae, nbtLevel);
             }
         }
 
@@ -692,7 +726,8 @@ public class AnvilListener implements Listener {
         else if (stripped.toLowerCase().startsWith(ae.getName().toLowerCase()) && stripped.length() > ae.getName().length())
             suffix = stripped.substring(ae.getName().length()).trim();
         if (suffix.isEmpty()) return 1;
-        return parseRoman(suffix);
+        int parsed = gg.theapex.core.utils.CustomEnchantUtil.parseRoman(suffix);
+        return parsed > 0 ? parsed : 1;
     }
 
     private List<String> extractExtraLore(ItemStack item) {
@@ -714,13 +749,10 @@ public class AnvilListener implements Listener {
         return plugin.getItemManager() != null && plugin.getItemManager().isRenameProtected(item);
     }
 
-    private int parseRoman(String roman) {
-        roman = roman.trim();
-        if (roman.equalsIgnoreCase("I"))   return 1;
-        if (roman.equalsIgnoreCase("II"))  return 2;
-        if (roman.equalsIgnoreCase("III")) return 3;
-        if (roman.equalsIgnoreCase("IV"))  return 4;
-        if (roman.equalsIgnoreCase("V"))   return 5;
-        try { return Integer.parseInt(roman); } catch (NumberFormatException e) { return 1; }
+    /** Economy sink tags — Unrepairable + 24/7 Starter gear stay out of anvils. */
+    private boolean isAnvilBlocked(ItemStack item) {
+        if (item == null || item.getType() == Material.AIR) return false;
+        return gg.theapex.core.utils.ItemSinkUtil.isUnrepairable(item)
+                || gg.theapex.core.utils.ItemSinkUtil.isStarterItem(item);
     }
 }

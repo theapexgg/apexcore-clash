@@ -41,25 +41,25 @@ public class RetentionManager {
             1209600     // 14d
     };
 
-    /** Early milestones toned down vs full plan buff; 2d+ unchanged. */
+    /** Economy nerf pass — milestone cash lowered ~35% across the board. */
     private final double[] PLAYTIME_MONEY = {
-            600,        // 1h  (was $750)
-            1250,       // 3h  (was $1,500)
-            2200,       // 6h  (was $2,600)
-            3200,       // 12h (was $3,750)
-            3750,       // 1d  (was $4,500)
-            5250,       // 2d
-            6000,       // 3d
-            6750,       // 5d
-            7500,       // 7d
-            8500,       // 10d (was $9,750)
-            11000       // 14d (was $12,750)
+            400,        // 1h  (was $600)
+            800,        // 3h  (was $1,250)
+            1400,       // 6h  (was $2,200)
+            2000,       // 12h (was $3,200)
+            2500,       // 1d  (was $3,750)
+            3500,       // 2d  (was $5,250)
+            4000,       // 3d  (was $6,000)
+            4500,       // 5d  (was $6,750)
+            5000,       // 7d  (was $7,500)
+            6000,       // 10d (was $8,500)
+            7500        // 14d (was $11,000)
     };
 
     /** Bonus cash deposited directly (shown separately from base milestone cash). */
     private final double[] PLAYTIME_EXTRA_MONEY = {
             0, 0, 0, 0, 0,
-            500,  // 2d
+            250,  // 2d (was $500)
             0, 0, 0, 0, 0
     };
 
@@ -83,6 +83,7 @@ public class RetentionManager {
         }
     }
 
+    /** Key nerf pass — fewer keys along the track (3d vote key removed). */
     private final KeyGrant[] PLAYTIME_KEYS = {
             null,                           // 1h
             null,                           // 3h
@@ -90,7 +91,7 @@ public class RetentionManager {
             new KeyGrant("vote", 1),        // 12h
             null,                           // 1d
             new KeyGrant("vote", 1),        // 2d
-            new KeyGrant("vote", 1),        // 3d
+            null,                           // 3d (was vote key)
             new KeyGrant("kill", 1),        // 5d
             new KeyGrant("spring", 1),      // 7d
             new KeyGrant("kill", 1),        // 10d
@@ -344,8 +345,7 @@ public class RetentionManager {
 
         int claimedDay = currentDay + 1;
         String extras = keyExtras + itemExtras;
-        p.sendMessage(ChatColor.translateAlternateColorCodes('&',
-                "&a&l+ &6&lDAILY &8» &7Claimed &eDay " + claimedDay + " &8» &a$" + (int) money + extras));
+        // Broadcast only — the claimer sees this line too; no separate personal message.
         p.playSound(p.getLocation(), Sound.LEVEL_UP, 1f, 1.5f);
 
         Bukkit.broadcastMessage(ChatColor.translateAlternateColorCodes('&',

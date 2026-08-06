@@ -225,7 +225,7 @@ public class HardpointManager {
         List<String> lines = new ArrayList<>();
         int clanPts = getRewardClanPoints(tier);
         if (clanPts > 0) {
-            lines.add("&8- &6" + clanPts + " &7Clan Points");
+            lines.add("&8- &6" + clanPts + " &7Team Points");
         }
         double money = getRewardMoney(tier);
         if (money > 0) {
@@ -249,11 +249,11 @@ public class HardpointManager {
     /** Pre-start broadcast with section headers, spacing, and reward bullets. */
     public void announceUpcoming(int warnMinutes) {
         List<String> body = new ArrayList<>();
-        body.add("&7Hold rotating zones to score points for your clan.");
+        body.add("&7Hold rotating zones to score points for your team.");
         body.add(null);
         body.add("&7Format &8| &fWinner takes all &7- only &6#1 &7and &eSolo MVP &7get paid");
         body.add(null);
-        body.add("&6&l#1 &7Winning Clan");
+        body.add("&6&l#1 &7Winning Team");
         body.addAll(formatTierRewardBullets("first"));
         body.add(null);
         body.add("&e&lSolo MVP &7(top individual scorer)");
@@ -273,7 +273,7 @@ public class HardpointManager {
         body.add(null);
         body.add("&7Format &8| &fWinner takes all &7- only &6#1 &7and &eSolo MVP &7get paid");
         body.add(null);
-        body.add("&6&l#1 &7Winning Clan");
+        body.add("&6&l#1 &7Winning Team");
         body.addAll(formatTierRewardBullets("first"));
         body.add(null);
         body.add("&e&lSolo MVP &7(top individual scorer)");

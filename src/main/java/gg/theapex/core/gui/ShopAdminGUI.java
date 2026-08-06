@@ -286,6 +286,11 @@ public final class ShopAdminGUI implements Listener {
                 }
                 ItemStack clicked = event.getCurrentItem();
                 if (clicked == null || clicked.getType() == Material.AIR) return;
+                String opReason = opLootReason(clicked);
+                if (opReason != null) {
+                    player.sendMessage(ApexTheme.prefix("&cShop editor caps at medium loot &8(&7" + opReason + "&8)&c."));
+                    return;
+                }
                 shop.replacePageItemFromHeld(pageHolder.getPage(), selected, clicked);
                 player.sendMessage(ApexTheme.prefix("&aUpdated slot &f" + selected + "&7 on page "
                         + pageHolder.getPage() + "."));
@@ -354,6 +359,11 @@ public final class ShopAdminGUI implements Listener {
         ItemStack cursor = event.getCursor();
 
         if (cursor != null && cursor.getType() != Material.AIR) {
+            String opReason = opLootReason(cursor);
+            if (opReason != null) {
+                player.sendMessage(ApexTheme.prefix("&cShop editor caps at medium loot &8(&7" + opReason + "&8)&c."));
+                return;
+            }
             shop.replacePageItemFromHeld(page, slot, cursor);
             event.setCursor(null);
             player.sendMessage(ApexTheme.prefix("&aUpdated slot &f" + slot + "&7 on page " + page + "."));
@@ -545,6 +555,32 @@ public final class ShopAdminGUI implements Listener {
             pane.setItemMeta(meta);
         }
         return pane;
+    }
+
+    /**
+     * "Medium loot max" gate for the shop editor — returns a reason string when
+     * the item is too strong to be sold in the shop, or null when it's allowed.
+     * Blocked: any vanilla enchant above level 3, and Legendary custom enchants.
+     */
+    private static String opLootReason(ItemStack item) {
+        if (item == null || item.getType() == Material.AIR) return null;
+        for (Map.Entry<org.bukkit.enchantments.Enchantment, Integer> entry : item.getEnchantments().entrySet()) {
+            if (entry.getValue() != null && entry.getValue() > 3) {
+                return entry.getKey().getName().toLowerCase() + " " + entry.getValue() + " is above medium tier";
+            }
+        }
+        if (item.hasItemMeta() && item.getItemMeta().hasLore()) {
+            for (String line : item.getItemMeta().getLore()) {
+                String clean = ChatColor.stripColor(line).trim();
+                for (gg.theapex.core.enums.ApexEnchant ce : gg.theapex.core.enums.ApexEnchant.values()) {
+                    if (ce.getRarity() == gg.theapex.core.enums.ApexEnchant.EnchantRarity.LEGENDARY
+                            && clean.startsWith(ce.getDisplayName())) {
+                        return "legendary enchant " + ce.getDisplayName();
+                    }
+                }
+            }
+        }
+        return null;
     }
 
     private static boolean isShopAdminHolder(InventoryHolder holder) {

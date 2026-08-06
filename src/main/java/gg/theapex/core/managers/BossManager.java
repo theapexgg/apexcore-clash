@@ -212,6 +212,16 @@ public class BossManager {
 
     // ── Status ─────────────────────────────────────────────────────────────────
 
+    /** True while a boss is alive and the location lies within its configured zone radius. */
+    public boolean isInsideActiveBossZone(Location loc) {
+        if (loc == null || !isActive() || activeTier == null) return false;
+        Location spawn = tierSpawns.get(activeTier);
+        if (spawn == null || spawn.getWorld() == null) return false;
+        if (!spawn.getWorld().equals(loc.getWorld())) return false;
+        double radius = tierZoneRadius.containsKey(activeTier) ? tierZoneRadius.get(activeTier) : 40.0;
+        return spawn.distanceSquared(loc) <= radius * radius;
+    }
+
     public boolean    isActive()        { return activeEvent != null && activeEvent.isAlive(); }
     public BossEvent  getActiveEvent()  { return activeEvent; }
     public BossTier   getActiveTier()   { return activeTier; }

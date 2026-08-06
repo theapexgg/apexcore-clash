@@ -35,7 +35,7 @@ public class FishingContestCommand implements CommandExecutor, TabCompleter {
                 return true;
             }
 
-            int duration = 1200;
+            int duration = 300;
             if (args.length >= 2) {
                 try {
                     duration = Integer.parseInt(args[1]);
@@ -57,6 +57,20 @@ public class FishingContestCommand implements CommandExecutor, TabCompleter {
             manager.startContest(duration);
             sender.sendMessage(PREFIX + ChatUtil.color("&fContest started for &a"
                     + FishingContest.formatTime(duration) + "&f."));
+            return true;
+        }
+
+        // ── /fishing loot — rare loot table editor ────────────────────────────
+        if (args.length >= 1 && args[0].equalsIgnoreCase("loot")) {
+            if (!sender.hasPermission("apex.fishing.start")) {
+                sender.sendMessage(NO_PERM);
+                return true;
+            }
+            if (!(sender instanceof Player)) {
+                sender.sendMessage(PREFIX + ChatUtil.color("&cOnly players can open the loot editor."));
+                return true;
+            }
+            gg.theapex.core.gui.FishingLootAdminGUI.open((Player) sender);
             return true;
         }
 
@@ -117,7 +131,10 @@ public class FishingContestCommand implements CommandExecutor, TabCompleter {
 
     @Override
     public List<String> onTabComplete(CommandSender sender, Command cmd, String label, String[] args) {
-        if (args.length == 1) return Arrays.asList("start", "stop");
-        return null;
+        if (!sender.hasPermission("apex.fishing.start") && !sender.hasPermission("apex.fishing.stop")) {
+            return java.util.Collections.emptyList();
+        }
+        if (args.length == 1) return Arrays.asList("start", "stop", "loot");
+        return java.util.Collections.emptyList();
     }
 }

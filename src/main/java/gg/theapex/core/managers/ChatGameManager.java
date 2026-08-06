@@ -116,12 +116,12 @@ public class ChatGameManager implements Listener {
 
         // ── Kit / server vocabulary (generic KitPvP, not other networks' IP) ─
         t.put("Three letters: timed hill control event.", Arrays.asList("koth"));
-        t.put("Clan-held capture sites on many Kit servers = ?", Arrays.asList("outpost", "outposts"));
+        t.put("Team-held capture sites on many Kit servers = ?", Arrays.asList("outpost", "outposts"));
         t.put("Price on a player's head = a ?", Arrays.asList("bounty"));
         t.put("1v1 arena queue — often just called a ?", Arrays.asList("duel"));
         t.put("After a death, grabbing a fresh kit is called a ?", Arrays.asList("rekit", "re-kit"));
         t.put("Chat + first correct wins these = ? games (one word).", Arrays.asList("chat"));
-        t.put("Clan shared storage GUI — one word.", Arrays.asList("vault"));
+        t.put("Team shared storage GUI — one word.", Arrays.asList("vault"));
         t.put("Track kills on a weapon cosmetic — ?", Arrays.asList("stattrak", "stat trak"));
 
         // ── Chat / culture ────────────────────────────────────────────────────
@@ -132,7 +132,7 @@ public class ChatGameManager implements Listener {
 
         // ── Trickier but fair ─────────────────────────────────────────────────
         t.put("How many hearts is 20 HP? (number)", Arrays.asList("10", "ten"));
-        t.put("Support class that buffs nearby teammates with held items — ?", Arrays.asList("bard"));
+        t.put("Map control point that buffs your team while held — ?", Arrays.asList("outpost"));
         t.put("Snowball or egg in a duel — usually used for?", Arrays.asList("knockback", "kb", "combo"));
 
         this.TRIVIA_QUESTIONS = Collections.unmodifiableMap(t);
@@ -425,7 +425,7 @@ public class ChatGameManager implements Listener {
 
     private String rewardWithClanPointsColored(RewardTier tier, double clanPoints) {
         return rewardColored(tier)
-                + cc(" &8+ &a" + ClanManager.formatClanPoints(clanPoints) + " Clan Points");
+                + cc(" &8+ &a" + ClanManager.formatClanPoints(clanPoints) + " Team Points");
     }
 
     private String gameTypeTag(GameType type) {

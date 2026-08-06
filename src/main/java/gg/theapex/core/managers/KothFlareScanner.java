@@ -443,7 +443,7 @@ public class KothFlareScanner {
         }
     }
 
-    /** Loaded clan vaults live in memory (vaultBase64 is Gson-transient). */
+    /** Loaded team vaults live in memory (vaultBase64 is Gson-transient). */
     private void scanLoadedClanVaults(ScanResult result) {
         for (Clan clan : plugin.getClanManager().getAllClans()) {
             int n = countInStacks(clan.getVault().getContents(), plugin.getItemManager()::isKothFlare);

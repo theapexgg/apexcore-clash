@@ -22,7 +22,7 @@ import java.util.*;
  *  - kothWins (int)                    – KoTH captures credited to clan
  *  - maxMembers (int)                  – base 8, expandable via +1 slot upgrade
  *  - vaultPermissions (Map)            – per-role vault access flags
- *  - chatToggled (Set<UUID>)           – players with clan chat locked on (/cc)
+ *  - chatToggled (Set<UUID>)           – players with team chat locked on (/cc)
  *  - getOnlineMembers(), broadcast()   – utility helpers
  */
 public class Clan {
@@ -50,9 +50,11 @@ public class Clan {
     private double balance;
     private List<String> logs = new ArrayList<>();
 
-    /** Dedicated clan point audit trail — separate from bank logs. */
+    /** Dedicated team point audit trail — separate from bank logs. */
     private List<String> pointHistory = new ArrayList<>();
     public static final String POINT_HISTORY_DELIM = "|";
+    /** Keep every point history entry from the last 30 days. */
+    public static final long POINT_HISTORY_RETENTION_MS = 30L * 24L * 60L * 60L * 1000L;
 
     // ─── Strikes ────────────────────────────────────────────────────────────
     private int strikes;
@@ -102,7 +104,7 @@ public class Clan {
      * Called by ClanManager after Gson deserialization.
      * Gson uses Unsafe.allocateInstance(), bypassing the constructor, so
      * inline field initializers do NOT run for fields missing in the JSON
-     * document (e.g. fields added after the clan was first persisted).
+     * document (e.g. fields added after the team was first persisted).
      * This method null-checks every collection and re-initialises any that
      * were not populated by the deserialiser.
      */
@@ -147,7 +149,7 @@ public class Clan {
         if (vaultInventory == null) {
             int size = Math.max(9, vaultLevel * 9);
             vaultInventory = Bukkit.createInventory(null, size,
-                    org.bukkit.ChatColor.DARK_GRAY + "Clan Vault: " + name);
+                    org.bukkit.ChatColor.DARK_GRAY + "Team Vault: " + name);
             if (vaultBase64 != null && !vaultBase64.isEmpty()) {
                 try {
                     ItemStack[] items = gg.theapex.core.utils.BukkitSerialization
@@ -216,7 +218,7 @@ public class Clan {
         return online;
     }
 
-    /** Broadcasts a message to all online clan members. */
+    /** Broadcasts a message to all online team members. */
     public void broadcast(String message) {
         for (Player p : getOnlineMembers()) {
             p.sendMessage(message);
@@ -256,7 +258,7 @@ public class Clan {
 // ─────────────────────────────────────────────────────────────────────────
 
     /**
-     * Attempts to deposit items into the clan vault.
+     * Attempts to deposit items into the team vault.
      * Returns any items that didn't fit (vault full).
      */
     public List<ItemStack> depositItems(List<ItemStack> items) {
@@ -351,7 +353,29 @@ public class Clan {
                 + safePlayer + POINT_HISTORY_DELIM
                 + safeDetail;
         pointHistory.add(entry);
-        int cap = Math.max(50, maxEntries);
+
+        // Time-based retention: keep every entry from the last 30 days so daily
+        // breakdowns are complete. Entries are chronological, so stop pruning at
+        // the first entry inside the window.
+        long cutoff = System.currentTimeMillis() - POINT_HISTORY_RETENTION_MS;
+        java.util.Iterator<String> it = pointHistory.iterator();
+        while (it.hasNext()) {
+            String existing = it.next();
+            int delim = existing.indexOf(POINT_HISTORY_DELIM);
+            if (delim <= 0) { it.remove(); continue; }
+            try {
+                if (Long.parseLong(existing.substring(0, delim)) < cutoff) {
+                    it.remove();
+                } else {
+                    break;
+                }
+            } catch (NumberFormatException ex) {
+                it.remove();
+            }
+        }
+
+        // Size cap is only a safety net so persisted documents stay bounded.
+        int cap = Math.max(1000, maxEntries);
         while (pointHistory.size() > cap) {
             pointHistory.remove(0);
         }
@@ -452,7 +476,7 @@ public class Clan {
     }
 
     // ─────────────────────────────────────────────────────────────────────────
-    // Clan Chat Toggle (/cc)
+    // Team Chat Toggle (/cc)
     // ─────────────────────────────────────────────────────────────────────────
 
     public boolean isChatToggled(UUID uuid) {

@@ -187,8 +187,8 @@ public class OutpostGUI {
     /** Short role description per config outpost ID. */
     private String roleTagline(String id) {
         switch (id.toLowerCase(Locale.ROOT)) {
-            case "arsenal": return c("&c\u2694 &7Combat Advantage &8\u2014 &7makes your clan hit harder");
-            case "forge":   return c("&e\u2726 &7Clan Progression &8\u2014 &7accelerates season ranking");
+            case "arsenal": return c("&c\u2694 &7Combat Advantage &8\u2014 &7makes your team hit harder");
+            case "forge":   return c("&e\u2726 &7Team Progression &8\u2014 &7accelerates season ranking");
             case "shrine":  return c("&a\u21ba &7Constant Conflict &8\u2014 &7always capturable, pure pts");
             case "mint":    return c("&2$ &7Economic Edge &8\u2014 &7money multiplier outpost");
             case "vault":   return c("&b\u2605 &7Utility &8& &7Sustain &8\u2014 &7XP, comfort, defence");
@@ -230,7 +230,7 @@ public class OutpostGUI {
                 return c("&6" + String.format(Locale.US, "%.2fx", 1.0 + pct / 100.0) + " Kill Money");
             }
             case POINTS_BOOST:
-                return c("&e+" + buff.getDouble("percent", 0) + "% Clan Points");
+                return c("&e+" + buff.getDouble("percent", 0) + "% Team Points");
             case XP_BOOST: {
                 double pct = buff.getDouble("percent", 0);
                 return c("&b" + String.format(Locale.US, "%.1fx", 1.0 + pct / 100.0) + " Vanilla XP");
@@ -255,7 +255,7 @@ public class OutpostGUI {
         switch (reward.getType()) {
             case MONEY_PERIODIC:
                 return c("&a$" + String.format("%,d", reward.getInt("amount", 1000))
-                        + " &7\u2192 clan bank " + cadence);
+                        + " &7\u2192 team bank " + cadence);
             case CRATE_KEYS:
                 if (reward.getBoolean("use-weighted-keys", false)) {
                     int bk   = reward.getInt("base-keys", 1);
@@ -270,7 +270,7 @@ public class OutpostGUI {
                 return c("&6Combat supply &7\u2192 vault " + cadence);
             case CLAN_POINTS_DRIP: {
                 String next = plugin.getOutpostManager().getClanPointsDripNextAmountColored(op.getId());
-                return c(next + " &7clan pts " + cadence);
+                return c(next + " &7team pts " + cadence);
             }
             default:
                 return c("&7" + reward.getType().name());
@@ -302,12 +302,12 @@ public class OutpostGUI {
         meta.setDisplayName(c("&e&lOutpost Control"));
         List<String> lore = new ArrayList<String>();
         lore.add(SEPARATOR);
-        lore.add(c("&7Capture outposts to grant your clan"));
+        lore.add(c("&7Capture outposts to grant your team"));
         lore.add(c("&7passive buffs, bank rewards, and points."));
         lore.add("");
         lore.add(c("&8┃ &eHold territory to secure long-term value."));
         lore.add(c("&8┃ &7Outposts neutralize after inactivity."));
-        lore.add(c("&8┃ &7Rewards route to clan vault/bank."));
+        lore.add(c("&8┃ &7Rewards route to team vault/bank."));
         lore.add(SEPARATOR);
         meta.setLore(lore);
         meta.addItemFlags(ItemFlag.HIDE_ATTRIBUTES);
@@ -322,11 +322,11 @@ public class OutpostGUI {
         List<String> lore = new ArrayList<String>();
         lore.add(SEPARATOR);
         lore.add(c("&e1. &7Stand in the capture zone."));
-        lore.add(c("&e2. &7Bring clanmates to speed up progress."));
+        lore.add(c("&e2. &7Bring teammates to speed up progress."));
         lore.add(c("&e3. &7Reach &a100% &7to secure control."));
         lore.add("");
         lore.add(c("&8┃ &7Solo players cannot capture."));
-        lore.add(c("&8┃ &7Enemy clans contest and slow progress."));
+        lore.add(c("&8┃ &7Enemy teams contest and slow progress."));
         lore.add(c("&8┃ &7Set coordinates in &fconfig.yml &7under each"));
         lore.add(c("&8┃ &7outpost &8→ &fcoords.x/y/z"));
         lore.add(SEPARATOR);

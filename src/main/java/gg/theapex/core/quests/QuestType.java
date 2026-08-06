@@ -18,10 +18,10 @@ public enum QuestType {
     BOW_KILLS("Bow Eliminations", "§aKill with a bow", "🏹"),
 
     // Clan Activities
-    CLAN_KILLS("Clan Kills", "§6Get kills for your clan", "⚔"),
-    CLAN_ASSASSINATION("Clan Assassinations", "§cEliminate rival clan members", "☠"),
+    CLAN_KILLS("Team Kills", "§6Get kills for your team", "⚔"),
+    CLAN_ASSASSINATION("Team Assassinations", "§cEliminate rival team members", "☠"),
     CAPTURE_OUTPOSTS("Capture Outposts", "§eTake control of outposts", "⛳"),
-    CLAN_POINTS("Earn Clan Points", "§6Gain competitive points", "★"),
+    CLAN_POINTS("Earn Team Points", "§6Gain competitive points", "★"),
 
     // Economy & Grinding
     EARN_COINS("Earn Money", "§aCollect coins", "$"),

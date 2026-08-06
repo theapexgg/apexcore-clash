@@ -52,7 +52,7 @@ public class StaffLogHubGUI implements Listener {
         }
 
         inv.setItem(4, item(Material.BOOK_AND_QUILL, "&6&lStaff Audit Hub",
-                "&7Browse economy, social, clan, and admin logs.",
+                "&7Browse economy, social, team, and admin logs.",
                 "&7All activity is stored in MongoDB."));
 
         inv.setItem(10, item(Material.WATCH, "&e&lGlobal Recent",

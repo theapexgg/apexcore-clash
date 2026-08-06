@@ -61,17 +61,20 @@ public class CooldownManager {
         return (godAppleCooldowns.get(p.getUniqueId()) - System.currentTimeMillis()) / 1000.0;
     }
 
+    /** Enchanted golden apple cooldown — 10 minutes. */
+    public static final long GOD_APPLE_COOLDOWN_MS = 600000L;
+
     public void applyGodAppleCooldown(Player p) {
         if (hasGodAppleCooldownBypass(p)) return;
 
-        godAppleCooldowns.put(p.getUniqueId(), System.currentTimeMillis() + 105000L);
+        godAppleCooldowns.put(p.getUniqueId(), System.currentTimeMillis() + GOD_APPLE_COOLDOWN_MS);
 
         new BukkitRunnable() {
             @Override
             public void run() {
                 godAppleCooldowns.remove(p.getUniqueId());
             }
-        }.runTaskLater(plugin, 105L * 20L);
+        }.runTaskLater(plugin, GOD_APPLE_COOLDOWN_MS / 50L);
     }
 
     public void clearGodAppleCooldown(Player p) {

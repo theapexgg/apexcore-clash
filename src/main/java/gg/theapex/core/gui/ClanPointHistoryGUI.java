@@ -20,7 +20,7 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * Paginated staff viewer for a clan's point history.
+ * Paginated staff viewer for a team's point history.
  */
 public class ClanPointHistoryGUI implements Listener {
 
@@ -75,7 +75,7 @@ public class ClanPointHistoryGUI implements Listener {
                     Collections.singletonList(cc("&7Page " + (page - 1)))));
         }
         inv.setItem(SLOT_BACK, makeItem(Material.BARRIER, cc("&cBack to Inspect"),
-                Collections.singletonList(cc("&7Return to clan admin panel."))));
+                Collections.singletonList(cc("&7Return to team admin panel."))));
         if (page < totalPages) {
             inv.setItem(SLOT_NEXT, makeItem(Material.ARROW, cc("&eNext Page"),
                     Collections.singletonList(cc("&7Page " + (page + 1)))));
@@ -108,7 +108,7 @@ public class ClanPointHistoryGUI implements Listener {
         }
 
         inv.setItem(49, makeItem(Material.BARRIER, cc("&cBack to Inspect"),
-                Collections.singletonList(cc("&7Return to clan admin panel."))));
+                Collections.singletonList(cc("&7Return to team admin panel."))));
 
         staff.openInventory(inv);
     }

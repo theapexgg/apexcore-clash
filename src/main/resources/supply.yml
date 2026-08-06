@@ -17,6 +17,13 @@ envoy:
   start-on-boot: false
   punch-cooldown-ms: 400
 
+# Per-chest rarity roll for envoy supply drops (Common / Rare / Legendary).
+# Higher rarities roll extra loot and boost lucky/jackpot odds.
+rarity-weights:
+  common: 60
+  rare: 30
+  legendary: 10
+
 signal:
   drop-delay-seconds: 25
   owner-lock-seconds: 7

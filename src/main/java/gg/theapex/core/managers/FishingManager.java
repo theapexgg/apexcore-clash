@@ -63,13 +63,13 @@ public class FishingManager {
      */
     private final Map<UUID, Integer> captchaStreaks = new HashMap<>();
 
-    // ── Limited-time fishing bonus: +1 clan point per catch ──────────────────
+    // ── Limited-time fishing bonus: +1 team point per catch ──────────────────
     /** Epoch ms when the bonus expires (0 = inactive). */
     private long fishingBonusExpiry = 0;
     private static final String BONUS_PREFIX = ChatUtil.color("&a&lFISHING BONUS &8» &f");
 
     /**
-     * Start a limited-time bonus: every fish caught grants +1 clan point.
+     * Start a limited-time bonus: every fish caught grants +1 team point.
      * @param durationSeconds duration of the bonus (e.g. 120 = 2 min, 300 = 5 min)
      */
     public void startFishingBonus(int durationSeconds, org.bukkit.command.CommandSender broadcaster) {
@@ -77,7 +77,7 @@ public class FishingManager {
         String durationStr = durationSeconds >= 60
                 ? (durationSeconds / 60) + " minute(s)"
                 : durationSeconds + " second(s)";
-        Bukkit.broadcastMessage(BONUS_PREFIX + "§e+1 Clan Point §7for every fish caught for the next §a" + durationStr + "§7!");
+        Bukkit.broadcastMessage(BONUS_PREFIX + "§e+1 Team Point §7for every fish caught for the next §a" + durationStr + "§7!");
         Bukkit.broadcastMessage(BONUS_PREFIX + "§7Cast your rods — limited time only!");
         for (Player p : Bukkit.getOnlinePlayers()) {
             p.playSound(p.getLocation(), org.bukkit.Sound.NOTE_PLING, 1f, 1.5f);
@@ -97,10 +97,18 @@ public class FishingManager {
 
     // ─────────────────────────────────────────────────────────────────────────
 
+    /** Editable rare loot table (/fishing loot). */
+    private final FishingRareLootTable rareLootTable;
+
     public FishingManager(ApexCore plugin) {
         this.plugin = plugin;
+        this.rareLootTable = new FishingRareLootTable(plugin);
+        plugin.getServer().getPluginManager().registerEvents(
+                new gg.theapex.core.gui.FishingLootAdminGUI(plugin), plugin);
         startAutomatedSchedule();
     }
+
+    public FishingRareLootTable getRareLootTable() { return rareLootTable; }
 
     // ── Automated Schedule ────────────────────────────────────────────────────
 
@@ -110,7 +118,7 @@ public class FishingManager {
                 plugin.getConfig().getBoolean("fishingcontest.enabled", true))) return;
 
         int duration = plugin.getConfig().getInt(base + ".duration",
-                plugin.getConfig().getInt("fishingcontest.duration", 600));
+                plugin.getConfig().getInt("fishingcontest.duration", 300));
         List<String> times = plugin.getConfig().getStringList(base + ".daily-times");
         if (times.isEmpty()) {
             times = Arrays.asList("12:00", "16:00", "20:00", "00:00");
@@ -256,14 +264,14 @@ public class FishingManager {
 
         // MobCoins: silvermite kills only (see config silvermite.mobcoins).
 
-        // Limited-time fishing bonus: +1 clan point per catch
+        // Limited-time fishing bonus: +1 team point per catch
         if (isFishingBonusActive()) {
             gg.theapex.core.data.Clan clan = plugin.getClanManager().getClanByPlayer(player);
             if (clan != null) {
                 plugin.getClanManager().modifyCompetitivePoints(clan, 1, false,
                         "fishing-bonus", player.getName(), "limited-time fishing bonus");
                 gg.theapex.core.utils.TitleUtils.sendActionBar(player,
-                        ChatUtil.color("&a+1 Clan Point &7(Fishing Bonus)"));
+                        ChatUtil.color("&a+1 Team Point &7(Fishing Bonus)"));
             }
         }
     }
@@ -357,6 +365,15 @@ public class FishingManager {
      * Otherwise falls back to regular fish-only loot.
      */
     public ItemStack rollFishingCatch(Player player, int looterLevel) {
+        // Admin-editable rare table first (low chance, /fishing loot editor).
+        ItemStack rarePull = rareLootTable != null ? rareLootTable.maybeRoll() : null;
+        if (rarePull != null) {
+            player.sendMessage(FISHING_ARENA_PREFIX + ChatUtil.color(
+                    "&d&lRARE PULL &8» &7You fished up something special!"));
+            player.playSound(player.getLocation(), org.bukkit.Sound.LEVEL_UP, 1f, 1.6f);
+            return rarePull;
+        }
+
         double roll = ThreadLocalRandom.current().nextDouble(100.0);
 
         if (roll < 5.0) return createInstantHealthSplash();

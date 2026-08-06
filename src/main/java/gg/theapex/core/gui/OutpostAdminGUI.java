@@ -376,7 +376,7 @@ public class OutpostAdminGUI implements Listener {
             case COIN_BOOST:
                 return c("&6+" + (int) buff.getDouble("percent", 0) + "% Kill Money");
             case POINTS_BOOST:
-                return c("&e+" + (int) buff.getDouble("percent", 0) + "% Clan Points");
+                return c("&e+" + (int) buff.getDouble("percent", 0) + "% Team Points");
             case XP_BOOST:
                 return c("&b+" + (int) buff.getDouble("percent", 0) + "% Vanilla XP");
             case NO_HUNGER:

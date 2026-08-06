@@ -65,7 +65,7 @@ public class SeasonResetManager {
         sender.sendMessage(ChatUtil.color("  &8- &fMongoDB &7collections: &fplayers&7, &fclans&7, &fauctions&7,"));
         sender.sendMessage(ChatUtil.color("    &finventory_backups"));
         sender.sendMessage(ChatUtil.color("  &8- &7In-memory caches, &fbounties.json&7, &fshop-stock.yml&7,"));
-        sender.sendMessage(ChatUtil.color("    &fgifts.yml&7, clan war season config, quests week baseline"));
+        sender.sendMessage(ChatUtil.color("    &fgifts.yml&7, team war season config, quests week baseline"));
         sender.sendMessage(ChatUtil.color("  &8- &7Lottery tickets/pot, vote party counter, pending queues"));
         sender.sendMessage(ChatUtil.color("  &8- &7Virtual crate keys &8+ &7personal vault storage (Mongo players wipe)"));
         sender.sendMessage(ChatUtil.color("&7Post-reset player rules:"));

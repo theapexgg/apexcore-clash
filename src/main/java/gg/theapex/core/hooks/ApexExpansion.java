@@ -547,7 +547,7 @@ public class ApexExpansion extends PlaceholderExpansion {
             try {
                 int index = Integer.parseInt(params.split("_")[3]) - 1;
                 Clan clan = safeGetClan(player);
-                if (clan == null) return "&cNo Clan";
+                if (clan == null) return "&cNo Team";
                 if (clan.getActiveMissions().isEmpty()) plugin.getQuestManager().generateClanMissions(clan);
                 List<Quest> quests = clan.getActiveMissions();
                 if (index < 0 || index >= quests.size()) return "&7---";

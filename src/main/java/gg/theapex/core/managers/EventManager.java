@@ -284,34 +284,34 @@ public class EventManager {
         String mapName = event.getMapName() == null ? "Global" : event.getMapName();
         int minP = event.getMinPlayers();
         int maxP = event.getMaxPlayers();
-        List<String> hostBody = new ArrayList<>();
-        hostBody.add("&7Map: &f" + mapName);
-        hostBody.add("&7Players needed: &f" + minP);
-        hostBody.add(null);
-        hostBody.add(isTeamMinigame(event) ? "&7Team Rewards" : "&7Winner Reward");
-        hostBody.addAll(formatHostRewardBullets(event));
-        hostBody.add(null);
-        hostBody.add("&7Stand at spawn, then join below");
-        ApexTheme.announce("&6&lMINIGAME &8| &e&l" + event.getName(), hostBody.toArray(new String[0]));
 
-        TextComponent join = new TextComponent("");
-        String joinLegacy = ChatUtil.color("  &8[&6&lJOIN&8] &7Click here or type &f/event join");
-        for (BaseComponent part : TextComponent.fromLegacyText(joinLegacy)) {
-            join.addExtra(part);
+        // Compact gray/white announcement — details live in the hover, click joins.
+        StringBuilder hover = new StringBuilder();
+        hover.append("&6&l").append(event.getName()).append("\n\n");
+        hover.append("&7Event Details\n");
+        hover.append("&8- &7Map: &f").append(mapName).append("\n");
+        hover.append("&8- &7Players: &f").append(minP).append("&7-&f").append(maxP).append("\n\n");
+        hover.append(isTeamMinigame(event) ? "&7Team Rewards" : "&7Winner Rewards").append("\n");
+        for (String bullet : formatHostRewardBullets(event)) {
+            hover.append(bullet).append("\n");
         }
-        join.setClickEvent(new ClickEvent(ClickEvent.Action.RUN_COMMAND, "/event join"));
-        join.setHoverEvent(new HoverEvent(HoverEvent.Action.SHOW_TEXT,
-                new ComponentBuilder(ChatUtil.color(
-                        "&7Join the mini game lobby\n"
-                                + "&8* &7Must be at &fspawn\n"
-                                + "&8* &7Not in &fcombat\n"
-                                + "&8* &7Winners earn &6Event Keys &7+ &6MobCoins &7+ &6Clan Points"))
-                        .create()));
+        hover.append("\n&7Stand at spawn &8· &7Click to join &8(&f/event join&8)");
+
+        TextComponent line = new TextComponent("");
+        String mainLegacy = ChatUtil.color("&7A minigame of &f" + event.getName()
+                + " &7is starting soon... &7Join here &8(&7Click to join&8)");
+        for (BaseComponent part : TextComponent.fromLegacyText(mainLegacy)) {
+            line.addExtra(part);
+        }
+        line.setClickEvent(new ClickEvent(ClickEvent.Action.RUN_COMMAND, "/event join"));
+        line.setHoverEvent(new HoverEvent(HoverEvent.Action.SHOW_TEXT,
+                new ComponentBuilder(ChatUtil.color(hover.toString())).create()));
 
         for (Player p : Bukkit.getOnlinePlayers()) {
-            p.spigot().sendMessage(join);
+            p.spigot().sendMessage(line);
             p.playSound(p.getLocation(), Sound.NOTE_PLING, 2f, 2f);
         }
+        Bukkit.getConsoleSender().sendMessage(line.toLegacyText());
     }
 
     public boolean isServerLmsEvent() {
@@ -980,7 +980,7 @@ public class EventManager {
             lines.add("&8- &6" + mobCoinsApplied + (mobCoinsApplied == 1 ? " MobCoin" : " MobCoins"));
         }
         if (clanPointsApplied > 0) {
-            lines.add("&8- &6" + ClanManager.formatClanPoints(clanPointsApplied) + " Clan Points");
+            lines.add("&8- &6" + ClanManager.formatClanPoints(clanPointsApplied) + " Team Points");
         }
         return lines;
     }
@@ -996,7 +996,7 @@ public class EventManager {
         return Math.max(0, after - before);
     }
 
-    /** Formats {@code ×N Event Key(s) + mobcoins + clan points} for win broadcasts. */
+    /** Formats {@code ×N Event Key(s) + mobcoins + team points} for win broadcasts. */
     public String formatWinRewardLine(int keys, MinigameWinReward reward, String... extraParts) {
         return formatWinRewardLine(keys,
                 reward != null ? reward.clanPoints : 0,
@@ -1026,7 +1026,7 @@ public class EventManager {
         }
         if (clanPointsApplied > 0) {
             if (!first) sb.append(" &8+ ");
-            sb.append("&6").append(ClanManager.formatClanPoints(clanPointsApplied)).append(" Clan Points");
+            sb.append("&6").append(ClanManager.formatClanPoints(clanPointsApplied)).append(" Team Points");
         }
         return sb.toString();
     }

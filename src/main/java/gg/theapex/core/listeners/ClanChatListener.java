@@ -19,7 +19,7 @@ import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * Intercepts public chat for players who have /cc toggled ON
- * and routes it to clan chat instead. Also enforces clan friendly-fire rules.
+ * and routes it to team chat instead. Also enforces clan friendly-fire rules.
  */
 public class ClanChatListener implements Listener {
 
@@ -60,7 +60,7 @@ public class ClanChatListener implements Listener {
             long now = System.currentTimeMillis();
             if (now - ffMessageCooldown.getOrDefault(attacker.getUniqueId(), 0L) > 3000L) {
                 ffMessageCooldown.put(attacker.getUniqueId(), now);
-                attacker.sendMessage(ChatUtil.color("&6[Clan] &cFriendly fire is disabled. Use &f/clan ff &cto enable it."));
+                attacker.sendMessage(ChatUtil.color("&6[Team] &cFriendly fire is disabled. Use &f/team ff &cto enable it."));
             }
         }
     }

@@ -392,7 +392,7 @@ public class CompetitiveQuestManager {
             double applied = plugin.getClanManager().awardClanPoints(
                     p, quest.getClanPointReward(), true, false, "quest-reward");
             if (applied > 0) {
-                rewards.add(ChatColor.GOLD + ClanManager.formatClanPoints(applied) + " Clan Points");
+                rewards.add(ChatColor.GOLD + ClanManager.formatClanPoints(applied) + " Team Points");
             }
         }
 

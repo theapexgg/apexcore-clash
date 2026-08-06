@@ -277,12 +277,12 @@ crates:
         preview-material: WEB
         commands:
           - giveitem rarecombatweb %player%
-      - name: '&e&lBard Kit'
+      - name: '&6&lLegendary Enchant Book'
         chance: 3.17
         broadcast: true
-        preview-material: MAGMA_CREAM
+        preview-material: ENCHANTED_BOOK
         commands:
-          - giveitem kittokenbard %player%
+          - giveitem book_legendary %player%
       - name: '&d&lVote Key'
         chance: 0.99
         preview-material: TRIPWIRE_HOOK
@@ -525,12 +525,12 @@ crates:
         preview-material: DIAMOND_SWORD
         commands:
           - giveitem damagesword %player%
-      - name: '&4&lEnhanced PvP Sword (+10%)'
+      - name: '&4&lEnhanced PvP Sword (+5%)'
         chance: 1.78
         broadcast: true
         preview-material: DIAMOND_SWORD
         commands:
-          - giveitem damagesword_10 %player%
+          - giveitem damagesword_5 %player%
       - name: '&4&lArmando''s Sword'
         chance: 1.78
         broadcast: true
@@ -616,12 +616,12 @@ crates:
         preview-material: NETHER_STAR
         commands:
           - giveitem apexpass %player%
-      - name: '&e&lBard&b&l+ Kit'
+      - name: '&6&lLegendary Enchant Book'
         chance: 9.29
         broadcast: true
-        preview-material: MAGMA_CREAM
+        preview-material: ENCHANTED_BOOK
         commands:
-          - giveitem kittokenbardplus %player%
+          - giveitem book_legendary %player%
       - name: '&b&lKOTH Flare'
         chance: 0.29
         broadcast: true
@@ -809,11 +809,11 @@ crates:
         broadcast: false
         items:
           - BOW 1 name:&6&lEvent_Bow ARROW_KNOCKBACK:2 ARROW_FIRE:2 DURABILITY:3 ARROW_INFINITE:1
-      - name: '&6&lBerserker Blade &7(+5%)'
+      - name: '&6&lPvP Blade &7(+5%)'
         chance: 1.25
         broadcast: false
-        items:
-          - DIAMOND_SWORD 1 name:&6&lBerserker_Blade_&7(+5%) lore:&8&m--------------------|&7Special_Ability:|&6+5%_PvP_Damage|&8&m--------------------| DAMAGE_ALL:5 DURABILITY:3
+        commands:
+          - giveitem damagesword_5 %player%
       - name: '&b&lGod Helm'
         chance: 0.35
         broadcast: false
@@ -902,11 +902,11 @@ crates:
         broadcast: true
         commands:
           - giveitem set_oblivion_random %player%
-      - name: '&4&lEnhanced PvP Sword (+10%)'
+      - name: '&4&lEnhanced PvP Sword (+5%)'
         chance: 0.62
         broadcast: true
         commands:
-          - giveitem damagesword_10 %player%
+          - giveitem damagesword_5 %player%
       - name: '&5&lArmando''s Sword'
         chance: 1.2
         broadcast: true

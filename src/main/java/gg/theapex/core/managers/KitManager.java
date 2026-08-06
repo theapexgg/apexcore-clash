@@ -58,7 +58,7 @@ public class KitManager {
 
     /** Special Kits sub-menu: class, seasonal, and exclusive loadouts. */
     private static final List<String> SPECIAL_KIT_IDS = Arrays.asList(
-            "bard", "bardplus", "easter", "summer", "partner"
+            "easter", "summer", "partner"
     );
 
     private static final ItemStack FILLER_DARK;
@@ -119,6 +119,11 @@ public class KitManager {
 
     /** Returns true for always-on (no-timer) kits that are gated once-per-life. */
     private boolean isAlwaysOnKit(String id) {
+        return isStarterKitId(id);
+    }
+
+    /** 24/7 / default kits — their gear is tagged as Starter (un-mergeable in anvils). */
+    static boolean isStarterKitId(String id) {
         if (id == null) return false;
         String lower = id.toLowerCase(Locale.ROOT);
         return "default".equals(lower) || lower.endsWith("247");
@@ -141,6 +146,7 @@ public class KitManager {
 
     public void giveFirstLoginKit(Player p) {
         firstLoginLoadout.equip(p);
+        gg.theapex.core.utils.ItemSinkUtil.tagStarterGear(p);
         claimedDefaultThisLife.add(p.getUniqueId());
         p.sendMessage(ChatUtil.color("&8&m━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"));
         p.sendMessage(ChatUtil.color("  &6&lWELCOME TO &f&lAPEX KITPVP"));
@@ -594,23 +600,6 @@ public class KitManager {
                         .bow(bow(5, 2, 3))
                         .extra(gapple(32), cooked(32), arrows(64), fishrod(), godApple(4), speed(2, 3), instantHeal(8)));
 
-        // ── Bard ──────────────────────────────────────────────────────────────
-        reg("bard", "&6Bard", "&7Support / Buff class.\nProt III Iron + Speed II.",
-                Material.BLAZE_ROD, 43200, "apex.class.bard", 0,
-                new KitLoadout()
-                        .helm(bardArmor(Material.IRON_HELMET, 3)).chest(bardArmor(Material.IRON_CHESTPLATE, 3))
-                        .legs(bardArmor(Material.IRON_LEGGINGS, 3)).boots(bardArmor(Material.IRON_BOOTS, 3))
-                        .weapon(weapon(Material.IRON_SWORD, 3, 0, 0))
-                        .extra(gapple(8), cooked(32), speed(2, 1)));
-
-        reg("bardplus", "&6&lBard Plus", "&7Upgraded Bard class.\nProt V Iron + Speed II x2.",
-                Material.BLAZE_POWDER, 43200, "apex.kit.special", 0,
-                new KitLoadout()
-                        .helm(bardArmor(Material.IRON_HELMET, 5)).chest(bardArmor(Material.IRON_CHESTPLATE, 5))
-                        .legs(bardArmor(Material.IRON_LEGGINGS, 5)).boots(bardArmor(Material.IRON_BOOTS, 5))
-                        .weapon(weapon(Material.IRON_SWORD, 5, 0, 3))
-                        .extra(gapple(12), cooked(32), speed(2, 2)));
-
         // ── Seasonal / exclusive special kits ─────────────────────────────────
         reg("easter", "&a&lEaster Kit", "&7Diamond P3 seasonal loadout.\n&7Cooldown: &e7 days&7.",
                 Material.EGG, 604800, "apex.kit.easter", 0,
@@ -775,8 +764,7 @@ public class KitManager {
     }
 
     private boolean hasAnySpecialKitAccess(Player p) {
-        return p.hasPermission("apex.class.bard")
-                || p.hasPermission("apex.kit.special")
+        return p.hasPermission("apex.kit.special")
                 || p.hasPermission("apex.kit.easter")
                 || p.hasPermission("apex.kit.summer")
                 || p.hasPermission("apex.kit.partner");
@@ -836,7 +824,6 @@ public class KitManager {
         if (id == null) return false;
         String lower = id.toLowerCase(Locale.ROOT);
         return lower.contains("weekly") || lower.contains("monthly") || lower.contains("daily")
-                || "bard".equals(lower) || "bardplus".equals(lower)
                 || "easter".equals(lower) || "summer".equals(lower) || "partner".equals(lower);
     }
 
@@ -1031,7 +1018,7 @@ public class KitManager {
             String lower = id.toLowerCase(Locale.ROOT);
             switch (section) {
                 case "class":
-                    if ("bard".equals(lower) || "bardplus".equals(lower)) out.add(id);
+                    // Class kits removed (Bard retired) — keep section empty
                     break;
                 case "seasonal":
                     if ("easter".equals(lower) || "summer".equals(lower)) out.add(id);
@@ -1160,8 +1147,8 @@ public class KitManager {
                 return getRankTier(p) >= i;
             }
         }
-        if ("bard".equals(kit.getId()) && p.hasPermission("apex.kit.special")) {
-            return true;
+        if ("bard".equals(kit.getId()) || "bardplus".equals(kit.getId())) {
+            return false; // retired class kits
         }
         return p.hasPermission(perm);
     }
@@ -1697,7 +1684,14 @@ public class KitManager {
 
         public void apply(Player p)           { applyFresh(p); }
         public void applyVoucher(Player p)    { if (loadout != null) loadout.equipVoucher(p); }
-        public void applyFresh(Player p)      { if (loadout != null) loadout.equip(p); }
+        public void applyFresh(Player p) {
+            if (loadout == null) return;
+            loadout.equip(p);
+            // 24/7 kit gear is tagged as Starter so it can't be merged in anvils.
+            if (KitManager.isStarterKitId(id)) {
+                gg.theapex.core.utils.ItemSinkUtil.tagStarterGear(p);
+            }
+        }
         public void fillPreview(Inventory inv) { if (loadout != null) loadout.fillPreview(inv); }
 
         public String getId()              { return id; }
@@ -2164,41 +2158,9 @@ public class KitManager {
     }
 
     private void sendKitAvailabilityReminder(Player p, List<String> readyKits) {
-        boolean hasWeekly = false;
-        boolean hasMonthly = false;
-        for (String name : readyKits) {
-            String lower = name.toLowerCase();
-            if (lower.contains("monthly")) hasMonthly = true;
-            if (lower.contains("weekly")) hasWeekly = true;
-        }
-
-        String headline;
-        if (hasWeekly && hasMonthly) {
-            headline = "&aYou have &fweekly &aand &fmonthly &akits ready!";
-        } else if (hasMonthly) {
-            headline = "&aYour &fmonthly kit &ais ready to claim!";
-        } else if (hasWeekly) {
-            headline = "&aYour &fweekly kit &ais ready to claim!";
-        } else {
-            headline = "&aYou have &f" + readyKits.size() + " &akit(s) ready!";
-        }
-
-        p.sendMessage(ChatUtil.color("&8&m━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"));
-        p.sendMessage(ChatUtil.color(PREFIX + " " + headline));
-        for (String kitName : readyKits) {
-            String lower = kitName.toLowerCase();
-            String color = lower.contains("monthly") ? "&6" : (lower.contains("weekly") ? "&a" : "&f");
-            p.sendMessage(ChatUtil.color("  &8» " + color + kitName));
-        }
-        p.sendMessage(ChatUtil.color("  &8» &7Open &f/kit &7and claim your loadout."));
-        p.sendMessage(ChatUtil.color("&8&m━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"));
-
-        TitleUtils.sendTitle(p, "&6&lKITS READY", "&7Type &f/kit", 10, 50, 12);
-        if (readyKits.size() == 1) {
-            TitleUtils.sendActionBar(p, ChatUtil.color("&6&lKITS &8» &a" + readyKits.get(0) + " &7ready &8| &f/kit"));
-        } else {
-            TitleUtils.sendActionBar(p, ChatUtil.color("&6&lKITS &8» &a" + readyKits.size() + " &7kits ready &8| &f/kit"));
-        }
+        int count = readyKits.size();
+        String kitWord = count == 1 ? "kit" : "kits";
+        p.sendMessage(ChatUtil.color("&fYou have &6" + count + " " + kitWord + " &fready &7(/kits)"));
         sound(p, Sound.NOTE_PLING);
     }
 
@@ -2396,18 +2358,6 @@ public class KitManager {
 
     private ItemStack bunnySword() {
         return specialWeapon(Material.DIAMOND_SWORD, 5, 3);
-    }
-
-    private ItemStack bardArmor(Material mat, int prot) {
-        ItemStack item = new ItemStack(mat);
-        ItemMeta meta = item.getItemMeta();
-        if (meta == null) return item;
-        meta.addEnchant(Enchantment.PROTECTION_ENVIRONMENTAL, prot, true);
-        meta.addEnchant(Enchantment.DURABILITY, 3, true);
-        int tier = (prot >= 5) ? 2 : 1;
-        meta.setLore(Collections.singletonList(ChatUtil.color(tier == 2 ? "&6Bard Plus Class Set" : "&eBard Class Set")));
-        item.setItemMeta(meta);
-        return item;
     }
 
     private ItemStack gapple(int n)  { return StackableItemUtil.createGoldenApple(n); }

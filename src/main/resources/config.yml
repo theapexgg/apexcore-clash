@@ -3,7 +3,7 @@
 
 events:
   settings:
-    win-mobcoins: 10
+    win-mobcoins: 6
     winning-team-reward-tokens: 1
   lms:
     min_players: 2
@@ -46,7 +46,7 @@ events:
     max-spawn-points: 12
   fishingcontest:
     enabled: true
-    duration: 600
+    duration: 300
     timezone: Europe/Berlin
     daily-times:
     - '12:00'
@@ -90,7 +90,7 @@ events:
     random-region: ''
     random-world: ''
     rewards:
-      mobcoins: 15
+      mobcoins: 8
     spawn:
       world: world
       x: 2017.8734704627038
@@ -125,10 +125,12 @@ crates:
 
 mobcoins:
   booster-item-seconds: 600
+  global-earn-multiplier: 0.75
+  daily-earn-cap: 150
   pvp-kill-reward: 1
   death-penalty: 1
   playtime-hourly-reward: 1
-  event-participation-reward: 5
+  event-participation-reward: 3
   per-mob:
     SILVERFISH:
       min: 0
@@ -143,13 +145,13 @@ clans:
     announce:
       enabled: true
       strike:
-      - '&6%clan% &7has received a &c&lclan strike &7(&e%strikes%/%max%&7).'
+      - '&6%clan% &7has received a &c&lteam strike &7(&e%strikes%/%max%&7).'
       - '&8(&7%reason%&7)'
-      - '&7-%penalty_percent%% clan points applied.'
+      - '&7-%penalty_percent%% team points applied.'
       disband:
       - '&6%clan% &7has been &4&lforce-disbanded &7for reaching &c%max% strikes&7.'
 clan-points:
-  history-limit: 200
+  history-limit: 5000
   minigame-win: 200
   target-event-win: 150
   fishing-catch: 0.1
@@ -466,70 +468,76 @@ xp-withdraw:
   max-levels-per-command: 50000
   block-in-combat: true
 combat-balance:
+  # Competitive KitPvP: gear % stays small; Prot/potting matter more than set stacking.
   pvp-melee-damage-multiplier: 1.28
   strength-2-damage-multiplier: 1.18
-  max-combined-offense-percent: 12
-  weapon-damage-cap-percent: 7
+  max-combined-offense-percent: 6
+  weapon-damage-cap-percent: 5
   offense-set-insulation-effectiveness: 0.5
-  max-total-custom-dr-percent: 15
-  dr-set-max-weapon-bonus-percent: 5
+  max-total-custom-dr-percent: 10
+  dr-set-max-weapon-bonus-percent: 3
   outpost-max-damage-boost-percent: 4
   outpost-max-damage-reduction-percent: 8
   set-bonuses:
     level-bonus-percent-per-level: 0.5
-    dr-cap-percent: 10
+    dr-cap-percent: 8
+    # Base set band ~3–5% (upgradeable via set level)
     blackbeard-percent: 3
     barbossa-percent: 4
     aether-percent: 4
-    oblivion-percent: 6
+    oblivion-percent: 5
     immortal-percent: 4
   synergy-weapons:
-    blackbeard-percent: 3
-    immortal-percent: 4
-  execute:
-    flat-hearts-per-level: 1.0
-    hp-threshold: 0.2
+    # Tiny matching-set identity — not a second DPS ladder
+    blackbeard-percent: 2
+    immortal-percent: 2
   life-leech:
-    proc-chance-base: 0.05
-    proc-chance-per-level: 0.015
-    heal-half-hearts-level-1: 0.4
-    heal-half-hearts-level-2: 0.75
-    cooldown-ms: 3000
+    proc-chance-base: 0.025
+    proc-chance-per-level: 0.01
+    heal-half-hearts-level-1: 0.3
+    heal-half-hearts-level-2: 0.5
+    cooldown-ms: 4000
   plasma:
-    proc-chance-base: 0.04
-    proc-chance-per-level: 0.015
-    true-damage-hearts-level-1: 0.5
-    true-damage-hearts-level-2: 0.75
+    # Armor-respecting bonus on the same hit (no true damage / Prot skip)
+    proc-chance-base: 0.02
+    proc-chance-per-level: 0.01
+    bonus-damage-hearts-level-1: 0.5
+    bonus-damage-hearts-level-2: 0.75
+    cooldown-ms: 8000
   poison:
-    proc-chance-base: 0.12
-    proc-chance-per-level: 0.025
-    duration-ticks-per-level: 20
-    cooldown-ms: 5000
-  wither:
     proc-chance-base: 0.06
     proc-chance-per-level: 0.015
     duration-ticks-per-level: 15
-    cooldown-ms: 5000
-  thunderstrike:
+    cooldown-ms: 6000
+  wither:
     proc-chance-base: 0.04
-    proc-chance-per-level: 0.015
-    blind-ticks-per-level: 20
-    cooldown-ms: 8000
+    proc-chance-per-level: 0.01
+    duration-ticks-per-level: 12
+    cooldown-ms: 6000
+  thunderstrike:
+    proc-chance-base: 0.025
+    proc-chance-per-level: 0.01
+    # No Blind — brief Slow I only (FX still plays)
+    slow-ticks-per-level: 15
+    cooldown-ms: 10000
   repulse:
-    proc-chance-base: 0.08
-    proc-chance-per-level: 0.02
+    proc-chance-base: 0.06
+    proc-chance-per-level: 0.015
     knockback-base: 1.0
-    knockback-per-level: 0.15
-    knockback-y: 0.35
-    cooldown-ms: 8000
+    knockback-per-level: 0.12
+    knockback-y: 0.3
+    cooldown-ms: 10000
   combo:
     window-ms: 2500
     start-hits: 3
-    bonus-per-level: 0.15
-    max-bonus-per-level: 0.75
+    bonus-per-level: 0.12
+    max-bonus-per-level: 0.6
   insulation:
-    max-percent: 5.5
+    max-percent: 4.0
     full-set-multiplier: 1.1
+enchanting:
+  # Chance any custom enchant applies on a vanilla enchant table roll
+  ce-on-vanilla-chance: 0.12
 exp-bottles:
   right-click-redeem: true
   xp-min-per-bottle: 3
@@ -618,6 +626,8 @@ parkour:
     pitch: 6.271097
   end-block: world,-833,229,1817
 koth:
+  # Auto-cancel a standard KoTH if nobody completes a capture within this many minutes (0 = never).
+  auto-cancel-minutes: 55
   region: koth1_cap
   display-name: Snow KoTH
   end-region: koth_end_cap
@@ -1085,11 +1095,11 @@ tournament:
     clan-points-2v2:
       display-name: clan-points-2v2
       first:
-      - 5000 Clan Points
+      - 5000 Team Points
       second:
-      - 1000 Clan Points
+      - 1000 Team Points
       third:
-      - 500 Clan Points
+      - 500 Team Points
     cratekeys-tournament:
       display-name: cratekeys-tournament
       first:
@@ -1583,6 +1593,11 @@ portals:
   debug: true
 combat:
   god-apple-cooldown-seconds: 105
+  # WorldGuard regions where bow-boosting (self-arrow knockback) is disabled.
+  # Active boss zones are always covered automatically.
+  no-bow-boost-regions:
+  - koth_mesa_cap
+  - mesa_special
   # Instant god apple in cage pet traps (no eat animation — hits cannot cancel).
   cage-instant-god-apple: true
 rollback:

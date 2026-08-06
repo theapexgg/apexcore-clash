@@ -166,24 +166,32 @@ public class BoardTask extends BukkitRunnable {
             lines.add(DETAIL + "&7Combat tag: " + formatActionbarStyleSeconds(combatTagMillis / 1000.0D));
 
             lines.add("&3 ");
-            String voteStatus = plugin.getVoteManager().getPartyVotes() + "&7/&e50";
-            lines.add(center("&r&7VoteParty &e" + voteStatus));
+            lines.add(center("&r&7play.theapex.gg"));
             lines.add("&4 ");
 
             applyFlickerFree(board, obj, lines);
             return;
         }
 
+        // Long god-apple cooldown stays visible outside combat too.
+        double godAppleIdleSeconds = plugin.getCooldownManager().getGodAppleCooldown(player);
         if (compactPlayer) {
             lines.add(DETAIL + "&7Kills: &e" + kills);
             lines.add(DETAIL + "&7KDR: &e" + kdrFormat.format(kdr));
             lines.add(DETAIL + "&7Killstreak: &e" + streak);
+            if (godAppleIdleSeconds > 0.0D) {
+                lines.add(DETAIL + "&7God Apple: " + formatActionbarStyleSeconds(godAppleIdleSeconds));
+            }
         } else {
             lines.add(DETAIL + "&7Kills: &e" + kills);
             lines.add(DETAIL + "&7Deaths: &e" + deaths);
             lines.add(DETAIL + "&7KDR: &e" + kdrFormat.format(kdr));
             lines.add(DETAIL + "&7Killstreak: &e" + streak);
-            lines.add(DETAIL + "&7Assists: &e" + assists);
+            if (godAppleIdleSeconds > 0.0D) {
+                lines.add(DETAIL + "&7God Apple: " + formatActionbarStyleSeconds(godAppleIdleSeconds));
+            } else {
+                lines.add(DETAIL + "&7Assists: &e" + assists);
+            }
             lines.add(DETAIL + "&7Balance: &e$" + formatMoneyShort(balance));
         }
         lines.add("&2 ");
@@ -282,14 +290,13 @@ public class BoardTask extends BukkitRunnable {
                 lines.add(DETAIL + "&7Points: &e" + formatMoneyShort(clan.getPoints()));
             } else {
                 lines.add("&6No Team");
-                lines.add(DETAIL + "&7Type &f/clan");
+                lines.add(DETAIL + "&7Type &f/team");
                 lines.add(DETAIL + "&7to create one!");
             }
         }
 
         lines.add("&3 ");
-        String voteStatus = plugin.getVoteManager().getPartyVotes() + "&7/&e50";
-        lines.add(center("&r&7VoteParty &e" + voteStatus));
+        lines.add(center("&r&7play.theapex.gg"));
         lines.add("&4 ");
 
         applyFlickerFree(board, obj, lines);
@@ -438,7 +445,7 @@ public class BoardTask extends BukkitRunnable {
         return String.format("%02d:%02d", s / 60, s % 60);
     }
 
-    /** Compact player stats when an event/duel/outpost module replaces the clan block. */
+    /** Compact player stats when an event/duel/outpost module replaces the team block. */
     private boolean requiresCompactPlayerStats(Player player, KothEvent kothSnapshot, Outpost cappingOutpost) {
         if (plugin.getHardpointManager() != null && plugin.getHardpointManager().isActive()) {
             gg.theapex.core.hardpoint.HardpointEvent hp = plugin.getHardpointManager().getActiveEvent();
@@ -535,6 +542,12 @@ public class BoardTask extends BukkitRunnable {
         gg.theapex.core.managers.KingOfTheLadderManager mgr = plugin.getKingOfTheLadderManager();
         lines.add("&e&lKing of the Ladder");
         lines.add(DETAIL + "&7Time: &e" + formatKotlTime(mgr.getSecondsLeft()));
+        org.bukkit.Location peak = mgr.getActivePeakLocation();
+        if (peak != null) {
+            lines.add(DETAIL + "&7At: &f" + peak.getBlockX()
+                    + "&7, &f" + (peak.getBlockY() + 1)
+                    + "&7, &f" + peak.getBlockZ());
+        }
         if (mgr.isStandingOnPeak(player)) {
             lines.add(DETAIL + "&7On peak: &a" + mgr.getPeakSeconds(player.getUniqueId()) + "s");
         } else {
@@ -555,6 +568,10 @@ public class BoardTask extends BukkitRunnable {
 
     private static String formatActionbarStyleSeconds(double secondsRaw) {
         double seconds = Math.max(0.0D, secondsRaw);
+        if (seconds >= 60.0D) {
+            int total = (int) Math.ceil(seconds);
+            return "&c" + (total / 60) + "m" + (total % 60 > 0 ? " " + (total % 60) + "s" : "");
+        }
         String color = (seconds > 10.0D) ? "&c" : (seconds > 5.0D) ? "&6" : "&e";
         return color + String.format(Locale.US, "%.1f", seconds) + "s";
     }

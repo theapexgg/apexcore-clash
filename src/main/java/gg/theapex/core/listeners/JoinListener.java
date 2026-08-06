@@ -143,7 +143,7 @@ public class JoinListener implements Listener {
         // Inject NPC visibility packets for this player
         plugin.getNPCManager().inject(p);
 
-        // Refresh clan nametag suffix — deferred so TAB has registered the TabPlayer
+        // Refresh team nametag suffix — deferred so TAB has registered the TabPlayer
         org.bukkit.scheduler.BukkitRunnable nametagTask = new org.bukkit.scheduler.BukkitRunnable() {
             @Override public void run() {
                 if (!p.isOnline()) return;
@@ -153,6 +153,15 @@ public class JoinListener implements Listener {
             }
         };
         nametagTask.runTaskLater(plugin, 5L);
+
+        // Lunar Client (Apollo): re-broadcast every team tag so this viewer —
+        // registered with Apollo only after login — receives existing overrides.
+        org.bukkit.scheduler.BukkitRunnable lunarTask = new org.bukkit.scheduler.BukkitRunnable() {
+            @Override public void run() {
+                if (p.isOnline()) gg.theapex.core.hooks.LunarNametagHook.refreshAll();
+            }
+        };
+        lunarTask.runTaskLater(plugin, 40L);
 
         if (firstJoin) {
             if (plugin.getConfig().getBoolean("messages.first-join-broadcast-enabled", true)) {

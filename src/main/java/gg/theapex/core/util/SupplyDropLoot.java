@@ -29,6 +29,33 @@ public final class SupplyDropLoot {
         }
     }
 
+    /**
+     * Per-chest drop rarity. Higher rarities roll extra loot and multiply the
+     * odds of the high-value tiers (lucky / jackpot / strength8).
+     */
+    public enum Rarity {
+        COMMON("Common", ChatColor.WHITE, 0, 1.0),
+        RARE("Rare", ChatColor.AQUA, 2, 1.75),
+        LEGENDARY("Legendary", ChatColor.GOLD, 4, 3.0);
+
+        private final String display;
+        private final ChatColor color;
+        private final int extraRolls;
+        private final double luckMultiplier;
+
+        Rarity(String display, ChatColor color, int extraRolls, double luckMultiplier) {
+            this.display = display;
+            this.color = color;
+            this.extraRolls = extraRolls;
+            this.luckMultiplier = luckMultiplier;
+        }
+
+        public String getDisplay()         { return display; }
+        public ChatColor getColor()        { return color; }
+        public int getExtraRolls()         { return extraRolls; }
+        public double getLuckMultiplier()  { return luckMultiplier; }
+    }
+
     private SupplyDropLoot() {}
 
     private static SupplyCacheManager manager(ApexCore plugin) {
@@ -43,10 +70,20 @@ public final class SupplyDropLoot {
     }
 
     public static void fillEnvoyChest(ApexCore plugin, Inventory inv, Random random, int rolls) {
+        fillEnvoyChest(plugin, inv, random, rolls, Rarity.COMMON);
+    }
+
+    public static void fillEnvoyChest(ApexCore plugin, Inventory inv, Random random, int rolls, Rarity rarity) {
         SupplyCacheManager mgr = manager(plugin);
         if (mgr != null) {
-            mgr.fillEnvoyChest(inv, random, rolls);
+            mgr.fillEnvoyChest(inv, random, rolls + rarity.getExtraRolls(), rarity.getLuckMultiplier());
         }
+    }
+
+    /** Weighted rarity roll for a supply chest (supply.yml {@code rarity-weights}, default 60/30/10). */
+    public static Rarity rollRarity(ApexCore plugin, Random random) {
+        SupplyCacheManager mgr = manager(plugin);
+        return mgr != null ? mgr.rollDropRarity(random) : Rarity.COMMON;
     }
 
     public static RollOutcome roll(ApexCore plugin, Random random, Profile profile) {

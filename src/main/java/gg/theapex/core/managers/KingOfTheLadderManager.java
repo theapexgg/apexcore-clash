@@ -84,6 +84,11 @@ public class KingOfTheLadderManager implements Listener {
         return topSeconds.getOrDefault(uuid, 0);
     }
 
+    /** Block location of the active iron peak, or null when no round is running. */
+    public Location getActivePeakLocation() {
+        return active ? topBlock : null;
+    }
+
     /**
      * Sidebar lines while a round is running (time + peak status).
      * When the player stands on the iron peak, shows their accumulated hold seconds.
@@ -93,6 +98,11 @@ public class KingOfTheLadderManager implements Listener {
         List<String> lines = new ArrayList<>();
         lines.add("&e&lKing of the Ladder");
         lines.add("&7Time &8» &f" + formatTime(secondsLeft));
+        if (topBlock != null) {
+            lines.add("&7Peak &8» &f" + topBlock.getBlockX()
+                    + "&7, &f" + (topBlock.getBlockY() + 1)
+                    + "&7, &f" + topBlock.getBlockZ());
+        }
         if (isStandingOnPeak(player)) {
             int held = topSeconds.getOrDefault(player.getUniqueId(), 0);
             lines.add("&aOn peak &8» &f" + held + "s");
@@ -187,7 +197,7 @@ public class KingOfTheLadderManager implements Listener {
                 "&e&lKing of the Ladder",
                 "&7Climb and stand on the &firon peak&7.",
                 "&7Most seconds held wins &eevent key&7, &a" + getRewardMobCoins() + " MobCoins &7+ &6"
-                        + getRewardClanPoints() + " Clan Points&7!",
+                        + getRewardClanPoints() + " Team Points&7!",
                 "&7Duration &8» &f" + formatTime(secondsLeft));
 
         liveTask = Bukkit.getScheduler().runTaskTimer(plugin, () -> {
@@ -247,7 +257,7 @@ public class KingOfTheLadderManager implements Listener {
                     "&e&lKing of the Ladder",
                     "&6" + winnerName + " &7held the peak for &f" + best + "s&7.",
                     "&7Rewards: &eevent key&7, &a" + getRewardMobCoins() + " MobCoins &7+ &6"
-                            + getRewardClanPoints() + " Clan Points&7!");
+                            + getRewardClanPoints() + " Team Points&7!");
             if (winner != null) {
                 rewardWinner(winner);
             }
