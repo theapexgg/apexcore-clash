@@ -217,7 +217,7 @@ public class StatsManager {
             }
             updates.add(new UpdateOneModel<>(
                     new Document("_id", entry.getKey().toString()),
-                    new Document("$inc", inc),
+                    new Document("$inc", inc).append("$set", new Document("publicUpdatedAt", System.currentTimeMillis())),
                     new UpdateOptions().upsert(true)
             ));
         }

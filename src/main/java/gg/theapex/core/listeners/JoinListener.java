@@ -84,6 +84,16 @@ public class JoinListener implements Listener {
                 && !data.hasPlayed()
                 && !plugin.getPlayerDataManager().hasPlayedBefore(uuid);
 
+        if (data != null) {
+            long now = System.currentTimeMillis();
+            long firstPlayed = p.getFirstPlayed();
+            if (data.getFirstJoinAt() <= 0L) {
+                if (firstPlayed > 0L) data.setFirstJoinAt(firstPlayed);
+                else if (firstJoin) data.setFirstJoinAt(now);
+            }
+            data.setLastJoinAt(now);
+        }
+
         if (firstJoin) {
             e.setJoinMessage("");
             data.setHasPlayed(true);
@@ -97,6 +107,8 @@ public class JoinListener implements Listener {
                 }
             };
             firstJoinTask.runTaskLater(plugin, 2L);
+        } else if (data != null) {
+            plugin.getPlayerDataManager().saveData(uuid);
         }
 
         // Flush any KoTH/event keys that were queued while this player was offline
@@ -193,6 +205,8 @@ public class JoinListener implements Listener {
     public void onQuit(PlayerQuitEvent e) {
         Player player = e.getPlayer();
         UUID uuid = player.getUniqueId();
+        PlayerData data = plugin.getPlayerDataManager().getData(uuid);
+        if (data != null) data.setLastSeenAt(System.currentTimeMillis());
         plugin.getPlayerDataManager().saveInventoryToData(player);
         if (plugin.getKitManager() != null) {
             plugin.getKitManager().clearKitReminderState(uuid);

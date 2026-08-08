@@ -185,6 +185,12 @@ public class PlayerDataManager {
                 }
                 data.setBestStreak(rawStreak);
                 data.setProfileXp(getDocInt(doc, "profileXp", 0));
+                Object firstJoinAtRaw = doc.get("firstJoinAt");
+                Object lastJoinAtRaw = doc.get("lastJoinAt");
+                Object lastSeenAtRaw = doc.get("lastSeenAt");
+                data.setFirstJoinAt(firstJoinAtRaw instanceof Number ? ((Number) firstJoinAtRaw).longValue() : 0L);
+                data.setLastJoinAt(lastJoinAtRaw instanceof Number ? ((Number) lastJoinAtRaw).longValue() : 0L);
+                data.setLastSeenAt(lastSeenAtRaw instanceof Number ? ((Number) lastSeenAtRaw).longValue() : 0L);
 
                 // First-login gating
                 data.setHasPlayed(doc.getBoolean("hasPlayed", true));
@@ -469,6 +475,13 @@ public class PlayerDataManager {
         final int     streak          = data.getCurrentStreak();
         final int     bestStreak      = data.getBestStreak();
         final int     profileXp       = data.getProfileXp();
+        final int     profileLevel    = data.getProfileLevel();
+        final int     profileXpIntoLevel = data.getXpIntoCurrentLevel();
+        final int     profileXpForNextLevel = data.getXpForNextLevel();
+        final long    firstJoinAt     = data.getFirstJoinAt();
+        final long    lastJoinAt      = data.getLastJoinAt();
+        final long    lastSeenAt      = data.getLastSeenAt();
+        final long    publicUpdatedAt = System.currentTimeMillis();
         final boolean hasPlayed       = data.hasPlayed();
         final int     joinNumber      = data.getJoinNumber();
         // Apex Coins snapshot
@@ -586,12 +599,20 @@ public class PlayerDataManager {
 
                 Document setFields = new Document()
                         .append("name",            name)
+                        .append("nameLower",       name != null ? name.toLowerCase(Locale.ROOT) : "")
                         .append("kills",           kills)
                         .append("deaths",          deaths)
                         .append("assists",         assists)
                         .append("streak",          streak)
                         .append("bestStreak",      bestStreak)
                         .append("profileXp",       profileXp)
+                        .append("profileLevel",    profileLevel)
+                        .append("profileXpIntoLevel", profileXpIntoLevel)
+                        .append("profileXpForNextLevel", profileXpForNextLevel)
+                        .append("firstJoinAt",     firstJoinAt)
+                        .append("lastJoinAt",      lastJoinAt)
+                        .append("lastSeenAt",      lastSeenAt)
+                        .append("publicUpdatedAt", publicUpdatedAt)
                         .append("hasPlayed",       hasPlayed)
                         .append("balance",           balanceSnap)
                         .append("apexCoins",           apexCoinsSnap)

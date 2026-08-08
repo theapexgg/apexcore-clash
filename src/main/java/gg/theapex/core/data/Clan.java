@@ -32,6 +32,8 @@ public class Clan {
     private String name;
     private String tag;           // 2-4 char tag, e.g. "APEX"
     private String announcement;  // MOTD, shown on member login
+    private long createdAt;
+    private long publicUpdatedAt;
 
     // ─── Roster ─────────────────────────────────────────────────────────────
     private Map<UUID, ClanRole> members = new LinkedHashMap<>();
@@ -91,6 +93,8 @@ public class Clan {
         this.name   = name;
         this.leader = leader;
         this.members.put(leader, ClanRole.LEADER);
+        this.createdAt = System.currentTimeMillis();
+        this.publicUpdatedAt = this.createdAt;
         initDefaultVaultPermissions();
     }
 
@@ -474,6 +478,10 @@ public class Clan {
     public void   setTag(String tag)          { this.tag = tag; }
 
     public String getAnnouncement()           { return announcement != null ? announcement : ""; }
+    public long   getCreatedAt()              { return createdAt; }
+    public void   setCreatedAt(long value)    { this.createdAt = Math.max(0L, value); }
+    public long   getPublicUpdatedAt()        { return publicUpdatedAt; }
+    public void   touchPublicUpdatedAt()      { this.publicUpdatedAt = System.currentTimeMillis(); }
     public void   setAnnouncement(String a)   { this.announcement = a; }
 
     public UUID   getLeader()                 { return leader; }

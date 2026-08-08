@@ -98,7 +98,8 @@ public class ServerMetaStore {
             if (doc == null) {
                 collection().insertOne(new Document("_id", MONTHLY_VOTES_ID)
                         .append("month", currentMonth)
-                        .append("players", new Document()));
+                        .append("players", new Document())
+                        .append("updatedAt", System.currentTimeMillis()));
                 return;
             }
             String storedMonth = doc.getString("month");
@@ -107,7 +108,8 @@ public class ServerMetaStore {
                         Filters.eq("_id", MONTHLY_VOTES_ID),
                         new Document("_id", MONTHLY_VOTES_ID)
                                 .append("month", currentMonth)
-                                .append("players", new Document()),
+                                .append("players", new Document())
+                                .append("updatedAt", System.currentTimeMillis()),
                         new ReplaceOptions().upsert(true)
                 );
             }
@@ -161,7 +163,8 @@ public class ServerMetaStore {
                     Filters.eq("_id", MONTHLY_VOTES_ID),
                     Updates.combine(
                             Updates.set("month", month),
-                            Updates.set("players." + uuid.toString(), entry)
+                            Updates.set("players." + uuid.toString(), entry),
+                            Updates.set("updatedAt", System.currentTimeMillis())
                     ),
                     new UpdateOptions().upsert(true)
             );

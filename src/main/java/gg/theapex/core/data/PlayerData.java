@@ -29,6 +29,9 @@ public class PlayerData {
 
     // ── Profile XP (permanent, never resets) ──
     private int profileXp = 0;
+    private long firstJoinAt = 0L;
+    private long lastJoinAt = 0L;
+    private long lastSeenAt = 0L;
     /**
      * Progression curve:
      * - Levels 1-100: easy (early + mid brackets should match in config)
@@ -333,6 +336,13 @@ public class PlayerData {
 
     // mob shop ?
     // ─────────────────────────────────────────────────────────────────────────
+
+    public long getFirstJoinAt()          { return firstJoinAt; }
+    public void setFirstJoinAt(long value) { this.firstJoinAt = Math.max(0L, value); }
+    public long getLastJoinAt()            { return lastJoinAt; }
+    public void setLastJoinAt(long value)   { this.lastJoinAt = Math.max(0L, value); }
+    public long getLastSeenAt()            { return lastSeenAt; }
+    public void setLastSeenAt(long value)   { this.lastSeenAt = Math.max(0L, value); }
 
     public int  getProfileXp()           { return profileXp; }
     public void setProfileXp(int xp)     { this.profileXp = Math.max(0, xp); }

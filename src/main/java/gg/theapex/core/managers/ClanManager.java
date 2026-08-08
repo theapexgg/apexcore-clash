@@ -117,8 +117,11 @@ public class ClanManager {
         if (plugin.isMongoWritesSuspended()) return;
         if (clan == null) return;
         clan.saveVaultState();
+        clan.touchPublicUpdatedAt();
         Document doc = Document.parse(gson.toJson(clan));
         doc.put("_id", clan.getId().toString());
+        doc.put("nameLower", clan.getName() != null ? clan.getName().toLowerCase(Locale.ROOT) : "");
+        doc.put("tagLower", clan.getTag().toLowerCase(Locale.ROOT));
         CompletableFuture.runAsync(() -> plugin.getMongoManager().getClanCollection().replaceOne(new Document("_id", clan.getId().toString()), doc, new ReplaceOptions().upsert(true)));
     }
 

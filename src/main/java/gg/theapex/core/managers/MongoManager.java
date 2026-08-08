@@ -64,6 +64,7 @@ public class MongoManager {
             this.staffLogsCollection = database.getCollection("staff_logs");
             this.killDeathHistoryCollection = database.getCollection("kill_death_history");
 
+            new WebDataIndexService(plugin, this).initializeAsync();
             plugin.getLogger().info("Successfully connected to MongoDB.");
         } catch (Exception e) {
             plugin.getLogger().log(Level.SEVERE, "Failed to connect to MongoDB! Check your URI.", e);
