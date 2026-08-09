@@ -3,10 +3,12 @@ package gg.theapex.core.data;
 import gg.theapex.core.clans.ClanRole;
 import gg.theapex.core.clans.ClanVaultPermission;
 import gg.theapex.core.quests.Quest;
+import gg.theapex.core.utils.GuiTitles;
 import org.bukkit.Bukkit;
 import org.bukkit.ChatColor;
 import org.bukkit.entity.Player;
 import org.bukkit.inventory.Inventory;
+import org.bukkit.inventory.InventoryHolder;
 import org.bukkit.inventory.ItemStack;
 
 import java.text.SimpleDateFormat;
@@ -148,8 +150,8 @@ public class Clan {
     public Inventory getVault() {
         if (vaultInventory == null) {
             int size = Math.max(9, vaultLevel * 9);
-            vaultInventory = Bukkit.createInventory(null, size,
-                    org.bukkit.ChatColor.DARK_GRAY + "Team Vault: " + name);
+            vaultInventory = Bukkit.createInventory(new VaultHolder(id), size,
+                    GuiTitles.action("TEAM VAULT", name));
             if (vaultBase64 != null && !vaultBase64.isEmpty()) {
                 try {
                     ItemStack[] items = gg.theapex.core.utils.BukkitSerialization
@@ -161,6 +163,24 @@ public class Clan {
             }
         }
         return vaultInventory;
+    }
+
+    /** InventoryHolder for team vaults — preferred over title parsing for logs/listeners. */
+    public static final class VaultHolder implements InventoryHolder {
+        private final String clanId;
+
+        public VaultHolder(String clanId) {
+            this.clanId = clanId;
+        }
+
+        public String getClanId() {
+            return clanId;
+        }
+
+        @Override
+        public Inventory getInventory() {
+            return null;
+        }
     }
 
     public void saveVaultState() {

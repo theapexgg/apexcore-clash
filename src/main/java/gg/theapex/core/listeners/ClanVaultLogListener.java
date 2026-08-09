@@ -32,7 +32,7 @@ public class ClanVaultLogListener implements Listener {
     public void onOpen(InventoryOpenEvent event) {
         if (!(event.getPlayer() instanceof Player)) return;
         Player player = (Player) event.getPlayer();
-        Clan clan = resolveClanFromTitle(event.getView().getTitle());
+        Clan clan = resolveClan(event.getInventory(), event.getView().getTitle());
         if (clan == null) return;
 
         Inventory inv = event.getInventory();
@@ -43,8 +43,7 @@ public class ClanVaultLogListener implements Listener {
     public void onClose(InventoryCloseEvent event) {
         if (!(event.getPlayer() instanceof Player)) return;
         Player player = (Player) event.getPlayer();
-        String title = event.getView().getTitle();
-        Clan clan = resolveClanFromTitle(title);
+        Clan clan = resolveClan(event.getInventory(), event.getView().getTitle());
         if (clan == null) return;
 
         String key = snapshotKey(player.getUniqueId(), clan.getId());
@@ -80,10 +79,42 @@ public class ClanVaultLogListener implements Listener {
 
     private Clan resolveClanFromTitle(String title) {
         if (title == null) return null;
-        String prefix = ChatColor.DARK_GRAY + "Team Vault: ";
-        if (!title.startsWith(prefix)) return null;
-        String clanName = title.substring(prefix.length());
-        return plugin.getClanManager().getClanByName(clanName);
+        // Preferred: InventoryHolder on the open inventory (caller should use holder when possible)
+        String stripped = ChatColor.stripColor(title);
+        if (stripped == null) return null;
+
+        String marker = "TEAM VAULT » ";
+        if (stripped.startsWith(marker)) {
+            String clanName = stripped.substring(marker.length()).trim();
+            // Strip truncation ellipsis if present
+            if (clanName.endsWith("…")) {
+                clanName = clanName.substring(0, clanName.length() - 1);
+            }
+            Clan exact = plugin.getClanManager().getClanByName(clanName);
+            if (exact != null) return exact;
+            for (Clan clan : plugin.getClanManager().getAllClans()) {
+                if (clan.getName() != null && clan.getName().startsWith(clanName)) {
+                    return clan;
+                }
+            }
+            return null;
+        }
+
+        // Legacy title (pre-polish)
+        String legacyPrefix = "Team Vault: ";
+        if (stripped.startsWith(legacyPrefix)) {
+            return plugin.getClanManager().getClanByName(stripped.substring(legacyPrefix.length()).trim());
+        }
+        return null;
+    }
+
+    private Clan resolveClan(Inventory inventory, String title) {
+        if (inventory != null && inventory.getHolder() instanceof Clan.VaultHolder) {
+            Clan.VaultHolder holder = (Clan.VaultHolder) inventory.getHolder();
+            Clan byId = plugin.getClanManager().getClanById(holder.getClanId());
+            if (byId != null) return byId;
+        }
+        return resolveClanFromTitle(title);
     }
 
     private static String snapshotKey(UUID player, String clanId) {

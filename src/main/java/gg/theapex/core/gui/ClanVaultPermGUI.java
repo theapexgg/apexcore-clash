@@ -4,6 +4,7 @@ import gg.theapex.core.ApexCore;
 import gg.theapex.core.clans.ClanRole;
 import gg.theapex.core.clans.ClanVaultPermission;
 import gg.theapex.core.data.Clan;
+import gg.theapex.core.utils.GuiTitles;
 import org.bukkit.Bukkit;
 import org.bukkit.ChatColor;
 import org.bukkit.Material;
@@ -43,7 +44,7 @@ import java.util.List;
  */
 public class ClanVaultPermGUI implements Listener {
 
-    private static final String TITLE = ChatColor.DARK_GRAY + "Vault Permissions";
+    private static final String TITLE = GuiTitles.action("VAULT PERMS");
 
     private final ApexCore plugin;
 

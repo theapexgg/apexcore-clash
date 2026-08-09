@@ -3,6 +3,7 @@ package gg.theapex.core.gui;
 import gg.theapex.core.ApexCore;
 import gg.theapex.core.data.Clan;
 import gg.theapex.core.managers.ClanManager;
+import gg.theapex.core.utils.GuiTitles;
 import org.bukkit.Bukkit;
 import org.bukkit.ChatColor;
 import org.bukkit.Material;
@@ -11,6 +12,7 @@ import org.bukkit.event.EventHandler;
 import org.bukkit.event.Listener;
 import org.bukkit.event.inventory.InventoryClickEvent;
 import org.bukkit.inventory.Inventory;
+import org.bukkit.inventory.InventoryHolder;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.meta.ItemMeta;
 
@@ -24,11 +26,56 @@ import java.util.Map;
  */
 public class ClanPointHistoryGUI implements Listener {
 
-    private static final String TITLE_PREFIX = ChatColor.DARK_RED + "CP History: ";
     private static final int PAGE_SIZE = 28;
     private static final int SLOT_PREV = 45;
     private static final int SLOT_BACK = 49;
     private static final int SLOT_NEXT = 53;
+
+    public static final class HistoryHolder implements InventoryHolder {
+        private final String clanId;
+        private final int page;
+        private final String sourceFilter;
+
+        public HistoryHolder(String clanId, int page, String sourceFilter) {
+            this.clanId = clanId;
+            this.page = page;
+            this.sourceFilter = sourceFilter;
+        }
+
+        public String getClanId() {
+            return clanId;
+        }
+
+        public int getPage() {
+            return page;
+        }
+
+        public String getSourceFilter() {
+            return sourceFilter;
+        }
+
+        @Override
+        public Inventory getInventory() {
+            return null;
+        }
+    }
+
+    public static final class BreakdownHolder implements InventoryHolder {
+        private final String clanId;
+
+        public BreakdownHolder(String clanId) {
+            this.clanId = clanId;
+        }
+
+        public String getClanId() {
+            return clanId;
+        }
+
+        @Override
+        public Inventory getInventory() {
+            return null;
+        }
+    }
 
     private final ApexCore plugin;
 
@@ -46,11 +93,10 @@ public class ClanPointHistoryGUI implements Listener {
         int totalPages = cm.getPointHistoryPageCount(clan, PAGE_SIZE, sourceFilter);
         if (page > totalPages) page = totalPages;
 
-        String title = TITLE_PREFIX + clan.getName()
-                + (sourceFilter != null && !sourceFilter.isEmpty()
-                ? ChatColor.GRAY + " [" + sourceFilter + "]" : "")
-                + ChatColor.DARK_GRAY + " p" + page + "/" + totalPages;
-        Inventory inv = Bukkit.createInventory(null, 54, title);
+        Inventory inv = Bukkit.createInventory(
+                new HistoryHolder(clan.getId(), page, sourceFilter),
+                54,
+                GuiTitles.action("POINT HISTORY", clan.getName()));
 
         ItemStack filler = glass((short) 15);
         for (int i = 0; i < 54; i++) inv.setItem(i, filler);
@@ -61,7 +107,7 @@ public class ClanPointHistoryGUI implements Listener {
             String[] parts = Clan.parsePointHistoryEntry(entry);
             String source = parts != null && parts.length > 1 ? parts[1] : "?";
             String applied = parts != null && parts.length > 3 ? parts[3] : "?";
-            List<String> lore = new ArrayList<>();
+            List<String> lore = new ArrayList<String>();
             lore.add(cc("&7" + ClanManager.formatPointHistoryLine(entry)));
             if (parts != null && parts.length > 5 && parts[5] != null && !parts[5].isEmpty()) {
                 lore.add(cc("&8Detail: &7" + parts[5]));
@@ -85,8 +131,10 @@ public class ClanPointHistoryGUI implements Listener {
     }
 
     public void openBreakdown(Player staff, Clan clan) {
-        Inventory inv = Bukkit.createInventory(null, 54,
-                ChatColor.DARK_RED + "CP Breakdown: " + clan.getName());
+        Inventory inv = Bukkit.createInventory(
+                new BreakdownHolder(clan.getId()),
+                54,
+                GuiTitles.action("POINT BREAKDOWN", clan.getName()));
 
         ItemStack filler = glass((short) 7);
         for (int i = 0; i < 54; i++) inv.setItem(i, filler);
@@ -117,46 +165,23 @@ public class ClanPointHistoryGUI implements Listener {
     public void onClick(InventoryClickEvent e) {
         if (!(e.getWhoClicked() instanceof Player)) return;
         Player staff = (Player) e.getWhoClicked();
-        String title = e.getView().getTitle();
-        if (!title.startsWith(TITLE_PREFIX) && !title.startsWith(ChatColor.DARK_RED + "CP Breakdown: ")) return;
+        InventoryHolder holder = e.getInventory().getHolder();
+        if (!(holder instanceof HistoryHolder) && !(holder instanceof BreakdownHolder)) return;
 
         e.setCancelled(true);
         if (e.getCurrentItem() == null || e.getCurrentItem().getType() == Material.AIR) return;
         if (!staff.hasPermission("apex.admin")) return;
 
-        if (title.startsWith(ChatColor.DARK_RED + "CP Breakdown: ")) {
+        if (holder instanceof BreakdownHolder) {
             if (e.getRawSlot() == 49) {
-                String clanName = ChatColor.stripColor(title).replace("CP Breakdown: ", "").trim();
-                Clan clan = plugin.getClanManager().getClanByName(clanName);
+                Clan clan = plugin.getClanManager().getClanById(((BreakdownHolder) holder).getClanId());
                 if (clan != null) new ClanAdminGUI(plugin).open(staff, clan);
             }
             return;
         }
 
-        String clanPart = title.substring(TITLE_PREFIX.length());
-        String sourceFilter = null;
-        int pageMarker = clanPart.lastIndexOf(" p");
-        String clanName = clanPart;
-        int page = 1;
-        if (pageMarker > 0) {
-            clanName = clanPart.substring(0, pageMarker).trim();
-            if (clanName.contains("[")) {
-                int bracket = clanName.indexOf('[');
-                sourceFilter = ChatColor.stripColor(clanName.substring(bracket + 1).replace("]", "")).trim();
-                clanName = ChatColor.stripColor(clanName.substring(0, bracket)).trim();
-            } else {
-                clanName = ChatColor.stripColor(clanName).trim();
-            }
-            String pageStr = ChatColor.stripColor(clanPart.substring(pageMarker + 2));
-            int slash = pageStr.indexOf('/');
-            if (slash > 0) {
-                try {
-                    page = Integer.parseInt(pageStr.substring(0, slash).trim());
-                } catch (NumberFormatException ignored) {}
-            }
-        }
-
-        Clan clan = plugin.getClanManager().getClanByName(clanName);
+        HistoryHolder history = (HistoryHolder) holder;
+        Clan clan = plugin.getClanManager().getClanById(history.getClanId());
         if (clan == null) {
             staff.closeInventory();
             return;
@@ -164,9 +189,9 @@ public class ClanPointHistoryGUI implements Listener {
 
         int slot = e.getRawSlot();
         if (slot == SLOT_PREV) {
-            open(staff, clan, page - 1, sourceFilter);
+            open(staff, clan, history.getPage() - 1, history.getSourceFilter());
         } else if (slot == SLOT_NEXT) {
-            open(staff, clan, page + 1, sourceFilter);
+            open(staff, clan, history.getPage() + 1, history.getSourceFilter());
         } else if (slot == SLOT_BACK) {
             new ClanAdminGUI(plugin).open(staff, clan);
         }

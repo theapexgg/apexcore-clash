@@ -3,166 +3,294 @@ package gg.theapex.core.gui;
 import gg.theapex.core.ApexCore;
 import gg.theapex.core.data.Clan;
 import gg.theapex.core.managers.ClanManager;
+import gg.theapex.core.utils.ChatUtil;
+import gg.theapex.core.utils.GuiTitles;
+import gg.theapex.core.utils.LogUtil;
 import org.bukkit.Bukkit;
 import org.bukkit.ChatColor;
 import org.bukkit.Material;
 import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
+import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
 import org.bukkit.event.inventory.InventoryClickEvent;
+import org.bukkit.event.player.AsyncPlayerChatEvent;
+import org.bukkit.event.player.PlayerQuitEvent;
 import org.bukkit.inventory.Inventory;
+import org.bukkit.inventory.InventoryHolder;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.meta.ItemMeta;
 
 import java.text.DecimalFormat;
 import java.util.ArrayList;
-import java.util.Collections;
-import java.util.List;
 import java.util.Arrays;
+import java.util.Collections;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+
 /**
- * Staff inspection GUI for a single clan.
- * Open via:  new ClanAdminGUI(plugin).open(staffPlayer, clan);
- *
- * Register in your main class:
- *   ClanAdminGUI gui = new ClanAdminGUI(plugin);
- *   getServer().getPluginManager().registerEvents(gui, plugin);
- *
- * Add to handleAdmin() in ClanCommand:
- *   else if (action.equalsIgnoreCase("inspect")) {
- *       Clan c = clanManager.getClanByName(args[2]);
- *       if (c == null) { p.sendMessage(ERROR_PREFIX + "Clan not found."); return; }
- *       new ClanAdminGUI(plugin).open(p, c);
- *   }
+ * Staff inspection GUI for a single team.
+ * Open via: {@code new ClanAdminGUI(plugin).open(staff, clan)}
  */
 public class ClanAdminGUI implements Listener {
 
-    private static final String TITLE_PREFIX = ChatColor.DARK_RED + "Admin: ";
-    private static final DecimalFormat df = new DecimalFormat("0.00");
+    private static final DecimalFormat DF = new DecimalFormat("0.00");
+    private static final long INPUT_TIMEOUT_MS = 20_000L;
 
-    // Slot constants
-    private static final int SLOT_INFO        = 4;
-    private static final int SLOT_VAULT       = 10;
-    private static final int SLOT_STRIKE      = 12;
-    private static final int SLOT_RMSTRIKE    = 14;
-    private static final int SLOT_CLRSTRIKE   = 16;
-    private static final int SLOT_POINT_HIST  = 20;
-    private static final int SLOT_POINT_SUM   = 21;
-    private static final int SLOT_BANK_LOG    = 24;
-    private static final int SLOT_EDIT_BANK   = 26;
-    private static final int SLOT_DISBAND     = 22;
-    private static final int SLOT_POINTS      = 28;
-    private static final int SLOT_ANNOUNCE    = 30;
-    private static final int SLOT_RENAME      = 32;
-    private static final int SLOT_TRANSFER    = 34;
+    private static final int SLOT_INFO = 4;
+    private static final int SLOT_VAULT = 10;
+    private static final int SLOT_STRIKE = 12;
+    private static final int SLOT_RMSTRIKE = 14;
+    private static final int SLOT_CLRSTRIKE = 16;
+    private static final int SLOT_POINT_HIST = 20;
+    private static final int SLOT_POINT_SUM = 21;
+    private static final int SLOT_DISBAND = 22;
+    private static final int SLOT_BANK_LOG = 24;
+    private static final int SLOT_EDIT_BANK = 26;
+    private static final int SLOT_POINTS = 28;
+    private static final int SLOT_ANNOUNCE = 30;
+    private static final int SLOT_RENAME = 32;
+    private static final int SLOT_TRANSFER = 34;
+
+    private static final int SUB_ADD = 11;
+    private static final int SUB_TAKE = 13;
+    private static final int SUB_SET = 15;
+    private static final int SUB_RESET = 16;
+    private static final int SUB_INFO = 4;
+    private static final int SUB_BACK = 22;
+
+    private enum PendingType {
+        POINTS_ADD,
+        POINTS_REMOVE,
+        POINTS_SET,
+        BANK_ADD,
+        BANK_REMOVE,
+        BANK_SET,
+        STRIKE,
+        ANNOUNCE,
+        RENAME,
+        TRANSFER
+    }
+
+    private enum SubMenu {
+        POINTS,
+        BANK
+    }
+
+    private static final class PendingInput {
+        final PendingType type;
+        final String clanId;
+        final long expiresAt;
+
+        PendingInput(PendingType type, String clanId) {
+            this.type = type;
+            this.clanId = clanId;
+            this.expiresAt = System.currentTimeMillis() + INPUT_TIMEOUT_MS;
+        }
+
+        boolean expired() {
+            return System.currentTimeMillis() > expiresAt;
+        }
+    }
+
+    public static final class InspectHolder implements InventoryHolder {
+        private final String clanId;
+
+        public InspectHolder(String clanId) {
+            this.clanId = clanId;
+        }
+
+        public String getClanId() {
+            return clanId;
+        }
+
+        @Override
+        public Inventory getInventory() {
+            return null;
+        }
+    }
+
+    public static final class ActionHolder implements InventoryHolder {
+        private final String clanId;
+        private final SubMenu menu;
+
+        public ActionHolder(String clanId, SubMenu menu) {
+            this.clanId = clanId;
+            this.menu = menu;
+        }
+
+        public String getClanId() {
+            return clanId;
+        }
+
+        public SubMenu getMenu() {
+            return menu;
+        }
+
+        @Override
+        public Inventory getInventory() {
+            return null;
+        }
+    }
 
     private final ApexCore plugin;
+    private final Map<UUID, PendingInput> pending = new HashMap<UUID, PendingInput>();
 
-    public ClanAdminGUI(ApexCore plugin) { this.plugin = plugin; }
+    public ClanAdminGUI(ApexCore plugin) {
+        this.plugin = plugin;
+    }
+
+    public static boolean isClanAdminInventory(Inventory inventory) {
+        if (inventory == null) return false;
+        InventoryHolder holder = inventory.getHolder();
+        return holder instanceof InspectHolder || holder instanceof ActionHolder;
+    }
 
     public void open(Player staff, Clan clan) {
-        Inventory inv = Bukkit.createInventory(null, 54,
-                TITLE_PREFIX + clan.getName());
+        Inventory inv = Bukkit.createInventory(new InspectHolder(clan.getId()), 54,
+                GuiTitles.action("TEAM INSPECT", clan.getName()));
 
-        // Background
         ItemStack black = glass((short) 15);
-        ItemStack gray  = glass((short) 7);
+        ItemStack gray = glass((short) 7);
         for (int i = 0; i < 54; i++) inv.setItem(i, gray);
-        for (int s : new int[]{0,1,2,3,4,5,6,7,8,9,17,18,26,27,35,36,44,45,46,47,48,49,50,51,52,53})
+        for (int s : new int[]{0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 17, 18, 26, 27, 35, 36, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53}) {
             inv.setItem(s, black);
+        }
 
-        // ── Team Info ──────────────────────────────────────────────────────
-        List<String> infoLore = new ArrayList<>();
+        List<String> infoLore = new ArrayList<String>();
         infoLore.add(cc("&8⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯"));
         infoLore.add(cc("&7Tag: &f[" + clan.getTag() + "]"));
         infoLore.add(cc("&7Members: &f" + clan.getMembers().size() + "/" + clan.getMaxMembers()));
-        infoLore.add(cc("&7Points: &e" + df.format(clan.getPoints())));
+        infoLore.add(cc("&7Points: &e" + DF.format(clan.getPoints())));
         infoLore.add(cc("&7Kills: &a" + clan.getKills() + "  &7Deaths: &c" + clan.getDeaths()));
-        infoLore.add(cc("&7KDR: &f" + df.format(clan.getKDR())));
+        infoLore.add(cc("&7KDR: &f" + DF.format(clan.getKDR())));
         infoLore.add(cc("&7KoTH Wins: &6" + clan.getKothWins()));
-        infoLore.add(cc("&7Balance: &a$" + df.format(clan.getBalance())));
+        infoLore.add(cc("&7Balance: &a$" + DF.format(clan.getBalance())));
         infoLore.add(cc("&7Strikes: " + (clan.getStrikes() >= 2 ? "&c" : "&e") + clan.getStrikes() + "/3"));
-        if (!clan.getAnnouncement().isEmpty())
+        if (clan.getAnnouncement() != null && !clan.getAnnouncement().isEmpty()) {
             infoLore.add(cc("&7MOTD: &f" + clan.getAnnouncement()));
+        }
         infoLore.add(cc("&8⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯"));
         inv.setItem(SLOT_INFO, makeItem(Material.NETHER_STAR,
                 cc("&6&l" + clan.getName().toUpperCase()), infoLore));
 
-        // ── Vault ─────────────────────────────────────────────────────────
         inv.setItem(SLOT_VAULT, makeItem(Material.CHEST,
                 cc("&6&lVIEW VAULT"),
                 Collections.singletonList(cc("&7Click to silently open the team item vault."))));
 
-        // ── Point History ─────────────────────────────────────────────────
         inv.setItem(SLOT_POINT_HIST, makeItem(Material.BOOK,
                 cc("&6&lPOINT HISTORY"),
                 Arrays.asList(cc("&7View audited team point changes."),
                         cc("&7Sources, amounts, players, timestamps."))));
 
-        // ── Point Breakdown ───────────────────────────────────────────────
         inv.setItem(SLOT_POINT_SUM, makeItem(Material.GOLD_NUGGET,
                 cc("&e&lPOINT BREAKDOWN"),
                 Arrays.asList(cc("&7Totals grouped by source."),
                         cc("&7Useful for spotting farming patterns."))));
 
-        // ── Bank Log ──────────────────────────────────────────────────────
         inv.setItem(SLOT_BANK_LOG, makeItem(Material.GOLD_INGOT,
                 cc("&a&lVIEW BANK LOG"),
-                Arrays.asList(cc("&7Balance: &a$" + df.format(clan.getBalance())),
+                Arrays.asList(cc("&7Balance: &a$" + DF.format(clan.getBalance())),
                         cc("&7Click to view recent bank transactions."))));
 
-        // ── Edit Bank ─────────────────────────────────────────────────────
         inv.setItem(SLOT_EDIT_BANK, makeItem(Material.EMERALD_BLOCK,
                 cc("&2&lEDIT BANK"),
-                Arrays.asList(cc("&7Use chat command:"),
-                        cc("&e/team admin bank " + clan.getName() + " <add/remove/set> <amount>"))));
+                Arrays.asList(cc("&7Balance: &a$" + DF.format(clan.getBalance())),
+                        cc("&eClick &7to add, take, set, or reset."))));
 
-        // ── Issue Strike ──────────────────────────────────────────────────
         inv.setItem(SLOT_STRIKE, makeItem(Material.REDSTONE,
                 cc("&c&lISSUE STRIKE"),
-                Arrays.asList(cc("&7Left-click to issue a strike."),
-                        cc("&8Broadcasts server-wide (TheArchon style)."),
+                Arrays.asList(cc("&7Left-click, then type a reason in chat."),
                         cc("&8Penalties: 1st=−10% pts, 2nd=−20% pts, 3rd=disband."))));
 
-        // ── Remove Strike ─────────────────────────────────────────────────
         inv.setItem(SLOT_RMSTRIKE, makeItem(Material.EMERALD,
                 cc("&a&lREMOVE LAST STRIKE"),
                 Arrays.asList(cc("&7Removes the most recent strike."),
                         cc("&7Current: &e" + clan.getStrikes() + "/3"))));
 
-        // ── Clear All Strikes ─────────────────────────────────────────────
         inv.setItem(SLOT_CLRSTRIKE, makeItem(Material.BARRIER,
                 cc("&e&lCLEAR ALL STRIKES"),
                 Collections.singletonList(cc("&7Clears all " + clan.getStrikes() + " strike(s)."))));
 
-        // ── Force Disband ─────────────────────────────────────────────────
         inv.setItem(SLOT_DISBAND, makeItem(Material.TNT,
                 cc("&4&lFORCE DISBAND"),
                 Arrays.asList(cc("&cShift+Click to permanently disband this team."),
                         cc("&8This cannot be undone."))));
 
-        // ── Edit Points ───────────────────────────────────────────────────
-        inv.setItem(SLOT_POINTS, makeItem(Material.GOLD_INGOT,
+        inv.setItem(SLOT_POINTS, makeItem(Material.GOLD_BLOCK,
                 cc("&6&lEDIT POINTS"),
-                Arrays.asList(cc("&7Use chat command:"),
-                        cc("&e/team admin points " + clan.getName() + " <add/remove/set> <amount>"))));
+                Arrays.asList(cc("&7Points: &e" + DF.format(clan.getPoints())),
+                        cc("&eClick &7to add, take, set, or reset."))));
 
-        // ── Set Announcement ──────────────────────────────────────────────
         inv.setItem(SLOT_ANNOUNCE, makeItem(Material.SIGN,
                 cc("&b&lSET ANNOUNCEMENT"),
-                Arrays.asList(cc("&7Use chat command:"),
-                        cc("&e/team admin announce " + clan.getName() + " <message>"))));
+                Arrays.asList(cc("&7Current: &f" + (clan.getAnnouncement() == null || clan.getAnnouncement().isEmpty()
+                                ? "none" : clan.getAnnouncement())),
+                        cc("&eClick &7then type the new MOTD in chat."))));
 
-        // ── Rename ────────────────────────────────────────────────────────
         inv.setItem(SLOT_RENAME, makeItem(Material.NAME_TAG,
-                cc("&d&lRENAME CLAN"),
-                Arrays.asList(cc("&7Use chat command:"),
-                        cc("&e/team admin rename " + clan.getName() + " <newname>"))));
+                cc("&d&lRENAME TEAM"),
+                Arrays.asList(cc("&7Current: &f" + clan.getName()),
+                        cc("&eClick &7then type a new name (3-10 alphanumeric)."))));
 
-        // ── Transfer Leader ───────────────────────────────────────────────
         inv.setItem(SLOT_TRANSFER, makeItem(Material.GOLD_HELMET,
                 cc("&e&lTRANSFER LEADERSHIP"),
-                Arrays.asList(cc("&7Use chat command:"),
-                        cc("&e/team admin transfer " + clan.getName() + " <player>"))));
+                Arrays.asList(cc("&7Type an online member name in chat."),
+                        cc("&8They must already be on this team."))));
+
+        staff.openInventory(inv);
+    }
+
+    public void openPointsMenu(Player staff, Clan clan) {
+        openActionMenu(staff, clan, SubMenu.POINTS);
+    }
+
+    public void openBankMenu(Player staff, Clan clan) {
+        openActionMenu(staff, clan, SubMenu.BANK);
+    }
+
+    private void openActionMenu(Player staff, Clan clan, SubMenu menu) {
+        String action = menu == SubMenu.POINTS ? "TEAM POINTS" : "TEAM BANK";
+        Inventory inv = Bukkit.createInventory(new ActionHolder(clan.getId(), menu), 27,
+                GuiTitles.action(action, clan.getName()));
+
+        ItemStack black = glass((short) 15);
+        for (int i = 0; i < 27; i++) inv.setItem(i, black);
+
+        boolean points = menu == SubMenu.POINTS;
+        String current = points
+                ? "&7Current: &e" + DF.format(clan.getPoints()) + " pts"
+                : "&7Current: &a$" + DF.format(clan.getBalance());
+
+        inv.setItem(SUB_INFO, makeItem(Material.NETHER_STAR,
+                cc("&6&l" + clan.getName().toUpperCase()),
+                Arrays.asList(cc(current),
+                        cc("&7Choose an action below."))));
+
+        inv.setItem(SUB_ADD, makeItem(Material.EMERALD,
+                cc("&a&lADD"),
+                Arrays.asList(cc("&7Type an amount in chat to add."),
+                        cc("&8Type &ccancel &8to abort."))));
+
+        inv.setItem(SUB_TAKE, makeItem(Material.REDSTONE,
+                cc("&c&lTAKE"),
+                Arrays.asList(cc("&7Type an amount in chat to remove."),
+                        cc("&8Type &ccancel &8to abort."))));
+
+        inv.setItem(SUB_SET, makeItem(Material.GOLD_INGOT,
+                cc("&e&lSET"),
+                Arrays.asList(cc("&7Type an amount in chat to set exactly."),
+                        cc("&8Type &ccancel &8to abort."))));
+
+        inv.setItem(SUB_RESET, makeItem(Material.TNT,
+                cc("&4&lRESET"),
+                Arrays.asList(cc("&7Sets " + (points ? "points" : "balance") + " to &f0&7."),
+                        cc("&cShift+Click &7to confirm."))));
+
+        inv.setItem(SUB_BACK, makeItem(Material.ARROW, cc("&7« Back"),
+                Collections.singletonList(cc("&7Return to team inspect."))));
 
         staff.openInventory(inv);
     }
@@ -171,24 +299,32 @@ public class ClanAdminGUI implements Listener {
     public void onClick(InventoryClickEvent e) {
         if (!(e.getWhoClicked() instanceof Player)) return;
         Player staff = (Player) e.getWhoClicked();
-        if (!e.getView().getTitle().startsWith(ChatColor.DARK_RED + "Admin: ")) return;
+        InventoryHolder holder = e.getInventory().getHolder();
+        if (!(holder instanceof InspectHolder) && !(holder instanceof ActionHolder)) return;
 
         e.setCancelled(true);
+        if (e.getRawSlot() < 0 || e.getRawSlot() >= e.getInventory().getSize()) return;
         if (e.getCurrentItem() == null || e.getCurrentItem().getType() == Material.AIR) return;
         if (!staff.hasPermission("apex.admin")) return;
 
-        // Extract team name from GUI title
-        String clanName = ChatColor.stripColor(e.getView().getTitle()).replace("Admin: ", "").trim();
-        Clan clan = plugin.getClanManager().getClanByName(clanName);
-        if (clan == null) { staff.closeInventory(); return; }
+        if (holder instanceof ActionHolder) {
+            handleActionClick(staff, (ActionHolder) holder, e);
+            return;
+        }
+
+        InspectHolder inspect = (InspectHolder) holder;
+        Clan clan = plugin.getClanManager().getClanById(inspect.getClanId());
+        if (clan == null) {
+            staff.closeInventory();
+            return;
+        }
 
         int slot = e.getRawSlot();
-
         switch (slot) {
             case SLOT_VAULT:
                 staff.closeInventory();
                 staff.openInventory(clan.getVault());
-                gg.theapex.core.utils.LogUtil.logAdminAction(staff.getName(), "team vault open (gui)", clan.getName());
+                LogUtil.logAdminAction(staff.getName(), "team vault open (gui)", clan.getName());
                 staff.sendMessage(ChatColor.GREEN + "✔ " + ChatColor.GRAY
                         + "Opened " + clan.getName() + "'s vault.");
                 break;
@@ -209,15 +345,34 @@ public class ClanAdminGUI implements Listener {
                 break;
 
             case SLOT_EDIT_BANK:
-                staff.closeInventory();
-                staff.sendMessage(ChatColor.GRAY + "Use: " + ChatColor.YELLOW
-                        + "/team admin bank " + clan.getName() + " <add/remove/set> <amount>");
+                openBankMenu(staff, clan);
+                break;
+
+            case SLOT_POINTS:
+                openPointsMenu(staff, clan);
                 break;
 
             case SLOT_STRIKE:
-                staff.closeInventory();
-                staff.sendMessage(ChatColor.YELLOW + "Type the strike reason in chat (or 'cancel'):");
-                waitForChatInput(staff, clan, "STRIKE");
+                beginChatInput(staff, clan, PendingType.STRIKE,
+                        ChatUtil.color("&6&lTEAM &8» &7Type the strike reason (or &ccancel&7):"));
+                break;
+
+            case SLOT_ANNOUNCE:
+                beginChatInput(staff, clan, PendingType.ANNOUNCE,
+                        ChatUtil.color("&6&lTEAM &8» &7Type the new announcement (or &ccancel&7):"),
+                        ChatUtil.color("&8Current: &f" + (clan.getAnnouncement() == null || clan.getAnnouncement().isEmpty()
+                                ? "none" : clan.getAnnouncement())));
+                break;
+
+            case SLOT_RENAME:
+                beginChatInput(staff, clan, PendingType.RENAME,
+                        ChatUtil.color("&6&lTEAM &8» &7Type the new team name (3-10 alphanumeric), or &ccancel&7:"),
+                        ChatUtil.color("&8Current: &f" + clan.getName()));
+                break;
+
+            case SLOT_TRANSFER:
+                beginChatInput(staff, clan, PendingType.TRANSFER,
+                        ChatUtil.color("&6&lTEAM &8» &7Type an online member name to transfer leadership (or &ccancel&7):"));
                 break;
 
             case SLOT_RMSTRIKE:
@@ -230,7 +385,7 @@ public class ClanAdminGUI implements Listener {
                 staff.sendMessage(ChatColor.GREEN + "✔ Removed one strike. Now: "
                         + clan.getStrikes() + "/3");
                 clan.broadcast(ChatColor.GREEN + "✔ A strike has been removed by " + staff.getName() + ".");
-                open(staff, clan); // refresh
+                open(staff, clan);
                 break;
 
             case SLOT_CLRSTRIKE:
@@ -254,29 +409,256 @@ public class ClanAdminGUI implements Listener {
                     staff.sendMessage(ChatColor.RED + "Shift+Click to confirm disband.");
                 }
                 break;
+
+            default:
+                break;
         }
     }
 
-    // ── Simple 1-message chat capture using a BukkitRunnable listener ─────
-    private void waitForChatInput(Player staff, Clan clan, String action) {
-        org.bukkit.event.Listener chatListener = new org.bukkit.event.Listener() {};
-        plugin.getServer().getPluginManager().registerEvents(chatListener, plugin);
+    private void handleActionClick(Player staff, ActionHolder holder, InventoryClickEvent e) {
+        Clan clan = plugin.getClanManager().getClanById(holder.getClanId());
+        if (clan == null) {
+            staff.closeInventory();
+            return;
+        }
 
-        new org.bukkit.scheduler.BukkitRunnable() {
-            int ticks = 0;
-            @Override public void run() {
-                ticks++;
-                if (ticks > 400) { cancel(); return; } // 20s timeout
+        boolean points = holder.getMenu() == SubMenu.POINTS;
+        int slot = e.getRawSlot();
+
+        if (slot == SUB_BACK) {
+            open(staff, clan);
+            return;
+        }
+
+        if (slot == SUB_ADD) {
+            beginChatInput(staff, clan, points ? PendingType.POINTS_ADD : PendingType.BANK_ADD,
+                    ChatUtil.color("&6&lTEAM &8» &7Type an amount to &aadd&7 (or &ccancel&7):"));
+            return;
+        }
+        if (slot == SUB_TAKE) {
+            beginChatInput(staff, clan, points ? PendingType.POINTS_REMOVE : PendingType.BANK_REMOVE,
+                    ChatUtil.color("&6&lTEAM &8» &7Type an amount to &ctake&7 (or &ccancel&7):"));
+            return;
+        }
+        if (slot == SUB_SET) {
+            beginChatInput(staff, clan, points ? PendingType.POINTS_SET : PendingType.BANK_SET,
+                    ChatUtil.color("&6&lTEAM &8» &7Type the amount to &eset&7 (or &ccancel&7):"));
+            return;
+        }
+        if (slot == SUB_RESET) {
+            if (!e.isShiftClick()) {
+                staff.sendMessage(ChatColor.RED + "Shift+Click to confirm reset.");
+                return;
             }
-        }.runTaskTimer(plugin, 1L, 1L);
-
-        // NOTE: For production use a proper ConversationAPI or ChatInputManager.
-        // This is a lightweight placeholder that directs staff to the command.
-        staff.sendMessage(ChatColor.GRAY + "Use: " + ChatColor.YELLOW
-                + "/team admin strike " + clan.getName() + " <reason>");
+            if (points) {
+                double before = clan.getPoints();
+                if (before != 0) {
+                    plugin.getClanManager().modifyCompetitivePoints(
+                            clan, -before, false, "admin-reset", staff.getName(), "reset");
+                }
+                LogUtil.logAdminAction(staff.getName(), "team points reset", clan.getName() + " -> 0");
+                staff.sendMessage(ChatColor.GREEN + "✔ " + clan.getName() + " points reset to 0.");
+            } else {
+                plugin.getClanManager().modifyBankBalance(clan, "set", 0, staff.getName());
+                LogUtil.logAdminAction(staff.getName(), "team bank reset", clan.getName() + " -> 0");
+                staff.sendMessage(ChatColor.GREEN + "✔ " + clan.getName() + " bank reset to $0.");
+            }
+            open(staff, clan);
+        }
     }
 
-    // ── Helpers ───────────────────────────────────────────────────────────
+    private void beginChatInput(Player staff, Clan clan, PendingType type, String... lines) {
+        pending.put(staff.getUniqueId(), new PendingInput(type, clan.getId()));
+        staff.closeInventory();
+        for (String line : lines) {
+            if (line != null) staff.sendMessage(line);
+        }
+    }
+
+    @EventHandler(priority = EventPriority.LOWEST)
+    public void onChat(AsyncPlayerChatEvent e) {
+        PendingInput input = pending.get(e.getPlayer().getUniqueId());
+        if (input == null) return;
+
+        e.setCancelled(true);
+        Player staff = e.getPlayer();
+        String message = e.getMessage().trim();
+
+        if (input.expired()) {
+            pending.remove(staff.getUniqueId());
+            Bukkit.getScheduler().runTask(plugin, new Runnable() {
+                @Override
+                public void run() {
+                    staff.sendMessage(ChatColor.RED + "✖ " + ChatColor.GRAY + "Input timed out.");
+                }
+            });
+            return;
+        }
+
+        pending.remove(staff.getUniqueId());
+        final PendingType type = input.type;
+        final String clanId = input.clanId;
+
+        Bukkit.getScheduler().runTask(plugin, new Runnable() {
+            @Override
+            public void run() {
+                if (!staff.isOnline()) return;
+                if (message.equalsIgnoreCase("cancel")) {
+                    staff.sendMessage(ChatColor.GRAY + "Cancelled.");
+                    Clan clan = plugin.getClanManager().getClanById(clanId);
+                    if (clan != null) open(staff, clan);
+                    return;
+                }
+                applyPending(staff, clanId, type, message);
+            }
+        });
+    }
+
+    private void applyPending(Player staff, String clanId, PendingType type, String message) {
+        Clan clan = plugin.getClanManager().getClanById(clanId);
+        if (clan == null) {
+            staff.sendMessage(ChatColor.RED + "✖ " + ChatColor.GRAY + "Team no longer exists.");
+            return;
+        }
+
+        ClanManager cm = plugin.getClanManager();
+
+        switch (type) {
+            case POINTS_ADD:
+            case POINTS_REMOVE:
+            case POINTS_SET:
+            case BANK_ADD:
+            case BANK_REMOVE:
+            case BANK_SET: {
+                double amount;
+                try {
+                    amount = Double.parseDouble(message);
+                } catch (NumberFormatException ex) {
+                    staff.sendMessage(ChatColor.RED + "✖ " + ChatColor.GRAY + "Invalid amount.");
+                    reopenAction(staff, clan, type);
+                    return;
+                }
+                if (amount < 0) {
+                    staff.sendMessage(ChatColor.RED + "✖ " + ChatColor.GRAY + "Amount must be positive.");
+                    reopenAction(staff, clan, type);
+                    return;
+                }
+
+                if (type == PendingType.POINTS_ADD || type == PendingType.POINTS_REMOVE || type == PendingType.POINTS_SET) {
+                    double delta;
+                    String source;
+                    String op;
+                    if (type == PendingType.POINTS_ADD) {
+                        delta = amount;
+                        source = "admin-add";
+                        op = "add";
+                    } else if (type == PendingType.POINTS_REMOVE) {
+                        delta = -amount;
+                        source = "admin-remove";
+                        op = "remove";
+                    } else {
+                        delta = amount - clan.getPoints();
+                        source = "admin-set";
+                        op = "set";
+                    }
+                    cm.modifyCompetitivePoints(clan, delta, false, source, staff.getName(), op + " " + amount);
+                    LogUtil.logAdminAction(staff.getName(), "team points " + op, clan.getName() + " -> " + clan.getPoints());
+                    staff.sendMessage(ChatColor.GREEN + "✔ " + clan.getName() + " points updated to " + DF.format(clan.getPoints()));
+                } else {
+                    String op = type == PendingType.BANK_ADD ? "add"
+                            : (type == PendingType.BANK_REMOVE ? "remove" : "set");
+                    cm.modifyBankBalance(clan, op, amount, staff.getName());
+                    LogUtil.logAdminAction(staff.getName(), "team bank " + op, clan.getName() + " -> " + clan.getBalance());
+                    staff.sendMessage(ChatColor.GREEN + "✔ " + clan.getName() + " bank updated to $" + DF.format(clan.getBalance()));
+                }
+                open(staff, clan);
+                break;
+            }
+
+            case STRIKE: {
+                ClanManager.StrikeIssueResult result = cm.issueStrike(staff, clan, message);
+                staff.sendMessage(ChatColor.GREEN + "✔ Issued strike to " + clan.getName()
+                        + ". They now have " + result.getCurrentStrikes() + " strikes.");
+                if (!result.isDisbanded()) {
+                    open(staff, clan);
+                }
+                break;
+            }
+
+            case ANNOUNCE: {
+                clan.setAnnouncement(message);
+                cm.saveClan(clan);
+                LogUtil.logAdminAction(staff.getName(), "team announce", clan.getName());
+                staff.sendMessage(ChatColor.GREEN + "✔ Announcement set for " + clan.getName() + ".");
+                clan.broadcast(ChatColor.GOLD + "Team announcement updated by staff.");
+                open(staff, clan);
+                break;
+            }
+
+            case RENAME: {
+                if (!message.matches("[a-zA-Z0-9]{3,10}")) {
+                    staff.sendMessage(ChatColor.RED + "✖ " + ChatColor.GRAY
+                            + "Name must be 3-10 alphanumeric characters.");
+                    beginChatInput(staff, clan, PendingType.RENAME,
+                            ChatUtil.color("&6&lTEAM &8» &7Type the new team name (or &ccancel&7):"));
+                    return;
+                }
+                String oldName = clan.getName();
+                if (!cm.renameClan(clan, message)) {
+                    staff.sendMessage(ChatColor.RED + "✖ " + ChatColor.GRAY + "That name is unavailable.");
+                    beginChatInput(staff, clan, PendingType.RENAME,
+                            ChatUtil.color("&6&lTEAM &8» &7Type the new team name (or &ccancel&7):"));
+                    return;
+                }
+                // Recreate vault inventory so the title matches the new name (save first).
+                clan.saveVaultState();
+                clan.setVaultLevel(clan.getVaultLevel());
+                LogUtil.logAdminAction(staff.getName(), "team rename", oldName + " -> " + message);
+                staff.sendMessage(ChatColor.GREEN + "✔ Renamed " + oldName + " to " + message + ".");
+                open(staff, clan);
+                break;
+            }
+
+            case TRANSFER: {
+                Player target = Bukkit.getPlayerExact(message);
+                if (target == null || !clan.getMembers().containsKey(target.getUniqueId())) {
+                    staff.sendMessage(ChatColor.RED + "✖ " + ChatColor.GRAY
+                            + "Online team member not found.");
+                    beginChatInput(staff, clan, PendingType.TRANSFER,
+                            ChatUtil.color("&6&lTEAM &8» &7Type an online member name (or &ccancel&7):"));
+                    return;
+                }
+                if (target.getUniqueId().equals(clan.getLeader())) {
+                    staff.sendMessage(ChatColor.RED + "✖ " + ChatColor.GRAY + "They are already the leader.");
+                    open(staff, clan);
+                    return;
+                }
+                cm.transferLeadership(clan, target.getUniqueId());
+                LogUtil.logAdminAction(staff.getName(), "team transfer",
+                        clan.getName() + " -> " + target.getName());
+                staff.sendMessage(ChatColor.GREEN + "✔ Leadership transferred to " + target.getName() + ".");
+                clan.broadcast(ChatColor.GOLD + target.getName() + " is now the team leader.");
+                open(staff, clan);
+                break;
+            }
+
+            default:
+                break;
+        }
+    }
+
+    private void reopenAction(Player staff, Clan clan, PendingType type) {
+        if (type == PendingType.POINTS_ADD || type == PendingType.POINTS_REMOVE || type == PendingType.POINTS_SET) {
+            openPointsMenu(staff, clan);
+        } else {
+            openBankMenu(staff, clan);
+        }
+    }
+
+    @EventHandler
+    public void onQuit(PlayerQuitEvent e) {
+        pending.remove(e.getPlayer().getUniqueId());
+    }
 
     private ItemStack makeItem(Material mat, String name, List<String> lore) {
         ItemStack item = new ItemStack(mat);

@@ -112,7 +112,7 @@ public class GUIListener implements Listener {
                 title.equals(SwordUpgradeGUI.TITLE) ||
                 title.contains("Player Statistics") ||
                 title.equals(ClanTopGUI.TITLE) ||
-                title.startsWith(ChatColor.DARK_RED + "Admin: ") ||
+                isClanAdminActionTitle(title) ||
                 title.equals(ChatColor.YELLOW + "Flipping...") ||
                 title.equals("Daily Quests & Missions") ||
                 title.equals(BountyGUI.TITLE) ||
@@ -155,6 +155,16 @@ public class GUIListener implements Listener {
                 title.equals(ClanWarAdminGUI.TITLE);
     }
 
+    private static boolean isClanAdminActionTitle(String title) {
+        String stripped = ChatColor.stripColor(title);
+        if (stripped == null) return false;
+        return stripped.startsWith("TEAM INSPECT")
+                || stripped.startsWith("TEAM POINTS")
+                || stripped.startsWith("TEAM BANK")
+                || stripped.startsWith("POINT HISTORY")
+                || stripped.startsWith("POINT BREAKDOWN");
+    }
+
     /**
      * Executes GUI transitions safely on the next tick to prevent 1.8 cursor desyncs/item drops.
      */
@@ -189,7 +199,10 @@ public class GUIListener implements Listener {
                 || topHolder instanceof KitEditorGUI
                 || topHolder instanceof KitLoadoutEditorGUI
                 || topHolder instanceof KitSettingsGUI
-                || topHolder instanceof DuelKitSelectorGUI.SelectorHolder;
+                || topHolder instanceof DuelKitSelectorGUI.SelectorHolder
+                || ClanAdminGUI.isClanAdminInventory(event.getView().getTopInventory())
+                || topHolder instanceof ClanPointHistoryGUI.HistoryHolder
+                || topHolder instanceof ClanPointHistoryGUI.BreakdownHolder;
 
         if (!holderProtected && !isProtectedGuiTitle(title)) return;
 
@@ -243,7 +256,10 @@ public class GUIListener implements Listener {
             return;
         }
 
-        final boolean protectedGui = isProtectedGuiTitle(title);
+        final boolean protectedGui = isProtectedGuiTitle(title)
+                || ClanAdminGUI.isClanAdminInventory(event.getView().getTopInventory())
+                || event.getView().getTopInventory().getHolder() instanceof ClanPointHistoryGUI.HistoryHolder
+                || event.getView().getTopInventory().getHolder() instanceof ClanPointHistoryGUI.BreakdownHolder;
 
         if (protectedGui && onCooldown(p)) {
             event.setCancelled(true);
@@ -486,7 +502,7 @@ public class GUIListener implements Listener {
                 event.setCancelled(true);
                 return;
             }
-            if (title.startsWith(ChatColor.DARK_RED + "Admin: ")) {
+            if (ClanAdminGUI.isClanAdminInventory(event.getView().getTopInventory())) {
                 event.setCancelled(true);
                 return;
             }
@@ -550,6 +566,13 @@ public class GUIListener implements Listener {
             // topInventoryClick is already guaranteed above; getSlot() is the
             // canonical top-inventory index for mapped GUI slots.
             plugin.getKitManager().handleKitClick(p, event.getSlot(), event.getClick(), invHolder);
+            return;
+        }
+
+        // Team admin inspect / points / bank / history — dedicated listeners own routing
+        if (ClanAdminGUI.isClanAdminInventory(event.getView().getTopInventory())
+                || invHolder instanceof ClanPointHistoryGUI.HistoryHolder
+                || invHolder instanceof ClanPointHistoryGUI.BreakdownHolder) {
             return;
         }
 

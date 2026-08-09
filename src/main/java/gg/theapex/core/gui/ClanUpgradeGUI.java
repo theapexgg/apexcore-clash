@@ -3,6 +3,7 @@ package gg.theapex.core.gui;
 import gg.theapex.core.ApexCore;
 import gg.theapex.core.data.Clan;
 import gg.theapex.core.managers.ClanManager;
+import gg.theapex.core.utils.GuiTitles;
 import org.bukkit.Bukkit;
 import org.bukkit.ChatColor;
 import org.bukkit.Material;
@@ -19,7 +20,7 @@ import java.util.Locale;
 public class ClanUpgradeGUI {
 
     private final ApexCore plugin;
-    public static final String TITLE = ChatColor.DARK_GRAY + "Team Upgrades";
+    public static final String TITLE = GuiTitles.action("TEAM UPGRADES");
     private final NumberFormat formatter = NumberFormat.getInstance(Locale.US);
 
     public ClanUpgradeGUI(ApexCore plugin) {
