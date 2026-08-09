@@ -85,44 +85,37 @@ public class LotteryManager {
         int totalTickets = getTotalTickets();
 
         ApexTheme.announce(
-                "&6&lLottery Status",
-                "&7Current Pot: &a$" + df.format(pot),
-                "&7Drawing in: &e" + formatTime(secondsLeft),
-                "",
-                "&7Total Entries: &f" + totalTickets,
-                "&7Last Winner: &f" + lastWinnerName,
-                "&7Last Pot: &a$" + df.format(lastWinnerAmount),
-                "",
-                "&7Buy tickets: &e/lottery"
+                "&6&lLottery",
+                "&7Pot &8» &a$" + df.format(pot),
+                "&7Draw &8» &e" + formatTime(secondsLeft),
+                "&7Entries &8» &f" + totalTickets,
+                "&7Buy &8» &e/lottery"
         );
     }
 
-    /** Compact countdown (30s and 10s). Same status styling as the GUI. */
+    /** Compact countdown (30s and 10s). */
     private void announceCountdown(long secondsLeft) {
         int totalTickets = getTotalTickets();
 
         ApexTheme.announce(
-                "&6&lLottery Status",
-                "&7Drawing in: &c" + secondsLeft + "s",
-                "&7Current Pot: &a$" + df.format(pot),
-                "&7Total Entries: &f" + totalTickets
+                "&6&lLottery &8» &c" + secondsLeft + "s",
+                "&7Pot &8» &a$" + df.format(pot),
+                "&7Entries &8» &f" + totalTickets
         );
     }
 
-    /** Winner announcement — status lore layout. */
+    /** Winner announcement. */
     private void announceWinner(String winnerName, double prize, int winnerTickets, int totalTickets) {
         double chancePercent = (double) winnerTickets / totalTickets * 100.0;
         long secondsLeft = Math.max(0, (drawAtMillis - System.currentTimeMillis()) / 1000);
 
         ApexTheme.announce(
-                "&6&lLottery Status",
-                "&7Winner: &f" + winnerName,
-                "&7Prize: &a$" + df.format(prize),
-                "",
-                "&7Win Chance: &e" + String.format("%.1f", chancePercent) + "%",
-                "&7Tickets: &f" + winnerTickets + "/" + totalTickets,
-                "",
-                "&7Next draw: &e" + formatTime(secondsLeft)
+                "&6&lLottery",
+                "&f" + winnerName,
+                "&7Prize &8» &a$" + df.format(prize),
+                "&7Chance &8» &e" + String.format("%.1f", chancePercent) + "% &8| &f"
+                        + winnerTickets + "/" + totalTickets,
+                "&7Next &8» &e" + formatTime(secondsLeft)
         );
     }
 
@@ -131,14 +124,9 @@ public class LotteryManager {
         long secondsLeft = Math.max(0, (drawAtMillis - System.currentTimeMillis()) / 1000);
 
         ApexTheme.announce(
-                "&6&lLottery Status",
-                "&cNo entries this draw.",
-                "",
-                "&7Current Pot: &a$" + df.format(pot),
-                "&7Drawing in: &e" + formatTime(secondsLeft),
-                "",
-                "&7Last Winner: &f" + lastWinnerName,
-                "&7Last Pot: &a$" + df.format(lastWinnerAmount)
+                "&6&lLottery",
+                "&7No entries",
+                "&7Pot &8» &a$" + df.format(pot) + " &8| &7next &e" + formatTime(secondsLeft)
         );
     }
 
@@ -260,7 +248,7 @@ public class LotteryManager {
     /** Personal message block — same layout/colors as GUI status lore. */
     private void sendStatusMessage(Player p, String... lines) {
         p.sendMessage("");
-        p.sendMessage(ChatUtil.color("  &6&lLottery Status"));
+        p.sendMessage(ChatUtil.color("  &6&lLottery"));
         for (String line : lines) {
             if (line == null || line.isEmpty()) {
                 p.sendMessage("");

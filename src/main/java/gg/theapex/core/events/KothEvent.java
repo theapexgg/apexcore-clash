@@ -188,18 +188,17 @@ public class KothEvent extends GameEvent {
             conquestCappingClan    = null;
 
             int durationMin = maxTime / 60;
-            String winLine = conquestWinPoints > 0
-                    ? "&8┃ &7Or first to &d" + conquestWinPoints + " pts &8┃ "
-                    : "";
-            BroadcastUtil.frame(
-                "&5&lCONQUEST &8— &f" + displayName,
-                "&7Hold capture zones uncontested to score points.",
-                "&8┃ &7" + durationMin + " min &8— &fmost points wins &8┃ &7Caps &d"
-                        + conquestCapRegions.size() + " &8┃ &7Capture &d+1 &8┃ &7Death &c-" + conquestDeathPenalty,
-                winLine + "&8┃ &7Rewards &8» &f" + plugin.getKothManager().getConquestRewards().formatBroadcastLine(),
-                "",
-                "&eOpen &f/koth &7and click Conquest to teleport in!"
-            );
+            List<String> body = new ArrayList<>();
+            body.add("&f" + displayName);
+            body.add("&7Time &8» &f" + durationMin + " min &8| &dmost points");
+            body.add("&7Caps &8» &f" + conquestCapRegions.size()
+                    + " &8| &7+1 &8/ &c-" + conquestDeathPenalty);
+            if (conquestWinPoints > 0) {
+                body.add("&7First to &d" + conquestWinPoints + " pts");
+            }
+            body.add("&7Rewards &8» &f" + plugin.getKothManager().getConquestRewards().formatBroadcastLine());
+            body.add("&e/koth");
+            ApexTheme.announce("&5&lCONQUEST", body.toArray(new String[0]));
             if (conquestCapRegions.isEmpty()) {
                 BroadcastUtil.inline("&cConquest has no zones configured — admins: &f/koth setup");
             }
@@ -209,8 +208,46 @@ public class KothEvent extends GameEvent {
             kothRepresentatives.clear();
             standardCaptureWinnerKey = null;
 
-            ApexTheme.announceKothStart(displayName, maxTime);
+            announceStandardKothStart();
         }
+    }
+
+    private void announceStandardKothStart() {
+        gg.theapex.core.managers.KothManager km = plugin.getKothManager();
+        Location center = resolveRegionCenter(regionName);
+        int x = 0, y = 0, z = 0;
+        boolean haveCoords = center != null;
+        if (haveCoords) {
+            x = center.getBlockX();
+            y = center.getBlockY();
+            z = center.getBlockZ();
+        }
+
+        String title = km.fillStartAnnounceTemplate(km.getStartAnnounceTitle(), displayName, x, y, z);
+        String subtitle = km.fillStartAnnounceTemplate(km.getStartAnnounceSubtitle(), displayName, x, y, z);
+        for (Player p : Bukkit.getOnlinePlayers()) {
+            TitleUtils.sendTitle(p, cc(title), cc(subtitle), 10, 45, 15);
+        }
+
+        String coordsChat = null;
+        if (km.isStartAnnounceChatCoords() && haveCoords) {
+            String template = km.getStartAnnounceCoordsLineTemplate();
+            if (template == null || template.trim().isEmpty()) {
+                template = "&7Coords &8» &f{x}, {y}, {z}";
+            }
+            coordsChat = km.fillStartAnnounceTemplate(template, displayName, x, y, z);
+        }
+        ApexTheme.announceKothStart(displayName, maxTime, coordsChat);
+    }
+
+    /** First world that has this WG region, then its center. */
+    private Location resolveRegionCenter(String wgRegion) {
+        if (wgRegion == null || wgRegion.isEmpty()) return null;
+        for (org.bukkit.World world : Bukkit.getWorlds()) {
+            Location c = getRegionCenter(world, wgRegion);
+            if (c != null) return c;
+        }
+        return null;
     }
 
     @Override
@@ -230,31 +267,25 @@ public class KothEvent extends GameEvent {
 
     private void handleConquestEnd(boolean naturalEnd) {
         if (conquestPoints.isEmpty()) {
-            BroadcastUtil.frame("&5&lCONQUEST ENDED", "&cNo factions scored any points.");
+            ApexTheme.announce("&5&lCONQUEST &8» &7Ended", "&7No points scored");
             return;
         }
 
         List<Map.Entry<String, Integer>> sorted = new ArrayList<>(conquestPoints.entrySet());
         sorted.sort((a, b) -> b.getValue() - a.getValue());
 
-        String winnerKey  = sorted.get(0).getKey();
-        String winnerName = conquestFactionNames.getOrDefault(winnerKey, "Unknown");
+        String winnerName = conquestFactionNames.getOrDefault(sorted.get(0).getKey(), "Unknown");
+        int winnerPts = sorted.get(0).getValue();
 
-        StringBuilder lb = new StringBuilder();
-        for (int i = 0; i < Math.min(3, sorted.size()); i++) {
-            String cName = conquestFactionNames.getOrDefault(sorted.get(i).getKey(), "Unknown");
-            if (i > 0) lb.append("  ");
-            lb.append(cc("&8#" + (i + 1) + " &5")).append(cName).append(cc(" &8— &d")).append(sorted.get(i).getValue()).append("pts");
-        }
-
-        BroadcastUtil.frame(
-            "&5&lCONQUEST OVER",
-            "&6" + winnerName + " &7wins with &d" + sorted.get(0).getValue() + " points&7!",
-            lb.toString()
-        );
+        List<String> body = new ArrayList<>();
+        body.add("&f" + winnerName + " &7wins with &d" + winnerPts + " pts&7!");
+        body.add(null);
+        body.add("&7Placements:");
 
         KothRewards.Set rewards = plugin.getKothManager().getConquestRewards();
         String[] placements = {"#1", "#2", "#3"};
+        String[] medals = {"&5#1", "&d#2", "&f#3"};
+        List<String> payoutLines = new ArrayList<>();
 
         for (int rank = 0; rank < Math.min(3, sorted.size()); rank++) {
             KothRewards.Tier tier = rewards.tier(rank);
@@ -262,6 +293,13 @@ public class KothEvent extends GameEvent {
             double pts = scaleEventReward(tier.getClanPoints());
             String clanKey   = sorted.get(rank).getKey();
             String clanName  = conquestFactionNames.getOrDefault(clanKey, "Unknown");
+            int score = sorted.get(rank).getValue();
+
+            if (rank == 0) {
+                body.add(medals[rank] + " &f" + clanName + " &8» &5&lWINNER &8| &d" + score + " pts");
+            } else {
+                body.add(medals[rank] + " &f" + clanName + " &8» &d" + score + " pts");
+            }
 
             Clan clan = null;
             String resolvedKey = clanKey.startsWith("CLAN_") ? clanKey.substring(5) : clanKey;
@@ -301,10 +339,19 @@ public class KothEvent extends GameEvent {
                 }
             }
 
-            BroadcastUtil.inline("&5" + placements[rank] + " &8— &f" + clanName
-                    + " &8» &e" + keyAmount + "x Keys &7+ &a$" + String.format("%,.0f", deposit)
-                    + (pts > 0 ? " &7+ &6" + (int) pts + " Pts" : ""));
+            payoutLines.add(medals[rank] + " &f" + clanName + " &8» &a$"
+                    + String.format("%,.0f", deposit)
+                    + (keyAmount > 0 ? " &8+ &e" + keyAmount + (keyAmount == 1 ? " Key" : " Keys") : "")
+                    + (pts > 0 ? " &8+ &6" + (int) pts + " Pts" : ""));
         }
+
+        if (!payoutLines.isEmpty()) {
+            body.add(null);
+            body.add("&7Rewards:");
+            body.addAll(payoutLines);
+        }
+
+        ApexTheme.announce("&5&lCONQUEST &8» &aOver", body.toArray(new String[0]));
 
         if (plugin.getCompetitiveQuestManager() != null) {
             Set<UUID> countedParticipation = new HashSet<>();
@@ -332,7 +379,6 @@ public class KothEvent extends GameEvent {
         }
         creditKothPlacementQuests(topFactionKeys, true);
 
-        // Refresh team top cache immediately after payouts so GUI/NPCs reflect results right away.
         if (plugin.getClanTopCache() != null) {
             Bukkit.getScheduler().runTaskAsynchronously(plugin, () -> plugin.getClanTopCache().run());
         }
@@ -365,35 +411,22 @@ public class KothEvent extends GameEvent {
             }
         }
 
-        StringBuilder lbKoth = new StringBuilder();
+        String[] standingNames = new String[rewardKeys.size()];
+        int[] standingSeconds = new int[rewardKeys.size()];
         for (int i = 0; i < rewardKeys.size(); i++) {
             String key = rewardKeys.get(i);
-            String cName = kothClanNames.getOrDefault(key, "Unknown");
-            int secs = kothTimeHeld.getOrDefault(key, captured && i == 0 ? maxTime : 0);
-            if (i > 0) lbKoth.append("  ");
-            lbKoth.append(cc("&8#" + (i + 1) + " &e")).append(cName).append(cc(" &8— &f")).append(formatTime(secs));
+            standingNames[i] = kothClanNames.getOrDefault(key, "Unknown");
+            standingSeconds[i] = kothTimeHeld.getOrDefault(key, captured && i == 0 ? maxTime : 0);
         }
 
-        if (captured) {
-            String winnerName = kothClanNames.getOrDefault(standardCaptureWinnerKey, "Unknown");
-            ApexTheme.announce(
-                "&6&lKoTH Captured",
-                "&6" + winnerName + " &7held the cap for &f" + formatTime(maxTime) + " &7straight.",
-                lbKoth.toString()
-            );
-            playStandardKothEndSound(true);
-        } else {
-            ApexTheme.announce(
-                "&6&lKoTH Ended",
-                "&7Nobody captured the hill.",
-                lbKoth.length() > 0 ? lbKoth.toString() : "&7No time on cap recorded."
-            );
-            playStandardKothEndSound(false);
-        }
-
+        String winnerRewardLine = null;
         KothHill rewardHill = hill != null ? hill : KothHill.SNOW;
         KothRewards.Set rewards = plugin.getKothManager().getRewardsForHill(rewardHill);
         String[] places = {"#1", "#2", "#3"};
+
+        // Defer announce until after #1 payout so reward line can be included when captured
+        String pendingWinnerName = null;
+        int pendingWinnerHold = maxTime;
 
         for (int rank = 0; rank < Math.min(1, rewardKeys.size()); rank++) {
             KothRewards.Tier tier = rewards.tier(rank);
@@ -444,7 +477,7 @@ public class KothEvent extends GameEvent {
                     plugin.getPlayerDataManager().addProgressionXp(rep, xp);
                     awardScaledVanillaXp(rep, "vanilla-xp.koth-capture");
                     VanillaXpUtil.giveBottles(plugin, rep, "koth-capture");
-                    TitleUtils.sendTitle(rep, cc("&6&lKOTH"), cc("&7Hill secured"), 10, 70, 15);
+                    TitleUtils.sendTitle(rep, cc("&6&lKOTH"), cc("&f" + displayName), 10, 70, 15);
                     WeekendRewardBoost.notifyEventBoostIfActive(rep, plugin);
                 }
             } else if (clanKey.startsWith("SOLO_") && plugin.getEventManager() != null) {
@@ -454,9 +487,25 @@ public class KothEvent extends GameEvent {
                 } catch (IllegalArgumentException ignored) {}
             }
 
-            ApexTheme.line("&6" + places[rank] + " &8— &f" + clanName
-                    + " &8» &e" + keyCount + "x Keys &7+ &a$" + String.format("%,.0f", deposit)
-                    + (pts > 0 ? " &7+ &6" + (int) pts + " Pts" : ""));
+            if (captured && rank == 0) {
+                winnerRewardLine = ApexTheme.formatKothRewardLine(deposit, keyCount, pts);
+                pendingWinnerName = clanName;
+                pendingWinnerHold = standingSeconds.length > 0 ? standingSeconds[0] : maxTime;
+            } else if (!captured && rank == 0) {
+                winnerRewardLine = ApexTheme.formatKothRewardLine(deposit, keyCount, pts);
+            }
+        }
+
+        if (captured) {
+            String winnerName = pendingWinnerName != null
+                    ? pendingWinnerName
+                    : kothClanNames.getOrDefault(standardCaptureWinnerKey, "Unknown");
+            ApexTheme.announceKothCaptured(winnerName, displayName, pendingWinnerHold,
+                    standingNames, standingSeconds, winnerRewardLine);
+            playStandardKothEndSound(true);
+        } else {
+            ApexTheme.announceKothEndedRankings(displayName, standingNames, standingSeconds, winnerRewardLine);
+            playStandardKothEndSound(false);
         }
 
         if (plugin.getCompetitiveQuestManager() != null) {

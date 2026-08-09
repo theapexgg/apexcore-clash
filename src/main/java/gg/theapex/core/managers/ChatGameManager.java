@@ -214,18 +214,9 @@ public class ChatGameManager implements Listener {
         RewardTier reward = currentReward.get();
 
         // ── Broadcast ─────────────────────────────────────────────────────────
-        //  (blank)
-        //    Type it | Reward: …
-        //  (blank)
-        //    Type exactly: …
-        //  (blank)
-        //    | 30s | First correct answer wins
-        //  (blank)
-
         broadcast("");
-        // Single cc() — no nested cc() (would double-translate § and break colors).
-        // ASCII separators only (Unicode em-dash / middle-dot show as in many clients).
-        broadcast(cc(INDENT + "&e&l" + gameTypeTag(gameType) + " &8| &7Reward: ")
+        broadcast(cc(INDENT + "&e&l" + gameTypeTag(gameType)));
+        broadcast(cc(INDENT + "&7Prize &8» ")
                 + rewardWithClanPointsColored(reward, getChatGameClanPoints(1)));
         broadcast("");
 
@@ -249,7 +240,7 @@ public class ChatGameManager implements Listener {
         }
 
         broadcast("");
-        broadcast(cc(INDENT + "&8| &730 seconds &8| &7First correct answer wins"));
+        broadcast(cc(INDENT + "&830s"));
         broadcast("");
 
         playSoundGlobally(Sound.NOTE_PLING, 1f, 1.5f);
@@ -261,8 +252,8 @@ public class ChatGameManager implements Listener {
                 String ans = currentAnswers.get().isEmpty() ? "?" : currentAnswers.get().get(0);
 
                 broadcast("");
-                broadcast(cc(INDENT + "&c&lTime's up! &8| &7Nobody got it."));
-                broadcast(cc(INDENT + "&7Answer: &f" + ans));
+                broadcast(cc(INDENT + "&c&lTime's up"));
+                broadcast(cc(INDENT + "&7Answer &8» &f" + ans));
                 broadcast("");
 
                 stopGame(true);
@@ -331,18 +322,13 @@ public class ChatGameManager implements Listener {
 
         // Streak line — only shown if streak >= 2
         String streakLine = "";
-        if (streak == 2) streakLine = cc(INDENT + "&7Streak: &e" + streak + "x");
-        else if (streak == 3) streakLine = cc(INDENT + "&7Streak: &6" + streak + "x");
-        else if (streak >= 4) streakLine = cc(INDENT + "&7Streak: &c" + streak + "x");
-
-        //  (blank)
-        //    ✦ WINNER » Steve    answered in 2.34s
-        //    Reward: $500
-        //    ...
+        if (streak == 2) streakLine = cc(INDENT + "&7Streak &8» &e" + streak + "x");
+        else if (streak == 3) streakLine = cc(INDENT + "&7Streak &8» &6" + streak + "x");
+        else if (streak >= 4) streakLine = cc(INDENT + "&7Streak &8» &c" + streak + "x");
 
         broadcast("");
-        broadcast(cc(INDENT + "&a&l" + winner.getName() + " &7wins in &f" + timeStr + "s"));
-        broadcast(cc(INDENT + "&7Reward: ") + rewardWithClanPointsColored(finalReward, clanPoints));
+        broadcast(cc(INDENT + "&a&l" + winner.getName() + " &8» &f" + timeStr + "s"));
+        broadcast(cc(INDENT + "&7Prize &8» ") + rewardWithClanPointsColored(finalReward, clanPoints));
         if (!streakLine.isEmpty()) broadcast(streakLine);
         broadcast("");
 

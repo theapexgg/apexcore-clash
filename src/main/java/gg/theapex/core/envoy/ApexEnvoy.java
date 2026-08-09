@@ -190,7 +190,7 @@ public class ApexEnvoy implements Listener, CommandExecutor {
 
         if (remaining <= 0) {
             Bukkit.getScheduler().runTaskLater(plugin, () -> {
-                ApexTheme.announce("&6&lSupply Caches", "&7All caches were claimed.");
+                ApexTheme.announce("&6&lSupply Caches", "&7All caches claimed");
                 envoyRunning.set(false);
             }, 20L);
         }
@@ -385,11 +385,11 @@ public class ApexEnvoy implements Listener, CommandExecutor {
     }
 
     private void broadcastEnvoyStart(int count) {
+        int minutes = Math.max(1, envoySettings().getDurationSeconds() / 60);
         ApexTheme.announce(
                 "&6&lSupply Caches",
-                "&7" + count + " caches are dropping in the &cwarzone&7.",
-                "&7Punch a cache to claim loot.",
-                "&7Active for &c" + (envoySettings().getDurationSeconds() / 60) + " minutes&7."
+                "&f" + count + " &7landing in &cWarzone",
+                "&7Expire in &f" + minutes + " minutes"
         );
 
         for (Player p : Bukkit.getOnlinePlayers())
@@ -401,7 +401,7 @@ public class ApexEnvoy implements Listener, CommandExecutor {
         scheduledTasks.add(new BukkitRunnable() {
             @Override public void run() {
                 if (envoyRunning.get())
-                    ApexTheme.line("&6&lSUPPLY DROPS &8» &7Supply caches expire in &c3 minutes&7.");
+                    ApexTheme.line("&6&lSupply &8» &73 minutes left");
             }
         }.runTaskLater(plugin, (durationMs() - 180_000L) / 50L));
 
@@ -409,7 +409,7 @@ public class ApexEnvoy implements Listener, CommandExecutor {
         scheduledTasks.add(new BukkitRunnable() {
             @Override public void run() {
                 if (envoyRunning.get())
-                    ApexTheme.line("&6&lAPEX &8» &7Supply caches expire in &c1 minute&7.");
+                    ApexTheme.line("&6&lSupply &8» &71 minute left");
             }
         }.runTaskLater(plugin, (durationMs() - 60_000L) / 50L));
 
@@ -417,8 +417,8 @@ public class ApexEnvoy implements Listener, CommandExecutor {
         scheduledTasks.add(new BukkitRunnable() {
             @Override public void run() {
                 if (envoyRunning.get()) {
-                    ApexTheme.line("&6&lAPEX &8» &7Supply caches ended. &f" + activeChestKeys.size()
-                            + " &7left unclaimed.");
+                    ApexTheme.line("&6&lSupply &8» &7ended &8| &f" + activeChestKeys.size()
+                            + " &7left");
                     cleanupChests();
                     envoyRunning.set(false);
                 }

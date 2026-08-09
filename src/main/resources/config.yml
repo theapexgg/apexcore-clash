@@ -635,8 +635,13 @@ koth:
   dinosaur-region: koth_dinosaur_cap
   dinosaur-display-name: Dinosaur KoTH
   dinosaur-spawn-points: []
-  conquest-display-name: Silverfish Arena KoTH
+  conquest-display-name: Conquest
   conquest-region: end_koth_zone
+  start-announce:
+    title: "&6&lKOTH HAS BEGUN"
+    subtitle: "&f{name} &8| &7{x}, {y}, {z}"
+    chat-coords: true
+    coords-line: ""
   conquest-duration-minutes: 30
   conquest-win-points: 250
   conquest-capture-seconds: 30

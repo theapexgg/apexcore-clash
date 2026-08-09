@@ -248,38 +248,21 @@ public class HardpointManager {
 
     /** Pre-start broadcast with section headers, spacing, and reward bullets. */
     public void announceUpcoming(int warnMinutes) {
-        List<String> body = new ArrayList<>();
-        body.add("&7Hold rotating zones to score points for your team.");
-        body.add(null);
-        body.add("&7Format &8| &fWinner takes all &7- only &6#1 &7and &eSolo MVP &7get paid");
-        body.add(null);
-        body.add("&6&l#1 &7Winning Team");
-        body.addAll(formatTierRewardBullets("first"));
-        body.add(null);
-        body.add("&e&lSolo MVP &7(top individual scorer)");
-        body.addAll(formatTierRewardBullets("mvp"));
-
-        String title = "&6&lHARDPOINT &8| &eStarts in " + warnMinutes + " minute"
-                + (warnMinutes == 1 ? "" : "s");
-        ApexTheme.announce(title, body.toArray(new String[0]));
+        ApexTheme.announce(
+                "&6&lHARDPOINT &8» &e" + warnMinutes + "m",
+                "&7Zones rotate &8» &e" + zoneDuration + "s",
+                "&7Reward &8» &f" + formatTierRewardSummary("first")
+        );
     }
 
-    /** Live-start broadcast — same reward layout as the pre-start warning. */
+    /** Live-start broadcast. */
     public void announceLive() {
-        List<String> body = new ArrayList<>();
-        body.add("&aEvent is live &8- &7get to a zone now.");
-        body.add(null);
-        body.add("&7Zones rotate every &e" + zoneDuration + "s &8| &e" + pointsPerSecond + " &7pt/s while held");
-        body.add(null);
-        body.add("&7Format &8| &fWinner takes all &7- only &6#1 &7and &eSolo MVP &7get paid");
-        body.add(null);
-        body.add("&6&l#1 &7Winning Team");
-        body.addAll(formatTierRewardBullets("first"));
-        body.add(null);
-        body.add("&e&lSolo MVP &7(top individual scorer)");
-        body.addAll(formatTierRewardBullets("mvp"));
-
-        ApexTheme.announce("&6&lHARDPOINT &8| &aNOW LIVE", body.toArray(new String[0]));
+        ApexTheme.announce(
+                "&6&lHARDPOINT &8» &aLive",
+                "&7Zones rotate &8» &e" + zoneDuration + "s &8| &e" + pointsPerSecond + " &7pt/s",
+                "&7#1 &8» &f" + formatTierRewardSummary("first"),
+                "&7MVP &8» &f" + formatTierRewardSummary("mvp")
+        );
     }
 
     public String formatPlacementTag(int rank) {

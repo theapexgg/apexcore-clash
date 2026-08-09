@@ -4,6 +4,7 @@ import gg.theapex.core.ApexCore;
 import gg.theapex.core.events.KothEvent;
 import gg.theapex.core.managers.KothHill;
 import gg.theapex.core.managers.KothManager;
+import gg.theapex.core.utils.ApexTheme;
 import gg.theapex.core.utils.KothRegionUtil;
 import org.bukkit.Bukkit;
 import org.bukkit.ChatColor;
@@ -14,12 +15,16 @@ import org.bukkit.event.EventHandler;
 import org.bukkit.event.Listener;
 import org.bukkit.event.inventory.ClickType;
 import org.bukkit.event.inventory.InventoryClickEvent;
+import org.bukkit.event.player.AsyncPlayerChatEvent;
 import org.bukkit.inventory.Inventory;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.meta.ItemMeta;
 
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.UUID;
 
 /**
  * Interactive KoTH editor ({@code /koth editor} / {@code /koth setup}).
@@ -59,6 +64,7 @@ public class KothSetupGUI implements Listener {
     private static final int SLOT_CONQUEST_DURATION = 30;
     private static final int SLOT_SCHEDULE = 31;
     private static final int SLOT_AUTO_CANCEL = 32;
+    private static final int SLOT_START_ANNOUNCE = 33;
 
     // Row 4 — live controls
     private static final int SLOT_START_SNOW = 38;
@@ -73,8 +79,13 @@ public class KothSetupGUI implements Listener {
             SLOT_CONQUEST_REGION, SLOT_ADD_CONQUEST_CAP, SLOT_ADD_SPAWN,
             SLOT_ADD_DINOSAUR_SPAWN, SLOT_LIST_REGIONS, SLOT_LIST_CAPS, SLOT_LIST_SPAWNS,
             SLOT_CAPTURE_TIME, SLOT_REWARDS, SLOT_CONQUEST_DURATION, SLOT_SCHEDULE, SLOT_AUTO_CANCEL,
+            SLOT_START_ANNOUNCE,
             SLOT_START_SNOW, SLOT_START_END, SLOT_START_DINOSAUR, SLOT_START_CONQUEST, SLOT_STOP
     };
+
+    private enum AwaitingInput { TITLE, SUBTITLE, COORDS_LINE }
+
+    private final Map<UUID, AwaitingInput> awaiting = new HashMap<>();
 
     private final ApexCore plugin;
 
@@ -184,6 +195,20 @@ public class KothSetupGUI implements Listener {
                 "&7for KoTH and Conquest.",
                 "",
                 "&aClick"));
+        String coordsTpl = km.getStartAnnounceCoordsLineTemplate();
+        if (coordsTpl == null || coordsTpl.trim().isEmpty()) {
+            coordsTpl = "&7Coords &8» &f{x}, {y}, {z}";
+        }
+        inv.setItem(SLOT_START_ANNOUNCE, icon(Material.SIGN, "&6&lStart announce",
+                "&7Title: &f" + km.getStartAnnounceTitle(),
+                "&7Subtitle: &f" + km.getStartAnnounceSubtitle(),
+                "&7Chat coords: " + (km.isStartAnnounceChatCoords() ? "&aON" : "&cOFF"),
+                "&7Coords line: &f" + coordsTpl,
+                "",
+                "&eLeft &7— edit title",
+                "&eRight &7— edit subtitle",
+                "&eShift-Left &7— toggle chat coords",
+                "&eShift-Right &7— edit coords line"));
 
         // ── Live controls ────────────────────────────────────────────────────
         inv.setItem(SLOT_START_SNOW, icon(Material.SNOW_BLOCK, "&f&lStart Snow KoTH",
@@ -381,6 +406,40 @@ public class KothSetupGUI implements Listener {
                 p.closeInventory();
                 plugin.getKothRewardsGUI().openHub(p, true);
                 return;
+            case SLOT_START_ANNOUNCE: {
+                if (click == ClickType.SHIFT_LEFT) {
+                    km.setStartAnnounceChatCoords(!km.isStartAnnounceChatCoords());
+                    p.sendMessage(ChatColor.GRAY + "Chat coords: "
+                            + (km.isStartAnnounceChatCoords() ? ChatColor.GREEN + "ON" : ChatColor.RED + "OFF"));
+                    p.playSound(p.getLocation(), Sound.CLICK, 0.5f, 1.3f);
+                    open(p);
+                    return;
+                }
+                if (click == ClickType.LEFT) {
+                    beginChatInput(p, AwaitingInput.TITLE,
+                            "&7Type the &fstart title&7. Placeholders: &f{name} {x} {y} {z}",
+                            "&7Current: &f" + km.getStartAnnounceTitle(),
+                            "&8Type &ccancel &8to abort.");
+                    return;
+                }
+                if (click == ClickType.RIGHT) {
+                    beginChatInput(p, AwaitingInput.SUBTITLE,
+                            "&7Type the &fstart subtitle&7. Placeholders: &f{name} {x} {y} {z}",
+                            "&7Current: &f" + km.getStartAnnounceSubtitle(),
+                            "&8Type &ccancel &8to abort.");
+                    return;
+                }
+                if (click == ClickType.SHIFT_RIGHT) {
+                    beginChatInput(p, AwaitingInput.COORDS_LINE,
+                            "&7Type the &fcoords chat line&7 (empty = default).",
+                            "&7Placeholders: &f{name} {x} {y} {z}",
+                            "&7Current: &f" + (km.getStartAnnounceCoordsLineTemplate().isEmpty()
+                                    ? "(default)" : km.getStartAnnounceCoordsLineTemplate()),
+                            "&8Type &ccancel &8to abort.");
+                    return;
+                }
+                return;
+            }
 
             // ── Live controls ─────────────────────────────────────────────────
             case SLOT_START_SNOW:
@@ -435,6 +494,56 @@ public class KothSetupGUI implements Listener {
         } else {
             p.playSound(p.getLocation(), Sound.NOTE_BASS, 1f, 0.5f);
         }
+    }
+
+    private void beginChatInput(Player player, AwaitingInput type, String... lines) {
+        awaiting.put(player.getUniqueId(), type);
+        player.closeInventory();
+        player.sendMessage(ApexTheme.prefix("&6KoTH Start Announce"));
+        for (String line : lines) {
+            player.sendMessage(ChatColor.translateAlternateColorCodes('&', line));
+        }
+    }
+
+    @EventHandler
+    public void onChat(AsyncPlayerChatEvent e) {
+        Player player = e.getPlayer();
+        AwaitingInput type = awaiting.get(player.getUniqueId());
+        if (type == null) return;
+
+        e.setCancelled(true);
+        String msg = e.getMessage() != null ? e.getMessage().trim() : "";
+        if (msg.equalsIgnoreCase("cancel")) {
+            awaiting.remove(player.getUniqueId());
+            Bukkit.getScheduler().runTask(plugin, () -> {
+                player.sendMessage(ChatColor.RED + "Cancelled.");
+                open(player);
+            });
+            return;
+        }
+
+        awaiting.remove(player.getUniqueId());
+        final String value = msg;
+        Bukkit.getScheduler().runTask(plugin, () -> {
+            KothManager km = plugin.getKothManager();
+            switch (type) {
+                case TITLE:
+                    km.setStartAnnounceTitle(value);
+                    player.sendMessage(ChatColor.GREEN + "Title saved.");
+                    break;
+                case SUBTITLE:
+                    km.setStartAnnounceSubtitle(value);
+                    player.sendMessage(ChatColor.GREEN + "Subtitle saved.");
+                    break;
+                case COORDS_LINE:
+                    km.setStartAnnounceCoordsLine(value);
+                    player.sendMessage(ChatColor.GREEN + "Coords line saved.");
+                    break;
+                default:
+                    break;
+            }
+            open(player);
+        });
     }
 
     private void listRegions(Player p) {

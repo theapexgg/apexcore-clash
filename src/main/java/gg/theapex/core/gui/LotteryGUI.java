@@ -64,7 +64,7 @@ public class LotteryGUI implements InventoryHolder {
 
         // General Info / Status
         long secondsLeft = (manager.getNextDrawMillis() - System.currentTimeMillis()) / 1000;
-        inventory.setItem(22, createGuiItem(Material.BEACON, 0, "&6&lLottery Status",
+        inventory.setItem(22, createGuiItem(Material.BEACON, 0, "&6&lLottery",
                 "&7Current Pot: &a$" + df.format(manager.getPot()),
                 "&7Drawing in: &e" + formatTime(secondsLeft),
                 "",

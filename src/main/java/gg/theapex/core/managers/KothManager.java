@@ -41,6 +41,11 @@ public class KothManager {
     private String conquestDisplayNameOverride;
     private int captureTime = 300;
 
+    private String startAnnounceTitle = "&6&lKOTH HAS BEGUN";
+    private String startAnnounceSubtitle = "&f{name} &8| &7{x}, {y}, {z}";
+    private boolean startAnnounceChatCoords = true;
+    private String startAnnounceCoordsLine = "";
+
     private KothRewards.Set snowRewardSet = KothRewards.Set.defaultsSnow(6500);
     private KothRewards.Set endRewardSet = KothRewards.Set.defaultsEnd(6500);
     private KothRewards.Set dinosaurRewardSet = KothRewards.Set.defaultsDinosaur(6500);
@@ -598,9 +603,23 @@ public class KothManager {
         String dinoDn = section.getString("dinosaur-display-name", "Dinosaur KoTH");
         if (dinoDn != null) dinoDn = dinoDn.trim();
         this.dinosaurDisplayNameOverride = (dinoDn == null || dinoDn.isEmpty()) ? null : dinoDn;
-        String conqDn = section.getString("conquest-display-name", null);
+        String conqDn = section.getString("conquest-display-name", "Conquest");
         if (conqDn != null) conqDn = conqDn.trim();
         this.conquestDisplayNameOverride = (conqDn == null || conqDn.isEmpty()) ? null : conqDn;
+
+        ConfigurationSection startAnnounce = section.getConfigurationSection("start-announce");
+        if (startAnnounce != null) {
+            this.startAnnounceTitle = startAnnounce.getString("title", "&6&lKOTH HAS BEGUN");
+            this.startAnnounceSubtitle = startAnnounce.getString("subtitle", "&f{name} &8| &7{x}, {y}, {z}");
+            this.startAnnounceChatCoords = startAnnounce.getBoolean("chat-coords", true);
+            String coordsLine = startAnnounce.getString("coords-line", "");
+            this.startAnnounceCoordsLine = coordsLine != null ? coordsLine : "";
+        } else {
+            this.startAnnounceTitle = "&6&lKOTH HAS BEGUN";
+            this.startAnnounceSubtitle = "&f{name} &8| &7{x}, {y}, {z}";
+            this.startAnnounceChatCoords = true;
+            this.startAnnounceCoordsLine = "";
+        }
 
         loadRewards(section);
 
@@ -875,6 +894,59 @@ public class KothManager {
         plugin.getConfig().set("koth.auto-cancel-minutes", Math.max(0, minutes));
         plugin.saveConfig();
     }
+
+    public String getStartAnnounceTitle() {
+        return startAnnounceTitle != null ? startAnnounceTitle : "&6&lKOTH HAS BEGUN";
+    }
+
+    public String getStartAnnounceSubtitle() {
+        return startAnnounceSubtitle != null ? startAnnounceSubtitle : "&f{name} &8| &7{x}, {y}, {z}";
+    }
+
+    public boolean isStartAnnounceChatCoords() {
+        return startAnnounceChatCoords;
+    }
+
+    public String getStartAnnounceCoordsLineTemplate() {
+        return startAnnounceCoordsLine != null ? startAnnounceCoordsLine : "";
+    }
+
+    public void setStartAnnounceTitle(String title) {
+        this.startAnnounceTitle = (title == null || title.trim().isEmpty())
+                ? "&6&lKOTH HAS BEGUN" : title.trim();
+        plugin.getConfig().set("koth.start-announce.title", this.startAnnounceTitle);
+        plugin.saveConfig();
+    }
+
+    public void setStartAnnounceSubtitle(String subtitle) {
+        this.startAnnounceSubtitle = (subtitle == null || subtitle.trim().isEmpty())
+                ? "&f{name} &8| &7{x}, {y}, {z}" : subtitle.trim();
+        plugin.getConfig().set("koth.start-announce.subtitle", this.startAnnounceSubtitle);
+        plugin.saveConfig();
+    }
+
+    public void setStartAnnounceChatCoords(boolean enabled) {
+        this.startAnnounceChatCoords = enabled;
+        plugin.getConfig().set("koth.start-announce.chat-coords", enabled);
+        plugin.saveConfig();
+    }
+
+    public void setStartAnnounceCoordsLine(String line) {
+        this.startAnnounceCoordsLine = line != null ? line : "";
+        plugin.getConfig().set("koth.start-announce.coords-line", this.startAnnounceCoordsLine);
+        plugin.saveConfig();
+    }
+
+    /** Fills {@code {name}}, {@code {x}}, {@code {y}}, {@code {z}} in a start-announce template. */
+    public String fillStartAnnounceTemplate(String template, String name, int x, int y, int z) {
+        if (template == null) return "";
+        return template
+                .replace("{name}", name != null ? name : "")
+                .replace("{x}", String.valueOf(x))
+                .replace("{y}", String.valueOf(y))
+                .replace("{z}", String.valueOf(z));
+    }
+
     public String getKothRegion() { return kothRegion; }
     public String getEndRegion() { return (endRegion != null && !endRegion.isEmpty()) ? endRegion : kothRegion; }
     public String getDinosaurRegion() { return (dinosaurRegion != null && !dinosaurRegion.isEmpty()) ? dinosaurRegion : kothRegion; }

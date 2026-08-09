@@ -133,56 +133,121 @@ public final class ApexTheme {
 
     // ── KoTH chat broadcasts (indented announce + inline status) ─────────────
 
-    public static final String KOTH_PREFIX = "&6&lKOTH &8| &r";
+    public static final String KOTH_PREFIX = "&6&lKOTH &8» &r";
 
-    /** Single-line KoTH status — matches Hardpoint inline style. */
+    /** Single-line KoTH status. */
     public static void broadcastKoth(String body) {
         Bukkit.broadcastMessage(ChatUtil.color(KOTH_PREFIX + body));
     }
 
-    public static void announceKothStart(String displayName, int maxTimeSeconds) {
-        announce(
-                "&6&lKOTH &8| &aNow Live",
-                    "&7Hold &f" + displayName + " &7to win &8· &f" + formatOgClock(maxTimeSeconds) + " &7total to win",
-                "&7Only &6#1 &7gets paid"
-        );
+    /**
+     * Standard KoTH begin chat: name, Time, optional coords.
+     * @param coordsLine already-colored template filled, or null/empty to omit
+     */
+    public static void announceKothStart(String displayName, int maxTimeSeconds, String coordsLine) {
+        List<String> body = new ArrayList<>();
+        body.add("&f" + displayName);
+        body.add("&7Time &8» &f" + formatOgClock(maxTimeSeconds));
+        if (coordsLine != null && !coordsLine.isEmpty()) {
+            body.add(coordsLine);
+        }
+        announce("&6&lKOTH HAS BEGUN", body.toArray(new String[0]));
     }
 
     public static void announceKothCapActive(String capperName, String displayName) {
-        broadcastKoth("&6" + capperName + " &7started capturing &f" + displayName);
+        broadcastKoth("&f" + capperName + " &7is capturing &f" + displayName);
     }
 
     public static void announceKothNoWinner(String displayName) {
         announce(
-                "&6&lKOTH &8| &cNo Winner",
-                "&f" + displayName + " &7was never held long enough.",
-                "&7No rewards paid this round."
+                "&6&lKOTH &8» &7Ended &8— &f" + displayName,
+                "&7No winner"
         );
     }
 
-    private static final String[] KOTH_MEDALS = {"&6&l#1", "&e&l#2", "&f&l#3"};
+    private static final String[] KOTH_MEDALS = {"&6#1", "&e#2", "&f#3"};
 
+    /**
+     * KoTH capture result: lead sentence + Placements + optional #1 reward line.
+     */
     public static void announceKothCaptured(String winnerName, String displayName, int winnerHoldSeconds,
                                             String[] standingNames, int[] standingSeconds,
-                                            double deposit, int keyCount, int clanPts) {
+                                            String winnerRewardLine) {
         List<String> body = new ArrayList<>();
-        body.add("&6" + winnerName + " &7took &f" + displayName + " &8· &f"
-                + formatOgClock(winnerHoldSeconds) + " &7on cap");
+        body.add("&f" + winnerName + " &7has held the position for &f"
+                + formatHumanDuration(winnerHoldSeconds) + " &7and captured the hill!");
+        if (displayName != null && !displayName.isEmpty()) {
+            body.add("&7" + displayName);
+        }
         body.add(null);
-        body.add("&7Hold standings");
+        body.add("&7Placements:");
         int count = Math.min(3, Math.min(
                 standingNames != null ? standingNames.length : 0,
                 standingSeconds != null ? standingSeconds.length : 0));
         for (int i = 0; i < count; i++) {
-            body.add(KOTH_MEDALS[i] + " &f" + standingNames[i] + " &8· &e"
-                    + formatOgClock(standingSeconds[i]));
+            if (i == 0) {
+                body.add(KOTH_MEDALS[i] + " &f" + standingNames[i] + " &8» &6&lWINNER");
+            } else {
+                body.add(KOTH_MEDALS[i] + " &f" + standingNames[i] + " &8» &f"
+                        + formatHumanDuration(standingSeconds[i]));
+            }
         }
+        if (winnerRewardLine != null && !winnerRewardLine.isEmpty()) {
+            body.add(null);
+            body.add(winnerRewardLine);
+        }
+        announce("&6&lKOTH &8» &aCaptured", body.toArray(new String[0]));
+    }
+
+    /** KoTH ended without a full capture — time rankings only. */
+    public static void announceKothEndedRankings(String displayName,
+                                                 String[] standingNames, int[] standingSeconds,
+                                                 String rewardLine) {
+        List<String> body = new ArrayList<>();
         body.add(null);
-        body.add("&7Rewards &8» &6" + winnerName);
-        body.add("&8- &a$" + String.format(Locale.US, "%,.0f", deposit));
-        body.add("&8- &e" + keyCount + " Keys");
-        body.add("&8- &6" + (int) clanPts + " Team Points");
-        announce("&6&lKOTH &8| &aHill Secured", body.toArray(new String[0]));
+        body.add("&7Placements:");
+        int count = Math.min(3, Math.min(
+                standingNames != null ? standingNames.length : 0,
+                standingSeconds != null ? standingSeconds.length : 0));
+        for (int i = 0; i < count; i++) {
+            body.add(KOTH_MEDALS[i] + " &f" + standingNames[i] + " &8» &f"
+                    + formatHumanDuration(standingSeconds[i]));
+        }
+        if (count == 0) {
+            body.add("&7No winner");
+        }
+        if (rewardLine != null && !rewardLine.isEmpty()) {
+            body.add(null);
+            body.add(rewardLine);
+        }
+        announce("&6&lKOTH &8» &7Ended &8— &f" + displayName, body.toArray(new String[0]));
+    }
+
+    /** Plain English duration for result lines (e.g. {@code 4 minutes 40 seconds}). */
+    public static String formatHumanDuration(int seconds) {
+        int s = Math.max(0, seconds);
+        int m = s / 60;
+        int rem = s % 60;
+        if (m <= 0) {
+            return rem + (rem == 1 ? " second" : " seconds");
+        }
+        if (rem == 0) {
+            return m + (m == 1 ? " minute" : " minutes");
+        }
+        return m + (m == 1 ? " minute " : " minutes ")
+                + rem + (rem == 1 ? " second" : " seconds");
+    }
+
+    public static String formatKothRewardLine(double deposit, int keyCount, double clanPts) {
+        StringBuilder sb = new StringBuilder("&7Reward &8» &a$"
+                + String.format(Locale.US, "%,.0f", deposit));
+        if (keyCount > 0) {
+            sb.append(" &8+ &e").append(keyCount).append(keyCount == 1 ? " Key" : " Keys");
+        }
+        if (clanPts > 0) {
+            sb.append(" &8+ &6").append((int) clanPts).append(" Pts");
+        }
+        return sb.toString();
     }
 
     /** Viewer's faction is scoring a Conquest capture tick. */
