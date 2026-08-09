@@ -156,6 +156,7 @@ public class ApexCore extends JavaPlugin {
     private RollbackManager rollbackManager;
     private PlayerWipeManager playerWipeManager;
     private SeasonResetManager seasonResetManager;
+    private SeasonArchiveManager seasonArchiveManager;
     private StaffChatManager staffChatManager;
 
     private WarpGUI warpGUI;
@@ -233,6 +234,7 @@ public class ApexCore extends JavaPlugin {
 
     @Override
     public void onDisable() {
+        LunarNametagHook.stop();
         if (eventManager != null) eventManager.endEvent("Plugin Disabled");
         if (playerDataManager != null && !mongoWritesSuspended) {
             for (Player p : Bukkit.getOnlinePlayers()) {
@@ -390,6 +392,7 @@ public class ApexCore extends JavaPlugin {
         this.rollbackManager = new RollbackManager(this);
         this.playerWipeManager = new PlayerWipeManager(this);
         this.seasonResetManager = new SeasonResetManager(this);
+        this.seasonArchiveManager = new SeasonArchiveManager(this);
         this.staffChatManager = new StaffChatManager(this);
         this.commandLogManager = new CommandLogManager(this);
         this.staffLogManager = new StaffLogManager(this);
@@ -498,6 +501,9 @@ public class ApexCore extends JavaPlugin {
         clanTopCache.runTaskTimerAsynchronously(this, 0L, 600L);
 
         new EnchantTask(this, combatEnchantListener).runTaskTimer(this, 0L, 4L);
+
+        // Lunar Client HCF nametags (team / name / hearts) — live health refresh.
+        LunarNametagHook.start(this);
 
         // Auto-bootstrap Silvermite grinder from WG region so spawning works
         // without requiring an external manual start call after reboot.
@@ -1058,6 +1064,7 @@ public class ApexCore extends JavaPlugin {
     public RollbackManager getRollbackManager() { return rollbackManager; }
     public PlayerWipeManager getPlayerWipeManager() { return playerWipeManager; }
     public SeasonResetManager getSeasonResetManager() { return seasonResetManager; }
+    public SeasonArchiveManager getSeasonArchiveManager() { return seasonArchiveManager; }
     public RollbackGUI getRollbackGUI() { return rollbackGUI; }
     public JailGUI getJailGUI() { return jailGUI; }
     public WarpGUI getWarpGUI() { return warpGUI; }

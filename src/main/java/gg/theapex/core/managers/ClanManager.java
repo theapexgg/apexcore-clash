@@ -137,6 +137,78 @@ public class ClanManager {
         lastLeaderboardUpdate = 0L;
     }
 
+    /**
+     * After season wipe + Mongo leader-only insert: hydrate caches so leaders
+     * keep their team shell without captains/members.
+     */
+    public void loadSeededClansAfterSeasonReset(List<Document> seeds) {
+        if (seeds == null || seeds.isEmpty()) return;
+        int loaded = 0;
+        for (Document doc : seeds) {
+            if (doc == null) continue;
+            try {
+                Clan clan = gson.fromJson(doc.toJson(), Clan.class);
+                if (clan == null) continue;
+                cacheClan(clan);
+                loaded++;
+            } catch (Exception e) {
+                String id = doc.getString("_id");
+                plugin.getLogger().warning("[ClanManager] Failed seeding clan "
+                        + (id != null ? id : "<no-id>") + ": " + e.getMessage());
+            }
+        }
+        updateLeaderboard();
+        plugin.getLogger().info("[ClanManager] Re-seeded " + loaded + " leader-only clans for new season.");
+    }
+
+    /**
+     * Snapshot every live clan as a leader-only Mongo doc (stats zeroed, members cut).
+     * Call before wipe so teams carry into the next season.
+     */
+    public List<Document> snapshotLeaderOnlyClanDocuments() {
+        List<Document> out = new ArrayList<Document>();
+        for (Clan clan : clansById.values()) {
+            if (clan == null || clan.getLeader() == null) continue;
+            try {
+                Document doc = Document.parse(gson.toJson(clan));
+                doc.put("_id", clan.getId());
+                doc.put("id", clan.getId());
+                Document members = new Document();
+                members.put(clan.getLeader().toString(), "LEADER");
+                doc.put("members", members);
+                doc.put("leader", clan.getLeader().toString());
+                doc.put("kills", 0);
+                doc.put("deaths", 0);
+                doc.put("points", 0.0d);
+                doc.put("kothWins", 0);
+                doc.put("balance", 0.0d);
+                doc.put("strikes", 0);
+                doc.put("logs", new ArrayList<String>());
+                doc.put("pointHistory", new ArrayList<String>());
+                doc.put("strikeRecords", new ArrayList<String>());
+                doc.put("pendingRewards", new ArrayList<String>());
+                doc.put("activeMissions", new ArrayList<Object>());
+                doc.put("vaultBase64", null);
+                doc.put("vaultLevel", 1);
+                Document nameCache = new Document();
+                String leaderName = clan.getCachedMemberName(clan.getLeader());
+                if (leaderName == null || leaderName.isEmpty()) {
+                    Player online = Bukkit.getPlayer(clan.getLeader());
+                    if (online != null) leaderName = online.getName();
+                }
+                if (leaderName != null && !leaderName.isEmpty()) {
+                    nameCache.put(clan.getLeader().toString(), leaderName);
+                }
+                doc.put("memberNameCache", nameCache);
+                out.add(doc);
+            } catch (Exception e) {
+                plugin.getLogger().warning("[ClanManager] Leader-seed snapshot failed for "
+                        + clan.getName() + ": " + e.getMessage());
+            }
+        }
+        return out;
+    }
+
     public Clan createClan(Player owner, String name) {
         if (clansByName.containsKey(name.toLowerCase())) return null;
         Clan clan = new Clan(name, owner.getUniqueId());

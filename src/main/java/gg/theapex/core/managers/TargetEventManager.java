@@ -8,6 +8,7 @@ import gg.theapex.core.ApexCore;
 import gg.theapex.core.data.Clan;
 import gg.theapex.core.data.PlayerData;
 import gg.theapex.core.util.WeekendRewardBoost;
+import gg.theapex.core.hooks.LunarTargetHook;
 import gg.theapex.core.hooks.NametagHook;
 import gg.theapex.core.utils.ApexTheme;
 import gg.theapex.core.utils.ChatUtil;
@@ -445,6 +446,7 @@ public class TargetEventManager implements Listener {
 
         if (currentTarget != null) {
             Player p = Bukkit.getPlayer(currentTarget);
+            LunarTargetHook.clear(currentTarget);
             resetTargetTab(p);
         }
 
@@ -570,6 +572,7 @@ public class TargetEventManager implements Listener {
             }
         } catch (Throwable ignored) {}
 
+        LunarTargetHook.clear(target);
         Clan clan = plugin.getClanManager().getClanByPlayer(target);
         NametagHook.update(target, clan);
     }
@@ -586,6 +589,8 @@ public class TargetEventManager implements Listener {
             }
         } catch (Throwable ignored) {}
 
+        // Lunar: red glow + [TARGET] nametag line (Apollo). Non-Lunar keep TAB prefix.
+        LunarTargetHook.apply(target);
         NametagHook.update(target, plugin.getClanManager().getClanByPlayer(target));
         TitleUtils.sendTitle(target, ChatColor.RED + "YOU ARE THE TARGET",
                 ChatColor.YELLOW + "Survive for rewards!", 10, 70, 20);

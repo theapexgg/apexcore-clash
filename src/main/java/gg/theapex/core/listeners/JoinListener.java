@@ -156,9 +156,12 @@ public class JoinListener implements Listener {
 
         // Lunar Client (Apollo): re-broadcast every team tag so this viewer —
         // registered with Apollo only after login — receives existing overrides.
+        // Also re-apply Target glow if an event is mid-flight.
         org.bukkit.scheduler.BukkitRunnable lunarTask = new org.bukkit.scheduler.BukkitRunnable() {
             @Override public void run() {
-                if (p.isOnline()) gg.theapex.core.hooks.LunarNametagHook.refreshAll();
+                if (!p.isOnline()) return;
+                gg.theapex.core.hooks.LunarNametagHook.refreshAll();
+                gg.theapex.core.hooks.LunarTargetHook.refreshCurrent();
             }
         };
         lunarTask.runTaskLater(plugin, 40L);

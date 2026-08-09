@@ -4,11 +4,19 @@ import gg.theapex.core.ApexCore;
 import gg.theapex.core.data.Clan;
 import org.bukkit.Bukkit;
 import org.bukkit.entity.Player;
+import org.bukkit.scheduler.BukkitTask;
 
 /**
- * Lunar Client (Apollo) integration: renders the team tag on a line
- * <b>above</b> the username for Lunar Client viewers. Players without a
- * team get their nametag reset (vanilla rendering, nothing extra shown).
+ * Lunar Client (Apollo) HCF-style nametags for Lunar viewers:
+ * <pre>
+ *   [TEAM]     ← above (only when in a team)
+ *   Name       ← no rank prefix; green teammates / red enemies / white solos
+ *   20.0❤      ← health
+ * </pre>
+ * Relation colours are per-viewer (Apollo recipients). Purchased team nametag
+ * colours are ignored here so enemy tags always read red.
+ * Apollo renders {@code lines.get(0)} nearest the entity (bottom), so lines
+ * are added bottom → top. Non-Lunar players keep TAB / vanilla nametags.
  *
  * All Apollo API references live in the nested {@link Bridge} class so this
  * hook is a silent no-op when the Apollo-Bukkit plugin is not installed.
@@ -17,6 +25,7 @@ public final class LunarNametagHook {
 
     /** null = not checked yet; TRUE/FALSE cached after first use. */
     private static Boolean apolloPresent;
+    private static BukkitTask healthTask;
 
     private LunarNametagHook() {}
 
@@ -33,8 +42,32 @@ public final class LunarNametagHook {
     }
 
     /**
-     * Pushes the player's team tag (or a reset when {@code clan} is null)
-     * to every Lunar Client viewer.
+     * Starts the periodic health refresh (HCF nametags update hearts live).
+     * Safe to call more than once; replaces any previous task.
+     */
+    public static void start(ApexCore plugin) {
+        if (plugin == null) return;
+        stop();
+        // Every 10 ticks (~0.5s) — HCF hearts feel live without flooding packets.
+        healthTask = Bukkit.getScheduler().runTaskTimer(plugin, new Runnable() {
+            @Override
+            public void run() {
+                if (!isAvailable()) return;
+                refreshAll();
+            }
+        }, 20L, 10L);
+    }
+
+    public static void stop() {
+        if (healthTask != null) {
+            healthTask.cancel();
+            healthTask = null;
+        }
+    }
+
+    /**
+     * Pushes HCF-style lines for {@code player} to every Lunar Client viewer.
+     * {@code clan} may be null (name + health only).
      */
     public static void updateTeamTag(Player player, Clan clan) {
         if (player == null || !isAvailable()) return;
@@ -45,7 +78,7 @@ public final class LunarNametagHook {
         }
     }
 
-    /** Re-broadcasts every online player's team tag (used after joins). */
+    /** Re-broadcasts every online player's nametag (joins + health tick). */
     public static void refreshAll() {
         if (!isAvailable()) return;
         ApexCore plugin = ApexCore.getInstance();
@@ -65,51 +98,86 @@ public final class LunarNametagHook {
                             .getModule(com.lunarclient.apollo.module.nametag.NametagModule.class);
             if (module == null) return;
 
-            if (clan == null) {
-                // Teamless: fall back to vanilla/TAB rendering (rank prefix and
-                // bounty suffix are still visible through the normal nametag).
-                module.resetNametag(
-                        com.lunarclient.apollo.recipients.Recipients.ofEveryone(),
-                        player.getUniqueId());
-                return;
-            }
-
-            String tag = clan.getTag();
-            String display = (tag != null && !tag.isEmpty()) ? tag.toUpperCase() : clan.getName();
-            String clanColor = clan.getNametagColorCode() != null
-                    ? "\u00A7" + clan.getNametagColorCode()
-                    : "\u00A77";
-
+            ApexCore plugin = ApexCore.getInstance();
             net.kyori.adventure.text.serializer.legacy.LegacyComponentSerializer legacy =
                     net.kyori.adventure.text.serializer.legacy.LegacyComponentSerializer.legacySection();
 
-            net.kyori.adventure.text.Component tagLine = legacy.deserialize(
-                    "\u00A78[" + clanColor + display + "\u00A78]");
+            String healthLegacy = formatHealth(player);
+            String bounty = NametagHook.getBountySuffix(player);
 
-            // Mirror what non-Lunar players see: rank prefix + rank-coloured name
-            // + bounty suffix, all on the username line.
-            String namePart;
-            ApexCore plugin = ApexCore.getInstance();
-            if (plugin != null && plugin.getChatTagManager() != null) {
-                namePart = plugin.getChatTagManager().getVaultPrefix(player)
-                        + plugin.getChatTagManager().getRankColoredName(player);
-            } else {
-                namePart = player.getName();
+            // Per-viewer colours (teammate green vs enemy red) — HCF staple.
+            for (Player viewer : Bukkit.getOnlinePlayers()) {
+                java.util.Optional<com.lunarclient.apollo.player.ApolloPlayer> apolloViewer =
+                        com.lunarclient.apollo.Apollo.getPlayerManager().getPlayer(viewer.getUniqueId());
+                if (!apolloViewer.isPresent()) continue;
+
+                boolean teammate = isTeammate(plugin, viewer, clan);
+                boolean eventTarget = isEventTarget(plugin, player);
+                // Classic HCF: teammates green, enemy teams red, solos white.
+                String relColor;
+                if (eventTarget) {
+                    relColor = "\u00A7c";
+                } else if (teammate) {
+                    relColor = "\u00A7a";
+                } else if (clan != null) {
+                    relColor = "\u00A7c";
+                } else {
+                    relColor = "\u00A7f";
+                }
+
+                java.util.List<net.kyori.adventure.text.Component> lines =
+                        new java.util.ArrayList<net.kyori.adventure.text.Component>();
+
+                // Bottom → top (Apollo index 0 is nearest the entity). Max ~3 lines.
+                lines.add(legacy.deserialize(healthLegacy));
+                lines.add(legacy.deserialize(relColor + player.getName() + bounty));
+                if (eventTarget) {
+                    // Target event overrides the team line so Lunar users spot them instantly.
+                    lines.add(legacy.deserialize("\u00A74\u00A7l[TARGET]"));
+                } else if (clan != null) {
+                    String tag = clan.getTag();
+                    String display = (tag != null && !tag.isEmpty()) ? tag.toUpperCase() : clan.getName();
+                    lines.add(legacy.deserialize("\u00A78[" + relColor + display + "\u00A78]"));
+                }
+
+                module.overrideNametag(
+                        apolloViewer.get(),
+                        player.getUniqueId(),
+                        com.lunarclient.apollo.module.nametag.Nametag.builder()
+                                .lines(lines)
+                                .build());
             }
-            net.kyori.adventure.text.Component nameLine = legacy.deserialize(
-                    namePart + NametagHook.getBountySuffix(player));
+        }
 
-            java.util.List<net.kyori.adventure.text.Component> lines =
-                    new java.util.ArrayList<net.kyori.adventure.text.Component>();
-            lines.add(tagLine);
-            lines.add(nameLine);
+        private static boolean isEventTarget(ApexCore plugin, Player player) {
+            return plugin != null
+                    && plugin.getTargetEventManager() != null
+                    && plugin.getTargetEventManager().isTarget(player);
+        }
 
-            module.overrideNametag(
-                    com.lunarclient.apollo.recipients.Recipients.ofEveryone(),
-                    player.getUniqueId(),
-                    com.lunarclient.apollo.module.nametag.Nametag.builder()
-                            .lines(lines)
-                            .build());
+        private static boolean isTeammate(ApexCore plugin, Player viewer, Clan targetClan) {
+            if (targetClan == null || plugin == null || plugin.getClanManager() == null) return false;
+            Clan viewerClan = plugin.getClanManager().getClanByPlayer(viewer);
+            return viewerClan != null
+                    && viewerClan.getId() != null
+                    && viewerClan.getId().equals(targetClan.getId());
+        }
+
+        /** HCF-style health: {@code 20.0❤} coloured by remaining HP. */
+        private static String formatHealth(Player player) {
+            double hp = Math.max(0.0D, player.getHealth());
+            double max = Math.max(1.0D, player.getMaxHealth());
+            String num = String.format(java.util.Locale.US, "%.1f", hp);
+            String color;
+            double pct = hp / max;
+            if (pct > 0.75D) {
+                color = "\u00A7a";
+            } else if (pct > 0.40D) {
+                color = "\u00A7e";
+            } else {
+                color = "\u00A7c";
+            }
+            return color + num + "\u00A74\u2764";
         }
     }
 }

@@ -33,6 +33,7 @@ public class MongoManager {
     private MongoCollection<Document> serverMetaCollection;
     private MongoCollection<Document> staffLogsCollection;
     private MongoCollection<Document> killDeathHistoryCollection;
+    private MongoCollection<Document> seasonArchivesCollection;
 
     public MongoManager(ApexCore plugin) {
         this.plugin = plugin;
@@ -63,6 +64,7 @@ public class MongoManager {
             this.serverMetaCollection = database.getCollection("server_meta");
             this.staffLogsCollection = database.getCollection("staff_logs");
             this.killDeathHistoryCollection = database.getCollection("kill_death_history");
+            this.seasonArchivesCollection = database.getCollection("season_archives");
 
             new WebDataIndexService(plugin, this).initializeAsync();
             plugin.getLogger().info("Successfully connected to MongoDB.");
@@ -93,6 +95,7 @@ public class MongoManager {
     public MongoCollection<Document> getServerMetaCollection() { return serverMetaCollection; }
     public MongoCollection<Document> getStaffLogsCollection() { return staffLogsCollection; }
     public MongoCollection<Document> getKillDeathHistoryCollection() { return killDeathHistoryCollection; }
+    public MongoCollection<Document> getSeasonArchivesCollection() { return seasonArchivesCollection; }
 
     private void startBackupTask() {
         String intervalStr = plugin.getConfig().getString("mongodb.backup-interval", "1h");

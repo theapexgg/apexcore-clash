@@ -1889,19 +1889,20 @@ public class OutpostManager {
     // For %outpost_line_<id>% (tab / sidebar — includes outpost name)
     public String getOutpostLine(String id) {
         Outpost op = getOutpost(id);
-        if (op == null) return ChatColor.GRAY + "Unknown";
+        if (op == null) return ChatColor.DARK_GRAY + "·";
 
         Clan owner = getOutpostOwner(id);
         if (owner != null) {
             return ChatColor.GRAY + op.getDisplayName()
-                    + ChatColor.GRAY + " » " + ChatColor.GOLD + owner.getName();
+                    + ChatColor.DARK_GRAY + " · " + ChatColor.GOLD + owner.getName();
         }
         int pct = op.getPercentage();
         if (pct > 0) {
-            return ChatColor.YELLOW + "" + ChatColor.BOLD + op.getDisplayName()
-                    + ChatColor.GRAY + " » " + ChatColor.YELLOW + pct + "% Contested";
+            return ChatColor.YELLOW + op.getDisplayName()
+                    + ChatColor.DARK_GRAY + " · " + ChatColor.YELLOW + pct + "%";
         }
-        return ChatColor.GRAY + op.getDisplayName() + " » Neutral";
+        return ChatColor.DARK_GRAY + op.getDisplayName()
+                + ChatColor.DARK_GRAY + " · " + ChatColor.GRAY + "Neutral";
     }
 
     // For %outpost_status_<id>%

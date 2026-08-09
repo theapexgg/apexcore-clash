@@ -18,7 +18,7 @@ public class NametagHook {
     }
 
     public static void update(Player player, Clan clan, String customSuffix) {
-        // Lunar Client (Apollo): team tag above the username; reset when teamless.
+        // Lunar Client (Apollo): HCF-style [Team] / Name / hearts above the player.
         LunarNametagHook.updateTeamTag(player, clan);
 
         try {

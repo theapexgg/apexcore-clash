@@ -26,6 +26,7 @@ public class ServerMetaStore {
     private static final String VOTE_PARTY_ID = "vote_party";
     private static final String MONTHLY_VOTES_ID = "monthly_votes";
     private static final String QUEST_STATE_ID = "quest_state";
+    private static final String SEASON_META_ID = "season";
 
     private final ApexCore plugin;
     private boolean migrationDone;
@@ -234,6 +235,52 @@ public class ServerMetaStore {
             );
         } catch (Exception e) {
             logFailure("save quest weekly reset", e);
+        }
+    }
+
+    /** Raw monthly votes doc for season archives (may be null). */
+    public Document snapshotMonthlyVotesDoc() {
+        if (!isAvailable()) return null;
+        try {
+            return collection().find(Filters.eq("_id", MONTHLY_VOTES_ID)).first();
+        } catch (Exception e) {
+            logFailure("snapshot monthly votes", e);
+            return null;
+        }
+    }
+
+    /**
+     * Website/API season switcher source of truth.
+     * {@code currentSeason} is the live map; {@code archivedSeasons} lists sealed archives.
+     */
+    public void writeSeasonMeta(int currentSeason, List<Integer> archivedSeasons) {
+        if (!isAvailable()) return;
+        try {
+            List<Integer> archived = archivedSeasons != null
+                    ? new ArrayList<Integer>(archivedSeasons)
+                    : new ArrayList<Integer>();
+            collection().replaceOne(
+                    Filters.eq("_id", SEASON_META_ID),
+                    new Document("_id", SEASON_META_ID)
+                            .append("currentSeason", Math.max(1, currentSeason))
+                            .append("archivedSeasons", archived)
+                            .append("updatedAt", System.currentTimeMillis()),
+                    new ReplaceOptions().upsert(true)
+            );
+        } catch (Exception e) {
+            logFailure("write season meta", e);
+        }
+    }
+
+    public int readCurrentSeason(int fallback) {
+        if (!isAvailable()) return fallback;
+        try {
+            Document doc = collection().find(Filters.eq("_id", SEASON_META_ID)).first();
+            if (doc == null) return fallback;
+            return Math.max(1, doc.getInteger("currentSeason", fallback));
+        } catch (Exception e) {
+            logFailure("read current season", e);
+            return fallback;
         }
     }
 

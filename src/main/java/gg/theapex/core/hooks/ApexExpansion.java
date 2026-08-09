@@ -344,8 +344,11 @@ public class ApexExpansion extends PlaceholderExpansion {
             List<String> ladder = getCachedEventsLadderLines();
             if (ladder.isEmpty()) return "";
             String line = ChatColor.stripColor(ChatColor.translateAlternateColorCodes('&', ladder.get(0)));
+            // Strip legacy "Next up:" prefix if present, then take text before · / »
             int idx = line.indexOf("Next up:");
             if (idx >= 0) line = line.substring(idx + "Next up:".length()).trim();
+            int dot = line.indexOf('·');
+            if (dot > 0) line = line.substring(0, dot).trim();
             int chev = line.indexOf('»');
             if (chev > 0) line = line.substring(0, chev).trim();
             return line;
@@ -354,6 +357,8 @@ public class ApexExpansion extends PlaceholderExpansion {
             List<String> ladder = getCachedEventsLadderLines();
             if (ladder.isEmpty()) return "";
             String line = ChatColor.stripColor(ChatColor.translateAlternateColorCodes('&', ladder.get(0)));
+            int dot = line.indexOf('·');
+            if (dot >= 0) return line.substring(dot + 1).trim();
             int chev = line.indexOf('»');
             if (chev < 0) return "";
             return line.substring(chev + 1).trim();
@@ -478,19 +483,23 @@ public class ApexExpansion extends PlaceholderExpansion {
         }
 
         // ------------------------------------------------------------------ //
-        //  quest_daily_name_<n>                                               //
+        //  quest_daily_name_<n>  — muted gray; strikethrough when finished    //
         // ------------------------------------------------------------------ //
         if (params.startsWith("quest_daily_name_")) {
             if (player == null) return "";
             try {
                 int index = Integer.parseInt(params.split("_")[3]) - 1;
-                if (plugin.getCompetitiveQuestManager() == null) return "&7---";
+                if (plugin.getCompetitiveQuestManager() == null) return "&8·";
                 List<CompetitiveQuest> quests = plugin.getCompetitiveQuestManager().getDisplayQuests(player);
-                if (index < 0 || index >= quests.size()) return "&7---";
+                if (index < 0 || index >= quests.size()) return "&8·";
                 CompetitiveQuest q = quests.get(index);
                 String label = ChatColor.stripColor(ChatColor.translateAlternateColorCodes('&', q.getName()));
-                return q.isCompleted() ? "&7&m" + label : "&e" + label;
-            } catch (Exception e) { return "&7---"; }
+                if (q.isCompleted()) {
+                    return "&8&m" + label;
+                }
+                // Compact progress so the TAB line stays useful without going yellow.
+                return "&7" + label + " &8" + q.getProgress() + "&8/&7" + q.getTarget();
+            } catch (Exception e) { return "&8·"; }
         }
 
         //  quest_daily_bar_<n>     — compact meter for scoreboard / quest-addon UIs
@@ -959,13 +968,13 @@ public class ApexExpansion extends PlaceholderExpansion {
     }
 
     private String formatEtaColoredForLadder(long sec) {
-        if (sec <= 0L) return "&aLIVE";
+        if (sec <= 0L) return "&a&lLIVE";
         if (sec == Long.MAX_VALUE) return "&8—";
         long hours   = sec / 3600;
         long minutes = (sec % 3600) / 60;
-        if (hours > 0) return "&e" + hours + "h " + minutes + "m";
-        if (minutes > 0) return "&e" + minutes + "m";
-        return "&e<1m";
+        if (hours > 0) return "&6" + hours + "h&7" + minutes + "m";
+        if (minutes > 0) return "&6" + minutes + "m";
+        return "&6<1m";
     }
 
     private List<String> getCachedEventsLadderLines() {
@@ -1023,9 +1032,9 @@ public class ApexExpansion extends PlaceholderExpansion {
         for (int i = 0; i < rows.size(); i++) {
             UpcomingEventRow r = rows.get(i);
             if (i == 0) {
-                lines.add("&7Next up: &f" + r.label + " &8» " + formatEtaColoredForLadder(r.secondsUntil));
+                lines.add("&f" + r.label + " &8· " + formatEtaColoredForLadder(r.secondsUntil));
             } else {
-                lines.add("&7" + r.label + " &8» " + formatEtaColoredForLadder(r.secondsUntil));
+                lines.add("&7" + r.label + " &8· " + formatEtaColoredForLadder(r.secondsUntil));
             }
         }
         return lines;
