@@ -1,27 +1,24 @@
 ---
-description: ApexCore targets Spigot/Paper 1.8.9 only — no dual wield or modern APIs
+description: ApexCore targets CarbonSpigot 1.8.9 only — Java 8, legacy Materials, no 1.9+ APIs
 alwaysApply: true
 ---
 
-# Minecraft 1.8.9 (ApexCore)
+# CarbonSpigot 1.8.9 (ApexCore)
 
-This project is **Spigot/Paper 1.8.9 only**. Treat every change as 1.8.9 KitPvP unless the user says otherwise.
+This project runs on **CarbonSpigot 1.8.9** (Spigot 1.8.8 API). Treat every change as **1.8.9 KitPvP** unless the user explicitly says otherwise.
 
-## Platform constraints
+Hard defaults — do not drift:
+- **Server:** CarbonSpigot 1.8.9
+- **API compile:** `spigot 1.8.8-R0.1-SNAPSHOT` in `pom.xml` (1.8.8/1.8.9 compatible)
+- **Language:** **Java 8** only (`javac` target 1.8)
+- **NMS:** `v1_8_R3` when touching NMS/CraftBukkit
 
-- **Single hand only** — no off-hand slot, no `PlayerInteractEvent.getHand()`, no `getItemInOffHand()` / `setItemInOffHand()`.
-- **NMS package:** `v1_8_R3` when touching NMS/CraftBukkit.
-- **Build:** `pom.xml` uses `spigot 1.8.8-R0.1-SNAPSHOT` (1.8.8/1.8.9 compatible).
-- **Java language level:** compile target is **Java 8** — do not use Java 9+ syntax.
-- **Do not** add 1.9+ APIs: dual wield, shields, attack cooldown, off-hand interact events, etc.
+## Forbidden (1.9+ / modern Java)
 
-## Java 8 language level
-
-The project compiles with `javac` target **1.8**. Never use modern Java syntax.
-
-### `instanceof` — always use classic form
-
-Pattern matching (`instanceof Type var`) requires Java 16+ and **will not compile**.
+- Off-hand / dual wield: `PlayerInteractEvent.getHand()`, `getItemInOffHand()`, `setItemInOffHand()`, `EquipmentSlot.OFF_HAND`
+- Shields, attack cooldown, dual-wield interact events, Adventure API, modern BossBar API
+- Modern Materials / sounds renamed after 1.8 (use legacy names)
+- Java 9+ syntax: `var`, text blocks, `switch` expressions, records, sealed classes, pattern-matching `instanceof`
 
 ```java
 // BAD — Java 16+
@@ -38,17 +35,15 @@ if (sender instanceof Player) {
 }
 ```
 
-Also avoid other post-Java-8 features: `var`, text blocks, `switch` expressions, records, sealed classes, etc.
+## Required 1.8.9 patterns
 
-## Common 1.8.9 patterns in this codebase
+- Single hand only: `player.getItemInHand()`
+- Legacy item API: durability/data bytes (`INK_SACK`, `STAINED_GLASS_PANE`, `SKULL_ITEM`, god apple = `GOLDEN_APPLE` data `1`)
+- Match existing GUI idiom — no `ItemFlag`/Adventure assumptions unless already used nearby
+- `updateInventory()` after cancelled interacts when client desync is a risk
+- Cooldowns on **interact start** where possible (see pearl / god apple in `CooldownListener`)
+- Prefer existing 1.8 utilities (`StackableItemUtil`, NBT-API, existing listeners)
 
-- Item data/durability for variants (e.g. god apple = `GOLDEN_APPLE` data `1`).
-- `updateInventory()` after cancelled interacts to fix client desync.
-- Cooldowns enforced on **interact start** where possible (see pearl / god apple in `CooldownListener`).
-- Eating is interruptible by damage (vanilla) — long eat animations fail under hit spam.
+## When reviewing or implementing
 
-## When reviewing or implementing combat/item code
-
-- Assume one held item: `player.getItemInHand()`.
-- Ignore or do not extend dead reflection paths for off-hand unless upgrading Minecraft version.
-- Prefer existing 1.8 utilities (`StackableItemUtil`, NBT-API, existing listeners).
+If a change would only work on 1.9+, rewrite it for 1.8.9. Do not add “compatibility shims” for off-hand unless the user is upgrading Minecraft version.

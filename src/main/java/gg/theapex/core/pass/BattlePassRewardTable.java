@@ -52,16 +52,16 @@ public final class BattlePassRewardTable {
                     "crate key %player% event 1",
                     "crate key %player% spring 1",
                     "crate key %player% parkour 1",
-                    "eco give %player% 3500");
+                    "eco give %player% 1500");
         }
         if (level == 100) {
             return bundle("&6&lSeason Capstone", Material.EMERALD,
                     "crate key %player% event 1",
                     "crate key %player% spring 1",
-                    "eco give %player% 2000");
+                    "eco give %player% 1000");
         }
         if (level % 50 == 0) {
-            int eco = level == 50 ? 1200 : 1500;
+            int eco = level == 50 ? 700 : 900;
             return bundle("&e&lTier " + level + " Bounty", Material.TRIPWIRE_HOOK,
                     "crate key %player% spring 1",
                     "giveitem xpbottle_5k %player%",
@@ -71,19 +71,19 @@ public final class BattlePassRewardTable {
             return bundle("&e&lTier " + level + " Cache", Material.TRIPWIRE_HOOK,
                     "crate key %player% vote 1",
                     "crate key %player% kill 1",
-                    "eco give %player% " + (1000 + level * 2));
+                    "eco give %player% " + Math.min(700, 400 + level));
         }
         if (level % 10 == 0) {
             return bundle("&e&lTier " + level + " Milestone", Material.TRIPWIRE_HOOK,
                     "crate key %player% " + freeDecadeKey(level) + " 1",
-                    "eco give %player% " + Math.min(500, 300 + level));
+                    "eco give %player% " + Math.min(200, 120 + level / 2));
         }
         if (level % 5 == 0) {
             boolean xp = (level / 5) % 2 == 0;
             String item = xp ? "giveitem xpbottle_5k %player%" : "giveitem combatweb %player%";
             String name = xp ? "&7&lXP Booster" : "&7&lCombat Utility Bundle";
             Material icon = xp ? Material.EXP_BOTTLE : Material.WEB;
-            return bundle(name, icon, item, "eco give %player% " + Math.min(250, 150 + level));
+            return bundle(name, icon, item, "eco give %player% " + Math.min(100, 50 + level / 4));
         }
 
         int mod = level % 4;
@@ -116,18 +116,18 @@ public final class BattlePassRewardTable {
                     "crate key %player% apex 1",
                     "giveitem set_immortal_random %player%",
                     "giveitem voucher_apex_monthly %player%",
-                    "eco give %player% 5000",
+                    "eco give %player% 2000",
                     "mobcoins give %player% 250");
         }
         if (level == 100) {
             return bundle("&6&lAPEX+ Grand Prize", Material.NETHER_STAR,
                     "crate key %player% apex 1",
                     "giveitem voucher_apex_monthly %player%",
-                    "eco give %player% 3000",
+                    "eco give %player% 1500",
                     "mobcoins give %player% 120");
         }
         if (level % 50 == 0) {
-            int eco = level == 50 ? 800 : 1000;
+            int eco = level == 50 ? 800 : 900;
             int mob = level == 50 ? 70 : 90;
             return bundle("&6&lTier " + level + " Premium Cache", Material.TRIPWIRE_HOOK,
                     "crate key %player% event 1",
@@ -139,12 +139,12 @@ public final class BattlePassRewardTable {
             return bundle("&6&lTier " + level + " Premium Bundle", Material.TRIPWIRE_HOOK,
                     "crate key %player% kill 1",
                     "mobcoins give %player% " + (50 + level / 5),
-                    "eco give %player% " + Math.min(900, 600 + level));
+                    "eco give %player% " + Math.min(500, 300 + level / 2));
         }
         if (level % 10 == 0) {
             DecadeExtra extra = premiumDecadeExtras(level);
             List<String> cmds = new ArrayList<>(extra.commands);
-            cmds.add("eco give %player% " + Math.min(600, 350 + level));
+            cmds.add("eco give %player% " + Math.min(300, 180 + level / 2));
             if (level <= 100) {
                 cmds.add("mobcoins give %player% " + (40 + level / 4));
             }
@@ -156,7 +156,7 @@ public final class BattlePassRewardTable {
             return bundle(slot.name, slot.icon,
                     slot.command,
                     "mobcoins give %player% " + (22 + level / 8),
-                    "eco give %player% " + Math.min(200, 100 + level / 5));
+                    "eco give %player% " + Math.min(150, 80 + level / 5));
         }
 
         int mod = level % 3;
@@ -275,15 +275,15 @@ public final class BattlePassRewardTable {
     }
 
     private static int smallFreeEco(int level) {
-        return Math.min(400, 120 + level * 3);
+        return Math.min(80, 40 + level / 4);
     }
 
     private static int tinyFreeEco(int level) {
-        return Math.min(280, 80 + level * 2);
+        return Math.min(50, 25 + level / 5);
     }
 
     private static int smallPremEco(int level) {
-        return Math.min(450, 150 + level * 2);
+        return Math.min(100, 50 + level / 4);
     }
 
     private static TierReward bundle(String name, Material icon, String... commands) {
@@ -385,6 +385,24 @@ public final class BattlePassRewardTable {
         String[] parts = cmd.split("\\s+");
         if (parts.length == 0) return true;
 
+        // Direct Vault/ApexEconomy deposit — do not rely on /eco existing.
+        if (parts[0].equalsIgnoreCase("eco") && parts.length >= 4 && parts[1].equalsIgnoreCase("give")) {
+            Player target = Bukkit.getPlayerExact(parts[2]);
+            if (target == null || !target.isOnline()) return false;
+            double amount;
+            try {
+                amount = Double.parseDouble(parts[3]);
+            } catch (NumberFormatException ex) {
+                return false;
+            }
+            if (!Double.isFinite(amount) || amount <= 0) return false;
+            if (plugin.getEconomyManager() == null) return false;
+            plugin.getEconomyManager().deposit(target, amount, false);
+            target.sendMessage(org.bukkit.ChatColor.translateAlternateColorCodes('&',
+                    "&6&lAPEX Pass &8» &7You received &a$" + String.format(Locale.US, "%,.0f", amount) + "&7."));
+            return true;
+        }
+
         if (parts[0].equalsIgnoreCase("mobcoins") && parts.length >= 4
                 && (parts[1].equalsIgnoreCase("give") || parts[1].equalsIgnoreCase("add"))) {
             Player target = Bukkit.getPlayerExact(parts[2]);
@@ -419,5 +437,36 @@ public final class BattlePassRewardTable {
         }
 
         return Bukkit.dispatchCommand(Bukkit.getConsoleSender(), cmd);
+    }
+
+    /**
+     * Caps legacy YAML {@code eco give} amounts to combat-economy season targets so old
+     * battlepass_rewards.yml files do not dump tens of thousands of dollars.
+     */
+    public static String normalizeEconomyCommand(String rawCmd, int level, boolean premium) {
+        if (rawCmd == null) return null;
+        String cmd = rawCmd.trim();
+        String[] parts = cmd.split("\\s+");
+        if (parts.length < 4) return cmd;
+        if (!parts[0].equalsIgnoreCase("eco") || !parts[1].equalsIgnoreCase("give")) return cmd;
+        double amount;
+        try {
+            amount = Double.parseDouble(parts[3]);
+        } catch (NumberFormatException ex) {
+            return cmd;
+        }
+        double cap = ecoCapForLevel(level, premium);
+        if (amount > cap) amount = cap;
+        return "eco give " + parts[2] + " " + (long) Math.floor(amount);
+    }
+
+    private static double ecoCapForLevel(int level, boolean premium) {
+        if (level >= MAX_LEVEL) return premium ? 2000 : 1500;
+        if (level >= 100) return premium ? 1500 : 1000;
+        if (level % 50 == 0) return premium ? 900 : 700;
+        if (level % 25 == 0) return premium ? 500 : 400;
+        if (level % 10 == 0) return premium ? 300 : 200;
+        if (level % 5 == 0) return premium ? 150 : 100;
+        return premium ? 120 : 80;
     }
 }

@@ -140,6 +140,7 @@ public class GUIListener implements Listener {
                 title.equals(RetentionGUI.PLAYTIME_TITLE) ||
                 title.equals(GiftGUI.TITLE_INBOX) ||
                 title.equals(ClanUpgradeGUI.TITLE) ||
+                title.equals(TeamChallengeGUI.TITLE) ||
                 title.startsWith("Enchant") ||
                 title.contains("PREVIEW") || // Prevents shift-click dupes into Crates
                 title.contains("OPENING") ||
@@ -583,7 +584,7 @@ public class GUIListener implements Listener {
 
         if (item == null || item.getType() == Material.AIR) return;
 
-// CLAN UPGRADE
+// CLAN UPGRADE — route by slot index (Material routing does not scale to 9 nodes)
         if (title.equals(ClanUpgradeGUI.TITLE)) {
             Clan clan = plugin.getClanManager().getClanByPlayer(p);
             if (clan == null) {
@@ -591,24 +592,8 @@ public class GUIListener implements Listener {
                 return;
             }
 
-            if (item.getType() == Material.CHEST) {
-                if (plugin.getClanManager().upgradeVault(p, clan)) {
-                    p.playSound(p.getLocation(), Sound.LEVEL_UP, 1f, 1f);
-                    openSafe(p, () -> new ClanUpgradeGUI(plugin).open(p, clan));
-                } else {
-                    p.playSound(p.getLocation(), Sound.VILLAGER_NO, 1f, 1f);
-                }
-
-            } else if (item.getType() == Material.TRAP_DOOR || item.getType() == Material.IRON_DOOR) {
-                if (plugin.getClanManager().upgradeMemberSlot(p, clan)) {
-                    p.playSound(p.getLocation(), Sound.LEVEL_UP, 1f, 1f);
-                    p.sendMessage(ChatColor.GREEN + "Purchased +1 member slot! Max: " + clan.getMaxMembers());
-                    openSafe(p, () -> new ClanUpgradeGUI(plugin).open(p, clan));
-                } else {
-                    p.playSound(p.getLocation(), Sound.VILLAGER_NO, 1f, 1f);
-                    p.sendMessage(ChatColor.RED + "Insufficient funds or max slots reached.");
-                }
-            } else if (item.getType() == Material.INK_SACK) {
+            int slot = event.getSlot();
+            if (ClanUpgradeGUI.isNametagSlot(slot)) {
                 if (plugin.getClanManager().purchaseNametagColor(p, clan)) {
                     p.playSound(p.getLocation(), Sound.LEVEL_UP, 1f, 1f);
                     String colorName = ChatColor.getByChar(clan.getNametagColorCode().charAt(0)) != null
@@ -621,6 +606,44 @@ public class GUIListener implements Listener {
                     p.playSound(p.getLocation(), Sound.VILLAGER_NO, 1f, 1f);
                     p.sendMessage(ChatColor.RED + "Insufficient team funds ($5,000 required).");
                 }
+                return;
+            }
+
+            gg.theapex.core.clans.TeamUpgrade upgrade = ClanUpgradeGUI.upgradeAtSlot(slot);
+            if (upgrade == null) return;
+
+            int cost = plugin.getClanManager().getUpgradeCost(upgrade);
+            String error = plugin.getClanManager().purchaseUpgrade(p, clan, upgrade);
+            if (error == null) {
+                p.playSound(p.getLocation(), Sound.LEVEL_UP, 1f, 1f);
+                p.sendMessage(ChatColor.translateAlternateColorCodes('&',
+                        "&a&l✔ &7Purchased &b" + upgrade.getDisplayName()
+                                + " &7for &b" + cost + " Team Tokens&7."));
+                openSafe(p, () -> new ClanUpgradeGUI(plugin).open(p, clan));
+            } else {
+                p.playSound(p.getLocation(), Sound.VILLAGER_NO, 1f, 1f);
+                p.sendMessage(ChatColor.RED + error);
+            }
+            return;
+        }
+
+        // TEAM CHALLENGES
+        if (title.equals(TeamChallengeGUI.TITLE)) {
+            Clan clan = plugin.getClanManager().getClanByPlayer(p);
+            if (clan == null) {
+                p.closeInventory();
+                return;
+            }
+            Integer index = TeamChallengeGUI.challengeIndexAtSlot(event.getSlot());
+            if (index == null || plugin.getTeamChallengeManager() == null) return;
+
+            String error = plugin.getTeamChallengeManager().claim(p, clan, index);
+            if (error == null) {
+                p.playSound(p.getLocation(), Sound.LEVEL_UP, 1f, 1f);
+                openSafe(p, () -> new TeamChallengeGUI(plugin).open(p, clan));
+            } else {
+                p.playSound(p.getLocation(), Sound.VILLAGER_NO, 1f, 1f);
+                p.sendMessage(ChatColor.RED + error);
             }
             return;
         }

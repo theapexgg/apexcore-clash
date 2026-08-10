@@ -387,9 +387,12 @@ public class CrateManager {
 
     /**
      * Resolves {@code giveitem <id> %player%} rewards to the real item for preview / 3D animation.
+     * Overwrites bare {@code preview-material} icons, but keeps pet/set stacks that already have rich lore.
      */
     private void trySetGiveItemPreview(CrateReward reward) {
-        if (reward.getPreviewItem() != null) return;
+        if (reward.getPreviewItem() != null && isRichPreviewStack(reward.getPreviewItem())) {
+            return;
+        }
         gg.theapex.core.commands.GiveItemCommand giveItem = plugin.getGiveItemCommand();
         if (giveItem == null) return;
 
@@ -402,6 +405,15 @@ public class CrateManager {
                 return;
             }
         }
+    }
+
+    private static boolean isRichPreviewStack(ItemStack item) {
+        if (item == null || item.getType() == Material.AIR) return false;
+        if (item.getType() == Material.SKULL_ITEM) return true;
+        ItemMeta meta = item.getItemMeta();
+        if (meta == null) return false;
+        if (meta.hasLore() && meta.getLore() != null && meta.getLore().size() >= 2) return true;
+        return meta.hasDisplayName() && !item.getEnchantments().isEmpty();
     }
 
     private static String extractGiveItemId(String command) {

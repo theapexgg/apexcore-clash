@@ -12,9 +12,9 @@ import org.bukkit.ChatColor;
 public enum QuestDifficulty {
 
     EASY(ChatColor.GREEN + "Easy", ChatColor.GREEN, 1.0, 1.0),
-    NORMAL(ChatColor.YELLOW + "Normal", ChatColor.YELLOW, 1.5, 2.0),
-    HARD(ChatColor.RED + "Hard", ChatColor.RED, 2.5, 3.5),
-    WEEKLY(ChatColor.LIGHT_PURPLE + "Weekly", ChatColor.LIGHT_PURPLE, 1.0, 10.0);
+    NORMAL(ChatColor.YELLOW + "Normal", ChatColor.YELLOW, 1.5, 1.5),
+    HARD(ChatColor.RED + "Hard", ChatColor.RED, 2.5, 2.0),
+    WEEKLY(ChatColor.LIGHT_PURPLE + "Weekly", ChatColor.LIGHT_PURPLE, 1.0, 3.0);
 
     private final String displayName;
     private final ChatColor color;

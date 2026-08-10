@@ -44,11 +44,11 @@ public class ShopManager {
     /** Black market rotation interval from shop.yml (default 3h). */
     private long rotationMillis = TimeUnit.HOURS.toMillis(3);
     /** When false, page 2 comes only from YAML and must not be cleared by timed rotation. */
-    private boolean pageTwoBuiltinBlackMarket = true;
+    private boolean pageTwoBuiltinBlackMarket = false;
 
     /** Assigned on load from shop.yml. */
-    public static String TITLE_PAGE_1 = ChatUtil.color("&6&lAPEX &8» &eItem Shop");
-    public static String TITLE_PAGE_2 = ChatUtil.color("&6&lAPEX &8» &4Black Market");
+    public static String TITLE_PAGE_1 = ChatUtil.color("&8Item Shop");
+    public static String TITLE_PAGE_2 = ChatUtil.color("&8Enchant Shop");
 
     /** Inner rows only â€” avoids overwriting the glass frame (see shop.yml comments). */
     private static final int[] VALID_ITEM_SLOTS = {
@@ -94,24 +94,24 @@ public class ShopManager {
             }
         }
         if (!f.exists()) {
-            pageTwoBuiltinBlackMarket = true;
+            pageTwoBuiltinBlackMarket = false;
             applyDefaultTitlesAndRotation();
             loadPageOne();
-            rotateBlackMarket();
+            pageTwoItems.clear();
             return;
         }
         try {
             YamlConfiguration yaml = YamlConfiguration.loadConfiguration(f);
             ConfigurationSection shop = yaml.getConfigurationSection("shop");
             if (shop == null || !shop.getBoolean("enabled", true)) {
-                pageTwoBuiltinBlackMarket = true;
+                pageTwoBuiltinBlackMarket = false;
                 applyDefaultTitlesAndRotation();
                 loadPageOne();
-                rotateBlackMarket();
+                pageTwoItems.clear();
                 return;
             }
-            TITLE_PAGE_1 = color(shop.getString("page1-title", "&6&lAPEX &8» &eItem Shop"));
-            TITLE_PAGE_2 = color(shop.getString("page2-title", "&6&lAPEX &8» &4Black Market"));
+            TITLE_PAGE_1 = color(shop.getString("page1-title", "&8Item Shop"));
+            TITLE_PAGE_2 = color(shop.getString("page2-title", "&8Enchant Shop"));
             long hours = shop.getLong("black-market-rotate-hours", 3L);
             if (hours < 1L) hours = 1L;
             rotationMillis = TimeUnit.HOURS.toMillis(hours);
@@ -143,16 +143,13 @@ public class ShopManager {
             }
 
             pageTwoItems.clear();
-            pageTwoBuiltinBlackMarket = shop.getBoolean("page2-builtin-black-market", true);
+            pageTwoBuiltinBlackMarket = shop.getBoolean("page2-builtin-black-market", false);
             if (pageTwoBuiltinBlackMarket) {
                 rotateBlackMarket();
             } else {
+                // YAML page2-items (enchant shop). Builtin rotating black market stays off unless enabled.
                 List<Map<?, ?>> p2 = shop.getMapList("page2-items");
-                if (p2 == null || p2.isEmpty()) {
-                    plugin.getLogger().warning("[Shop] page2-builtin-black-market=false but page2-items empty; using built-in.");
-                    pageTwoBuiltinBlackMarket = true;
-                    rotateBlackMarket();
-                } else {
+                if (p2 != null) {
                     for (Map<?, ?> row : p2) {
                         ShopItem parsed = parseShopRow(row);
                         if (parsed == null) continue;
@@ -160,31 +157,26 @@ public class ShopManager {
                         slot = remapInvalidShopSlot(slot, "page2-items");
                         if (!isValidShopItemSlot(slot)) {
                             plugin.getLogger().warning("[Shop] page2-items slot " + slot
-                                    + " overlaps the glass border â€” use rows 10-16, 19-25, 28-34, 37-43.");
+                                    + " overlaps the glass border — use rows 10-16, 19-25, 28-34, 37-43.");
                             continue;
                         }
                         pageTwoItems.put(slot, parsed);
                         if (parsed.getMaxStock() > 0) initStock(2, slot, parsed.getMaxStock());
                     }
-                    if (pageTwoItems.isEmpty()) {
-                        plugin.getLogger().warning("[Shop] No valid page2-items; using built-in black market.");
-                        pageTwoBuiltinBlackMarket = true;
-                        rotateBlackMarket();
-                    }
                 }
             }
         } catch (Throwable t) {
             plugin.getLogger().log(Level.WARNING, "[Shop] Failed to load shop.yml; using built-in shop.", t);
-            pageTwoBuiltinBlackMarket = true;
+            pageTwoBuiltinBlackMarket = false;
             applyDefaultTitlesAndRotation();
             loadPageOne();
-            rotateBlackMarket();
+            pageTwoItems.clear();
         }
     }
 
     private void applyDefaultTitlesAndRotation() {
-        TITLE_PAGE_1 = ChatUtil.color("&6&lAPEX &8» &eItem Shop");
-        TITLE_PAGE_2 = ChatUtil.color("&6&lAPEX &8» &4Black Market");
+        TITLE_PAGE_1 = ChatUtil.color("&8Item Shop");
+        TITLE_PAGE_2 = ChatUtil.color("&8Enchant Shop");
         rotationMillis = TimeUnit.HOURS.toMillis(3);
     }
 
@@ -315,7 +307,7 @@ public class ShopManager {
         EnchantmentStorageMeta meta = (EnchantmentStorageMeta) book.getItemMeta();
         for (Map.Entry<?, ?> e : enchMap.entrySet()) {
             if (e.getKey() == null) continue;
-            Enchantment ench = Enchantment.getByName(String.valueOf(e.getKey()).trim().toUpperCase(Locale.ROOT));
+            Enchantment ench = resolveEnchantment(String.valueOf(e.getKey()));
             if (ench == null) {
                 plugin.getLogger().warning("[Shop] Unknown enchantment key: " + e.getKey());
                 continue;
@@ -334,6 +326,22 @@ public class ShopManager {
         }
         book.setItemMeta(meta);
         return book;
+    }
+
+    /**
+     * Resolves Bukkit 1.8 enchant keys plus friendly aliases (PROTECTION, SHARPNESS, …).
+     */
+    @SuppressWarnings("deprecation")
+    private static Enchantment resolveEnchantment(String raw) {
+        if (raw == null) return null;
+        String key = raw.trim().toUpperCase(Locale.ROOT).replace(' ', '_').replace('-', '_');
+        if (key.equals("PROTECTION") || key.equals("PROT")) key = "PROTECTION_ENVIRONMENTAL";
+        else if (key.equals("SHARPNESS") || key.equals("SHARP")) key = "DAMAGE_ALL";
+        else if (key.equals("UNBREAKING") || key.equals("UNB")) key = "DURABILITY";
+        else if (key.equals("POWER")) key = "ARROW_DAMAGE";
+        else if (key.equals("INFINITY") || key.equals("INFINITE")) key = "ARROW_INFINITE";
+        else if (key.equals("FIREASPECT")) key = "FIRE_ASPECT";
+        return Enchantment.getByName(key);
     }
 
     @SuppressWarnings("deprecation")
@@ -1072,6 +1080,14 @@ public class ShopManager {
         stockMap.put(key, current - 1);
         saveStockToFile();
         return true;
+    }
+
+    /** Restores one unit of stock after a failed purchase (no-op for unlimited slots). */
+    public synchronized void restoreStock(int page, int slot) {
+        String key = stockKey(page, slot);
+        if (!stockMap.containsKey(key)) return;
+        stockMap.put(key, stockMap.get(key) + 1);
+        saveStockToFile();
     }
 
     // --- Inner Class ---

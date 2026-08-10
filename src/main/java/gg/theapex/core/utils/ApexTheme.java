@@ -441,4 +441,60 @@ public final class ApexTheme {
         if (rank >= 1 && rank <= 3) return TOURNAMENT_TIERS[rank - 1];
         return null;
     }
+
+    // ── Fishing / Silverfish contests ─────────────────────────────────────────
+
+    private static final String[] CONTEST_MEDALS = {"&6&l#1", "&e&l#2", "&f&l#3", "&7#4", "&7#5"};
+
+    public static void announceFishingStart(int durationSeconds) {
+        announce(
+                "&a&lFISHING &8| &aNow Live",
+                "&7Catch the most fish at the &fpond &8· &f" + formatOgClock(durationSeconds),
+                "&7Top finishes bank &a$ &7+ &6team points"
+        );
+    }
+
+    public static void announceSilverfishStart(int durationSeconds) {
+        announce(
+                "&7&lSILVERFISH &8| &aNow Live",
+                "&7Slay the most silvermites in the &fpit &8· &f" + formatOgClock(durationSeconds),
+                "&7Top finishes bank &a$ &7+ &6team points"
+        );
+    }
+
+    public static void broadcastFishing(String body) {
+        Bukkit.broadcastMessage(ChatUtil.color("&a&lFISHING &8| &r" + body));
+    }
+
+    public static void broadcastSilverfish(String body) {
+        Bukkit.broadcastMessage(ChatUtil.color("&7&lSILVERFISH &8| &r" + body));
+    }
+
+    /**
+     * Results board for fishing / silverfish contests.
+     * {@code lines} entries are already color-coded placement rows (no medals applied here).
+     */
+    public static void announceContestResults(String title, String unitLabel, String[] names, int[] scores,
+                                              String[] rewardHints) {
+        List<String> body = new ArrayList<String>();
+        if (names == null || names.length == 0) {
+            body.add("&7Nobody scored this round.");
+            announce(title, body.toArray(new String[0]));
+            return;
+        }
+        int count = Math.min(names.length, CONTEST_MEDALS.length);
+        for (int i = 0; i < count; i++) {
+            if (names[i] == null) continue;
+            StringBuilder row = new StringBuilder();
+            row.append(CONTEST_MEDALS[i]).append(" &f").append(names[i]);
+            if (scores != null && i < scores.length) {
+                row.append(" &8· &e").append(scores[i]).append(" &7").append(unitLabel);
+            }
+            if (rewardHints != null && i < rewardHints.length && rewardHints[i] != null && !rewardHints[i].isEmpty()) {
+                row.append(" &8· ").append(rewardHints[i]);
+            }
+            body.add(row.toString());
+        }
+        announce(title, body.toArray(new String[0]));
+    }
 }

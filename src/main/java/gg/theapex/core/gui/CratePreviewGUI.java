@@ -13,11 +13,15 @@ import org.bukkit.enchantments.Enchantment;
 import org.bukkit.entity.Player;
 import org.bukkit.inventory.Inventory;
 import org.bukkit.inventory.InventoryHolder;
+import org.bukkit.inventory.ItemFlag;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.meta.ItemMeta;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 public class CratePreviewGUI {
 
@@ -25,6 +29,11 @@ public class CratePreviewGUI {
 
     private static final short GLASS_BLACK = 15;
     private static final short GLASS_GRAY = 7;
+    /** 1.8 inventory titles truncate around this many characters (approx). */
+    private static final int MAX_TITLE_PLAIN_LENGTH = 28;
+    private static final Pattern ECO_AMOUNT = Pattern.compile("(?:eco\\s+give\\s+\\S+|money\\s+give\\s+\\S+)\\s+([0-9]+(?:\\.[0-9]+)?)");
+    private static final Pattern KEY_ID = Pattern.compile("(?:crate\\s+key(?:all)?|keyall)\\s+(\\S+)");
+
     private static final int[] REWARD_SLOTS = {
             10,11,12,13,14,15,16,
             19,20,21,22,23,24,25,
@@ -44,17 +53,26 @@ public class CratePreviewGUI {
         if (page < 1) page = 1;
         if (page > totalPages) page = totalPages;
 
-        String title = PREVIEW_TITLE_PREFIX + crate.getDisplayName();
+        String title = truncateTitle(PREVIEW_TITLE_PREFIX + crate.getDisplayName());
         int size = 54;
         PreviewHolder holder = new PreviewHolder(crate.getId(), page);
         Inventory inv = Bukkit.createInventory(holder, size, title);
         holder.bind(inv);
 
-        for (int i = 0; i < size; i++) inv.setItem(i, createGlass((i % 2 == 0) ? GLASS_BLACK : GLASS_GRAY));
+        short theme = (short) Math.max(0, Math.min(15, crate.getGlassColor()));
+        short accent = theme;
+        short fill = (theme == GLASS_BLACK) ? GLASS_GRAY : GLASS_BLACK;
 
-        ItemStack border = createGlass(GLASS_BLACK);
+        for (int i = 0; i < size; i++) {
+            inv.setItem(i, createGlass((i % 2 == 0) ? accent : fill));
+        }
+
+        ItemStack border = createGlass(accent);
         int[] borderSlots = {0,1,2,3,4,5,6,7,8, 45,46,47,48,49,50,51,52,53, 9,18,27,36, 17,26,35,44};
         for (int slot : borderSlots) inv.setItem(slot, border);
+
+        // Center highlight strip
+        inv.setItem(4, createGlass(theme));
 
         int start = (page - 1) * REWARD_SLOTS.length;
         int end = Math.min(start + REWARD_SLOTS.length, rewards.size());
@@ -63,16 +81,23 @@ public class CratePreviewGUI {
         }
 
         if (totalPages > 1 && page > 1) {
-            inv.setItem(48, simpleItem(Material.ARROW, "&e« Previous Page", "&7Page &f" + (page - 1) + "&7/&f" + totalPages));
+            inv.setItem(48, simpleItem(Material.ARROW, "&e« Previous",
+                    "&7Page &f" + (page - 1) + "&7/&f" + totalPages,
+                    "&8Click to go back"));
         }
-        inv.setItem(49, simpleItem(Material.PAPER, "&6&lAPEX Rewards",
-                "&7Rewards: &f" + rewards.size(),
+        inv.setItem(49, simpleItem(Material.NETHER_STAR, "&6&l" + stripToPlain(crate.getDisplayName()),
+                "&8&m----------------------",
+                "&7Rewards in this crate: &f" + rewards.size(),
                 "&7Page: &f" + page + "&7/&f" + totalPages,
                 "",
-                "&7Browse the full crate table",
-                "&7without roll values shown."));
+                "&7Left-click a crate to browse",
+                "&7what you can roll — odds stay",
+                "&7hidden for the thrill.",
+                "&8&m----------------------"));
         if (totalPages > 1 && page < totalPages) {
-            inv.setItem(50, simpleItem(Material.ARROW, "&eNext Page »", "&7Page &f" + (page + 1) + "&7/&f" + totalPages));
+            inv.setItem(50, simpleItem(Material.ARROW, "&eNext »",
+                    "&7Page &f" + (page + 1) + "&7/&f" + totalPages,
+                    "&8Click to continue"));
         }
 
         p.openInventory(inv);
@@ -119,72 +144,204 @@ public class CratePreviewGUI {
 
         boolean randomSetPiece = isRandomSetPieceReward(reward);
         SetBonus randomSet = randomSetPiece ? resolveRandomSetBonus(reward) : null;
-        ItemStack item;
+        ItemStack item = resolveBaseDisplayItem(reward);
 
-        if (reward.getPreviewItem() != null) {
-            item = reward.getPreviewItem().clone();
-        } else if (reward.getDisplayMaterial() != null && reward.getDisplayMaterial() != Material.PAPER) {
-            item = new ItemStack(reward.getDisplayMaterial());
-        } else if (!reward.getItems().isEmpty()) {
-            CrateManager crateManager = ApexCore.getInstance().getCrateManager();
-            ItemStack parsed = crateManager != null ? crateManager.parseItem(reward.getItems().get(0)) : null;
-            item = (parsed != null && parsed.getType() != Material.BEDROCK)
-                    ? parsed.clone()
-                    : parseConfigItemMaterial(reward.getItems().get(0));
-        } else if (!reward.getCommands().isEmpty()) {
-            item = generateCommandIcon(reward);
-        } else {
-            item = new ItemStack(Material.BARRIER);
+        if (reward.getDisplayMaterial() == Material.GOLDEN_APPLE
+                && item.getType() == Material.GOLDEN_APPLE
+                && item.getDurability() == 0
+                && reward.getPreviewItem() == null) {
+            // Only force god-apple data when YAML asked for GOLDEN_APPLE preview and we have no rich stack.
+            String namePlain = ChatColor.stripColor(reward.getName() != null ? reward.getName() : "").toLowerCase(Locale.ROOT);
+            if (namePlain.contains("god")) {
+                item.setDurability((short) 1);
+            }
         }
 
-        if (reward.getDisplayMaterial() == Material.GOLDEN_APPLE) {
-            item.setDurability((short) 1);
+        if (!reward.getItems().isEmpty()) {
+            applyItemStringEnchants(item, reward.getItems().get(0));
+            applyItemStringAmount(item, reward.getItems().get(0), reward.getAmount());
+        } else if (reward.getAmount() > 1 && item.getMaxStackSize() > 1) {
+            item.setAmount(Math.min(item.getMaxStackSize(), reward.getAmount()));
         }
 
         if (reward.getChance() < 5.0) addGlow(item);
 
         ItemMeta meta = item.getItemMeta();
-        if (meta != null) {
-            if (reward.getDisplayMaterial() == null && !reward.getItems().isEmpty()) {
-                applyItemStringEnchants(item, reward.getItems().get(0));
-                meta = item.getItemMeta();
+        if (meta == null) return item;
+
+        String displayName = buildDisplayName(reward, meta);
+
+        List<String> lore = new ArrayList<>();
+        if (reward.getPreviewItem() != null && reward.getPreviewItem().hasItemMeta()) {
+            appendItemLore(lore, reward.getPreviewItem().getItemMeta());
+        } else if (!reward.getItems().isEmpty()) {
+            CrateManager cm = ApexCore.getInstance().getCrateManager();
+            ItemStack parsed = cm != null ? cm.parseItem(reward.getItems().get(0)) : null;
+            if (parsed != null && parsed.hasItemMeta()) {
+                appendItemLore(lore, parsed.getItemMeta());
+            } else {
+                appendItemLore(lore, meta);
             }
-
-            meta.setDisplayName(color("&r&6&l" + (reward.getName() != null ? reward.getName() : "&fUnknown Reward")));
-            List<String> lore = new ArrayList<>();
-
-            if (reward.getPreviewItem() != null) {
-                ItemMeta richMeta = reward.getPreviewItem().getItemMeta();
-                if (richMeta != null && richMeta.hasLore()) {
-                    for (String line : richMeta.getLore()) {
-                        if (line == null) continue;
-                        String stripped = ChatColor.stripColor(line).toLowerCase();
-                        if (stripped.contains("chance") || stripped.contains("weight")) continue;
-                        lore.add(line.startsWith(ChatColor.RESET.toString()) ? line : color("&r") + line);
-                    }
-                    if (!lore.isEmpty()) lore.add("");
-                }
-            }
-
-            if (randomSetPiece && randomSet != null) {
-                lore.add(color("&r&6&lSET BONUS"));
-                lore.add(color("&r" + randomSet.describeBonus()));
-                lore.add(color("&r&7Random armor piece included."));
-                lore.add("");
-            } else if (reward.getItems().isEmpty() && reward.getCommands().isEmpty() && lore.isEmpty()) {
-                lore.add(color("&r&7A mystery reward is waiting inside."));
-                lore.add("");
-            }
-
-            lore.add(color("&r&8&m----------------------"));
-            lore.add(color("&r&6&lAPEX REWARD"));
-            lore.add(color("&r&7Available inside this crate."));
-            lore.add(color("&r&7Open the crate to roll for it."));
-            lore.add(color("&r&8&m----------------------"));
-            meta.setLore(lore);
-            item.setItemMeta(meta);
+        } else {
+            appendItemLore(lore, meta);
         }
+
+        appendCommandLore(lore, reward);
+
+        if (randomSetPiece && randomSet != null) {
+            if (!lore.isEmpty()) lore.add("");
+            lore.add(color("&6&lSET BONUS"));
+            lore.add(color("&r") + randomSet.describeBonus());
+            lore.add(color("&7Random armor piece included."));
+        } else if (lore.isEmpty() && reward.getItems().isEmpty() && reward.getCommands().isEmpty()) {
+            lore.add(color("&7A mystery reward is waiting inside."));
+        }
+
+        if (!lore.isEmpty() && !isBlankLoreTail(lore)) {
+            lore.add("");
+        }
+
+        String rarity = rarityLabel(reward.getChance());
+        String rarityColor = rarityColor(reward.getChance());
+        lore.add(color("&8&m----------------------"));
+        lore.add(color(rarityColor + "&l" + rarity + " REWARD"));
+        if (reward.isBroadcast()) {
+            lore.add(color("&e✦ &7Winning this may broadcast."));
+        }
+        lore.add(color("&7Open the crate to roll for it."));
+        lore.add(color("&8&m----------------------"));
+
+        meta.setDisplayName(displayName);
+        meta.setLore(lore);
+        try {
+            meta.addItemFlags(ItemFlag.HIDE_ATTRIBUTES);
+        } catch (Throwable ignored) {}
+        item.setItemMeta(meta);
         return item;
+    }
+
+    private static ItemStack resolveBaseDisplayItem(CrateReward reward) {
+        // Prefer rich previews (giveitem / pet / set) over bare preview-material.
+        if (reward.getPreviewItem() != null) {
+            return reward.getPreviewItem().clone();
+        }
+
+        if (!reward.getItems().isEmpty()) {
+            CrateManager crateManager = ApexCore.getInstance().getCrateManager();
+            ItemStack parsed = crateManager != null ? crateManager.parseItem(reward.getItems().get(0)) : null;
+            if (parsed != null && parsed.getType() != Material.BEDROCK) {
+                return parsed.clone();
+            }
+            return parseConfigItemMaterial(reward.getItems().get(0));
+        }
+
+        if (!reward.getCommands().isEmpty()) {
+            ItemStack fromCmd = generateCommandIcon(reward);
+            if (fromCmd != null) return fromCmd;
+        }
+
+        if (reward.getDisplayMaterial() != null && reward.getDisplayMaterial() != Material.PAPER) {
+            return new ItemStack(reward.getDisplayMaterial());
+        }
+
+        return new ItemStack(Material.BARRIER);
+    }
+
+    private static String buildDisplayName(CrateReward reward, ItemMeta existingMeta) {
+        // Rich giveitem / pet / pouch / book stacks keep their authored names + colors.
+        if (reward.getPreviewItem() != null && existingMeta != null && existingMeta.hasDisplayName()) {
+            return existingMeta.getDisplayName();
+        }
+
+        String rewardName = reward.getName() != null ? reward.getName() : "Unknown Reward";
+        String plainReward = ChatColor.stripColor(rewardName);
+        boolean rewardHasColor = rewardName.indexOf(ChatColor.COLOR_CHAR) >= 0;
+
+        if (rewardHasColor) {
+            return rewardName;
+        }
+
+        return color(rarityColor(reward.getChance()) + "&l" + plainReward);
+    }
+
+    private static void appendItemLore(List<String> lore, ItemMeta meta) {
+        if (meta == null || !meta.hasLore()) return;
+        for (String line : meta.getLore()) {
+            if (line == null) continue;
+            String stripped = ChatColor.stripColor(line).toLowerCase(Locale.ROOT);
+            if (stripped.contains("chance") || stripped.contains("weight")) continue;
+            if (stripped.contains("crate preview")) continue;
+            if (stripped.contains("left-click to receive")) continue;
+            if (stripped.startsWith("id: ")) continue;
+            if (stripped.contains("editor")) continue;
+            if (stripped.contains("roll value")) continue;
+            lore.add(line.startsWith(String.valueOf(ChatColor.COLOR_CHAR)) ? line : color("&r") + line);
+        }
+    }
+
+    private static boolean isBlankLoreTail(List<String> lore) {
+        if (lore.isEmpty()) return true;
+        String last = ChatColor.stripColor(lore.get(lore.size() - 1));
+        return last == null || last.trim().isEmpty();
+    }
+
+    private static void appendCommandLore(List<String> lore, CrateReward reward) {
+        if (reward.getCommands() == null || reward.getCommands().isEmpty()) return;
+        boolean addedHeader = false;
+        for (String cmd : reward.getCommands()) {
+            if (cmd == null) continue;
+            String lower = cmd.toLowerCase(Locale.ROOT);
+            Matcher eco = ECO_AMOUNT.matcher(lower);
+            if (eco.find()) {
+                if (!addedHeader && !lore.isEmpty()) lore.add("");
+                addedHeader = true;
+                lore.add(color("&a&lCASH REWARD"));
+                lore.add(color("&7Grants &a$" + eco.group(1) + "&7 to your balance."));
+                continue;
+            }
+            if (lower.contains("keyall") || lower.contains("crate key")) {
+                Matcher key = KEY_ID.matcher(lower);
+                String keyName = key.find() ? key.group(1) : "crate";
+                if (!addedHeader && !lore.isEmpty()) lore.add("");
+                addedHeader = true;
+                lore.add(color("&b&lCRATE KEY"));
+                lore.add(color("&7Grants a &f" + keyName + " &7key."));
+                continue;
+            }
+            if (lower.contains("mobcoin")) {
+                if (!addedHeader && !lore.isEmpty()) lore.add("");
+                addedHeader = true;
+                lore.add(color("&6&lMOBCOINS"));
+                lore.add(color("&7Adds MobCoins to your balance."));
+            }
+        }
+    }
+
+    private static String rarityLabel(double chance) {
+        if (chance < 1.0) return "LEGENDARY";
+        if (chance < 5.0) return "RARE";
+        if (chance < 15.0) return "UNCOMMON";
+        return "COMMON";
+    }
+
+    private static String rarityColor(double chance) {
+        if (chance < 1.0) return "&6";
+        if (chance < 5.0) return "&b";
+        if (chance < 15.0) return "&a";
+        return "&7";
+    }
+
+    private static void applyItemStringAmount(ItemStack item, String itemStr, int fallbackAmount) {
+        if (item == null || itemStr == null) return;
+        int amount = fallbackAmount > 0 ? fallbackAmount : 1;
+        String[] parts = itemStr.split(" ");
+        if (parts.length >= 2) {
+            try {
+                amount = Integer.parseInt(parts[1]);
+            } catch (NumberFormatException ignored) {}
+        }
+        if (amount < 1) amount = 1;
+        item.setAmount(Math.min(item.getMaxStackSize(), amount));
     }
 
     private static void applyItemStringEnchants(ItemStack item, String itemStr) {
@@ -214,7 +371,11 @@ public class CratePreviewGUI {
             } else if (parts[0].contains(":")) {
                 data = Short.parseShort(parts[0].split(":")[1]);
             }
-            return new ItemStack(mat, 1, data);
+            int amount = 1;
+            if (parts.length >= 2) {
+                try { amount = Integer.parseInt(parts[1]); } catch (NumberFormatException ignored) {}
+            }
+            return new ItemStack(mat, Math.max(1, amount), data);
         } catch (Exception e) {
             return new ItemStack(Material.STONE);
         }
@@ -222,7 +383,7 @@ public class CratePreviewGUI {
 
     private static ItemStack generateCommandIcon(CrateReward reward) {
         ItemStack icon;
-        String cmdStr = reward.getCommands().toString().toLowerCase();
+        String cmdStr = reward.getCommands().toString().toLowerCase(Locale.ROOT);
         if (cmdStr.contains("eco") || cmdStr.contains("money")) icon = new ItemStack(Material.GOLD_INGOT);
         else if (cmdStr.contains("rank") || cmdStr.contains("redeem")) icon = new ItemStack(Material.NAME_TAG);
         else if (cmdStr.contains("key") || cmdStr.contains("keyall")) {
@@ -253,6 +414,9 @@ public class CratePreviewGUI {
         ItemMeta meta = item.getItemMeta();
         if (meta == null) return;
         meta.addEnchant(Enchantment.DURABILITY, 1, true);
+        try {
+            meta.addItemFlags(ItemFlag.HIDE_ENCHANTS);
+        } catch (Throwable ignored) {}
         item.setItemMeta(meta);
     }
 
@@ -294,14 +458,30 @@ public class CratePreviewGUI {
     }
 
     private static Enchantment getEnchantment(String name) {
-        name = name.toLowerCase();
+        name = name.toLowerCase(Locale.ROOT);
         switch (name) {
             case "sharpness": return Enchantment.DAMAGE_ALL;
             case "protection": return Enchantment.PROTECTION_ENVIRONMENTAL;
             case "unbreaking": return Enchantment.DURABILITY;
             case "punch": return Enchantment.ARROW_KNOCKBACK;
-            default: return Enchantment.getByName(name.toUpperCase());
+            default: return Enchantment.getByName(name.toUpperCase(Locale.ROOT));
         }
+    }
+
+    private static String truncateTitle(String title) {
+        if (title == null) return "Preview";
+        String plain = ChatColor.stripColor(title);
+        if (plain == null) plain = title;
+        if (plain.length() <= MAX_TITLE_PLAIN_LENGTH) return title;
+        // Rebuild a short plain title when the colored one is too long for 1.8.
+        String shortPlain = plain.substring(0, Math.max(3, MAX_TITLE_PLAIN_LENGTH - 1)) + "...";
+        return color("&f&lPREVIEW &8» &f" + shortPlain.replace("PREVIEW » ", "").trim());
+    }
+
+    private static String stripToPlain(String s) {
+        if (s == null) return "Crate";
+        String plain = ChatColor.stripColor(s);
+        return plain != null && !plain.isEmpty() ? plain : "Crate";
     }
 
     private static String color(String s) { return ChatColor.translateAlternateColorCodes('&', s); }

@@ -16,6 +16,7 @@ public enum StaffLogType {
     PV_VAULT("Personal Vault", Material.ENDER_CHEST, "Storage"),
     CLAN_VAULT("Team Vault", Material.CHEST, "Team"),
     CLAN_BANK("Team Bank", Material.DOUBLE_PLANT, "Team"),
+    CLAN_TOKENS("Team Tokens", Material.NETHER_STAR, "Team"),
     ADMIN("Admin Action", Material.COMMAND_MINECART, "Staff"),
     INVSEE("InvSee Edit", Material.CHEST, "Staff"),
     COMMAND("Command", Material.PAPER, "Staff"),
@@ -90,6 +91,11 @@ public enum StaffLogType {
             case "clanbank":
             case "bank":
                 return CLAN_BANK;
+            case "clan_tokens":
+            case "clantokens":
+            case "tokens":
+            case "token":
+                return CLAN_TOKENS;
             case "admin":
                 return ADMIN;
             case "invsee":

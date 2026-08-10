@@ -12,6 +12,9 @@ events:
     time-limit-seconds: 1800
     start-radius: 150
     final-radius: 15
+    # Season-finale host LMS: scatter radius around the admin who starts it
+    host-scatter-radius: 8.0
+    host-spawn-points: 12
     shrink:
       delay-seconds: 900
       interval-seconds: 60
@@ -49,42 +52,40 @@ events:
     duration: 300
     timezone: Europe/Berlin
     daily-times:
-    - '12:00'
-    - '16:00'
+    - '14:00'
     - '20:00'
-    - 00:00
+    # Rare daily event — prize is a win bonus on top of fish sells (common fish ~$50–140).
     placement-rewards:
-    - 750
-    - 400
-    - 200
-    - 100
-    - 50
-    placement-clan-points:
-    - 750
+    - 2500
+    - 1500
+    - 900
     - 500
-    - 350
-    - 225
+    - 300
+    placement-clan-points:
+    - 1000
+    - 650
+    - 400
+    - 250
     - 150
   silverfishcontest:
     enabled: true
     duration: 600
     timezone: Europe/Berlin
     daily-times:
-    - '10:00'
-    - '16:50'
+    - '11:00'
     - '19:00'
-    - '20:30'
+    # Rare daily event — slightly under fishing (pit farming is easier).
     placement-rewards:
-    - 2400
-    - 500
+    - 2000
+    - 1200
+    - 700
     - 400
-    - 300
-    - 200
-    placement-clan-points:
-    - 600
-    - 350
     - 250
-    - 175
+    placement-clan-points:
+    - 800
+    - 500
+    - 325
+    - 200
     - 125
   kotl:
     random-region: ''
@@ -166,6 +167,166 @@ clan-points:
 clan-points-chance:
   fishing-catch: 0.25
   silvermite-kill: 0.25
+
+# ─────────────────────────────────────────────────────────────────────────────
+# TEAM TOKENS — spendable upgrade currency.
+#
+# Deliberately separate from clan-points above: Team Points are the Top Team
+# leaderboard score and are never spendable, so buying an upgrade can never cost
+# a team its standing. Tokens live on the clan document and are therefore wiped
+# by a map reset along with the rest of the `clans` collection.
+#
+# Tokens are only awarded for monitored competitive activity. Do NOT add reward
+# keys for raw player kills, outpost captures, outpost defenses, or deaths —
+# those are farmable with alts. High killstreak milestones (below) are OK because
+# they reuse the KillFarmGuard counted-kill gate and are rare.
+# ─────────────────────────────────────────────────────────────────────────────
+team-tokens:
+  enabled: true
+  # Announce earns to the team's online members.
+  notify-on-earn: true
+  # Audit entries kept per team (also time-pruned to 30 days).
+  history-limit: 200
+  rewards:
+    # Standard KoTH only ever resolves a winner; second/third are Conquest only.
+    koth-win: 40
+    koth-second: 15
+    koth-third: 10
+    # Awarded once per team per event, even for team minigames with many winners.
+    event-win: 50
+    # Hardpoint placement (team scoreboard) — separate from hardpoint.rewards.*.tokens (MobCoins).
+    hardpoint-first: 30
+    hardpoint-second: 15
+    hardpoint-third: 10
+    # Tiny drip to the voter's team. Not weekend-doubled (anti-alt).
+    vote: 3
+    # Weekly Team Challenges pay their own per-challenge value (see team-challenges).
+  # Exact streak hits only (100, 200, … 1000). Awarded to the killer's team.
+  streak-milestones:
+    100: 10
+    200: 15
+    300: 20
+    400: 25
+    500: 35
+    600: 40
+    700: 45
+    800: 50
+    900: 55
+    1000: 75
+
+# ─────────────────────────────────────────────────────────────────────────────
+# TEAM UPGRADES — spendable Team Token tree (total default cost: 2550)
+# Bank + Vault page 1 stay free. Claim Stabilizer was dropped (already free).
+# ─────────────────────────────────────────────────────────────────────────────
+team-upgrades:
+  # Bank access is free; balance capacity is not infinite.
+  bank:
+    base-capacity: 15000
+    capacity:
+      bank-storage-i: 35000
+      bank-storage-ii: 75000
+      bank-storage-iii: 150000
+  costs:
+    outpost-alarm: 150
+    garrison: 250
+    entrenchment: 400
+    outpost-recovery: 550
+    expanded-roster-i: 125
+    vault-expansion-i: 175
+    bank-storage-i: 100
+    expanded-roster-ii: 325
+    vault-expansion-ii: 250
+    bank-storage-ii: 175
+    vault-expansion-iii: 325
+    bank-storage-iii: 250
+  outpost-alarm:
+    # Per-site cooldown so stepping in/out cannot spam alerts.
+    cooldown-ms: 60000
+    officers-only: false
+  garrison:
+    # Idle-neutralize window while this upgrade is owned (default global is 2h).
+    idle-neutralize-ms: 10800000
+  entrenchment:
+    # Enemies need this many MORE bodies than defenders to push the bar down.
+    body-advantage: 2
+  outpost-recovery:
+    # Neutral last-held sites recover toward this percent, then stop.
+    target-percent: 50
+
+# ─────────────────────────────────────────────────────────────────────────────
+# TEAM CHALLENGES — 3 offered / 2 claimable per week
+# Kill progress hooks KillListener's existing countKill anti-farm gate only.
+# ─────────────────────────────────────────────────────────────────────────────
+team-challenges:
+  enabled: true
+  offered: 3
+  max-claimable: 2
+  # Contributor eligibility floors (zero per-kill DB cost).
+  min-playtime-seconds: 7200
+  min-roster-tenure-ms: 86400000
+  pool:
+    kills-25:
+      type: TEAM_KILLS
+      name: Bloodied Banner
+      description: Score 25 eligible team kills.
+      target: 25
+      tokens: 40
+    kills-50:
+      type: TEAM_KILLS
+      name: War Path
+      description: Score 50 eligible team kills.
+      target: 50
+      tokens: 70
+    unique-15:
+      type: UNIQUE_OPPONENTS
+      name: Wide Net
+      description: Eliminate 15 unique opponents.
+      target: 15
+      tokens: 50
+    unique-25:
+      type: UNIQUE_OPPONENTS
+      name: Hit List
+      description: Eliminate 25 unique opponents.
+      target: 25
+      tokens: 80
+    contributors-3:
+      type: UNIQUE_CONTRIBUTORS
+      name: Squad Work
+      description: 3 unique members each score a kill.
+      target: 3
+      tokens: 45
+    contributors-5:
+      type: UNIQUE_CONTRIBUTORS
+      name: Full Bench
+      description: 5 unique members each score a kill.
+      target: 5
+      tokens: 75
+    online-4:
+      type: MEMBERS_ONLINE
+      name: Full Muster
+      description: Have 4 eligible members online at once.
+      target: 4
+      tokens: 35
+    online-6:
+      type: MEMBERS_ONLINE
+      name: War Council
+      description: Have 6 eligible members online at once.
+      target: 6
+      tokens: 60
+
+accolades:
+  notify-on-earn: true
+
+# Explicit kill anti-farm defaults (KillFarmGuard already used these code defaults).
+kill-anti-farm:
+  enabled: true
+  same-victim-cooldown-seconds: 300
+  max-kills-per-victim: 3
+  victim-window-minutes: 60
+  block-same-ip: true
+  block-same-clan: true
+  notify-killer: false
+
 filter:
   blacklist:
   - hitler
@@ -222,6 +383,8 @@ discord-link:
     keys: 1
     crate: vote
 season:
+  # Bumped automatically by /apexcore seasonend confirm (archive + wipe)
+  number: 2
   map-end-date: '2026-07-03'
   map-end-label: 3rd July
 settings:
@@ -256,16 +419,16 @@ afk-pool:
     enabled: true
     max-claims: 16
   rewards:
-    base-money-min: 50
-    base-money-max: 100
+    base-money-min: 25
+    base-money-max: 50
     lottery:
     - tier: nothing
       weight: 8500
       display: '&7No extra prize'
     - tier: bonus_cash
       weight: 800
-      money-min: 100
-      money-max: 200
+      money-min: 50
+      money-max: 100
       display: '&aBonus Cash'
     - tier: crate_key
       weight: 75
@@ -435,12 +598,16 @@ economy:
   kill-message: '&8[&6&l$&8] &a$%amount% &7for killing &c%victim%'
   nether-star-sell-price: 19
   fishing-sell-multiplier: 1.32
-  auction-listing-fee-percent: 2.0
+  auction-listing-fee-percent: 7.0
   gambling-house-percent: 3.0
   koth-win-payout: 6500.0
   hardpoint-win-payout: 4000.0
   lottery-ticket-price: 500.0
   emerald-sell-price: 50
+  # PvP death tax: % of victim balance; half to killer, half burned. Cap prevents bank-wipes.
+  death-tax-percent: 1.5
+  death-tax-max: 2500.0
+  death-tax-killer-share: 0.5
 set-upgrades:
   level2: 50000.0
   level3: 85000.0

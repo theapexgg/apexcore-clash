@@ -173,19 +173,25 @@ public class EventCommand implements CommandExecutor, TabCompleter {
             case "lms":
                 if (!p.hasPermission("apex.admin")) return true;
                 if (args.length < 2 || !args[1].equalsIgnoreCase("start")) {
-                    p.sendMessage(ChatUtil.color("&cUsage: /event lms start <map>"));
+                    p.sendMessage(ChatUtil.color("&cUsage: /event lms start [map]"));
+                    p.sendMessage(ChatUtil.color("&7No map = centered on you (season finale style)."));
                     return true;
                 }
+                String lmsErr;
                 if (args.length < 3) {
-                    p.sendMessage(ChatUtil.color("&cUsage: /event lms start <map>"));
-                    p.sendMessage(ChatUtil.color("&7Maps: &f" + String.join(", ", manager.getMaps("LMS"))));
-                    return true;
-                }
-                String lmsErr = manager.startServerLms(args[2]);
-                if (lmsErr != null) {
-                    p.sendMessage(ChatUtil.color("&c&l! &7" + lmsErr));
+                    lmsErr = manager.startServerLmsAtHost(p);
+                    if (lmsErr != null) {
+                        p.sendMessage(ChatUtil.color("&c&l! &7" + lmsErr));
+                    } else {
+                        p.sendMessage(ChatUtil.color("&6&lAPEX &8» &fLMS countdown started &7(centered on you)."));
+                    }
                 } else {
-                    p.sendMessage(ChatUtil.color("&6&lAPEX &8» &fServer LMS countdown started on map &e" + args[2] + "&f."));
+                    lmsErr = manager.startServerLms(args[2]);
+                    if (lmsErr != null) {
+                        p.sendMessage(ChatUtil.color("&c&l! &7" + lmsErr));
+                    } else {
+                        p.sendMessage(ChatUtil.color("&6&lAPEX &8» &fServer LMS countdown started on map &e" + args[2] + "&f."));
+                    }
                 }
                 break;
             default: sendHelp(p); break;
@@ -201,8 +207,8 @@ public class EventCommand implements CommandExecutor, TabCompleter {
         if (p.hasPermission("apex.admin")) {
             p.sendMessage(ChatUtil.color(""));
             p.sendMessage(ChatUtil.color(" &c&lSEASON FINALE"));
-            p.sendMessage(ChatUtil.color(" &c/event lms start <map> &8- &7Mandatory server-wide LMS"));
-            p.sendMessage(ChatUtil.color(" &7Then &f/apexcore seasonreset confirm &7after winner"));
+            p.sendMessage(ChatUtil.color(" &c/apexcore seasonend &8- &7Finale GUI (LMS → archive → wipe)"));
+            p.sendMessage(ChatUtil.color(" &c/apexcore manage &8- &7Edit config without YAML"));
             p.sendMessage(ChatUtil.color(""));
             p.sendMessage(ChatUtil.color(" &c&lMINIGAME HOST"));
             p.sendMessage(ChatUtil.color(" &c/event admin &8- &7Host Menu"));

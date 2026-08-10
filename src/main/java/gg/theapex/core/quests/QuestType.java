@@ -15,6 +15,7 @@ public enum QuestType {
     WIN_KILLSTREAKS("Killstreak Victories", "§6Achieve killstreaks", "🔥"),
     END_KILLSTREAK("End Killstreaks", "§eStop enemy killstreaks", "💥"),
     DEAL_DAMAGE("Deal Damage", "§cDeal damage to enemies", "❤"),
+    DEAL_BOSS_DAMAGE("Boss Damage", "§cDeal damage to world bosses", "☠"),
     BOW_KILLS("Bow Eliminations", "§aKill with a bow", "🏹"),
 
     // Clan Activities
@@ -33,6 +34,7 @@ public enum QuestType {
 
     // Events
     WIN_KOTH("Win KOTH", "§6Capture King of the Hill", "👑"),
+    WIN_HARDPOINT("Win Hardpoint", "§6Win a Hardpoint event", "⚑"),
     PARTICIPATE_EVENTS("Join Events", "§eParticipate in server events", "🎯"),
     PLACE_TOP_3("Place Top 3", "§6Finish in top 3 of events", "🏆"),
 

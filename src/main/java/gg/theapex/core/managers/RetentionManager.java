@@ -24,8 +24,8 @@ public class RetentionManager {
     private final java.util.Map<java.util.UUID, java.util.Set<Integer>> playtimeAnnounced = new java.util.concurrent.ConcurrentHashMap<>();
     private final java.util.Map<java.util.UUID, Boolean> dailyAnnounced = new java.util.concurrent.ConcurrentHashMap<>();
 
-    /** Week total ≈ $7,700 — keys/items carry Days 3/5/7. */
-    private final double[] DAILY_MONEY = {150, 300, 50, 800, 1200, 1800, 3400};
+    /** Week total ≈ $2,450 — on-ramp only; keys/items carry Days 3/5/7. */
+    private final double[] DAILY_MONEY = {75, 100, 125, 250, 400, 600, 900};
 
     private final int[] PLAYTIME_MILESTONES = {
             3600,       // 1h
@@ -41,25 +41,25 @@ public class RetentionManager {
             1209600     // 14d
     };
 
-    /** Economy nerf pass — milestone cash lowered ~35% across the board. */
+    /** Combat-economy pass — ~$16k over 14d so PvP/events outpace AFK retention cash. */
     private final double[] PLAYTIME_MONEY = {
-            400,        // 1h  (was $600)
-            800,        // 3h  (was $1,250)
-            1400,       // 6h  (was $2,200)
-            2000,       // 12h (was $3,200)
-            2500,       // 1d  (was $3,750)
-            3500,       // 2d  (was $5,250)
-            4000,       // 3d  (was $6,000)
-            4500,       // 5d  (was $6,750)
-            5000,       // 7d  (was $7,500)
-            6000,       // 10d (was $8,500)
-            7500        // 14d (was $11,000)
+            200,        // 1h
+            400,        // 3h
+            650,        // 6h
+            900,        // 12h
+            1100,       // 1d
+            1500,       // 2d
+            1700,       // 3d
+            1900,       // 5d
+            2100,       // 7d
+            2500,       // 10d
+            3200        // 14d
     };
 
     /** Bonus cash deposited directly (shown separately from base milestone cash). */
     private final double[] PLAYTIME_EXTRA_MONEY = {
             0, 0, 0, 0, 0,
-            250,  // 2d (was $500)
+            100,  // 2d
             0, 0, 0, 0, 0
     };
 

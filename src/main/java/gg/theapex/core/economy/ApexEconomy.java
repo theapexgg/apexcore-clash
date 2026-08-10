@@ -96,13 +96,35 @@ public class ApexEconomy implements Economy {
         return entries;
     }
 
-    /** Sync cache after profile load / import. */
-    public void syncFromProfile(UUID uuid, String name, double balance) {
-        if (uuid == null) return;
-        balances.put(uuid, sanitizeBalance(balance));
+    /**
+     * Sync cache after profile load / import.
+     * Never clobber a newer in-memory credit (e.g. offline AH/lottery payout that
+     * has not yet landed in Mongo) with a stale profile balance.
+     * <p>
+     * Uses atomic {@code compute} so a concurrent deposit cannot be overwritten by a
+     * stale get-then-put window during login.
+     *
+     * @return the balance written into the cache (max of profile vs cached)
+     */
+    public double syncFromProfile(UUID uuid, String name, double balance) {
+        if (uuid == null) return 0D;
+        final double profileBal = sanitizeBalance(balance);
+        final double[] chosen = new double[1];
+        balances.compute(uuid, new java.util.function.BiFunction<UUID, Double, Double>() {
+            @Override
+            public Double apply(UUID key, Double cached) {
+                double next = profileBal;
+                if (cached != null && cached.doubleValue() > profileBal) {
+                    next = cached.doubleValue();
+                }
+                chosen[0] = next;
+                return next;
+            }
+        });
         if (name != null && !name.trim().isEmpty()) {
             names.put(uuid, name.trim());
         }
+        return chosen[0];
     }
 
     /** Clears in-memory balances after a deliberate Mongo player wipe. */

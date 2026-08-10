@@ -558,6 +558,94 @@ commands:
     permission: apex.admin
     permission-message: "&cYou don't have permission to use /back."
 
+  # ── Essentials-style admin shortcuts (Vault/ApexEconomy era) ──────────────
+  gamemode:
+    description: Change gamemode
+    usage: /gamemode <0|1|2|3|s|c|a|sp> [player]
+    aliases: [gm]
+    permission: apex.admin
+  gmc:
+    description: Creative mode
+    usage: /gmc [player]
+    permission: apex.admin
+  gms:
+    description: Survival mode
+    usage: /gms [player]
+    permission: apex.admin
+  gma:
+    description: Adventure mode
+    usage: /gma [player]
+    permission: apex.admin
+  gmsp:
+    description: Spectator mode
+    usage: /gmsp [player]
+    aliases: [gmspec]
+    permission: apex.admin
+
+  tp:
+    description: Admin teleport
+    usage: /tp <player> | /tp <player> <player> | /tp <x> <y> <z>
+    aliases: [teleport]
+    permission: apex.admin
+  tphere:
+    description: Teleport a player to you
+    usage: /tphere <player>
+    aliases: [s, tpohere]
+    permission: apex.admin
+  tpall:
+    description: Teleport all players to you or a target
+    usage: /tpall [player]
+    permission: apex.admin
+  tppos:
+    description: Teleport to coordinates
+    usage: /tppos <x> <y> <z> [player] [world]
+    permission: apex.admin
+
+  give:
+    description: Give vanilla items to a player
+    usage: /give <player> <item> [amount] [data]
+    permission: apex.admin
+  i:
+    description: Give yourself an item
+    usage: /i <item> [amount] [data]
+    aliases: [item]
+    permission: apex.admin
+
+  heal:
+    description: Heal a player
+    usage: /heal [player]
+    permission: apex.admin
+  feed:
+    description: Restore hunger
+    usage: /feed [player]
+    aliases: [eat]
+    permission: apex.admin
+  fly:
+    description: Toggle flight
+    usage: /fly [on|off|player]
+    permission: apex.admin
+  speed:
+    description: Set walk/fly speed (1-10)
+    usage: /speed <1-10> [player]
+    permission: apex.admin
+  flyspeed:
+    description: Set fly speed (1-10)
+    usage: /flyspeed <1-10> [player]
+    permission: apex.admin
+  walkspeed:
+    description: Set walk speed (1-10)
+    usage: /walkspeed <1-10> [player]
+    permission: apex.admin
+  clear:
+    description: Clear inventory
+    usage: /clear [player]
+    aliases: [ci, clearinventory]
+    permission: apex.admin
+  more:
+    description: Fill held item to a full stack
+    usage: /more
+    permission: apex.admin
+
   cc:
     description: Toggle or send a Team Chat message
     usage: /cc [message]
@@ -569,8 +657,8 @@ commands:
     permission: apex.admin
 
   apexcore:
-    description: ApexCore administration (map / season reset)
-    usage: /apexcore seasonreset [confirm]
+    description: ApexCore administration (manage config + season finale GUIs)
+    usage: /apexcore <manage|seasonend|seasonreset>
     permission: apex.admin
 
   economyimport:

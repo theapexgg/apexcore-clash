@@ -4,6 +4,7 @@ import gg.theapex.core.ApexCore;
 import gg.theapex.core.crates.Crate;
 import gg.theapex.core.crates.CrateReward;
 import gg.theapex.core.gui.CrateOpenGUI;
+import gg.theapex.core.gui.CratePreviewGUI;
 import org.bukkit.Bukkit;
 import org.bukkit.ChatColor;
 import org.bukkit.Material;
@@ -122,12 +123,7 @@ public class CrateChestCosmetic {
     }
 
     private static ItemStack createDisplayItem(CrateReward reward) {
-        Material mat = reward.getDisplayMaterial() != null ? reward.getDisplayMaterial() : Material.PAPER;
-        ItemStack item = new ItemStack(mat);
-        ItemMeta meta = item.getItemMeta();
-        meta.setDisplayName(ChatColor.translateAlternateColorCodes('&', reward.getName()));
-        item.setItemMeta(meta);
-        return item;
+        return CratePreviewGUI.createSmartRewardDisplay(reward);
     }
 
     private static CrateReward getRandomReward(Crate crate, Random random) {

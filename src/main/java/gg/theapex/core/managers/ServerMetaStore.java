@@ -27,6 +27,7 @@ public class ServerMetaStore {
     private static final String MONTHLY_VOTES_ID = "monthly_votes";
     private static final String QUEST_STATE_ID = "quest_state";
     private static final String SEASON_META_ID = "season";
+    private static final String TEAM_CHALLENGE_STATE_ID = "team_challenge_state";
 
     private final ApexCore plugin;
     private boolean migrationDone;
@@ -284,6 +285,34 @@ public class ServerMetaStore {
         }
     }
 
+    public long loadLastTeamChallengeResetMs() {
+        if (!isAvailable()) return 0L;
+        try {
+            Document doc = collection().find(Filters.eq("_id", TEAM_CHALLENGE_STATE_ID)).first();
+            if (doc == null) return 0L;
+            Object raw = doc.get("lastWeeklyResetMs");
+            if (raw instanceof Number) {
+                return ((Number) raw).longValue();
+            }
+        } catch (Exception e) {
+            logFailure("load team challenge weekly reset", e);
+        }
+        return 0L;
+    }
+
+    public void saveLastTeamChallengeResetMs(long epochMs) {
+        if (!isAvailable()) return;
+        try {
+            collection().replaceOne(
+                    Filters.eq("_id", TEAM_CHALLENGE_STATE_ID),
+                    new Document("_id", TEAM_CHALLENGE_STATE_ID).append("lastWeeklyResetMs", epochMs),
+                    new ReplaceOptions().upsert(true)
+            );
+        } catch (Exception e) {
+            logFailure("save team challenge weekly reset", e);
+        }
+    }
+
     private boolean migrateVotePartyFromConfig() {
         if (!plugin.getConfig().contains("data.vote-party")) return false;
         int configCount = plugin.getConfig().getInt("data.vote-party", 0);
@@ -337,6 +366,19 @@ public class ServerMetaStore {
         }
         plugin.getConfig().set("quests.last-weekly-reset-ms", null);
         return true;
+    }
+
+    /** Copy of the monthly votes document for season archives (website). */
+    public Document snapshotMonthlyVotesDoc() {
+        ensureMonthlyVotePeriod();
+        if (!isAvailable()) return null;
+        try {
+            Document doc = collection().find(Filters.eq("_id", MONTHLY_VOTES_ID)).first();
+            return doc != null ? new Document(doc) : null;
+        } catch (Exception e) {
+            logFailure("snapshot monthly votes", e);
+            return null;
+        }
     }
 
     private void logFailure(String action, Exception e) {

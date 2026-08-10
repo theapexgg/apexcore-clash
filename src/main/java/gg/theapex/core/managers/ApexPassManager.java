@@ -59,8 +59,8 @@ public class ApexPassManager {
             for (String key : customConfig.getConfigurationSection("levels").getKeys(false)) {
                 int level = Integer.parseInt(key);
 
-                PassReward free = parseReward("levels." + level + ".free");
-                PassReward premium = parseReward("levels." + level + ".premium");
+                PassReward free = parseReward("levels." + level + ".free", level, false);
+                PassReward premium = parseReward("levels." + level + ".premium", level, true);
 
                 passLevels.put(level, new PassLevel(free, premium));
             }
@@ -99,12 +99,18 @@ public class ApexPassManager {
                 new ArrayList<>(BattlePassRewardTable.freeCommands(level)));
     }
 
-    private PassReward parseReward(String path) {
+    private PassReward parseReward(String path, int level, boolean premium) {
         if (!customConfig.contains(path)) return null;
         String name = color(customConfig.getString(path + ".name", "&7Mystery Reward"));
         Material icon = Material.matchMaterial(customConfig.getString(path + ".icon", "CHEST"));
         List<String> commands = customConfig.getStringList(path + ".commands");
-        return new PassReward(name, icon, commands);
+        List<String> normalized = new ArrayList<>();
+        if (commands != null) {
+            for (String cmd : commands) {
+                normalized.add(BattlePassRewardTable.normalizeEconomyCommand(cmd, level, premium));
+            }
+        }
+        return new PassReward(name, icon, normalized);
     }
 
     public Material getRewardIcon(int level, boolean isPremium) {
@@ -135,20 +141,21 @@ public class ApexPassManager {
             if (plugin.getPlayerDataManager().hasClaimedPassReward(p.getUniqueId(), level)) return;
         }
 
-        // Execute commands first; persist claim only after the loop (no thrown errors).
-        // Note: dispatchCommand often returns false even when a plugin handled the command — do not treat false as failure.
+        // Execute via BattlePassRewardTable so mobcoins/eco/crate/pet work from console context.
         for (String cmd : reward.commands) {
             if (cmd == null || cmd.trim().isEmpty()) continue;
-            String formattedCmd = cmd.replace("%player%", p.getName()).trim();
             try {
-                boolean ok = Bukkit.dispatchCommand(Bukkit.getConsoleSender(), formattedCmd);
+                boolean ok = BattlePassRewardTable.executeCommand(plugin, p, cmd);
                 if (!ok) {
-                    plugin.getLogger().info("[ApexPass] dispatch returned false (level " + level
-                            + (isPremium ? " premium" : " free") + "): " + formattedCmd);
+                    plugin.getLogger().warning("[ApexPass] Reward command failed (level " + level
+                            + (isPremium ? " premium" : " free") + "): " + cmd);
+                    p.sendMessage(color("&c&lAPEX Pass &8» &7Reward payout failed for level &e" + level
+                            + "&7. Not marked claimed — try again or contact staff."));
+                    return;
                 }
             } catch (Throwable t) {
                 plugin.getLogger().log(Level.SEVERE, "[ApexPass] Command threw (level " + level
-                        + (isPremium ? " premium" : " free") + "): " + formattedCmd, t);
+                        + (isPremium ? " premium" : " free") + "): " + cmd, t);
                 p.sendMessage(color("&c&lAPEX Pass &8» &7Reward payout failed for level &e" + level
                         + "&7. Check console."));
                 return;

@@ -322,6 +322,7 @@ public class KothEvent extends GameEvent {
                 if (rank == 0) {
                     clan.addKothWin();
                 }
+                awardKothTokens(clan, rank, rep);
                 plugin.getClanManager().saveClan(clan);
             } else if (rep != null) {
                 plugin.getEconomyManager().deposit(rep, deposit);
@@ -456,6 +457,7 @@ public class KothEvent extends GameEvent {
                 }
                 if (captureWin) {
                     clan.addKothWin();
+                    awardKothTokens(clan, 0, rep);
                 }
                 plugin.getClanManager().saveClan(clan);
             } else if (rep != null && rep.isOnline()) {
@@ -630,6 +632,25 @@ public class KothEvent extends GameEvent {
             if (mp != null && mp.isOnline()) return mp;
         }
         return null;
+    }
+
+    /**
+     * Team Tokens for a KoTH placement. Standard KoTH only ever resolves rank 0
+     * (and only on an actual capture); Conquest resolves the top three.
+     */
+    private void awardKothTokens(Clan clan, int rank, Player rep) {
+        if (clan == null || plugin.getTeamTokenManager() == null) return;
+
+        String rewardKey;
+        switch (rank) {
+            case 0:  rewardKey = "koth-win";    break;
+            case 1:  rewardKey = "koth-second"; break;
+            case 2:  rewardKey = "koth-third";  break;
+            default: return;
+        }
+
+        plugin.getTeamTokenManager().awardFromConfig(clan, rewardKey,
+                rep != null ? rep.getName() : "system", "KoTH placement #" + (rank + 1));
     }
 
     @Override

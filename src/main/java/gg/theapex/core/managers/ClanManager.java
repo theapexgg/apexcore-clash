@@ -4,6 +4,7 @@ import com.google.gson.*;
 import com.mongodb.client.model.ReplaceOptions;
 import gg.theapex.core.ApexCore;
 import gg.theapex.core.clans.ClanRole;
+import gg.theapex.core.clans.TeamUpgrade;
 import gg.theapex.core.data.Clan;
 import gg.theapex.core.hooks.NametagHook;
 import gg.theapex.core.utils.BukkitSerialization;
@@ -36,11 +37,10 @@ public class ClanManager {
     private final List<String> strikeAnnounceLines = new ArrayList<>();
     private final List<String> strikeDisbandAnnounceLines = new ArrayList<>();
 
-    public static final int MAX_MEMBERS = 8;
-    public static final int[] BARD_UPGRADE_COSTS = {0, 8000, 16000, 24000, 40000};
-    public static final int[] VAULT_UPGRADE_COSTS = {0, 5000, 10000, 18000, 30000};
-    public static final int[] MEMBER_SLOT_UPGRADE_COSTS = {0, 15000, 30000, 50000, 80000};
-    public static final int MAX_EXTRA_SLOTS = 4;
+    /** Base roster cap for new teams. Expanded via Team Token roster nodes. */
+    public static final int MAX_MEMBERS = 6;
+    /** Hard ceiling after Expanded Roster II. */
+    public static final int ABSOLUTE_MAX_MEMBERS = 12;
 
     public ClanManager(ApexCore plugin) {
         this.plugin = plugin;
@@ -103,6 +103,9 @@ public class ClanManager {
 
     public void cacheClan(Clan clan) {
         clan.initCollections();
+        if (migrateClanSchema(clan)) {
+            saveClan(clan);
+        }
         clansById.put(clan.getId(), clan);
         clansByName.put(clan.getName().toLowerCase(), clan);
         clan.getMembers().keySet().forEach(uuid -> {
@@ -111,6 +114,199 @@ public class ClanManager {
             Player p = Bukkit.getPlayer(uuid);
             if (p != null) clan.cacheMemberName(uuid, p.getName());
         });
+    }
+
+    /**
+     * Incremental clan schema migrations. Never decreases roster/vault; bank
+     * over-cap balances are grandfathered by granting free Bank Storage nodes.
+     *
+     * @return true if the clan document was mutated and should be persisted
+     */
+    public boolean migrateClanSchema(Clan clan) {
+        if (clan == null) return false;
+        if (clan.getSchemaVersion() >= Clan.CURRENT_SCHEMA_VERSION) return false;
+
+        boolean changed = false;
+        int from = clan.getSchemaVersion();
+
+        if (clan.getSchemaVersion() < 1) {
+            int priorMax = clan.getMaxMembers();
+            int priorVault = clan.getVaultLevel();
+
+            if (priorMax >= 8) clan.setUpgradeLevel(TeamUpgrade.EXPANDED_ROSTER_I, 1);
+            if (priorMax >= 10) clan.setUpgradeLevel(TeamUpgrade.EXPANDED_ROSTER_II, 1);
+
+            int migratedCap = priorMax;
+            if (clan.hasUpgrade(TeamUpgrade.EXPANDED_ROSTER_II)) {
+                migratedCap = Math.max(migratedCap, ABSOLUTE_MAX_MEMBERS);
+            } else if (clan.hasUpgrade(TeamUpgrade.EXPANDED_ROSTER_I)) {
+                migratedCap = Math.max(migratedCap, 8);
+            } else {
+                migratedCap = Math.max(migratedCap, MAX_MEMBERS);
+            }
+            clan.setMaxMembers(migratedCap);
+
+            if (priorVault >= 2) clan.setUpgradeLevel(TeamUpgrade.VAULT_EXPANSION_I, 1);
+            if (priorVault >= 3) clan.setUpgradeLevel(TeamUpgrade.VAULT_EXPANSION_II, 1);
+            if (priorVault >= 4) clan.setUpgradeLevel(TeamUpgrade.VAULT_EXPANSION_III, 1);
+            clan.setVaultLevel(Math.max(1, priorVault));
+
+            clan.setSchemaVersion(1);
+            changed = true;
+        }
+
+        if (clan.getSchemaVersion() < 2) {
+            // Grandfather bank balance: grant free storage tiers so nobody is stuck over-cap.
+            double bal = clan.getBalance();
+            if (bal > getConfiguredBankCapacity(TeamUpgrade.BANK_STORAGE_II)) {
+                clan.setUpgradeLevel(TeamUpgrade.BANK_STORAGE_I, 1);
+                clan.setUpgradeLevel(TeamUpgrade.BANK_STORAGE_II, 1);
+                clan.setUpgradeLevel(TeamUpgrade.BANK_STORAGE_III, 1);
+            } else if (bal > getConfiguredBankCapacity(TeamUpgrade.BANK_STORAGE_I)) {
+                clan.setUpgradeLevel(TeamUpgrade.BANK_STORAGE_I, 1);
+                clan.setUpgradeLevel(TeamUpgrade.BANK_STORAGE_II, 1);
+            } else if (bal > getConfiguredBankCapacity(null)) {
+                clan.setUpgradeLevel(TeamUpgrade.BANK_STORAGE_I, 1);
+            }
+            // teamPermissions defaults fill via initCollections if empty.
+            clan.setSchemaVersion(2);
+            changed = true;
+        }
+
+        if (changed) {
+            plugin.getLogger().info("[ClanManager] Migrated team '" + clan.getName()
+                    + "' schema v" + from + "→" + clan.getSchemaVersion()
+                    + " (bankCap=$" + getBankCapacity(clan) + ").");
+        }
+        return changed;
+    }
+
+    /** Free base bank cap, or the highest owned Bank Storage tier. */
+    public int getBankCapacity(Clan clan) {
+        if (clan == null) return getConfiguredBankCapacity(null);
+        if (clan.hasUpgrade(TeamUpgrade.BANK_STORAGE_III)) {
+            return getConfiguredBankCapacity(TeamUpgrade.BANK_STORAGE_III);
+        }
+        if (clan.hasUpgrade(TeamUpgrade.BANK_STORAGE_II)) {
+            return getConfiguredBankCapacity(TeamUpgrade.BANK_STORAGE_II);
+        }
+        if (clan.hasUpgrade(TeamUpgrade.BANK_STORAGE_I)) {
+            return getConfiguredBankCapacity(TeamUpgrade.BANK_STORAGE_I);
+        }
+        return getConfiguredBankCapacity(null);
+    }
+
+    /**
+     * @param tier null = free base; otherwise that Bank Storage node's capacity
+     */
+    public int getConfiguredBankCapacity(TeamUpgrade tier) {
+        if (tier == TeamUpgrade.BANK_STORAGE_III) {
+            return Math.max(1, plugin.getConfig().getInt("team-upgrades.bank.capacity.bank-storage-iii", 150_000));
+        }
+        if (tier == TeamUpgrade.BANK_STORAGE_II) {
+            return Math.max(1, plugin.getConfig().getInt("team-upgrades.bank.capacity.bank-storage-ii", 75_000));
+        }
+        if (tier == TeamUpgrade.BANK_STORAGE_I) {
+            return Math.max(1, plugin.getConfig().getInt("team-upgrades.bank.capacity.bank-storage-i", 35_000));
+        }
+        return Math.max(1, plugin.getConfig().getInt("team-upgrades.bank.base-capacity", 15_000));
+    }
+
+    /** Remaining deposit room before the bank is full. */
+    public double getBankDepositRoom(Clan clan) {
+        if (clan == null) return 0;
+        return Math.max(0.0, getBankCapacity(clan) - clan.getBalance());
+    }
+
+    /** Config cost for a Team Upgrade node (defaults match the V1 tree). */
+    public int getUpgradeCost(TeamUpgrade upgrade) {
+        if (upgrade == null) return Integer.MAX_VALUE;
+        int fallback;
+        switch (upgrade) {
+            case OUTPOST_ALARM:       fallback = 150; break;
+            case GARRISON:            fallback = 250; break;
+            case ENTRENCHMENT:        fallback = 400; break;
+            case OUTPOST_RECOVERY:    fallback = 550; break;
+            case EXPANDED_ROSTER_I:   fallback = 125; break;
+            case VAULT_EXPANSION_I:   fallback = 175; break;
+            case BANK_STORAGE_I:      fallback = 100; break;
+            case EXPANDED_ROSTER_II:  fallback = 325; break;
+            case VAULT_EXPANSION_II:  fallback = 250; break;
+            case BANK_STORAGE_II:     fallback = 175; break;
+            case VAULT_EXPANSION_III: fallback = 325; break;
+            case BANK_STORAGE_III:    fallback = 250; break;
+            default:                  fallback = 0; break;
+        }
+        return Math.max(0, plugin.getConfig().getInt(
+                "team-upgrades.costs." + upgrade.getConfigKey(), fallback));
+    }
+
+    /**
+     * Spends Team Tokens to unlock the next level of an upgrade.
+     *
+     * @return null on success, otherwise a player-facing error reason
+     */
+    public String purchaseUpgrade(Player buyer, Clan clan, TeamUpgrade upgrade) {
+        if (buyer == null || clan == null || upgrade == null) return "Invalid upgrade.";
+        if (clan.getUpgradeLevel(upgrade) >= upgrade.getMaxLevel()) {
+            return "That upgrade is already maxed.";
+        }
+
+        TeamUpgrade prereq = upgrade.getPrerequisite();
+        if (prereq != null && !clan.hasUpgrade(prereq)) {
+            return "Requires " + prereq.getDisplayName() + " first.";
+        }
+
+        int cost = getUpgradeCost(upgrade);
+        TeamTokenManager tokens = plugin.getTeamTokenManager();
+        if (tokens == null) return "Team Tokens are unavailable.";
+        if (!tokens.canAfford(clan, cost)) {
+            return "Need " + cost + " Team Tokens (have " + clan.getTeamTokens() + ").";
+        }
+        if (!tokens.spend(clan, cost, "upgrade-" + upgrade.getConfigKey(),
+                buyer.getName(), upgrade.getDisplayName())) {
+            return "Need " + cost + " Team Tokens (have " + clan.getTeamTokens() + ").";
+        }
+
+        int nextLevel = clan.getUpgradeLevel(upgrade) + 1;
+        clan.setUpgradeLevel(upgrade, nextLevel);
+        applyUpgradeEffect(clan, upgrade);
+        saveClan(clan);
+
+        if (plugin.getAccoladeManager() != null) {
+            plugin.getAccoladeManager().onUpgradePurchased(clan, upgrade);
+        }
+        return null;
+    }
+
+    /** Applies the mechanical effect of owning an upgrade (idempotent). */
+    public void applyUpgradeEffect(Clan clan, TeamUpgrade upgrade) {
+        if (clan == null || upgrade == null) return;
+        switch (upgrade) {
+            case EXPANDED_ROSTER_I:
+                clan.setMaxMembers(Math.max(clan.getMaxMembers(), 8));
+                break;
+            case EXPANDED_ROSTER_II:
+                clan.setMaxMembers(Math.max(clan.getMaxMembers(), ABSOLUTE_MAX_MEMBERS));
+                break;
+            case VAULT_EXPANSION_I:
+                clan.setVaultLevel(Math.max(clan.getVaultLevel(), 2));
+                break;
+            case VAULT_EXPANSION_II:
+                clan.setVaultLevel(Math.max(clan.getVaultLevel(), 3));
+                break;
+            case VAULT_EXPANSION_III:
+                clan.setVaultLevel(Math.max(clan.getVaultLevel(), 4));
+                break;
+            case BANK_STORAGE_I:
+            case BANK_STORAGE_II:
+            case BANK_STORAGE_III:
+                // Capacity is derived live from owned bank-storage nodes.
+                break;
+            default:
+                // Outpost nodes are checked live via clan.hasUpgrade(...).
+                break;
+        }
     }
 
     public void saveClan(Clan clan) {
@@ -304,74 +500,6 @@ public class ClanManager {
         return clansById.get(id); // O(1) direct lookup
     }
 
-
-    @Deprecated
-    public boolean upgradeBard(Player p, Clan clan) {
-        int current = clan.getBardLevel();
-        if (current >= BARD_UPGRADE_COSTS.length - 1) return false;
-        int cost = BARD_UPGRADE_COSTS[current + 1];
-        if (!plugin.getEconomyManager().has(p, cost)) return false;
-        plugin.getEconomyManager().withdraw(p, (double) cost);
-        clan.setBardLevel(current + 1);
-        saveClan(clan);
-        return true;
-    }
-
-    public boolean upgradeBardStrength(Player p, Clan clan) {
-        int current = clan.getBardStrengthLevel();
-        // Index 0 is a baseline placeholder; paid tiers use indices 1..length-1 (same as upgradeBard).
-        if (current >= BARD_UPGRADE_COSTS.length - 1) return false;
-        int cost = BARD_UPGRADE_COSTS[current + 1];
-        if (!plugin.getEconomyManager().has(p, cost)) return false;
-        plugin.getEconomyManager().withdraw(p, (double) cost);
-        clan.setBardStrengthLevel(current + 1);
-        saveClan(clan);
-        return true;
-    }
-
-    public boolean upgradeBardSpeed(Player p, Clan clan) {
-        int current = clan.getBardSpeedLevel();
-        if (current >= BARD_UPGRADE_COSTS.length - 1) return false;
-        int cost = BARD_UPGRADE_COSTS[current + 1];
-        if (!plugin.getEconomyManager().has(p, cost)) return false;
-        plugin.getEconomyManager().withdraw(p, (double) cost);
-        clan.setBardSpeedLevel(current + 1);
-        saveClan(clan);
-        return true;
-    }
-
-    public boolean upgradeBardJump(Player p, Clan clan) {
-        int current = clan.getBardJumpLevel();
-        if (current >= BARD_UPGRADE_COSTS.length - 1) return false;
-        int cost = BARD_UPGRADE_COSTS[current + 1];
-        if (!plugin.getEconomyManager().has(p, cost)) return false;
-        plugin.getEconomyManager().withdraw(p, (double) cost);
-        clan.setBardJumpLevel(current + 1);
-        saveClan(clan);
-        return true;
-    }
-
-    public boolean upgradeVault(Player p, Clan clan) {
-        int current = clan.getVaultLevel();
-        if (current >= VAULT_UPGRADE_COSTS.length - 1) return false;
-        int cost = VAULT_UPGRADE_COSTS[current + 1];
-        if (!plugin.getEconomyManager().has(p, cost)) return false;
-        plugin.getEconomyManager().withdraw(p, (double) cost);
-        clan.setVaultLevel(current + 1);
-        saveClan(clan);
-        return true;
-    }
-
-    public boolean upgradeMemberSlot(Player p, Clan clan) {
-        int extraSlots = clan.getMaxMembers() - MAX_MEMBERS;
-        if (extraSlots >= MAX_EXTRA_SLOTS) return false;
-        int cost = MEMBER_SLOT_UPGRADE_COSTS[extraSlots + 1];
-        if (clan.getBalance() < cost) return false;
-        clan.withdraw(cost, p.getName() + " [slot upgrade]");
-        clan.setMaxMembers(clan.getMaxMembers() + 1);
-        saveClan(clan);
-        return true;
-    }
 
     /** Costs $5,000 from team bank. Returns false if already unlocked or insufficient funds. */
     public static final int NAMETAG_COLOR_COST = 5_000;

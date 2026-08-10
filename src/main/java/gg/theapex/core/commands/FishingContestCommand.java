@@ -15,9 +15,8 @@ import java.util.List;
 
 public class FishingContestCommand implements CommandExecutor, TabCompleter {
 
-    private static final String PREFIX    = ChatUtil.color("&a&lFISHING CONTEST &8» &f");
-    private static final String NO_PERM   = ChatUtil.color("&cYou don't have permission to do that.");
-    private static final String SEPARATOR = ChatUtil.color("&8&m━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━");
+    private static final String PREFIX = ChatUtil.color("&a&lFISHING &8| &r");
+    private static final String NO_PERM = ChatUtil.color("&cYou don't have permission to do that.");
 
     private final FishingManager manager;
 
@@ -99,33 +98,33 @@ public class FishingContestCommand implements CommandExecutor, TabCompleter {
             return true;
         }
 
-        sender.sendMessage(SEPARATOR);
-        sender.sendMessage(PREFIX + ChatUtil.color("&fTime remaining: &a"
+        sender.sendMessage("");
+        sender.sendMessage(PREFIX + ChatUtil.color("&7Time left &8· &f"
                 + FishingContest.formatTime(contest.getTimer())));
 
         if (sender instanceof Player) {
             Player p = (Player) sender;
             int mine = contest.getPlayerFishCount(p);
-            sender.sendMessage(PREFIX + ChatUtil.color("&fYour catch: &a" + mine + " fish"));
+            sender.sendMessage(PREFIX + ChatUtil.color("&7Your catch &8· &f" + mine + " fish"));
         }
 
-        sender.sendMessage(PREFIX + ChatUtil.color("&fTop Fishermen:"));
+        sender.sendMessage(PREFIX + ChatUtil.color("&7Leaderboard"));
 
-        String[] rankColors = {"&6&l#1", "&e&l#2", "&7#3", "&8#4", "&8#5"};
+        String[] rankColors = {"&6&l#1", "&e&l#2", "&f&l#3", "&7#4", "&7#5"};
         List<FishingContest.PlayerScore> top = contest.getTop(5);
 
         if (top.isEmpty()) {
-            sender.sendMessage(ChatUtil.color("  &7No catches yet — be the first!"));
+            sender.sendMessage(ChatUtil.color("  &7No catches yet."));
         } else {
             for (int i = 0; i < top.size(); i++) {
                 FishingContest.PlayerScore score = top.get(i);
                 String rank = rankColors[Math.min(i, rankColors.length - 1)];
                 sender.sendMessage(ChatUtil.color(
                         "  " + rank + " &f" + score.getName()
-                                + " &8- &a" + score.getScore() + " fish"));
+                                + " &8· &e" + score.getScore() + " &7fish"));
             }
         }
-        sender.sendMessage(SEPARATOR);
+        sender.sendMessage("");
         return true;
     }
 

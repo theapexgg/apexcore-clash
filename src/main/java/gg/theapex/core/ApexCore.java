@@ -86,6 +86,9 @@ public class ApexCore extends JavaPlugin {
     private VaultManager vaultManager;
     private WarpManager warpManager;
     private ClanManager clanManager;
+    private TeamTokenManager teamTokenManager;
+    private TeamChallengeManager teamChallengeManager;
+    private AccoladeManager accoladeManager;
     private CombatManager combatManager;
     private KillFarmGuard killFarmGuard;
     private CooldownManager cooldownManager;
@@ -157,6 +160,8 @@ public class ApexCore extends JavaPlugin {
     private PlayerWipeManager playerWipeManager;
     private SeasonResetManager seasonResetManager;
     private SeasonArchiveManager seasonArchiveManager;
+    private gg.theapex.core.gui.SeasonFinaleGUI seasonFinaleGUI;
+    private gg.theapex.core.gui.ApexManageGUI apexManageGUI;
     private StaffChatManager staffChatManager;
 
     private WarpGUI warpGUI;
@@ -246,6 +251,7 @@ public class ApexCore extends JavaPlugin {
         if (clanManager != null && !mongoWritesSuspended) clanManager.saveAll();
         if (playerDataManager != null && !mongoWritesSuspended) playerDataManager.saveAll();
         if (competitiveQuestManager != null) competitiveQuestManager.shutdown();
+        if (teamChallengeManager != null) teamChallengeManager.shutdown();
         if (statsManager != null) statsManager.shutdown();
         // Stop async tasks that schedule follow-up work or touch Mongo before the client is closed.
         if (balanceTopManager != null) balanceTopManager.shutdown();
@@ -310,6 +316,9 @@ public class ApexCore extends JavaPlugin {
         this.warpManager = new WarpManager(this);
         this.tradeManager = new TradeManager(this);
         this.clanManager = new ClanManager(this);
+        this.teamTokenManager = new TeamTokenManager(this);
+        this.accoladeManager = new AccoladeManager(this);
+        this.teamChallengeManager = new TeamChallengeManager(this);
         this.cooldownManager = new CooldownManager(this);
         this.combatManager = new CombatManager(this);
         this.killFarmGuard = new KillFarmGuard(this);
@@ -393,6 +402,10 @@ public class ApexCore extends JavaPlugin {
         this.playerWipeManager = new PlayerWipeManager(this);
         this.seasonResetManager = new SeasonResetManager(this);
         this.seasonArchiveManager = new SeasonArchiveManager(this);
+        this.seasonFinaleGUI = new gg.theapex.core.gui.SeasonFinaleGUI(this);
+        getServer().getPluginManager().registerEvents(this.seasonFinaleGUI, this);
+        this.apexManageGUI = new gg.theapex.core.gui.ApexManageGUI(this);
+        getServer().getPluginManager().registerEvents(this.apexManageGUI, this);
         this.staffChatManager = new StaffChatManager(this);
         this.commandLogManager = new CommandLogManager(this);
         this.staffLogManager = new StaffLogManager(this);
@@ -454,6 +467,7 @@ public class ApexCore extends JavaPlugin {
         getServer().getPluginManager().registerEvents(clanAdminGUI, this);
         ClanPointHistoryGUI clanPointHistoryGUI = new ClanPointHistoryGUI(this);
         getServer().getPluginManager().registerEvents(clanPointHistoryGUI, this);
+        getServer().getPluginManager().registerEvents(new TeamPermissionsGUI(this), this);
 
         this.rulesGUI = new RulesGUI(this);
         getServer().getPluginManager().registerEvents(this.rulesGUI, this);
@@ -723,6 +737,29 @@ public class ApexCore extends JavaPlugin {
         reg("vote", new VoteCommand(this));
         reg("weekendrewards", new WeekendRewardsCommand(this));
         reg("fix", new FixCommand(this));
+        GamemodeCommand gmCmd = new GamemodeCommand();
+        reg("gamemode", gmCmd);
+        reg("gmc", gmCmd);
+        reg("gms", gmCmd);
+        reg("gma", gmCmd);
+        reg("gmsp", gmCmd);
+        TeleportAdminCommand tpCmd = new TeleportAdminCommand(this);
+        reg("tp", tpCmd);
+        reg("tphere", tpCmd);
+        reg("tpall", tpCmd);
+        reg("tppos", tpCmd);
+        GiveCommand giveCmd = new GiveCommand();
+        reg("give", giveCmd);
+        reg("i", giveCmd);
+        StaffUtilityCommand utilCmd = new StaffUtilityCommand();
+        reg("heal", utilCmd);
+        reg("feed", utilCmd);
+        reg("fly", utilCmd);
+        reg("speed", utilCmd);
+        reg("flyspeed", utilCmd);
+        reg("walkspeed", utilCmd);
+        reg("clear", utilCmd);
+        reg("more", utilCmd);
         reg("crate", new CrateCommand(this));
         reg("reclaim", new ReclaimCommand(this));
         reg("pet", new PetCommand(this));
@@ -974,6 +1011,9 @@ public class ApexCore extends JavaPlugin {
     public ServerMetaStore getServerMetaStore() { return serverMetaStore; }
     public PlayerDataManager getPlayerDataManager() { return playerDataManager; }
     public ClanManager getClanManager() { return clanManager; }
+    public TeamTokenManager getTeamTokenManager() { return teamTokenManager; }
+    public TeamChallengeManager getTeamChallengeManager() { return teamChallengeManager; }
+    public AccoladeManager getAccoladeManager() { return accoladeManager; }
     public AuctionManager getAuctionManager() { return auctionManager; }
     public EconomyManager getEconomyManager() { return economyManager; }
     public Economy getEconomy() { return vaultEconomy; }
@@ -1065,6 +1105,8 @@ public class ApexCore extends JavaPlugin {
     public PlayerWipeManager getPlayerWipeManager() { return playerWipeManager; }
     public SeasonResetManager getSeasonResetManager() { return seasonResetManager; }
     public SeasonArchiveManager getSeasonArchiveManager() { return seasonArchiveManager; }
+    public gg.theapex.core.gui.SeasonFinaleGUI getSeasonFinaleGUI() { return seasonFinaleGUI; }
+    public gg.theapex.core.gui.ApexManageGUI getApexManageGUI() { return apexManageGUI; }
     public RollbackGUI getRollbackGUI() { return rollbackGUI; }
     public JailGUI getJailGUI() { return jailGUI; }
     public WarpGUI getWarpGUI() { return warpGUI; }

@@ -10,7 +10,7 @@ package gg.theapex.core.quests;
  */
 public final class QuestStreakMultiplier {
 
-    public static final double CAP = 2.0;
+    public static final double CAP = 1.5;
 
     private QuestStreakMultiplier() {}
 
@@ -20,16 +20,16 @@ public final class QuestStreakMultiplier {
     public static double multiplierForStreak(int streakDays) {
         if (streakDays <= 0) return 1.0;
         switch (streakDays) {
-            case 1: return 1.25;
-            case 2: return 1.40;
-            case 3: return 1.55;
-            case 4: return 1.70;
-            case 5: return 1.76;
-            case 6: return 1.82;
-            case 7: return 1.88;
+            case 1: return 1.15;
+            case 2: return 1.25;
+            case 3: return 1.32;
+            case 4: return 1.38;
+            case 5: return 1.42;
+            case 6: return 1.45;
+            case 7: return 1.48;
             default:
                 int blocksAfter7 = (streakDays - 8) / 2 + 1;
-                double m = 1.88 + 0.03 * blocksAfter7;
+                double m = 1.48 + 0.01 * blocksAfter7;
                 return Math.min(CAP, m);
         }
     }

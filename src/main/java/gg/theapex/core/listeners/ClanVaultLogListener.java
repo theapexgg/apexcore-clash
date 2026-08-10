@@ -1,6 +1,7 @@
 package gg.theapex.core.listeners;
 
 import gg.theapex.core.ApexCore;
+import gg.theapex.core.clans.TeamPermission;
 import gg.theapex.core.data.Clan;
 import gg.theapex.core.managers.StaffLogManager;
 import gg.theapex.core.stafflogs.StaffLogType;
@@ -9,7 +10,11 @@ import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
+import org.bukkit.event.inventory.ClickType;
+import org.bukkit.event.inventory.InventoryAction;
+import org.bukkit.event.inventory.InventoryClickEvent;
 import org.bukkit.event.inventory.InventoryCloseEvent;
+import org.bukkit.event.inventory.InventoryDragEvent;
 import org.bukkit.event.inventory.InventoryOpenEvent;
 import org.bukkit.inventory.Inventory;
 import org.bukkit.inventory.ItemStack;
@@ -26,6 +31,88 @@ public class ClanVaultLogListener implements Listener {
 
     public ClanVaultLogListener(ApexCore plugin) {
         this.plugin = plugin;
+    }
+
+    @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
+    public void onVaultClick(InventoryClickEvent event) {
+        if (!(event.getWhoClicked() instanceof Player)) return;
+        Player player = (Player) event.getWhoClicked();
+        Clan clan = resolveClanFromTitle(event.getView().getTitle());
+        if (clan == null) return;
+        if (isStaffForeignVault(player, clan)) return;
+
+        boolean topClick = event.getRawSlot() < event.getView().getTopInventory().getSize();
+        InventoryAction action = event.getAction();
+
+        boolean movingIntoVault = false;
+        boolean movingOutOfVault = false;
+
+        if (topClick) {
+            // Clicking vault slots
+            if (action == InventoryAction.PLACE_ALL || action == InventoryAction.PLACE_ONE
+                    || action == InventoryAction.PLACE_SOME || action == InventoryAction.SWAP_WITH_CURSOR) {
+                movingIntoVault = event.getCursor() != null && event.getCursor().getType() != org.bukkit.Material.AIR;
+                movingOutOfVault = event.getCurrentItem() != null && event.getCurrentItem().getType() != org.bukkit.Material.AIR
+                        && action == InventoryAction.SWAP_WITH_CURSOR;
+            }
+            if (action == InventoryAction.PICKUP_ALL || action == InventoryAction.PICKUP_HALF
+                    || action == InventoryAction.PICKUP_ONE || action == InventoryAction.PICKUP_SOME
+                    || action == InventoryAction.MOVE_TO_OTHER_INVENTORY) {
+                movingOutOfVault = event.getCurrentItem() != null && event.getCurrentItem().getType() != org.bukkit.Material.AIR;
+            }
+            if (action == InventoryAction.HOTBAR_SWAP || action == InventoryAction.HOTBAR_MOVE_AND_READD) {
+                movingOutOfVault = true;
+                movingIntoVault = true;
+            }
+        } else if (action == InventoryAction.MOVE_TO_OTHER_INVENTORY) {
+            // Shift-click from player inv into vault
+            movingIntoVault = true;
+        }
+
+        if (event.getClick() == ClickType.NUMBER_KEY && topClick) {
+            movingOutOfVault = true;
+            movingIntoVault = true;
+        }
+
+        if (movingIntoVault && !clan.hasTeamPermission(player.getUniqueId(), TeamPermission.VAULT_DEPOSIT)) {
+            event.setCancelled(true);
+            player.sendMessage(ChatColor.RED + "No permission to deposit into the team vault.");
+            return;
+        }
+        if (movingOutOfVault && !clan.hasTeamPermission(player.getUniqueId(), TeamPermission.VAULT_WITHDRAW)) {
+            event.setCancelled(true);
+            player.sendMessage(ChatColor.RED + "No permission to withdraw from the team vault.");
+        }
+    }
+
+    @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
+    public void onVaultDrag(InventoryDragEvent event) {
+        if (!(event.getWhoClicked() instanceof Player)) return;
+        Player player = (Player) event.getWhoClicked();
+        Clan clan = resolveClanFromTitle(event.getView().getTitle());
+        if (clan == null) return;
+        if (isStaffForeignVault(player, clan)) return;
+
+        int topSize = event.getView().getTopInventory().getSize();
+        boolean touchesVault = false;
+        for (int slot : event.getRawSlots()) {
+            if (slot < topSize) {
+                touchesVault = true;
+                break;
+            }
+        }
+        if (!touchesVault) return;
+
+        if (!clan.hasTeamPermission(player.getUniqueId(), TeamPermission.VAULT_DEPOSIT)) {
+            event.setCancelled(true);
+            player.sendMessage(ChatColor.RED + "No permission to deposit into the team vault.");
+        }
+    }
+
+    private boolean isStaffForeignVault(Player player, Clan clan) {
+        Clan own = plugin.getClanManager().getClanByPlayer(player);
+        boolean foreign = own == null || !own.getId().equals(clan.getId());
+        return foreign && player.hasPermission("apex.admin");
     }
 
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)

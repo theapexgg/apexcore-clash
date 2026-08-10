@@ -4,6 +4,7 @@ import gg.theapex.core.ApexCore;
 import gg.theapex.core.crates.Crate;
 import gg.theapex.core.gui.SupplyCacheAdminGUI;
 import gg.theapex.core.util.SupplyDropLoot;
+import gg.theapex.core.utils.ItemSinkUtil;
 import gg.theapex.core.utils.StackableItemUtil;
 import gg.theapex.core.utils.VanillaXpUtil;
 import org.bukkit.ChatColor;
@@ -660,7 +661,7 @@ public class SupplyCacheManager {
         ItemMeta meta = sword.getItemMeta();
         meta.setDisplayName(color("&bSupply Blade"));
         sword.setItemMeta(meta);
-        return sword;
+        return ItemSinkUtil.applyUnrepairableTag(sword);
     }
 
     private ItemStack createPunchBow(int punch) {

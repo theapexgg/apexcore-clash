@@ -146,7 +146,7 @@ public class PlayerDataManager {
         premiumRewardsMap.putIfAbsent(uuid, new CopyOnWriteArrayList<>());
         kitCooldownsMap.putIfAbsent(uuid, new ConcurrentHashMap<>());
         if (plugin.getApexEconomy() != null) {
-            plugin.getApexEconomy().syncFromProfile(uuid, name, balance);
+            data.setBalance(plugin.getApexEconomy().syncFromProfile(uuid, name, balance));
         }
     }
 
@@ -408,7 +408,8 @@ public class PlayerDataManager {
             data.initCollections();
 
             if (plugin.getApexEconomy() != null) {
-                plugin.getApexEconomy().syncFromProfile(uuid, data.getName(), data.getBalance());
+                data.setBalance(plugin.getApexEconomy().syncFromProfile(
+                        uuid, data.getName(), data.getBalance()));
             }
 
             if (doc != null && plugin.getCompetitiveQuestManager() != null && doc.containsKey("competitiveQuests")) {

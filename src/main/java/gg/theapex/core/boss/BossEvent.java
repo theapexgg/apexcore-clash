@@ -828,6 +828,7 @@ public class BossEvent implements Listener {
         if (attacker == null) return;
         double dmg = Math.min(e.getFinalDamage(), boss.getHealth());
         contributions.merge(attacker.getUniqueId(), dmg, Double::sum);
+        creditBossQuestDamage(attacker, dmg);
 
         // T3 enrage: reset boss velocity 1 tick after each hit (knockback immunity)
         if (tier == BossTier.TIER_3 && enraged) {
@@ -1397,6 +1398,7 @@ public class BossEvent implements Listener {
 
         if (attacker != null) {
             contributions.merge(attacker.getUniqueId(), Math.min(dmg, virtualHealth), Double::sum);
+            creditBossQuestDamage(attacker, Math.min(dmg, virtualHealth));
         }
 
         virtualHealth = Math.max(0.0, virtualHealth - dmg);
@@ -1424,6 +1426,15 @@ public class BossEvent implements Listener {
     }
 
     private static String cc(String s) { return ChatUtil.color(s); }
+
+    /** Hearts of boss damage (same units as PvP DEAL_DAMAGE quests). */
+    private void creditBossQuestDamage(Player attacker, double damage) {
+        if (attacker == null || damage <= 0) return;
+        if (plugin.getCompetitiveQuestManager() == null) return;
+        int hearts = (int) (damage / 2.0);
+        if (hearts <= 0) return;
+        plugin.getCompetitiveQuestManager().addProgress(attacker, gg.theapex.core.quests.QuestType.DEAL_BOSS_DAMAGE, hearts);
+    }
 
     private void awardScaledVanillaXp(Player player, String configPath) {
         int amount = plugin.getConfig().getInt(configPath, 0);

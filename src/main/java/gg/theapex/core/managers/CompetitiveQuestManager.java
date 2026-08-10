@@ -156,14 +156,15 @@ public class CompetitiveQuestManager {
 
         List<CompetitiveQuest> quests = new ArrayList<>();
         boolean inClan = isPlayerInClan(uuid);
-        addUniqueDailyQuests(quests, QuestDifficulty.EASY, inClan);
-        addUniqueDailyQuests(quests, QuestDifficulty.NORMAL, inClan);
-        addUniqueDailyQuests(quests, QuestDifficulty.HARD, inClan);
+        Player online = Bukkit.getPlayer(uuid);
+        addUniqueDailyQuests(quests, QuestDifficulty.EASY, online, inClan);
+        addUniqueDailyQuests(quests, QuestDifficulty.NORMAL, online, inClan);
+        addUniqueDailyQuests(quests, QuestDifficulty.HARD, online, inClan);
         quests.addAll(weeklyKeep);
 
         if (shouldOfferNewWeekly(quests)) {
             long weeklyExpiry = currentWeeklyPeriodEndMs();
-            quests.add(QuestTemplate.getRandom(QuestDifficulty.WEEKLY, inClan)
+            quests.add(QuestTemplate.getRandom(QuestDifficulty.WEEKLY, online, inClan)
                     .createQuest(QuestDifficulty.WEEKLY, weeklyExpiry,
                             resolveClanPointReward(QuestDifficulty.WEEKLY)));
         }
@@ -227,9 +228,9 @@ public class CompetitiveQuestManager {
         return plugin.getClanManager() != null && plugin.getClanManager().getClanByPlayer(uuid) != null;
     }
 
-    private void addUniqueDailyQuests(List<CompetitiveQuest> quests, QuestDifficulty difficulty, boolean inClan) {
+    private void addUniqueDailyQuests(List<CompetitiveQuest> quests, QuestDifficulty difficulty, Player player, boolean inClan) {
         List<QuestTemplate> templates = filterTemplatesForPlayer(
-                new ArrayList<>(Arrays.asList(QuestTemplate.getTemplates(difficulty))), inClan);
+                new ArrayList<>(Arrays.asList(QuestTemplate.getTemplates(difficulty))), player, inClan);
         Collections.shuffle(templates);
         int count = Math.min(DAILY_QUEST_COUNT, templates.size());
         List<QuestTemplate> picked = new ArrayList<>(count);
@@ -270,15 +271,18 @@ public class CompetitiveQuestManager {
         return plugin.getConfig().getDouble(key, fallback);
     }
 
-    private static List<QuestTemplate> filterTemplatesForPlayer(List<QuestTemplate> templates, boolean inClan) {
+    private static List<QuestTemplate> filterTemplatesForPlayer(List<QuestTemplate> templates, Player player, boolean inClan) {
         List<QuestTemplate> filtered = new ArrayList<>();
         for (QuestTemplate tpl : templates) {
             if (!inClan && QuestTemplate.isClanGated(tpl.getType())) continue;
+            if (!tpl.canReceive(player)) continue;
             filtered.add(tpl);
         }
         if (!filtered.isEmpty()) return filtered;
         for (QuestTemplate tpl : templates) {
-            if (!QuestTemplate.isClanGated(tpl.getType())) filtered.add(tpl);
+            if (QuestTemplate.isClanGated(tpl.getType())) continue;
+            if (tpl.isRankGated()) continue;
+            filtered.add(tpl);
         }
         return filtered.isEmpty() ? templates : filtered;
     }
@@ -515,7 +519,7 @@ public class CompetitiveQuestManager {
             return false;
         }
         plugin.getEconomyManager().withdraw(p, cost);
-        CompetitiveQuest newQuest = QuestTemplate.getRandom(quest.getDifficulty(), isPlayerInClan(p.getUniqueId()))
+        CompetitiveQuest newQuest = QuestTemplate.getRandom(quest.getDifficulty(), p, isPlayerInClan(p.getUniqueId()))
                 .createQuest(quest.getDifficulty(), quest.getExpiryTime(),
                         resolveClanPointReward(quest.getDifficulty()));
         List<CompetitiveQuest> quests = getPlayerQuests(p);

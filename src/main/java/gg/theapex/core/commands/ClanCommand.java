@@ -2,12 +2,15 @@ package gg.theapex.core.commands;
 
 import gg.theapex.core.ApexCore;
 import gg.theapex.core.clans.ClanRole;
+import gg.theapex.core.clans.TeamPermission;
 import gg.theapex.core.data.Clan;
 import gg.theapex.core.gui.ClanAdminGUI;
 import gg.theapex.core.gui.ClanPointHistoryGUI;
 import gg.theapex.core.gui.ClanTopGUI;
 import gg.theapex.core.gui.ClanUpgradeGUI;
+import gg.theapex.core.gui.TeamPermissionsGUI;
 import gg.theapex.core.managers.ClanManager;
+import gg.theapex.core.managers.TeamTokenManager;
 import gg.theapex.core.utils.LogUtil;
 import net.md_5.bungee.api.chat.ClickEvent;
 import net.md_5.bungee.api.chat.ComponentBuilder;
@@ -72,11 +75,28 @@ public class ClanCommand implements CommandExecutor {
                 break;
             case "vault":
             case "v":
-                if (checkClan(p, clan)) p.openInventory(clan.getVault());
+                handleVault(p, clan);
+                break;
+            case "perms":
+            case "permissions":
+            case "vaultperms":
+                handlePerms(p, clan);
                 break;
             case "upgrade":
             case "upgrades":
                 if (checkClan(p, clan)) new ClanUpgradeGUI(plugin).open(p, clan);
+                break;
+            case "tokens":
+            case "token":
+                handleTokens(p, clan, args);
+                break;
+            case "challenges":
+            case "challenge":
+                if (checkClan(p, clan)) new gg.theapex.core.gui.TeamChallengeGUI(plugin).open(p, clan);
+                break;
+            case "accolades":
+            case "accolade":
+                handleAccolades(p, args.length > 1 ? args[1] : null, clan);
                 break;
             case "ff":
             case "friendlyfire": handleFriendlyFire(p, clan); break;
@@ -115,6 +135,7 @@ public class ClanCommand implements CommandExecutor {
             p.sendMessage(ACCENT + "/team admin forcekick <player>");
             p.sendMessage(ACCENT + "/team admin disband <team>");
             p.sendMessage(ACCENT + "/team admin points <team> <add/remove/set> <amount>");
+            p.sendMessage(ACCENT + "/team admin tokens <team> <add/remove/set> <amount>");
             p.sendMessage(ACCENT + "/team admin vault <team>");
             p.sendMessage("");
             p.sendMessage(ChatColor.RED + "" + ChatColor.BOLD + "STRIKES SYSTEM:");
@@ -220,6 +241,25 @@ public class ClanCommand implements CommandExecutor {
             clanManager.modifyCompetitivePoints(c, delta, false, source, p.getName(), op + " " + amount);
             LogUtil.logAdminAction(p.getName(), "team points " + op, c.getName() + " -> " + c.getPoints());
             p.sendMessage(SUCCESS_PREFIX + c.getName() + " points updated to " + c.getPoints());
+        }
+        else if (action.equals("tokens") || action.equals("token")) {
+            if (args.length < 5) { p.sendMessage(ERROR_PREFIX + "Usage: /team admin tokens <team> <add/remove/set> <amount>"); return; }
+            Clan c = clanManager.getClanByName(args[2]);
+            if (c == null) { p.sendMessage(ERROR_PREFIX + "Team not found."); return; }
+
+            TeamTokenManager tokens = plugin.getTeamTokenManager();
+            if (tokens == null) { p.sendMessage(ERROR_PREFIX + "Team Tokens are unavailable."); return; }
+
+            int amount;
+            try { amount = Integer.parseInt(args[4]); } catch (Exception e) { p.sendMessage(ERROR_PREFIX + "Invalid amount."); return; }
+
+            String op = args[3].toLowerCase();
+            int balance = tokens.adminModify(c, op, amount, p.getName());
+            if (balance < 0) { p.sendMessage(ERROR_PREFIX + "Use add, remove, or set."); return; }
+
+            LogUtil.logAdminAction(p.getName(), "team tokens " + op, c.getName() + " -> " + balance);
+            p.sendMessage(SUCCESS_PREFIX + c.getName() + " now has " + ChatColor.AQUA + balance
+                    + ChatColor.GRAY + " Team Tokens.");
         }
          else if (action.equals("vault")) {
             if (args.length < 3) { p.sendMessage(ERROR_PREFIX + "Usage: /team admin vault <team>"); return; }
@@ -379,7 +419,10 @@ public class ClanCommand implements CommandExecutor {
 
     private void handleInvite(Player p, Clan clan, String[] args) {
         if (!checkClan(p, clan)) return;
-        if (!clan.isCaptain(p.getUniqueId())) { p.sendMessage(ERROR_PREFIX + "No permission."); return; }
+        if (!clan.hasTeamPermission(p.getUniqueId(), TeamPermission.INVITE)) {
+            p.sendMessage(ERROR_PREFIX + "No permission to invite.");
+            return;
+        }
         if (args.length < 2) { p.sendMessage(ERROR_PREFIX + "Usage: /team invite <player>"); return; }
         if (clan.getMembers().size() >= clan.getMaxMembers()) { p.sendMessage(ERROR_PREFIX + "Team is full."); return; }
 
@@ -474,7 +517,8 @@ public class ClanCommand implements CommandExecutor {
                 + TEXT + "  Deaths: " + VALUE + clan.getDeaths()
                 + TEXT + "  KDR: " + VALUE + kdrStr);
         p.sendMessage(TEXT + "  KoTH wins: " + ChatColor.GOLD + clan.getKothWins()
-                + TEXT + "  Balance: " + ChatColor.GREEN + "$" + String.format("%.2f", clan.getBalance()));
+                + TEXT + "  Bank: " + ChatColor.GREEN + "$" + String.format("%,.0f", clan.getBalance())
+                + TEXT + "/" + VALUE + "$" + String.format("%,d", clanManager.getBankCapacity(clan)));
 
         String strikesColor = clan.getStrikes() >= 2 ? ChatColor.RED.toString()
                 : (clan.getStrikes() == 1 ? ChatColor.YELLOW.toString() : ChatColor.GREEN.toString());
@@ -490,7 +534,12 @@ public class ClanCommand implements CommandExecutor {
             p.sendMessage(TEXT + "  Nametag: " + TEXT + "Not unlocked");
         }
 
-        p.sendMessage(TEXT + "  Roster Cap: " + VALUE + ClanManager.MAX_MEMBERS);
+        p.sendMessage(TEXT + "  Roster Cap: " + VALUE + clan.getMaxMembers()
+                + TEXT + "  Tokens: " + ChatColor.AQUA + clan.getTeamTokens());
+        if (!clan.getAccolades().isEmpty()) {
+            p.sendMessage(TEXT + "  Accolades: " + ACCENT + clan.getAccolades().size()
+                    + ChatColor.DARK_GRAY + " (/team accolades)");
+        }
 
         p.sendMessage("");
         p.sendMessage(TEXT + "  Team Members:");
@@ -626,8 +675,8 @@ public class ClanCommand implements CommandExecutor {
 
     private void handleKick(Player p, Clan clan, String[] args) {
         if (!checkClan(p, clan)) return;
-        if (!clan.isCaptain(p.getUniqueId())) {
-            p.sendMessage(ERROR_PREFIX + "No permission.");
+        if (!clan.hasTeamPermission(p.getUniqueId(), TeamPermission.KICK)) {
+            p.sendMessage(ERROR_PREFIX + "No permission to kick.");
             return;
         }
         if (args.length < 2) {
@@ -822,10 +871,20 @@ public class ClanCommand implements CommandExecutor {
     private void handleBank(Player p, Clan clan) {
         if (!checkClan(p, clan)) return;
 
+        int capacity = clanManager.getBankCapacity(clan);
+        double room = clanManager.getBankDepositRoom(clan);
+
         p.sendMessage(LINE);
         p.sendMessage(" " + PRIMARY + ChatColor.BOLD + clan.getName().toUpperCase() + " BANK");
         p.sendMessage("");
-        p.sendMessage(TEXT + " Balance: " + ChatColor.GREEN + "$" + String.format("%.2f", clan.getBalance()));
+        p.sendMessage(TEXT + " Balance: " + ChatColor.GREEN + "$" + String.format("%,.2f", clan.getBalance())
+                + TEXT + " / " + VALUE + "$" + String.format("%,d", capacity));
+        if (room <= 0) {
+            p.sendMessage(TEXT + " Capacity: " + ChatColor.RED + "FULL"
+                    + TEXT + " — buy &eBank Storage &7in /team upgrades");
+        } else {
+            p.sendMessage(TEXT + " Deposit room: " + ChatColor.GREEN + "$" + String.format("%,.2f", room));
+        }
         p.sendMessage("");
         p.sendMessage(TEXT + " " + ChatColor.UNDERLINE + "Recent Transactions");
 
@@ -838,8 +897,31 @@ public class ClanCommand implements CommandExecutor {
         }
         p.sendMessage(LINE);
     }
+
+    private void handleVault(Player p, Clan clan) {
+        if (!checkClan(p, clan)) return;
+        if (!clan.hasTeamPermission(p.getUniqueId(), TeamPermission.VAULT_VIEW)) {
+            p.sendMessage(ERROR_PREFIX + "No permission to view the team vault.");
+            return;
+        }
+        p.openInventory(clan.getVault());
+    }
+
+    private void handlePerms(Player p, Clan clan) {
+        if (!checkClan(p, clan)) return;
+        if (!clan.isLeader(p.getUniqueId())) {
+            p.sendMessage(ERROR_PREFIX + "Leader only.");
+            return;
+        }
+        new TeamPermissionsGUI(plugin).open(p, clan);
+    }
+
     private void handleDeposit(Player p, Clan clan, String[] args) {
         if (!checkClan(p, clan)) return;
+        if (!clan.hasTeamPermission(p.getUniqueId(), TeamPermission.BANK_DEPOSIT)) {
+            p.sendMessage(ERROR_PREFIX + "No permission to deposit.");
+            return;
+        }
         if (args.length < 2) { p.sendMessage(ERROR_PREFIX + "Usage: /team deposit <amount>"); return; }
 
         Double amount = parseAmount(args[1]);
@@ -850,16 +932,35 @@ public class ClanCommand implements CommandExecutor {
             return;
         }
 
+        double room = clanManager.getBankDepositRoom(clan);
+        if (room <= 0) {
+            p.sendMessage(ERROR_PREFIX + "Team bank is full ($"
+                    + String.format("%,d", clanManager.getBankCapacity(clan))
+                    + "). Buy Bank Storage in /team upgrades.");
+            return;
+        }
+        if (amount > room) {
+            p.sendMessage(ERROR_PREFIX + "Only $" + String.format("%,.2f", room)
+                    + " deposit room left (cap $"
+                    + String.format("%,d", clanManager.getBankCapacity(clan)) + ").");
+            return;
+        }
+
         plugin.getEconomyManager().withdraw(p, amount);
         clan.deposit(amount, p.getName());
         clanManager.saveClan(clan);
 
-        p.sendMessage(SUCCESS_PREFIX + "Deposited " + ChatColor.GREEN + "$" + amount);
+        p.sendMessage(SUCCESS_PREFIX + "Deposited " + ChatColor.GREEN + "$" + String.format("%,.2f", amount)
+                + TEXT + " (" + VALUE + "$" + String.format("%,.2f", clan.getBalance())
+                + TEXT + "/" + VALUE + "$" + String.format("%,d", clanManager.getBankCapacity(clan)) + TEXT + ")");
     }
 
     private void handleWithdraw(Player p, Clan clan, String[] args) {
         if (!checkClan(p, clan)) return;
-        if (!clan.isCaptain(p.getUniqueId())) { p.sendMessage(ERROR_PREFIX + "Captains only."); return; }
+        if (!clan.hasTeamPermission(p.getUniqueId(), TeamPermission.BANK_WITHDRAW)) {
+            p.sendMessage(ERROR_PREFIX + "No permission to withdraw.");
+            return;
+        }
         if (args.length < 2) { p.sendMessage(ERROR_PREFIX + "Usage: /team withdraw <amount>"); return; }
 
         Double amount = parseAmount(args[1]);
@@ -873,7 +974,7 @@ public class ClanCommand implements CommandExecutor {
         if (clan.withdraw(amount, p.getName())) {
             plugin.getEconomyManager().deposit(p, amount);
             clanManager.saveClan(clan);
-            p.sendMessage(SUCCESS_PREFIX + "Withdrew " + ChatColor.RED + "$" + amount);
+            p.sendMessage(SUCCESS_PREFIX + "Withdrew " + ChatColor.RED + "$" + String.format("%,.2f", amount));
         }
     }
 
@@ -903,16 +1004,20 @@ public class ClanCommand implements CommandExecutor {
         sendJsonHover(p, "/team chat <msg>", "Send a private message to team members.");
 
         // Progression & Economy
-        sendJsonHover(p, "/team bank", "View the team's balance and transaction history.");
-        sendJsonHover(p, "/team deposit <amount>", "Deposit your personal money into the team bank.");
-        sendJsonHover(p, "/team withdraw <amount>", "Withdraw money from the team bank (Captains+).");
-        sendJsonHover(p, "/team vault", "Open the shared Team Vault (Upgradable).");
-        sendJsonHover(p, "/team upgrades", "Open the Team Upgrades GUI to buy perks.");
+        sendJsonHover(p, "/team bank", "View balance, capacity, and transaction history.");
+        sendJsonHover(p, "/team deposit <amount>", "Deposit money into the team bank.");
+        sendJsonHover(p, "/team withdraw <amount>", "Withdraw money from the team bank.");
+        sendJsonHover(p, "/team vault", "Open the shared Team Vault (upgradable).");
+        sendJsonHover(p, "/team upgrades", "Open the Team Upgrade Tree.");
+        sendJsonHover(p, "/team tokens", "View your Team Token balance and audit trail.");
+        sendJsonHover(p, "/team challenges", "View and claim weekly Team Challenges.");
+        sendJsonHover(p, "/team accolades", "View team accolades earned this map.");
+        sendJsonHover(p, "/team perms", "Edit rank permissions (Leader only).");
 
         // Management Commands
-        sendJsonHover(p, "/team invite <player>", "Invite a player to your team (Captains+).");
+        sendJsonHover(p, "/team invite <player>", "Invite a player (requires Invite perm).");
         sendJsonHover(p, "/team join <team>", "Accept a pending team invitation.");
-        sendJsonHover(p, "/team kick <player>", "Kick a member from the team (Captains+).");
+        sendJsonHover(p, "/team kick <player>", "Kick a member (requires Kick perm).");
         sendJsonHover(p, "/team leave", "Leave your current team.");
         sendJsonHover(p, "/team promote <player>", "Promote a member to Captain (Leader only).");
         sendJsonHover(p, "/team demote <player>", "Demote a Captain to Member (Leader only).");
@@ -957,6 +1062,104 @@ public class ClanCommand implements CommandExecutor {
     private boolean checkClan(Player p, Clan clan) {
         if (clan == null) { p.sendMessage(ERROR_PREFIX + "You are not in a team."); return false; }
         return true;
+    }
+
+    /** {@code /team tokens} — balance + earn/spend breakdown; {@code history [page]} for the raw log. */
+    private void handleTokens(Player p, Clan clan, String[] args) {
+        if (!checkClan(p, clan)) return;
+
+        TeamTokenManager tokens = plugin.getTeamTokenManager();
+        if (tokens == null) { p.sendMessage(ERROR_PREFIX + "Team Tokens are unavailable."); return; }
+
+        if (args.length >= 2 && (args[1].equalsIgnoreCase("history") || args[1].equalsIgnoreCase("log"))) {
+            int page = 1;
+            if (args.length >= 3) {
+                try { page = Math.max(1, Integer.parseInt(args[2])); } catch (NumberFormatException ignored) {}
+            }
+            int pageSize = 10;
+            int pageCount = tokens.getTokenHistoryPageCount(clan, pageSize);
+            page = Math.min(page, pageCount);
+            List<String> lines = tokens.getTokenHistoryPage(clan, page, pageSize);
+
+            p.sendMessage(LINE);
+            p.sendMessage("         " + PRIMARY + ChatColor.BOLD + "TEAM TOKEN HISTORY");
+            p.sendMessage("");
+            if (lines.isEmpty()) {
+                p.sendMessage(TEXT + "  No token activity yet.");
+            } else {
+                for (String line : lines) p.sendMessage("  " + line);
+            }
+            p.sendMessage("");
+            p.sendMessage(TEXT + "  Page " + VALUE + page + TEXT + "/" + VALUE + pageCount
+                    + TEXT + "  ·  " + ACCENT + "/team tokens history <page>");
+            p.sendMessage(LINE);
+            return;
+        }
+
+        Map<String, Integer> summary = tokens.summarizeTokenHistory(clan);
+        int earned = 0, spent = 0;
+        for (int amount : summary.values()) {
+            if (amount >= 0) earned += amount; else spent += amount;
+        }
+
+        p.sendMessage(LINE);
+        p.sendMessage("         " + PRIMARY + ChatColor.BOLD + "TEAM TOKENS");
+        p.sendMessage("");
+        p.sendMessage(TEXT + "  Balance: " + ChatColor.AQUA + ChatColor.BOLD + clan.getTeamTokens());
+        p.sendMessage(TEXT + "  Earned this map: " + ChatColor.GREEN + "+" + earned
+                + TEXT + "   Spent: " + ChatColor.RED + spent);
+        p.sendMessage("");
+
+        if (summary.isEmpty()) {
+            p.sendMessage(TEXT + "  Earn via KoTH, Hardpoint, events, challenges, votes, or 100+ streaks.");
+        } else {
+            p.sendMessage(TEXT + "  " + ChatColor.BOLD + "BY SOURCE");
+            for (Map.Entry<String, Integer> e : summary.entrySet()) {
+                int amount = e.getValue();
+                p.sendMessage(TEXT + "   | " + VALUE + e.getKey() + TEXT + ": "
+                        + (amount >= 0 ? ChatColor.GREEN + "+" : ChatColor.RED.toString()) + amount);
+            }
+        }
+        p.sendMessage("");
+        p.sendMessage(TEXT + "  Team Points are your leaderboard score and are never spent.");
+        p.sendMessage(ACCENT + "  /team tokens history" + TEXT + "  ·  " + ACCENT + "/team upgrades"
+                + TEXT + "  ·  " + ACCENT + "/team challenges");
+        p.sendMessage(LINE);
+    }
+
+    /** {@code /team accolades [team]} — list earned accolades for this map. */
+    private void handleAccolades(Player p, String targetName, Clan selfClan) {
+        Clan clan;
+        if (targetName != null) {
+            clan = clanManager.getClanByName(targetName);
+            if (clan == null) {
+                p.sendMessage(ERROR_PREFIX + "Team not found.");
+                return;
+            }
+        } else {
+            if (!checkClan(p, selfClan)) return;
+            clan = selfClan;
+        }
+
+        p.sendMessage(LINE);
+        p.sendMessage("         " + PRIMARY + ChatColor.BOLD + "TEAM ACCOLADES");
+        p.sendMessage(TEXT + "  " + clan.getName());
+        p.sendMessage("");
+
+        if (clan.getAccolades().isEmpty()) {
+            p.sendMessage(TEXT + "  No accolades yet this map.");
+        } else {
+            for (String id : clan.getAccolades()) {
+                gg.theapex.core.clans.Accolade accolade = gg.theapex.core.clans.Accolade.fromId(id);
+                if (accolade != null) {
+                    p.sendMessage(ACCENT + "  ✦ " + VALUE + accolade.getDisplayName()
+                            + TEXT + " — " + ChatColor.GRAY + accolade.getDescription());
+                } else {
+                    p.sendMessage(ACCENT + "  ✦ " + VALUE + id);
+                }
+            }
+        }
+        p.sendMessage(LINE);
     }
 
     private int getWeight(Clan c, UUID id) {

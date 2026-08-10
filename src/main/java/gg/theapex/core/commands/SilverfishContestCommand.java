@@ -15,9 +15,8 @@ import java.util.List;
 
 public class SilverfishContestCommand implements CommandExecutor, TabCompleter {
 
-    private static final String PREFIX = ChatUtil.color("&7&lSILVERFISH CONTEST &8» &f");
+    private static final String PREFIX = ChatUtil.color("&7&lSILVERFISH &8| &r");
     private static final String NO_PERM = ChatUtil.color("&cYou don't have permission to do that.");
-    private static final String SEPARATOR = ChatUtil.color("&8&m━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━");
 
     private final GrindingMobManager manager;
 
@@ -80,33 +79,33 @@ public class SilverfishContestCommand implements CommandExecutor, TabCompleter {
             return true;
         }
 
-        sender.sendMessage(SEPARATOR);
-        sender.sendMessage(PREFIX + ChatUtil.color("&fTime remaining: &a"
+        sender.sendMessage("");
+        sender.sendMessage(PREFIX + ChatUtil.color("&7Time left &8· &f"
                 + SilverfishContest.formatTime(contest.getTimer())));
 
         if (sender instanceof Player) {
             Player p = (Player) sender;
             int mine = contest.getPlayerKillCount(p);
-            sender.sendMessage(PREFIX + ChatUtil.color("&fYour kills: &a" + mine));
+            sender.sendMessage(PREFIX + ChatUtil.color("&7Your kills &8· &f" + mine));
         }
 
-        sender.sendMessage(PREFIX + ChatUtil.color("&fTop Slayers:"));
+        sender.sendMessage(PREFIX + ChatUtil.color("&7Leaderboard"));
 
-        String[] rankColors = {"&6&l#1", "&e&l#2", "&7#3", "&8#4", "&8#5"};
+        String[] rankColors = {"&6&l#1", "&e&l#2", "&f&l#3", "&7#4", "&7#5"};
         List<SilverfishContest.PlayerScore> top = contest.getTop(5);
 
         if (top.isEmpty()) {
-            sender.sendMessage(ChatUtil.color("  &7No kills yet — be the first!"));
+            sender.sendMessage(ChatUtil.color("  &7No kills yet."));
         } else {
             for (int i = 0; i < top.size(); i++) {
                 SilverfishContest.PlayerScore score = top.get(i);
                 String rank = rankColors[Math.min(i, rankColors.length - 1)];
                 sender.sendMessage(ChatUtil.color(
                         "  " + rank + " &f" + score.getName()
-                                + " &8- &a" + score.getScore() + " kills"));
+                                + " &8· &e" + score.getScore() + " &7kills"));
             }
         }
-        sender.sendMessage(SEPARATOR);
+        sender.sendMessage("");
         return true;
     }
 

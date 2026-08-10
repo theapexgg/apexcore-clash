@@ -101,10 +101,28 @@ public class MoneyPouchManager {
         if (tier == null) return null;
 
         int rolled = rollAmount(tier);
+        return buildPouchItem(tier, rolled, false);
+    }
+
+    /**
+     * Display-only pouch for crate previews / GUIs — does not roll a live payout amount.
+     * Amount NBT is 0 so a leaked preview stack cannot be opened for cash.
+     */
+    public ItemStack createPreviewPouch(String tierId) {
+        Tier tier = getTier(tierId);
+        if (tier == null) return null;
+        return buildPouchItem(tier, 0, true);
+    }
+
+    private ItemStack buildPouchItem(Tier tier, int amount, boolean previewOnly) {
         ItemStack item = new ItemStack(POUCH_MATERIAL, 1);
         ItemMeta meta = item.getItemMeta();
         meta.setDisplayName(ChatUtil.color(tier.getDisplayName()));
-        meta.setLore(buildPouchLore(tier));
+        List<String> lore = new ArrayList<>(buildPouchLore(tier));
+        if (previewOnly) {
+            lore.add(ChatUtil.color("&8Crate preview — open a crate to earn a real pouch."));
+        }
+        meta.setLore(lore);
         meta.addEnchant(org.bukkit.enchantments.Enchantment.DURABILITY, 1, true);
         meta.addItemFlags(ItemFlag.HIDE_ENCHANTS);
         item.setItemMeta(meta);
@@ -112,7 +130,7 @@ public class MoneyPouchManager {
         NBTItem nbt = new NBTItem(item);
         nbt.setString("apex_item_type", NBT_TYPE);
         nbt.setString(NBT_TIER, tier.getId());
-        nbt.setInteger(NBT_AMOUNT, rolled);
+        nbt.setInteger(NBT_AMOUNT, Math.max(0, amount));
         return nbt.getItem();
     }
 
@@ -194,6 +212,7 @@ public class MoneyPouchManager {
     public void openPouch(Player player, ItemStack hand) {
         if (player == null || !isMoneyPouch(hand)) return;
 
+        UUID uuid = player.getUniqueId();
         String tierId = getTierId(hand);
         Tier tier = getTier(tierId);
         if (tier == null) {
@@ -207,10 +226,15 @@ public class MoneyPouchManager {
             return;
         }
 
-        UUID uuid = player.getUniqueId();
-        consumeOne(player, hand);
-        pendingOpens.put(uuid, new PendingOpen(tier, amount, player.getName()));
+        // Reserve the pending slot BEFORE consuming the item so a second open
+        // during reveal cannot burn pouch B or overwrite pouch A's payout.
+        PendingOpen pending = new PendingOpen(tier, amount, player.getName());
+        if (pendingOpens.putIfAbsent(uuid, pending) != null) {
+            player.sendMessage(ChatColor.RED + "Wait for your current money pouch to finish opening!");
+            return;
+        }
 
+        consumeOne(player, hand);
         MoneyPouchRevealUtil.play(plugin, player, amount, tier, () -> completeOpen(uuid));
     }
 

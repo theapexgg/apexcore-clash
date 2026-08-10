@@ -176,7 +176,13 @@ public class GiveItemCommand implements CommandExecutor {
 
     /** Resolves a giveitem id for crate previews (clone safe for display). */
     public ItemStack resolvePreviewItem(String itemId) {
-        ItemStack item = resolveItem(itemId);
+        if (itemId == null) return null;
+        String id = itemId.toLowerCase().trim();
+        if (id.startsWith("money_pouch_") && plugin.getMoneyPouchManager() != null) {
+            ItemStack preview = plugin.getMoneyPouchManager().createPreviewPouch(id.substring("money_pouch_".length()));
+            return preview != null ? preview : null;
+        }
+        ItemStack item = resolveItem(id);
         return item != null ? item.clone() : null;
     }
 

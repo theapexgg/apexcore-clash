@@ -131,7 +131,7 @@ public class EventAdminGUI implements Listener {
         if (session.type.equalsIgnoreCase("LMS")) {
             int warning = plugin.getConfig().getInt("events.lms.warning-seconds", 60);
             inv.setItem(22, createItem(Material.WATCH, "&e&lWarning Countdown", false, "&7All online players teleported", "&7with their own gear after &f" + warning + "s", "", "&7Edit in &fconfig.yml"));
-            inv.setItem(40, createItem(Material.STAINED_CLAY, "&6&lSTART SERVER LMS", false, (short) 1, "&7Pull in all online players.", "&7Death drops inventory.", "", "&c» Click to begin countdown"));
+            inv.setItem(40, createItem(Material.STAINED_CLAY, "&6&lSTART SERVER LMS", false, (short) 1, "&7Centered on &fyou&7 — no map needed.", "&7Pull in all online players.", "&7Death drops inventory.", "", "&c» Click to begin countdown"));
         } else if (session.type.equalsIgnoreCase("SUMO")) {
             inv.setItem(22, createItem(Material.SIGN, "&e&lMin Players", false, "&7Required: &f" + session.min, "", "&6L-Click &7+2 | &6R-Click &7-2"));
             inv.setItem(24, createItem(Material.SKULL_ITEM, "&e&lMax Players", false, (short)3, "&7Limit: &f" + session.max, "", "&6L-Click &7+2 | &6R-Click &7-2"));
@@ -227,12 +227,12 @@ public class EventAdminGUI implements Listener {
             }
             else if (slot == 40) {
                 if (session.type.equalsIgnoreCase("LMS")) {
-                    String err = manager.startServerLms(session.map);
+                    String err = manager.startServerLmsAtHost(p);
                     if (err != null) {
                         p.sendMessage(ChatUtil.color("&c&l! &7" + err));
                         p.playSound(p.getLocation(), Sound.VILLAGER_NO, 1f, 1f);
                     } else {
-                        p.sendMessage(ChatUtil.color("&6&lAPEX &8» &fServer LMS countdown started on map &e" + session.map + "&f."));
+                        p.sendMessage(ChatUtil.color("&6&lAPEX &8» &fLMS countdown started &7(centered on you)."));
                         p.playSound(p.getLocation(), Sound.LEVEL_UP, 1f, 1.2f);
                     }
                     p.closeInventory();

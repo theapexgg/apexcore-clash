@@ -1,6 +1,7 @@
 package gg.theapex.core.managers;
 
 import gg.theapex.core.ApexCore;
+import gg.theapex.core.data.Clan;
 import gg.theapex.core.util.EventBonusLoot;
 import gg.theapex.core.util.WeekendRewardBoost;
 import gg.theapex.core.events.*;
@@ -71,6 +72,13 @@ public class EventManager {
     private final Map<UUID, ItemStack[]> previousInventory = new HashMap<>();
     private final Map<UUID, ItemStack[]> previousArmor = new HashMap<>();
     private final Map<UUID, Integer> pendingEventKeys = new HashMap<>();
+
+    /**
+     * Teams already credited Team Tokens for the current event. {@link #giveToken}
+     * runs once per winning player, so team minigames (TDM, RedRover) would
+     * otherwise pay a team once per winner. Cleared in {@link #hostEvent}.
+     */
+    private final Set<String> eventTokenAwardedClans = new HashSet<>();
     private final Set<UUID> skipNextRespawnKit = new HashSet<>();
 
     private long lastBroadcast = 0;
@@ -267,6 +275,7 @@ public class EventManager {
         this.currentEvent = event;
         this.isRunning = false;
         this.players.clear();
+        this.eventTokenAwardedClans.clear();
         cancelIdleTask();
 
         // Auto-cancel after 3 minutes if nobody has joined
@@ -355,6 +364,42 @@ public class EventManager {
         }
 
         LMSEvent event = new LMSEvent(plugin, this, resolvedMap);
+        return beginLmsCountdown(event,
+                "&8| &7Map &f" + resolvedMap,
+                "&8| &7All online players will be teleported with &ftheir own gear",
+                "&8| &cDeath drops your inventory &8— &7last alive wins");
+    }
+
+    /**
+     * Season-finale LMS centered on the host. Everyone teleports to the host after countdown.
+     * No map name / events.yml setup required.
+     *
+     * @return null on success, or an error message if the start was blocked
+     */
+    public String startServerLmsAtHost(Player host) {
+        if (host == null || !host.isOnline()) {
+            return "Host player is required (stand in the LMS arena center).";
+        }
+        if (currentEvent != null) {
+            return "An event is already active.";
+        }
+
+        String blockReason = validateLmsStart();
+        if (blockReason != null) return blockReason;
+
+        if (Bukkit.getOnlinePlayers().size() < 2) {
+            return "At least 2 players must be online to start LMS.";
+        }
+
+        Location center = host.getLocation().clone();
+        LMSEvent event = new LMSEvent(plugin, this, center);
+        return beginLmsCountdown(event,
+                "&8| &7Centered on &f" + host.getName(),
+                "&8| &7Everyone teleports to the arena with &ftheir own gear",
+                "&8| &cDeath drops your inventory &8— &7last alive wins");
+    }
+
+    private String beginLmsCountdown(LMSEvent event, String... announceBody) {
         this.currentEvent = event;
         this.isRunning = false;
         this.players.clear();
@@ -363,12 +408,7 @@ public class EventManager {
         cancelLmsCountdown();
 
         int warningSeconds = plugin.getConfig().getInt("events.lms.warning-seconds", 60);
-        ApexTheme.announce(
-                "&6&lLMS &8| &e&lLAST MAN STANDING",
-                "&8| &7Map &f" + resolvedMap,
-                "&8| &7All online players will be teleported with &ftheir own gear",
-                "&8| &cDeath drops your inventory &8— &7last alive wins"
-        );
+        ApexTheme.announce("&6&lLMS &8| &e&lLAST MAN STANDING", announceBody);
         Bukkit.broadcastMessage(ChatUtil.color("&6&lLMS &8» &eStarting in &f" + warningSeconds + " &7seconds. Prepare your loadout."));
 
         final int[] secondsLeft = {warningSeconds};
@@ -932,6 +972,8 @@ public class EventManager {
 
         int mobCoinsApplied = grantWinMobCoins(p, scaledKeys);
 
+        awardEventWinTokens(p);
+
         VanillaXpUtil.giveBottles(plugin, p, "minigame-win");
 
         if (players.contains(p.getUniqueId())) {
@@ -941,6 +983,21 @@ public class EventManager {
 
         giveEventKeysNow(p, scaledKeys);
         return new MinigameWinReward(clanPointsApplied, mobCoinsApplied);
+    }
+
+    /**
+     * Credits the winner's team with Team Tokens, at most once per team per event.
+     * Solo winners with no team award nothing — tokens are a team currency.
+     */
+    private void awardEventWinTokens(Player winner) {
+        if (winner == null || plugin.getTeamTokenManager() == null || plugin.getClanManager() == null) return;
+
+        Clan clan = plugin.getClanManager().getClanByPlayer(winner);
+        if (clan == null) return;
+        if (!eventTokenAwardedClans.add(clan.getId())) return;
+
+        String eventName = currentEvent != null ? currentEvent.getName() : "Event";
+        plugin.getTeamTokenManager().awardFromConfig(clan, "event-win", winner.getName(), eventName + " win");
     }
 
     private int displayEventKeys(int baseKeys) {

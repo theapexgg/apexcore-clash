@@ -4,6 +4,7 @@ import de.tr7zw.changeme.nbtapi.NBTItem;
 import gg.theapex.core.ApexCore;
 import gg.theapex.core.enums.ApexEnchant;
 import gg.theapex.core.sets.SetBonus;
+import gg.theapex.core.utils.ItemSinkUtil;
 import gg.theapex.core.utils.StackableItemUtil;
 import gg.theapex.core.utils.XPBottleUtil;
 import org.bukkit.Bukkit;
@@ -241,7 +242,7 @@ public class ItemManager implements Listener {
         NBTItem nbt = new NBTItem(item);
         nbt.setString(SetBonusManager.TAG_SET, set.name());
         nbt.setInteger(SetBonusManager.TAG_SET_LEVEL, safeLevel);
-        return nbt.getItem();
+        return ItemSinkUtil.applyUnrepairableTag(nbt.getItem());
     }
 
     /**
@@ -1184,7 +1185,7 @@ public class ItemManager implements Listener {
         sword.setItemMeta(meta);
         NBTItem nbt = new NBTItem(sword);
         nbt.setInteger("apex_pvp_damage_bonus", percentBonus);
-        return nbt.getItem();
+        return ItemSinkUtil.applyUnrepairableTag(nbt.getItem());
     }
 
     /** Sharp 5 axe — small Blackbeard synergy %. */
@@ -1226,7 +1227,7 @@ public class ItemManager implements Listener {
         axe.setItemMeta(meta);
         NBTItem nbt = new NBTItem(axe);
         nbt.setInteger("apex_pvp_damage_bonus", percentBonus);
-        return nbt.getItem();
+        return ItemSinkUtil.applyUnrepairableTag(nbt.getItem());
     }
 
     public ItemStack createArmandosSword() {
@@ -1248,7 +1249,7 @@ public class ItemManager implements Listener {
         lore.add(ChatColor.DARK_GRAY + "" + ChatColor.STRIKETHROUGH + "------------------------");
         meta.setLore(lore);
         sword.setItemMeta(meta);
-        return sword;
+        return ItemSinkUtil.applyUnrepairableTag(sword);
     }
 
     private static final ApexEnchant[] PREMIUM_WEAPON_CUSTOMS = {

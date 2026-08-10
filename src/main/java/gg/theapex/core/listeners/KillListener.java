@@ -204,6 +204,7 @@ public class KillListener implements Listener {
                     int flatVanillaXp = handleVanillaKillRewards(killer);
                     handleCustomDrops(killer, victim, event);
                     double killerMoney = handleImmediateRewards(killer, victim);
+                    handleDeathTax(killer, victim);
                     handleAssistPayout(killer, victim, killerMoney, flatVanillaXp);
                     statTrakKills = handleStatTrakAndSetBonuses(killer, victim, killerMoney, true);
                     if (plugin.getKillFarmGuard() != null) {
@@ -239,6 +240,12 @@ public class KillListener implements Listener {
                 plugin.getCompetitiveQuestManager().addProgress(killer, QuestType.END_KILLSTREAK, 1);
             }
             tryClanAssassinationQuest(killer, victim);
+        }
+
+        // Team Challenges reuse the same anti-farm countKill gate — no new kill-path queries.
+        if (countKill && !inDuel && killer != null && !killer.equals(victim)
+                && plugin.getTeamChallengeManager() != null) {
+            plugin.getTeamChallengeManager().onEligibleKill(killer, victim);
         }
 
         assistMap.remove(victim.getUniqueId());
@@ -364,10 +371,29 @@ public class KillListener implements Listener {
                         "&6&lSTREAK BONUS! &e+" + streakBonus + " Battle Pass XP"));
             }
             handleKillstreakMilestones(killer, streak);
+            awardTeamTokensForKillstreak(killer, streak);
             plugin.getPlayerDataManager().grantProfileXp(killer, passXp);
         }
 
         plugin.getPlayerDataManager().addApexXp(killer, passXp);
+    }
+
+    /**
+     * Team Tokens at high streak milestones (100–1000 step 100).
+     * Only reachable via counted KitPvP kills ({@code handleKillerStats}).
+     */
+    private void awardTeamTokensForKillstreak(Player killer, int streak) {
+        if (killer == null || streak < 100 || streak > 1000 || streak % 100 != 0) return;
+        if (plugin.getTeamTokenManager() == null || plugin.getClanManager() == null) return;
+
+        Clan clan = plugin.getClanManager().getClanByPlayer(killer);
+        if (clan == null) return;
+
+        int amount = plugin.getConfig().getInt("team-tokens.streak-milestones." + streak, 0);
+        if (amount <= 0) return;
+
+        plugin.getTeamTokenManager().award(
+                clan, amount, "streak-" + streak, killer.getName(), streak + " killstreak");
     }
 
     // ─────────────────────────────────────────────
@@ -396,6 +422,36 @@ public class KillListener implements Listener {
             if (victim.getName().equals(meta.getOwner())) return true;
         }
         return false;
+    }
+
+    // ─────────────────────────────────────────────
+    // DEATH TAX (dollar sink — half burned, half to killer)
+    // ─────────────────────────────────────────────
+
+    private void handleDeathTax(Player killer, Player victim) {
+        if (plugin.getEconomyManager() == null || killer == null || victim == null) return;
+        double percent = plugin.getConfig().getDouble("economy.death-tax-percent", 1.5D);
+        if (percent <= 0D) return;
+        if (percent > 100D) percent = 100D;
+
+        double balance = plugin.getEconomyManager().getBalance(victim);
+        if (balance <= 0D) return;
+
+        double tax = balance * (percent / 100.0D);
+        double maxTax = plugin.getConfig().getDouble("economy.death-tax-max", 2500.0D);
+        if (maxTax > 0D && tax > maxTax) tax = maxTax;
+        if (!Double.isFinite(tax) || tax < 0.01D) return;
+
+        if (!plugin.getEconomyManager().withdraw(victim, tax)) return;
+
+        double killerShare = plugin.getConfig().getDouble("economy.death-tax-killer-share", 0.5D);
+        if (killerShare < 0D) killerShare = 0D;
+        if (killerShare > 1D) killerShare = 1D;
+        double toKiller = tax * killerShare;
+        // Remainder is burned (not deposited) — intentional sink.
+        if (toKiller > 0D) {
+            plugin.getEconomyManager().deposit(killer, toKiller);
+        }
     }
 
     // ─────────────────────────────────────────────

@@ -42,12 +42,6 @@ public class MoneyPouchListener implements Listener {
         Player player = event.getPlayer();
         UUID uuid = player.getUniqueId();
 
-        if (processedThisTick.contains(uuid)) {
-            return;
-        }
-        processedThisTick.add(uuid);
-        org.bukkit.Bukkit.getScheduler().runTaskLater(plugin, () -> processedThisTick.remove(uuid), 2L);
-
         ItemStack item = event.getItem();
         if (item == null || item.getType() == org.bukkit.Material.AIR) {
             item = player.getItemInHand();
@@ -56,17 +50,30 @@ public class MoneyPouchListener implements Listener {
             return;
         }
 
+        // Always cancel pouch interacts so the ender chest never places / opens.
+        event.setCancelled(true);
+        event.setUseItemInHand(Event.Result.DENY);
+        if (action == Action.RIGHT_CLICK_BLOCK) {
+            event.setUseInteractedBlock(Event.Result.DENY);
+        }
+
+        // Block spam while a reveal is already running (full animation, not 2 ticks).
+        if (manager.hasPendingOpen(uuid)) {
+            player.sendMessage(ChatColor.RED + "Wait for your current money pouch to finish opening!");
+            return;
+        }
+
+        if (processedThisTick.contains(uuid)) {
+            return;
+        }
+        processedThisTick.add(uuid);
+        org.bukkit.Bukkit.getScheduler().runTaskLater(plugin, () -> processedThisTick.remove(uuid), 2L);
+
         if (plugin.getConfig().getBoolean("money-pouches.block-in-combat", true)
                 && plugin.getCombatManager() != null
                 && plugin.getCombatManager().isTagged(player)) {
             player.sendMessage(ChatColor.RED + "You cannot open a money pouch while combat tagged.");
             return;
-        }
-
-        event.setCancelled(true);
-        event.setUseItemInHand(Event.Result.DENY);
-        if (action == Action.RIGHT_CLICK_BLOCK) {
-            event.setUseInteractedBlock(Event.Result.DENY);
         }
 
         manager.openPouch(player, item);

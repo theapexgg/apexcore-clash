@@ -7,6 +7,7 @@ import org.bukkit.command.Command;
 import org.bukkit.command.CommandExecutor;
 import org.bukkit.command.CommandSender;
 import org.bukkit.command.TabCompleter;
+import org.bukkit.entity.Player;
 
 import java.util.ArrayList;
 import java.util.Collections;
@@ -14,9 +15,10 @@ import java.util.List;
 import java.util.Locale;
 
 /**
+ * /apexcore manage                    — config GUI
  * /apexcore seasonarchive confirm     — write season_archives only (safe dry-run)
  * /apexcore seasonwebpreview on|off   — label live as S+1 so site can show archive + live
- * /apexcore seasonend confirm         — archive + wipe + leader re-seed
+ * /apexcore seasonend                 — season finale GUI (or confirm for archive+wipe)
  * /apexcore seasonreset               — preview wipe
  * /apexcore seasonreset confirm       — wipe + leader re-seed (no archive — prefer seasonend)
  */
@@ -43,6 +45,19 @@ public class SeasonResetCommand implements CommandExecutor, TabCompleter {
         }
 
         String sub = args[0].toLowerCase(Locale.ROOT);
+
+        if ("manage".equals(sub) || "config".equals(sub)) {
+            if (!(sender instanceof Player)) {
+                sender.sendMessage(ChatUtil.color("&cPlayers only — use the GUI in-game."));
+                return true;
+            }
+            if (plugin.getApexManageGUI() == null) {
+                sender.sendMessage(ChatUtil.color("&cManage GUI unavailable."));
+                return true;
+            }
+            plugin.getApexManageGUI().openMain((Player) sender);
+            return true;
+        }
 
         if ("seasonarchive".equals(sub) || "archive".equals(sub)) {
             if (args.length >= 2 && "confirm".equalsIgnoreCase(args[1])) {
@@ -85,6 +100,10 @@ public class SeasonResetCommand implements CommandExecutor, TabCompleter {
                 }
                 return true;
             }
+            if (sender instanceof Player && plugin.getSeasonFinaleGUI() != null) {
+                plugin.getSeasonFinaleGUI().open((Player) sender);
+                return true;
+            }
             sender.sendMessage(ChatUtil.color("&e/apexcore seasonend confirm &8— &7Archive + wipe + leader re-seed"));
             sender.sendMessage(ChatUtil.color("&7This seals the current season to &fseason_archives&7, then starts Season N+1."));
             return true;
@@ -116,9 +135,10 @@ public class SeasonResetCommand implements CommandExecutor, TabCompleter {
     }
 
     private void sendUsage(CommandSender sender) {
+        sender.sendMessage(ChatUtil.color("&e/apexcore manage &8— &7Config GUI"));
         sender.sendMessage(ChatUtil.color("&e/apexcore seasonarchive confirm &8— &aArchive only (safe test)"));
         sender.sendMessage(ChatUtil.color("&e/apexcore seasonwebpreview on|off &8— &7Site S2+S3 preview without wipe"));
-        sender.sendMessage(ChatUtil.color("&e/apexcore seasonend confirm &8— &aArchive + wipe + leader re-seed"));
+        sender.sendMessage(ChatUtil.color("&e/apexcore seasonend &8— &7Finale GUI &8/ &econfirm &8— &aArchive + wipe"));
         sender.sendMessage(ChatUtil.color("&e/apexcore seasonreset &8— &7Preview map/season wipe"));
         sender.sendMessage(ChatUtil.color("&e/apexcore seasonreset confirm &8— &cWipe + leader re-seed (no archive)"));
     }
@@ -130,6 +150,8 @@ public class SeasonResetCommand implements CommandExecutor, TabCompleter {
         List<String> out = new ArrayList<String>();
         if (args.length == 1) {
             String p = args[0].toLowerCase(Locale.ROOT);
+            if ("manage".startsWith(p)) out.add("manage");
+            if ("config".startsWith(p)) out.add("config");
             if ("seasonarchive".startsWith(p)) out.add("seasonarchive");
             if ("archive".startsWith(p)) out.add("archive");
             if ("seasonwebpreview".startsWith(p)) out.add("seasonwebpreview");

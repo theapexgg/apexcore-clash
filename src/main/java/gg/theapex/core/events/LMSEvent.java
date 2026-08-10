@@ -65,16 +65,55 @@ public class LMSEvent extends GameEvent implements Listener {
     private double finalRadius;
     private double borderDamage;
     private Location center;
+    private Location spectatorOverride;
+    private boolean hostCentered;
 
     public LMSEvent(ApexCore plugin, EventManager manager, String mapName) {
         super(plugin, manager);
         this.mapName = mapName;
+        this.hostCentered = false;
         for (int i = 1; i <= 4; i++) {
             Location loc = manager.getLocation("lms", mapName, "L" + i);
             if (loc != null) spawns.add(loc);
         }
         this.center = manager.getLocation("lms", mapName, "center");
         loadSettings();
+    }
+
+    /**
+     * Season-finale LMS: arena center is the host's feet. Everyone teleports near the host.
+     * No events.yml map required.
+     */
+    public LMSEvent(ApexCore plugin, EventManager manager, Location hostCenter) {
+        super(plugin, manager);
+        this.mapName = "host";
+        this.hostCentered = true;
+        this.center = hostCenter != null ? hostCenter.clone() : null;
+        this.spectatorOverride = this.center != null ? this.center.clone().add(0.0D, 1.5D, 0.0D) : null;
+        loadSettings();
+        buildHostSpawns();
+    }
+
+    private void buildHostSpawns() {
+        spawns.clear();
+        if (center == null || center.getWorld() == null) return;
+
+        double scatter = plugin.getConfig().getDouble("events.lms.host-scatter-radius", 8.0D);
+        if (scatter < 2.0D) scatter = 2.0D;
+        int points = plugin.getConfig().getInt("events.lms.host-spawn-points", 12);
+        if (points < 4) points = 4;
+
+        for (int i = 0; i < points; i++) {
+            double angle = (Math.PI * 2.0D * i) / points;
+            Location spawn = center.clone().add(Math.cos(angle) * scatter, 0.0D, Math.sin(angle) * scatter);
+            spawns.add(spawn);
+        }
+        // Always include the exact host position so "TP to me" is literal for some players
+        spawns.add(center.clone());
+    }
+
+    public boolean isHostCentered() {
+        return hostCentered;
     }
 
     @Override
@@ -155,7 +194,8 @@ public class LMSEvent extends GameEvent implements Listener {
         if (!eliminatedSpectators.contains(p.getUniqueId())) return;
         if (ended || !manager.isEventRunning()) return;
 
-        Location spec = manager.getLocation("lms", mapName, "spectator");
+        Location spec = spectatorOverride;
+        if (spec == null) spec = manager.getLocation("lms", mapName, "spectator");
         if (spec == null) spec = center;
         final Location finalSpec = spec == null ? p.getWorld().getSpawnLocation() : spec.clone().add(0.0D, 1.0D, 0.0D);
 
@@ -247,8 +287,27 @@ public class LMSEvent extends GameEvent implements Listener {
                     reward,
                     formatKillLine(winner));
             winner.playSound(winner.getLocation(), Sound.LEVEL_UP, 1.0F, 1.2F);
+            if (plugin.getSeasonArchiveManager() != null) {
+                plugin.getSeasonArchiveManager().recordLmsWinner(winner, kills.getOrDefault(winner.getUniqueId(), 0));
+            }
         } else {
             Bukkit.broadcastMessage(ChatUtil.color("&6&lLMS &8» &7The event ended with no winner."));
+            if (plugin.getSeasonArchiveManager() != null) {
+                plugin.getSeasonArchiveManager().markLmsCompletedWithoutWinner();
+            }
+        }
+
+        if (hostCentered) {
+            Bukkit.getScheduler().runTaskLater(plugin, () -> {
+                for (Player admin : Bukkit.getOnlinePlayers()) {
+                    if (!admin.hasPermission("apex.admin")) continue;
+                    admin.sendMessage(ChatUtil.color("&8&m━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"));
+                    admin.sendMessage(ChatUtil.color("&6&lSEASON FINALE &8» &aLMS complete."));
+                    admin.sendMessage(ChatUtil.color("&7Next: &f/apexcore seasonend"));
+                    admin.sendMessage(ChatUtil.color("&7&oShift-click Archive + Reset in the GUI."));
+                    admin.sendMessage(ChatUtil.color("&8&m━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"));
+                }
+            }, 5L);
         }
 
         Bukkit.getScheduler().runTaskLater(plugin, () -> manager.endEvent(reason), 3L);

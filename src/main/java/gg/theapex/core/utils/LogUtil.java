@@ -60,6 +60,17 @@ public class LogUtil {
         writeToFile("clan-points.log", log);
     }
 
+    public static void logTeamTokens(String clanName, String source, int amount,
+                                     int balanceAfter, String actor, String detail) {
+        String log = String.format("[%s] TEAM_TOKENS: team=%s source=%s amount=%+d balance=%d actor=%s detail=%s",
+                DATE_FORMAT.format(new Date()),
+                clanName, source, amount, balanceAfter,
+                actor != null ? actor : "system",
+                detail != null ? detail : ""
+        );
+        writeToFile("team-tokens.log", log);
+    }
+
     private static String formatItemList(List<ItemStack> items) {
         if (items.isEmpty()) return "Nothing";
         StringBuilder sb = new StringBuilder();

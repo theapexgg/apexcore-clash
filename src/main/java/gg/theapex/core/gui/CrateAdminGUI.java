@@ -560,6 +560,13 @@ public class CrateAdminGUI implements Listener {
         lore.add(color("&6&lEDITOR"));
         lore.add(color("&7Roll value: &e" + df.format(reward.getChance())));
         lore.add(color("&7Broadcast: " + (reward.isBroadcast() ? "&aON" : "&cOFF")));
+        if (reward.getCommands() != null && !reward.getCommands().isEmpty()) {
+            lore.add(color("&7Commands: &f" + reward.getCommands().size()));
+        }
+        if (reward.getItems() != null && !reward.getItems().isEmpty()) {
+            lore.add(color("&7Item grants: &f" + reward.getItems().size()
+                    + (reward.getAmount() > 1 ? " &8(x" + reward.getAmount() + ")" : "")));
+        }
         if (reward.getMaxGlobalDrops() > 0) {
             int dropped = ApexCore.getInstance().getCrateManager().getRewardDropCount(crate, reward);
             lore.add(color("&7Map cap: &e" + dropped + "&7/&e" + reward.getMaxGlobalDrops()
@@ -568,14 +575,12 @@ public class CrateAdminGUI implements Listener {
             lore.add(color("&7Map cap: &aUnlimited"));
         }
         lore.add("");
-        lore.add(color("&7Left-click: &a+0.1"));
-        lore.add(color("&7Shift+Left: &a+1"));
-        lore.add(color("&7Right-click: &c-0.1"));
-        lore.add(color("&7Shift+Right: &c-1"));
-        lore.add(color("&7Number 1-9: &eset value"));
-        lore.add(color("&7Double-click: &ecycle map drop cap"));
-        lore.add(color("&7Middle-click: &etoggle broadcast"));
-        lore.add(color("&7Q: &cremove &8| &7Ctrl+Q: &aduplicate"));
+        lore.add(color("&eLeft &7+0.1  &eShift+Left &7+1"));
+        lore.add(color("&cRight &7-0.1  &cShift+Right &7-1"));
+        lore.add(color("&b1-9 &7set value  &dMiddle &7broadcast"));
+        lore.add(color("&6Double-click &7map drop cap"));
+        lore.add(color("&cQ &7remove  &aCtrl+Q &7duplicate"));
+        lore.add(color("&8YAML: name / lore / commands / giveitem"));
         meta.setLore(lore);
         icon.setItemMeta(meta);
         return icon;

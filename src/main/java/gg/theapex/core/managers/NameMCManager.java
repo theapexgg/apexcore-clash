@@ -12,13 +12,17 @@ import java.io.BufferedReader;
 import java.io.InputStreamReader;
 import java.net.HttpURLConnection;
 import java.net.URL;
+import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
 
 public class NameMCManager {
 
     private final ApexCore plugin;
     private final String SERVER_IP = "play.theapex.gg";
     private final String API_URL = "https://api.namemc.com/server/" + SERVER_IP + "/likes?profile=";
+    /** Prevents concurrent /namemc verifies from double-paying before the claim flag is set. */
+    private final Set<UUID> verifyInFlight = ConcurrentHashMap.newKeySet();
 
     public NameMCManager(ApexCore plugin) {
         this.plugin = plugin;
@@ -31,6 +35,10 @@ public class NameMCManager {
         // 1. Check if already claimed
         if (data.hasClaimedNameMC()) {
             p.sendMessage(ChatColor.RED + "You have already claimed your NameMC reward!");
+            return;
+        }
+        if (!verifyInFlight.add(uuid)) {
+            p.sendMessage(ChatColor.GRAY + "NameMC verification already in progress...");
             return;
         }
 
@@ -46,10 +54,21 @@ public class NameMCManager {
                 new BukkitRunnable() {
                     @Override
                     public void run() {
-                        if (liked) {
-                            claimReward(p, data);
-                        } else {
-                            sendLikeInstructions(p);
+                        try {
+                            if (!p.isOnline()) return;
+                            PlayerData latest = plugin.getPlayerDataManager().getData(uuid);
+                            if (latest == null) return;
+                            if (latest.hasClaimedNameMC()) {
+                                p.sendMessage(ChatColor.RED + "You have already claimed your NameMC reward!");
+                                return;
+                            }
+                            if (liked) {
+                                claimReward(p, latest);
+                            } else {
+                                sendLikeInstructions(p);
+                            }
+                        } finally {
+                            verifyInFlight.remove(uuid);
                         }
                     }
                 }.runTask(plugin);
@@ -83,7 +102,14 @@ public class NameMCManager {
 
 
     private void claimReward(Player p, PlayerData data) {
-        data.setClaimedNameMC(true);
+        // Atomic one-shot: only the first successful claim pays out.
+        synchronized (data) {
+            if (data.hasClaimedNameMC()) return;
+            data.setClaimedNameMC(true);
+        }
+
+        // Persist claim flag immediately so a relog before the next autosave cannot re-claim.
+        plugin.getPlayerDataManager().savePlayer(p.getUniqueId());
 
         // $500 economy deposit
         plugin.getEconomyManager().deposit(p, 500);
@@ -98,9 +124,11 @@ public class NameMCManager {
         } else {
             keyType = "event";
         }
-        Bukkit.dispatchCommand(Bukkit.getConsoleSender(), "crate key " + p.getName() + " " + keyType + " 1");
-
-        plugin.getPlayerDataManager().savePlayer(p.getUniqueId());
+        if (plugin.getCrateManager() != null && plugin.getCrateManager().getCrate(keyType) != null) {
+            plugin.getCrateManager().giveKey(p, keyType, 1);
+        } else {
+            Bukkit.dispatchCommand(Bukkit.getConsoleSender(), "crate key " + p.getName() + " " + keyType + " 1");
+        }
 
         // Effects and accurate message
         p.playSound(p.getLocation(), Sound.LEVEL_UP, 1f, 1f);

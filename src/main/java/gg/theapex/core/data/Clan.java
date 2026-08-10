@@ -2,6 +2,9 @@ package gg.theapex.core.data;
 
 import gg.theapex.core.clans.ClanRole;
 import gg.theapex.core.clans.ClanVaultPermission;
+import gg.theapex.core.clans.TeamChallenge;
+import gg.theapex.core.clans.TeamPermission;
+import gg.theapex.core.clans.TeamUpgrade;
 import gg.theapex.core.quests.Quest;
 import gg.theapex.core.utils.GuiTitles;
 import org.bukkit.Bukkit;
@@ -22,12 +25,17 @@ import java.util.*;
  *  - announcement (String)             – clan MOTD shown on member login
  *  - tag (String, max 4 chars)         – short prefix e.g. [APEX]
  *  - kothWins (int)                    – KoTH captures credited to clan
- *  - maxMembers (int)                  – base 8, expandable via +1 slot upgrade
+ *  - maxMembers (int)                  – base 6, expandable via Team Token roster nodes
  *  - vaultPermissions (Map)            – per-role vault access flags
  *  - chatToggled (Set<UUID>)           – players with team chat locked on (/cc)
+ *  - teamTokens / upgradeLevels        – Team Upgrade tree currency + purchases
+ *  - memberJoinedAt                    – roster tenure for challenge eligibility
  *  - getOnlineMembers(), broadcast()   – utility helpers
  */
 public class Clan {
+
+    /** Current Clan document schema; bumped when a one-shot migration is required. */
+    public static final int CURRENT_SCHEMA_VERSION = 2;
 
     // ─── Identity ───────────────────────────────────────────────────────────
     private final String id;
@@ -40,7 +48,13 @@ public class Clan {
     // ─── Roster ─────────────────────────────────────────────────────────────
     private Map<UUID, ClanRole> members = new LinkedHashMap<>();
     private UUID leader;
-    private int maxMembers = 8;   // expandable by upgrade
+    private int maxMembers = 6;   // expandable via Team Token roster upgrades
+
+    /**
+     * Epoch-ms when each member joined. Used for the 24h roster-tenure challenge
+     * rule. Missing entries (pre-migration) are treated as fully tenured.
+     */
+    private Map<UUID, Long> memberJoinedAt = new LinkedHashMap<>();
 
     // ─── Stats ──────────────────────────────────────────────────────────────
     private int kills;
@@ -58,6 +72,23 @@ public class Clan {
     /** Keep every point history entry from the last 30 days. */
     public static final long POINT_HISTORY_RETENTION_MS = 30L * 24L * 60L * 60L * 1000L;
 
+    // ─── Team Tokens ─────────────────────────────────────────────────────────
+    /**
+     * Spendable upgrade currency. Deliberately separate from {@link #points}:
+     * Team Points are the Top Team score and must never be spendable, so a team
+     * can never lose leaderboard standing by buying an upgrade.
+     *
+     * Wiped with the rest of the clan document on map reset (SeasonResetManager
+     * drops the whole {@code clans} collection), which is the intended lifecycle.
+     */
+    private int teamTokens;
+
+    /** Token earn/spend audit trail — separate from bank logs and point history. */
+    private List<String> tokenHistory = new ArrayList<>();
+    public static final String TOKEN_HISTORY_DELIM = "|";
+    /** Keep every token history entry from the last 30 days. */
+    public static final long TOKEN_HISTORY_RETENTION_MS = 30L * 24L * 60L * 60L * 1000L;
+
     // ─── Strikes ────────────────────────────────────────────────────────────
     private int strikes;
     /** Delimiter for strike records: timestamp|admin|reason */
@@ -65,11 +96,25 @@ public class Clan {
     private List<String> strikeRecords = new ArrayList<>();
 
     // ─── Upgrades ────────────────────────────────────────────────────────────
-    private int vaultLevel      = 1;
-    private int bardLevel       = 0; // legacy, kept for compat
-    private int bardStrengthLevel = 0;
-    private int bardSpeedLevel  = 0;
-    private int bardJumpLevel   = 0;
+    private int vaultLevel = 1;
+
+    /**
+     * Purchased Team Upgrade levels keyed by {@link TeamUpgrade#getConfigKey()}.
+     * Level 0 / missing = not owned; level ≥ 1 = unlocked.
+     */
+    private Map<String, Integer> upgradeLevels = new LinkedHashMap<>();
+
+    // ─── Weekly Challenges ───────────────────────────────────────────────────
+    private List<TeamChallenge> weeklyChallenges = new ArrayList<>();
+    private int weeklyChallengesClaimed;
+    /** Week epoch this challenge set belongs to (matches TeamChallengeManager). */
+    private long weeklyChallengeEpochMs;
+
+    // ─── Accolades ───────────────────────────────────────────────────────────
+    private Set<String> accolades = new LinkedHashSet<>();
+
+    /** One-shot migration guard — see {@link gg.theapex.core.managers.ClanManager#migrateClanSchema}. */
+    private int schemaVersion;
 
     // ─── Settings ────────────────────────────────────────────────────────────
     private boolean friendlyFire = false;
@@ -82,6 +127,13 @@ public class Clan {
     // ─── Vault Permissions ────────────────────────────────────────────────
     /** Which roles can VIEW/DEPOSIT/WITHDRAW from the vault. Default: RECRUIT can view only. */
     private Map<String, Boolean> vaultPermissions = new LinkedHashMap<>();
+
+    /**
+     * Management / bank permissions keyed {@code ROLE_PERMISSION}.
+     * Vault toggles still live in {@link #vaultPermissions}; this map covers
+     * invite / kick / bank deposit / bank withdraw.
+     */
+    private Map<String, Boolean> teamPermissions = new LinkedHashMap<>();
 
     // ─── Runtime (not persisted) ─────────────────────────────────────────
     private transient Inventory vaultInventory;
@@ -99,7 +151,12 @@ public class Clan {
         this.members.put(leader, ClanRole.LEADER);
         this.createdAt = System.currentTimeMillis();
         this.publicUpdatedAt = this.createdAt;
+        this.memberJoinedAt.put(leader, this.createdAt);
+        this.schemaVersion = CURRENT_SCHEMA_VERSION;
+        this.maxMembers = 6;
+        this.vaultLevel = 1;
         initDefaultVaultPermissions();
+        initDefaultTeamPermissions();
     }
 
     /**
@@ -112,19 +169,33 @@ public class Clan {
      */
     public void initCollections() {
         if (members         == null) members         = new LinkedHashMap<>();
+        if (memberJoinedAt  == null) memberJoinedAt  = new LinkedHashMap<>();
         if (logs            == null) logs             = new ArrayList<>();
         if (pointHistory    == null) pointHistory     = new ArrayList<>();
+        if (tokenHistory    == null) tokenHistory     = new ArrayList<>();
         if (strikeRecords   == null) strikeRecords    = new ArrayList<>();
         if (pendingRewards  == null) pendingRewards   = new ArrayList<>();
         if (memberNameCache == null) memberNameCache  = new LinkedHashMap<>();
+        if (upgradeLevels   == null) upgradeLevels    = new LinkedHashMap<>();
+        if (weeklyChallenges == null) weeklyChallenges = new ArrayList<>();
+        if (accolades       == null) accolades        = new LinkedHashSet<>();
         if (vaultPermissions == null) {
             vaultPermissions = new LinkedHashMap<>();
             initDefaultVaultPermissions();
         } else if (vaultPermissions.isEmpty()) {
             initDefaultVaultPermissions();
         }
+        if (teamPermissions == null) {
+            teamPermissions = new LinkedHashMap<>();
+            initDefaultTeamPermissions();
+        } else if (teamPermissions.isEmpty()) {
+            initDefaultTeamPermissions();
+        }
         if (chatToggled    == null) chatToggled    = new HashSet<>();
         if (activeMissions == null) activeMissions = new ArrayList<>();
+        for (TeamChallenge challenge : weeklyChallenges) {
+            if (challenge != null) challenge.ensureCollections();
+        }
     }
 
     private void initDefaultVaultPermissions() {
@@ -141,6 +212,29 @@ public class Clan {
         vaultPermissions.put("LEADER_VIEW",      true);
         vaultPermissions.put("LEADER_DEPOSIT",   true);
         vaultPermissions.put("LEADER_WITHDRAW",  true);
+    }
+
+    private void initDefaultTeamPermissions() {
+        // Match legacy hardcoded behaviour: anyone can deposit; Captains+ invite/kick/withdraw.
+        setTeamPermission(ClanRole.RECRUIT, TeamPermission.BANK_DEPOSIT, true);
+        setTeamPermission(ClanRole.RECRUIT, TeamPermission.BANK_WITHDRAW, false);
+        setTeamPermission(ClanRole.RECRUIT, TeamPermission.INVITE, false);
+        setTeamPermission(ClanRole.RECRUIT, TeamPermission.KICK, false);
+
+        setTeamPermission(ClanRole.MEMBER, TeamPermission.BANK_DEPOSIT, true);
+        setTeamPermission(ClanRole.MEMBER, TeamPermission.BANK_WITHDRAW, false);
+        setTeamPermission(ClanRole.MEMBER, TeamPermission.INVITE, false);
+        setTeamPermission(ClanRole.MEMBER, TeamPermission.KICK, false);
+
+        setTeamPermission(ClanRole.CAPTAIN, TeamPermission.BANK_DEPOSIT, true);
+        setTeamPermission(ClanRole.CAPTAIN, TeamPermission.BANK_WITHDRAW, true);
+        setTeamPermission(ClanRole.CAPTAIN, TeamPermission.INVITE, true);
+        setTeamPermission(ClanRole.CAPTAIN, TeamPermission.KICK, true);
+
+        setTeamPermission(ClanRole.LEADER, TeamPermission.BANK_DEPOSIT, true);
+        setTeamPermission(ClanRole.LEADER, TeamPermission.BANK_WITHDRAW, true);
+        setTeamPermission(ClanRole.LEADER, TeamPermission.INVITE, true);
+        setTeamPermission(ClanRole.LEADER, TeamPermission.KICK, true);
     }
 
     // ─────────────────────────────────────────────────────────────────────────
@@ -192,6 +286,7 @@ public class Clan {
 
     /** Returns whether the given role has a specific vault permission. */
     public boolean hasVaultPermission(ClanRole role, ClanVaultPermission perm) {
+        if (role == ClanRole.LEADER) return true;
         String key = role.name() + "_" + perm.name();
         return vaultPermissions.getOrDefault(key, false);
     }
@@ -200,17 +295,88 @@ public class Clan {
         vaultPermissions.put(role.name() + "_" + perm.name(), value);
     }
 
+    /**
+     * Unified permission check used by commands + {@code /team perms}.
+     * Leader always allowed. Vault perms read the vault map; others use teamPermissions.
+     */
+    public boolean hasTeamPermission(UUID uuid, TeamPermission perm) {
+        if (uuid == null || perm == null) return false;
+        ClanRole role = getRole(uuid);
+        if (role == null) return false;
+        return hasTeamPermission(role, perm);
+    }
+
+    public boolean hasTeamPermission(ClanRole role, TeamPermission perm) {
+        if (role == null || perm == null) return false;
+        if (role == ClanRole.LEADER) return true;
+
+        ClanVaultPermission vaultPerm = perm.toVaultPermission();
+        if (vaultPerm != null) {
+            return hasVaultPermission(role, vaultPerm);
+        }
+
+        if (teamPermissions == null) {
+            teamPermissions = new LinkedHashMap<>();
+            initDefaultTeamPermissions();
+        }
+        String key = role.name() + "_" + perm.name();
+        Boolean stored = teamPermissions.get(key);
+        if (stored != null) return stored;
+
+        // Safe defaults if a key was never written.
+        if (perm == TeamPermission.BANK_DEPOSIT) return true;
+        if (perm == TeamPermission.BANK_WITHDRAW
+                || perm == TeamPermission.INVITE
+                || perm == TeamPermission.KICK) {
+            return role.isAtLeast(ClanRole.CAPTAIN);
+        }
+        return false;
+    }
+
+    public void setTeamPermission(ClanRole role, TeamPermission perm, boolean value) {
+        if (role == null || perm == null || role == ClanRole.LEADER) return;
+
+        ClanVaultPermission vaultPerm = perm.toVaultPermission();
+        if (vaultPerm != null) {
+            setVaultPermission(role, vaultPerm, value);
+            return;
+        }
+        if (teamPermissions == null) teamPermissions = new LinkedHashMap<>();
+        teamPermissions.put(role.name() + "_" + perm.name(), value);
+    }
+
     // ─────────────────────────────────────────────────────────────────────────
     // Members
     // ─────────────────────────────────────────────────────────────────────────
 
     public void addMember(UUID uuid) {
         members.put(uuid, ClanRole.RECRUIT);
+        if (memberJoinedAt == null) memberJoinedAt = new LinkedHashMap<>();
+        memberJoinedAt.put(uuid, System.currentTimeMillis());
     }
 
     public void removeMember(UUID uuid) {
         members.remove(uuid);
         if (chatToggled != null) chatToggled.remove(uuid);
+        if (memberJoinedAt != null) memberJoinedAt.remove(uuid);
+    }
+
+    /**
+     * True if the member has been on the roster for at least {@code requiredMs},
+     * or has no recorded join time (legacy / pre-migration — treated as eligible).
+     */
+    public boolean hasRosterTenure(UUID uuid, long requiredMs) {
+        if (uuid == null) return false;
+        if (memberJoinedAt == null || !memberJoinedAt.containsKey(uuid)) return true;
+        Long joined = memberJoinedAt.get(uuid);
+        if (joined == null) return true;
+        return System.currentTimeMillis() - joined >= requiredMs;
+    }
+
+    public long getMemberJoinedAt(UUID uuid) {
+        if (memberJoinedAt == null || uuid == null) return 0L;
+        Long joined = memberJoinedAt.get(uuid);
+        return joined != null ? joined : 0L;
     }
 
     public Map<UUID, ClanRole> getMembers() { return members; }
@@ -432,6 +598,64 @@ public class Clan {
         return parts.length >= 5 ? parts : null;
     }
 
+    // ─────────────────────────────────────────────────────────────────────────
+    // Team Tokens
+    // ─────────────────────────────────────────────────────────────────────────
+
+    /**
+     * Appends a token history entry.
+     * Format: epochMillis|source|amount|balanceAfter|actor|detail
+     * {@code amount} is signed — positive for earns, negative for spends.
+     *
+     * <p>Mutating the balance goes through
+     * {@code TeamTokenManager}, not this method.
+     */
+    public void addTokenHistoryEntry(String source, int amount, int balanceAfter,
+                                     String actorName, String detail, int maxEntries) {
+        String safeSource = (source == null || source.trim().isEmpty()) ? "unknown" : source.trim();
+        String safeActor  = (actorName == null || actorName.trim().isEmpty()) ? "system" : actorName.trim();
+        String safeDetail = detail == null ? "" : detail.replace(TOKEN_HISTORY_DELIM, "/");
+        tokenHistory.add(System.currentTimeMillis() + TOKEN_HISTORY_DELIM
+                + safeSource + TOKEN_HISTORY_DELIM
+                + amount + TOKEN_HISTORY_DELIM
+                + balanceAfter + TOKEN_HISTORY_DELIM
+                + safeActor + TOKEN_HISTORY_DELIM
+                + safeDetail);
+
+        // Time-based retention mirrors point history: keep the last 30 days in
+        // full so weekly earn-rate tuning has complete data. Entries are
+        // chronological, so stop at the first one inside the window.
+        long cutoff = System.currentTimeMillis() - TOKEN_HISTORY_RETENTION_MS;
+        Iterator<String> it = tokenHistory.iterator();
+        while (it.hasNext()) {
+            String existing = it.next();
+            int delim = existing.indexOf(TOKEN_HISTORY_DELIM);
+            if (delim <= 0) { it.remove(); continue; }
+            try {
+                if (Long.parseLong(existing.substring(0, delim)) < cutoff) {
+                    it.remove();
+                } else {
+                    break;
+                }
+            } catch (NumberFormatException ex) {
+                it.remove();
+            }
+        }
+
+        // Size cap is only a safety net so persisted documents stay bounded.
+        int cap = Math.max(1000, maxEntries);
+        while (tokenHistory.size() > cap) {
+            tokenHistory.remove(0);
+        }
+    }
+
+    /** Parses a token history entry. Returns null if malformed. */
+    public static String[] parseTokenHistoryEntry(String entry) {
+        if (entry == null) return null;
+        String[] parts = entry.split("\\" + TOKEN_HISTORY_DELIM, 6);
+        return parts.length >= 5 ? parts : null;
+    }
+
     /** Bank transaction logs only — excludes legacy +CP lines mixed into logs. */
     public List<String> getBankLogs() {
         List<String> bankLogs = new ArrayList<>();
@@ -544,20 +768,71 @@ public class Clan {
     public List<String> getLogs()             { return logs; }
     public List<String> getPointHistory()     { return pointHistory; }
 
+    public int    getTeamTokens()             { return teamTokens; }
+    /** Prefer {@code TeamTokenManager} — it audits and persists. */
+    public void   setTeamTokens(int t)        { this.teamTokens = Math.max(0, t); }
+    public List<String> getTokenHistory() {
+        if (tokenHistory == null) tokenHistory = new ArrayList<>();
+        return tokenHistory;
+    }
+
     public int    getStrikes()                { return strikes; }
     public List<String> getStrikeRecords()    { return strikeRecords; }
 
     public int    getVaultLevel()             { return vaultLevel; }
     public void   setVaultLevel(int l)        { this.vaultLevel = l; vaultInventory = null; }
 
-    public int    getBardLevel()              { return bardLevel; }
-    public void   setBardLevel(int l)         { this.bardLevel = l; }
-    public int    getBardStrengthLevel()      { return bardStrengthLevel; }
-    public void   setBardStrengthLevel(int l) { this.bardStrengthLevel = l; }
-    public int    getBardSpeedLevel()         { return bardSpeedLevel; }
-    public void   setBardSpeedLevel(int l)    { this.bardSpeedLevel = l; }
-    public int    getBardJumpLevel()          { return bardJumpLevel; }
-    public void   setBardJumpLevel(int l)     { this.bardJumpLevel = l; }
+    public Map<String, Integer> getUpgradeLevels() {
+        if (upgradeLevels == null) upgradeLevels = new LinkedHashMap<>();
+        return upgradeLevels;
+    }
+
+    public int getUpgradeLevel(TeamUpgrade upgrade) {
+        if (upgrade == null) return 0;
+        Integer level = getUpgradeLevels().get(upgrade.getConfigKey());
+        return level != null ? level : 0;
+    }
+
+    public boolean hasUpgrade(TeamUpgrade upgrade) {
+        return getUpgradeLevel(upgrade) >= 1;
+    }
+
+    public void setUpgradeLevel(TeamUpgrade upgrade, int level) {
+        if (upgrade == null) return;
+        getUpgradeLevels().put(upgrade.getConfigKey(), Math.max(0, level));
+    }
+
+    public List<TeamChallenge> getWeeklyChallenges() {
+        if (weeklyChallenges == null) weeklyChallenges = new ArrayList<>();
+        return weeklyChallenges;
+    }
+
+    public void setWeeklyChallenges(List<TeamChallenge> challenges) {
+        this.weeklyChallenges = challenges != null ? challenges : new ArrayList<TeamChallenge>();
+    }
+
+    public int getWeeklyChallengesClaimed() { return weeklyChallengesClaimed; }
+    public void setWeeklyChallengesClaimed(int n) { this.weeklyChallengesClaimed = Math.max(0, n); }
+
+    public long getWeeklyChallengeEpochMs() { return weeklyChallengeEpochMs; }
+    public void setWeeklyChallengeEpochMs(long epochMs) { this.weeklyChallengeEpochMs = epochMs; }
+
+    public Set<String> getAccolades() {
+        if (accolades == null) accolades = new LinkedHashSet<>();
+        return accolades;
+    }
+
+    public boolean hasAccolade(String id) {
+        return id != null && getAccolades().contains(id);
+    }
+
+    public boolean addAccolade(String id) {
+        if (id == null || id.isEmpty()) return false;
+        return getAccolades().add(id);
+    }
+
+    public int getSchemaVersion() { return schemaVersion; }
+    public void setSchemaVersion(int version) { this.schemaVersion = version; }
 
     public boolean isFriendlyFire()               { return friendlyFire; }
     public void    setFriendlyFire(boolean ff)     { this.friendlyFire = ff; }

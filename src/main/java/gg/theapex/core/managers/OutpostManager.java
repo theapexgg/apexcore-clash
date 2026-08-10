@@ -5,6 +5,8 @@ import com.sk89q.worldguard.protection.ApplicableRegionSet;
 import com.sk89q.worldguard.protection.managers.RegionManager;
 import com.sk89q.worldguard.protection.regions.ProtectedRegion;
 import gg.theapex.core.ApexCore;
+import gg.theapex.core.clans.ClanRole;
+import gg.theapex.core.clans.TeamUpgrade;
 import gg.theapex.core.data.Clan;
 import gg.theapex.core.data.Outpost;
 import gg.theapex.core.data.Outpost.*;
@@ -71,6 +73,15 @@ public class OutpostManager {
     // Contested broadcast throttle: prevents spam — max once per 30s per outpost
     private final Map<String, Long> lastContestedBroadcastTime = new ConcurrentHashMap<>();
 
+    /** Outpost Alarm throttle: per-site cooldown so step-in/out cannot spam alerts. */
+    private final Map<String, Long> lastAlarmTime = new ConcurrentHashMap<>();
+
+    /**
+     * Last clan that held a now-neutral site — drives Outpost Recovery.
+     * Runtime only; wiped with the process (map reset clears clan docs anyway).
+     */
+    private final Map<String, Clan> lastHolderCache = new ConcurrentHashMap<>();
+
     /** Solo players in an outpost WG region: occasional capture hint (no progress without a team). */
     private final Map<UUID, Long> soloOutpostHintThrottle = new ConcurrentHashMap<>();
 
@@ -134,9 +145,45 @@ public class OutpostManager {
         lockActionbarThrottle.clear();
         soloOutpostHintThrottle.clear();
         rewardUpcomingWarnSentForCycle.clear();
+        lastAlarmTime.clear();
+        lastHolderCache.clear();
         loadOutpostStateFile();
         loadOutpostsFromConfig();
         rebuildRegionIndex();
+    }
+
+    /**
+     * Full ownership + capture wipe for map/season reset.
+     * Keeps center coordinates in {@code outposts_state.yml}; clears all owners to None.
+     */
+    public synchronized void clearAllForSeasonReset() {
+        cancelAllRewardTasks();
+
+        for (Outpost outpost : outposts.values()) {
+            outpost.setController(null);
+            outpost.setCapper(null);
+            outpost.resetCap();
+            String path = outpost.getId().toLowerCase(Locale.ROOT);
+            if (outpostState != null) {
+                outpostState.set(path + ".owner", "None");
+            }
+        }
+
+        controllerCache.clear();
+        capperCache.clear();
+        lastContestTime.clear();
+        lastContestedBroadcastTime.clear();
+        outpostLocks.clear();
+        dominationAlerted.clear();
+        lockActionbarThrottle.clear();
+        soloOutpostHintThrottle.clear();
+        rewardUpcomingWarnSentForCycle.clear();
+        lastAlarmTime.clear();
+        lastHolderCache.clear();
+        capturedAtTime.clear();
+
+        saveOutpostStateFile();
+        plugin.getLogger().info("[OutpostManager] Cleared all outpost owners for season reset.");
     }
 
     // =========================================================================
@@ -390,9 +437,29 @@ public class OutpostManager {
             for (Player p : players) TitleUtils.sendActionBar(p, bar);
         }
 
+        // Outpost Alarm: owning team is alerted when enemies begin pushing the bar.
+        if (controllerId != null && enemyStrength > friendlyStrength) {
+            Clan owning = controllerCache.get(outpost.getId());
+            if (owning == null && plugin.getClanManager() != null) {
+                owning = plugin.getClanManager().getClanById(controllerId);
+            }
+            maybeFireOutpostAlarm(outpost, owning);
+        }
+
         // Apply cap logic
         if (controllerId != null) {
-            if (enemyStrength > friendlyStrength) {
+            Clan owning = controllerCache.get(outpost.getId());
+            if (owning == null && plugin.getClanManager() != null) {
+                owning = plugin.getClanManager().getClanById(controllerId);
+            }
+            // Entrenchment: enemies need a +2 body advantage (not +1) to push the bar down.
+            int pushThreshold = 1;
+            if (owning != null && owning.hasUpgrade(TeamUpgrade.ENTRENCHMENT)) {
+                pushThreshold = Math.max(1, plugin.getConfig().getInt(
+                        "team-upgrades.entrenchment.body-advantage", 2));
+            }
+
+            if (enemyStrength >= friendlyStrength + pushThreshold) {
                 outpost.decrementCap();
                 if (outpost.getCapTimer() <= 0) {
                     neutralizeOutpost(outpost);
@@ -449,7 +516,13 @@ public class OutpostManager {
             }
 
             // Full idle neutralize: if no player has been in the zone for idle-neutralize-ms, drop the site.
+            // Garrison extends the idle window for the owning team (default 2h → 3h).
             long idleMs = plugin.getConfig().getLong("outposts.idle-neutralize-ms", 7200000L);
+            Clan owning = controllerCache.get(outpost.getId());
+            if (owning != null && owning.hasUpgrade(TeamUpgrade.GARRISON)) {
+                idleMs = plugin.getConfig().getLong(
+                        "team-upgrades.garrison.idle-neutralize-ms", 10_800_000L);
+            }
             if (lastContest != null && now - lastContest >= idleMs) {
                 neutralizeOutpost(outpost);
                 Bukkit.broadcastMessage(ChatUtil.color("&f" + outpost.getDisplayName()
@@ -458,8 +531,29 @@ public class OutpostManager {
             }
 
             // Within the active window: restore cap toward 100% (no partial decay).
+            // Untouched for teams with no upgrades — free ~2.2%/s restore stays as-is.
             outpost.incrementCap();
         } else {
+            // Outpost Recovery: a neutral, unclaimed, uncontested site the team last
+            // held recovers toward 50%, then stops. Cannot self-recapture via this path.
+            Clan lastHolder = lastHolderCache.get(outpost.getId());
+            if (lastHolder != null
+                    && lastHolder.hasUpgrade(TeamUpgrade.OUTPOST_RECOVERY)
+                    && outpost.getCapper() == null
+                    && plugin.getClanManager() != null
+                    && plugin.getClanManager().getClanById(lastHolder.getId()) != null) {
+                int recoverPct = Math.max(1, Math.min(99, plugin.getConfig().getInt(
+                        "team-upgrades.outpost-recovery.target-percent", 50)));
+                int targetTimer = (int) Math.floor(outpost.getMaxCapTime() * (recoverPct / 100.0));
+                if (outpost.getCapTimer() < targetTimer) {
+                    outpost.incrementCap();
+                    if (outpost.getCapTimer() > targetTimer) {
+                        outpost.setCapTimer(targetTimer);
+                    }
+                }
+                return;
+            }
+
             // No controller: uncapped progress drains toward 0 when no one is present.
             if (outpost.getCapTimer() > 0) {
                 outpost.decrementCap();
@@ -469,6 +563,32 @@ public class OutpostManager {
                     capperCache.remove(outpost.getId());
                 }
             }
+        }
+    }
+
+    private void maybeFireOutpostAlarm(Outpost outpost, Clan owning) {
+        if (outpost == null || owning == null) return;
+        if (!owning.hasUpgrade(TeamUpgrade.OUTPOST_ALARM)) return;
+
+        long cooldown = plugin.getConfig().getLong(
+                "team-upgrades.outpost-alarm.cooldown-ms", 60_000L);
+        if (cooldown < 5_000L) cooldown = 5_000L;
+        long now = System.currentTimeMillis();
+        long last = lastAlarmTime.getOrDefault(outpost.getId(), 0L);
+        if (now - last < cooldown) return;
+        lastAlarmTime.put(outpost.getId(), now);
+
+        boolean officersOnly = plugin.getConfig().getBoolean(
+                "team-upgrades.outpost-alarm.officers-only", false);
+        String msg = ChatUtil.color("&c&l⚠ &7Outpost Alarm: &f" + outpost.getDisplayName()
+                + " &7is under attack!");
+        for (Player member : owning.getOnlineMembers()) {
+            if (officersOnly) {
+                ClanRole role = owning.getRole(member.getUniqueId());
+                if (role == null || !role.isAtLeast(ClanRole.CAPTAIN)) continue;
+            }
+            member.sendMessage(msg);
+            TitleUtils.sendActionBar(member, msg);
         }
     }
 
@@ -491,7 +611,12 @@ public class OutpostManager {
         outpost.setCapper(null);
         outpost.setCapTimer(outpost.getMaxCapTime());
         controllerCache.put(outpost.getId(), clan);
+        lastHolderCache.put(outpost.getId(), clan);
         capperCache.remove(outpost.getId());
+
+        if (plugin.getAccoladeManager() != null) {
+            plugin.getAccoladeManager().onOutpostCaptured(clan);
+        }
 
         // Schedule rewards first so REWARD_AWARE lock can read next payout times.
         startRewardTasks(outpost);
@@ -581,6 +706,9 @@ public class OutpostManager {
 
     private void neutralizeOutpost(Outpost outpost) {
         Clan previousOwner = controllerCache.get(outpost.getId());
+        if (previousOwner != null) {
+            lastHolderCache.put(outpost.getId(), previousOwner);
+        }
 
         outpost.setController(null);
         outpost.resetCap();

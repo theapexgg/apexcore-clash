@@ -127,13 +127,21 @@ public class VoteManager {
 
             int clanPoints = 10 * multiplier;
             int clanPointsGranted = 0;
+            int teamTokensGranted = 0;
+            Clan clan = null;
             if (plugin.getClanManager() != null) {
-                Clan clan = plugin.getClanManager().getClanByPlayer(player);
+                clan = plugin.getClanManager().getClanByPlayer(player);
                 if (clan != null) {
                     plugin.getClanManager().modifyCompetitivePoints(clan, clanPoints, true,
                             "vote-reward", player.getName(), "vote reward");
                     clanPointsGranted = clanPoints;
                 }
+            }
+
+            // Tiny Team Token drip — flat (not weekend-doubled) to limit alt padding.
+            if (clan != null && plugin.getTeamTokenManager() != null) {
+                teamTokensGranted = plugin.getTeamTokenManager().awardFromConfig(
+                        clan, "vote", player.getName(), "vote reward");
             }
 
             double money = plugin.getConfig().getDouble("vote.rewards.money", 400) * multiplier;
@@ -172,7 +180,7 @@ public class VoteManager {
 
             recordMonthlyVote(player);
 
-            sendVoteRewardSummary(player, money, keys, totalXp, mobCoins, clanPointsGranted, doubleVotesActive);
+            sendVoteRewardSummary(player, money, keys, totalXp, mobCoins, clanPointsGranted, teamTokensGranted, doubleVotesActive);
             player.playSound(player.getLocation(), Sound.LEVEL_UP, 1f, 1.2f);
         } catch (Exception e) {
             player.sendMessage(ChatColor.RED + "An error occurred with your vote rewards. Please contact an admin.");
@@ -180,7 +188,8 @@ public class VoteManager {
         }
     }
 
-    public void sendVoteRewardSummary(Player player, double money, int keys, int xp, int mobCoins, int clanPointsAwarded, boolean doubleActive) {
+    public void sendVoteRewardSummary(Player player, double money, int keys, int xp, int mobCoins,
+                                      int clanPointsAwarded, int teamTokensAwarded, boolean doubleActive) {
         String moneyStr = String.format(Locale.US, "%,.2f", money);
         String keyWord = keys == 1 ? "vote key" : "vote keys";
         StringBuilder line = new StringBuilder();
@@ -192,6 +201,9 @@ public class VoteManager {
         }
         if (clanPointsAwarded > 0) {
             line.append("&7 · &6+").append(clanPointsAwarded).append(" team pts");
+        }
+        if (teamTokensAwarded > 0) {
+            line.append("&7 · &b+").append(teamTokensAwarded).append(" team tokens");
         }
         player.sendMessage("");
         player.sendMessage(ChatUtil.color("  &d&lVOTE &8— &fThanks for supporting the server"));

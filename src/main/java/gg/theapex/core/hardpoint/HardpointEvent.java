@@ -338,6 +338,18 @@ public class HardpointEvent implements Listener {
 
                 if (clan != null && tier != null) {
                     rewardClan(clan, tier);
+                    if (plugin.getCompetitiveQuestManager() != null) {
+                        for (UUID uid : clan.getMembers().keySet()) {
+                            Player member = Bukkit.getPlayer(uid);
+                            if (member == null || !member.isOnline()) continue;
+                            if (rank == 1) {
+                                plugin.getCompetitiveQuestManager().addProgress(member, gg.theapex.core.quests.QuestType.WIN_HARDPOINT, 1);
+                            }
+                            if (rank <= 3) {
+                                plugin.getCompetitiveQuestManager().addProgress(member, gg.theapex.core.quests.QuestType.PLACE_TOP_3, 1);
+                            }
+                        }
+                    }
                 }
                 rank++;
             }
@@ -380,6 +392,8 @@ public class HardpointEvent implements Listener {
                     "hardpoint-" + tier.toLowerCase(), "system", "Hardpoint " + tier);
         }
 
+        awardHardpointTeamTokens(clan, tier);
+
         for (UUID uid : clan.getMembers().keySet()) {
             Player p = Bukkit.getPlayer(uid);
             if (p != null && p.isOnline()) {
@@ -387,6 +401,28 @@ public class HardpointEvent implements Listener {
             }
         }
         return clanPointsAwarded;
+    }
+
+    /**
+     * Team Tokens for Hardpoint placement. Config lives under
+     * {@code team-tokens.rewards.hardpoint-*} — not {@code hardpoint.rewards.*.tokens}
+     * (those are MobCoins).
+     */
+    private void awardHardpointTeamTokens(Clan clan, String tier) {
+        if (clan == null || tier == null || plugin.getTeamTokenManager() == null) return;
+
+        String rewardKey;
+        if ("first".equalsIgnoreCase(tier)) {
+            rewardKey = "hardpoint-first";
+        } else if ("second".equalsIgnoreCase(tier)) {
+            rewardKey = "hardpoint-second";
+        } else if ("third".equalsIgnoreCase(tier)) {
+            rewardKey = "hardpoint-third";
+        } else {
+            return; // mvp / participant — no team-token payout
+        }
+
+        plugin.getTeamTokenManager().awardFromConfig(clan, rewardKey, "system", "Hardpoint " + tier);
     }
 
     private void giveReward(Player player, String tier) {
