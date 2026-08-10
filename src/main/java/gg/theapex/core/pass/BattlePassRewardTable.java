@@ -115,14 +115,14 @@ public final class BattlePassRewardTable {
             return bundle("&6&lAPEX+ Ultimate Grand Prize", Material.NETHER_STAR,
                     "crate key %player% apex 1",
                     "giveitem set_immortal_random %player%",
-                    "giveitem voucher_apex_monthly %player%",
+                    "giveitem voucher_apex_weekly %player%",
                     "eco give %player% 2000",
                     "mobcoins give %player% 250");
         }
         if (level == 100) {
             return bundle("&6&lAPEX+ Grand Prize", Material.NETHER_STAR,
                     "crate key %player% apex 1",
-                    "giveitem voucher_apex_monthly %player%",
+                    "giveitem voucher_apex_weekly %player%",
                     "eco give %player% 1500",
                     "mobcoins give %player% 120");
         }

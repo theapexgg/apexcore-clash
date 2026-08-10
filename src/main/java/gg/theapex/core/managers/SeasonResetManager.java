@@ -90,7 +90,6 @@ public class SeasonResetManager {
         } else {
             sender.sendMessage(ChatUtil.color("  &8- &cExternal Vault economy &7— reset balances manually if needed"));
         }
-        int season = plugin.getConfig().getInt("season.number", 1);
         sender.sendMessage(ChatUtil.color("&7Config auto-change:"));
         sender.sendMessage(ChatUtil.color("  &8- &freclaim.map-id &7&8: &f" + currentMapId + " &7→ &a" + nextMapId));
         sender.sendMessage(ChatUtil.color("  &8- &fseason.number &7&8: &f" + season + " &7→ &a" + (season + 1)));

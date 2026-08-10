@@ -391,9 +391,11 @@ public class GiveItemCommand implements CommandExecutor {
 
             // ── Loadout Vouchers ──────────────────────────────────────────
             case "voucher_serpent_monthly":
-                return plugin.getItemManager().createLoadoutVoucher("Serpent Monthly Kit", "serpent_monthly");
+            case "voucher_serpent_weekly":
+                return plugin.getItemManager().createLoadoutVoucher("Serpent Weekly Kit", "serpent_weekly");
             case "voucher_apex_monthly":
-                return plugin.getItemManager().createLoadoutVoucher("APEX Monthly Kit", "apex_monthly");
+            case "voucher_apex_weekly":
+                return plugin.getItemManager().createLoadoutVoucher("APEX Weekly Kit", "apex_weekly");
             case "voucher_special_kit":
                 return plugin.getItemManager().createLoadoutVoucher("Special Kit", "special_kit");
 

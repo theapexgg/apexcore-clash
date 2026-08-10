@@ -376,6 +376,8 @@ public class ClanManager {
                 doc.put("kills", 0);
                 doc.put("deaths", 0);
                 doc.put("points", 0.0d);
+                doc.put("weeklyPoints", 0.0d);
+                doc.put("weeklyPointsEpochMs", 0L);
                 doc.put("kothWins", 0);
                 doc.put("balance", 0.0d);
                 doc.put("strikes", 0);
@@ -745,6 +747,18 @@ public class ClanManager {
             after = 0;
         }
         clan.setPoints(after);
+
+        // Mirror the applied delta onto the current weekly sprint score.
+        TeamSprintManager sprint = plugin.getTeamSprintManager();
+        if (sprint != null) {
+            sprint.ensureClanWeekCurrent(clan);
+            if (sprint.isSprintActive() && finalPoints != 0) {
+                double weeklyAfter = clan.getWeeklyPoints() + finalPoints;
+                if (weeklyAfter < 0) weeklyAfter = 0;
+                clan.setWeeklyPoints(weeklyAfter);
+            }
+        }
+
         clan.addPointHistoryEntry(source, baseAmount, finalPoints, playerName, detail, getPointHistoryLimit());
         LogUtil.logClanPoints(clan.getName(), source, baseAmount, finalPoints, playerName, detail);
         saveClan(clan);

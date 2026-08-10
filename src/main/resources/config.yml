@@ -156,7 +156,8 @@ clan-points:
   minigame-win: 200
   target-event-win: 150
   fishing-catch: 0.1
-  silvermite-kill: 0.1
+  # Baseline silvermite kills: 0 (safe PvE must not pad Top Team). Contest placements still pay.
+  silvermite-kill: 0
   kotl-win: 200
   chat-game-win: 50
   chat-game-win-streak: 100
@@ -166,7 +167,7 @@ clan-points:
   quest-weekly: 2000
 clan-points-chance:
   fishing-catch: 0.25
-  silvermite-kill: 0.25
+  silvermite-kill: 0
 
 # ─────────────────────────────────────────────────────────────────────────────
 # TEAM TOKENS — spendable upgrade currency.
@@ -362,7 +363,7 @@ messages:
   quit-broadcast: '&8[&c-&8] &c%player%'
   welcome:
   - '&8&m                                                '
-  - '         &6&lTHE APEX &7// &e&lSEASON II'
+  - '         &6&lTHE APEX &7// &e&lSEASON 3'
   - ''
   - '      &6» &7Discord &8- &ftheapex.gg/discord'
   - '      &6» &7Website &8- &ftheapex.gg'
@@ -382,11 +383,30 @@ discord-link:
     kit: ''
     keys: 1
     crate: vote
+# Website account verify (/website <code>) — allow-verify: false on Hub
+website-verify:
+  enabled: true
+  allow-verify: true
+  api-url: https://api.theapex.gg
+  api-secret: change-me
 season:
   # Bumped automatically by /apexcore seasonend confirm (archive + wipe)
-  number: 2
-  map-end-date: '2026-07-03'
-  map-end-label: 3rd July
+  number: 3
+  map-end-date: '2026-09-21'
+  map-end-label: 21st September
+
+# Season 3 Team Sprint calendar (Weekly Team Top). Week 1 = SOTW → first-reset.
+team-sprints:
+  timezone: Europe/Berlin
+  start: '2026-08-21T20:00'
+  first-reset: '2026-08-31T00:00'
+
+# Tebex Plugin API gift cards (store credit). Use game-server secret, NOT Checkout private key.
+tebex:
+  enabled: true
+  secret: '87e18db8cca928333351236e05c5f944fe07e919'
+  give-item: true
+  store-url: 'https://store.theapex.gg'
 settings:
   data-save-interval: 1h
   double-vote-rewards-weekend:
@@ -596,7 +616,7 @@ economy:
   min-reward: 9.45
   max-reward: 18.05
   kill-message: '&8[&6&l$&8] &a$%amount% &7for killing &c%victim%'
-  nether-star-sell-price: 19
+  nether-star-sell-price: 12
   fishing-sell-multiplier: 1.32
   auction-listing-fee-percent: 7.0
   gambling-house-percent: 3.0
@@ -604,8 +624,8 @@ economy:
   hardpoint-win-payout: 4000.0
   lottery-ticket-price: 500.0
   emerald-sell-price: 50
-  # PvP death tax: % of victim balance; half to killer, half burned. Cap prevents bank-wipes.
-  death-tax-percent: 1.5
+  # Death tax OFF (0) — players keep money. Team Points -5 on death still applies (ClanListener).
+  death-tax-percent: 0
   death-tax-max: 2500.0
   death-tax-killer-share: 0.5
 set-upgrades:
@@ -757,8 +777,34 @@ money-pouches:
       broadcast-framed: true
       broadcast-message: '&f%player% &7received &a&l$%amount% &7from a &6&lLarge Money
         Pouch&7!'
+
+# Verified-team starter bundles (enderchest item → team vault → claim once at 75% online).
+team-bundles:
+  enabled: true
+  min-online-percent: 75
+  claim-requires-withdraw-perm: true
+  bundles:
+    season3:
+      display-name: '&d&lSeason 3 Team Bundle'
+      lore:
+        - '&7Click in the &fteam vault &7to claim.'
+        - '&7Requires &e75%&7 of roster online.'
+        - '&7One claim per team.'
+        - ''
+        - '&81× Top Rank (Leader) · Keys · Medium Pouch'
+      rewards:
+        # LP group: change "apex" to your Top Rank group name if different.
+        - 'money_pouch medium 1'
+        - 'key vote 8'
+        - 'key apex 2'
+        - 'command lp user %leader% parent addtemp apex 30d'
+        - 'message &dSeason 3 Team Bundle &7claimed — check the vault!'
+
+# Silvermite pit: XP + personal quests + light star side-cash.
+# No Team Points / MobCoins on baseline kills (contest placements still pay).
+# Star rates kept well under fishing chill $/hr (was 60% @ $19 — inflation printer).
 silvermite:
-  nether-star-drop-chance-percent: 60.0
+  nether-star-drop-chance-percent: 15.0
 fishing:
   region: arena
   time-range:
@@ -1410,7 +1456,7 @@ autobroadcast:
   enabled: true
   interval: 500
   messages:
-  - '&6&lVOTE REWARDS &8» &7Support the server and get paid! Receive &a$100 &7plus
+  - '&6&lVOTE REWARDS &8» &7Support the server and get paid! Receive &a$125 &7plus
     a &aVote Key &7for every link clicked. &e/vote'
   - '&6&lAPEX PASS &8» &7Unlock exclusive cosmetics and currency by completing daily
     challenges. &7View your progress: &e/pass &7or &e/quests'
@@ -1424,17 +1470,17 @@ autobroadcast:
     duels. &d/cf &7or &d/rps'
   - '&e&lAUCTION HOUSE &8» &7Looking for cheap gear or selling rare loot? Browse the
     player market today. &e/ah'
-  - '&f&lSILVERFISH &8» &7Grind netherstars in &fSilverfish Arena&7 and sell at &fStar
-    Merchant&7 in the arena'
+  - '&f&lSILVERFISH &8» &7XP farm + quests in &fSilverfish Arena&7. Light star drops —
+    watch for &econtests&7 for real payouts.'
   - '&b&lDAILY PARKOUR &8» &7Test your skills in the daily parkour! Complete it for
     a chance to win a &bPARKOUR&7, &beSpring&7, or &6&lAPEX Key&7! &e/parkour'
   - '&6&lMOB SHOP &8» &7Earn &6MobCoins &7from &fPvP kills&7, &fplaytime&7, and &fevents&7.
     Spend them on gear and keys. &e/mobshop'
 motd:
   enabled: true
-  header: '&r               &6&lTHE APEX &8» &6&lSEASON 1 &7[1.8]'
+  header: '&r               &6&lTHE APEX &8» &6&lSEASON 3 &7[1.8]'
   lines:
-  - '&r       &f&lCOMPETITIVE KITPVP &7- &6&lLAUNCHING 26th DEC'
+  - '&r       &f&lCOMPETITIVE KITPVP &7- &6&lSEASON 3'
   - '&r             &e&lJOIN &fdiscord.theapex.gg &e&lNOW!'
 jail:
   command-whitelist:

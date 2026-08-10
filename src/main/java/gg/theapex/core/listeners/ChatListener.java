@@ -3,7 +3,6 @@ package gg.theapex.core.listeners;
 import gg.theapex.core.ApexCore;
 import gg.theapex.core.data.Clan;
 import gg.theapex.core.data.PlayerData;
-import gg.theapex.core.managers.ChatFilterManager;
 import net.md_5.bungee.api.chat.*;
 import org.bukkit.Bukkit;
 import org.bukkit.ChatColor;
@@ -18,24 +17,21 @@ import org.bukkit.event.player.PlayerCommandPreprocessEvent;
 import org.bukkit.event.player.PlayerQuitEvent;
 import org.bukkit.inventory.Inventory;
 import org.bukkit.inventory.ItemStack;
-import org.bukkit.scheduler.BukkitRunnable;
 
 import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicLong;
 
+/**
+ * Apex public chat formatting is disabled (NetworkCore owns that).
+ * This listener only handles {@code [item]} / {@code [inv]} showcase tokens.
+ */
 public class ChatListener implements Listener {
 
     private final ApexCore plugin;
 
-    // Enchant name map — written once at startup, read-only after that.
-    // Plain HashMap is safe for concurrent reads when never mutated post-init.
     private final Map<String, String> enchantNames = new HashMap<>();
-
-    // Inventory showcase cooldown — atomic CAS to fix check-then-act race
     private final ConcurrentHashMap<UUID, AtomicLong> lastInvShowcase = new ConcurrentHashMap<>();
-
-    // Roman numeral map — immutable post-init, safe for async reads
     private final TreeMap<Integer, String> romanMap = new TreeMap<>();
 
     public ChatListener(ApexCore plugin) {
@@ -44,39 +40,18 @@ public class ChatListener implements Listener {
         initRomanMap();
     }
 
-    // -------------------------------------------------------------------------
-    // STAFF CHAT — LOWEST priority, runs async, only touches StaffChatManager
-    // -------------------------------------------------------------------------
-
-    @EventHandler(priority = EventPriority.LOWEST)
-    public void onStaffChatCheck(final AsyncPlayerChatEvent e) {
-        if (plugin.getStaffChatManager() == null) return;
-        if (!plugin.getStaffChatManager().isToggled(e.getPlayer())) return;
-
-        e.setCancelled(true);
-        final Player p = e.getPlayer();
-        final String msg = e.getMessage();
-
-        Bukkit.getScheduler().runTask(plugin, () -> {
-            if (p.isOnline()) {
-                plugin.getStaffChatManager().sendStaffMessage(p, msg);
-            }
-        });
-    }
-
-    // -------------------------------------------------------------------------
-    // MAIN CHAT — HIGHEST priority
-    // Strategy: cancel immediately, reschedule everything to main thread.
-    // process() touches Bukkit API (dispatch, permissions, online players) —
-    // it MUST run on the main thread.
-    // -------------------------------------------------------------------------
-
-    @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
+    @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
     public void onChat(final AsyncPlayerChatEvent e) {
         final Player sender = e.getPlayer();
         if (sender == null) return;
 
-        // Custom chat pipeline replaces vanilla broadcast — enforce mutes here too
+        final String originalMsg = e.getMessage() == null ? "" : e.getMessage();
+        if (!containsToken(originalMsg, "[inv]")
+                && !containsToken(originalMsg, "[inventory]")
+                && !containsToken(originalMsg, "[item]")) {
+            return;
+        }
+
         if (plugin.getPunishmentManager() != null && plugin.getPunishmentManager().isMuted(sender)) {
             e.setCancelled(true);
             Bukkit.getScheduler().runTask(plugin, () -> {
@@ -85,108 +60,33 @@ public class ChatListener implements Listener {
             return;
         }
 
-        // Snapshot message and recipients while still on the async event thread.
-        // Recipients snapshot is safe here — we copy before cancelling.
-        final String originalMsg = e.getMessage() == null ? "" : e.getMessage();
         final Set<Player> recipients = new HashSet<>(e.getRecipients());
-
-        // Cancel the original async broadcast — we own all delivery from here.
         e.setCancelled(true);
 
-        // Reschedule ALL logic to the main thread.
-        // This is the correct pattern for 1.8 CarbonSpigot:
-        // - ChatFilterManager.process() dispatches commands and reads permissions
-        // - Permission checks via Vault/LuckPerms are not async-safe
-        // - Clan/PlayerData lookups are main-thread-only
         Bukkit.getScheduler().runTask(plugin, () -> {
             if (!sender.isOnline()) return;
-
-            // --- Rename session intercept ---
-            if (plugin.getItemManager() != null && plugin.getItemManager().isRenameSession(sender)) {
-                plugin.getItemManager().handleRename(sender, originalMsg);
-                return;
-            }
-
-            // --- Length guard (also in FilterManager, but cheap early-exit here) ---
             if (originalMsg.length() > 256 || originalMsg.isEmpty()) {
                 sender.sendMessage(ChatColor.RED + "Message too long.");
                 return;
             }
 
-            // --- ChatFilter (runs sync, correct) ---
-            ChatFilterManager.FilterResult result = null;
-            if (plugin.getChatFilterManager() != null) {
-                result = plugin.getChatFilterManager().process(sender, originalMsg);
-            }
-
-            if (result != null && result.isBlocked()) {
-                String reason = result.getReason();
-                if (reason != null && !reason.isEmpty()) {
-                    sender.sendMessage(ChatColor.translateAlternateColorCodes('&', reason));
-                }
-                return;
-            }
-
-            final String filteredMsg = (result != null && result.getFilteredMessage() != null)
-                    ? result.getFilteredMessage()
-                    : originalMsg;
-
-            // --- Color permission ---
-            String finalMsg = filteredMsg;
+            String finalMsg = originalMsg;
             if (sender.hasPermission("apex.chat.color")) {
                 finalMsg = ChatColor.translateAlternateColorCodes('&', finalMsg);
             }
-
-            // --- JSON token detection ---
-            final boolean wantsJson = containsToken(finalMsg, "[inv]")
-                    || containsToken(finalMsg, "[inventory]")
-                    || containsToken(finalMsg, "[item]");
-
-            if (wantsJson) {
-                sendJsonChat(sender, recipients, finalMsg);
-            } else {
-                sendNormalChat(sender, recipients, finalMsg);
-            }
+            sendJsonChat(sender, recipients, finalMsg);
         });
     }
 
-    // -------------------------------------------------------------------------
-    // PLAYER QUIT — clean up filter state immediately
-    // -------------------------------------------------------------------------
-
     @EventHandler
     public void onQuit(PlayerQuitEvent e) {
-        UUID uuid = e.getPlayer().getUniqueId();
-        if (plugin.getChatFilterManager() != null) {
-            plugin.getChatFilterManager().handleQuit(uuid);
-        }
-        lastInvShowcase.remove(uuid);
-    }
-
-    // -------------------------------------------------------------------------
-    // CHAT DELIVERY
-    // -------------------------------------------------------------------------
-
-    private void sendNormalChat(Player sender, Set<Player> recipients, String message) {
-        TextComponent root = buildChatPrefixComponent(sender);
-        String body = ChatColor.DARK_GRAY + " \u00BB "
-                + ChatColor.translateAlternateColorCodes('&', resolveMessageColorLegacy(sender))
-                + message;
-        for (BaseComponent b : TextComponent.fromLegacyText(body)) {
-            root.addExtra(b);
-        }
-
-        for (Player r : recipients) {
-            if (r != null && r.isOnline()) r.spigot().sendMessage(root);
-        }
-        Bukkit.getConsoleSender().sendMessage(root.toLegacyText());
+        lastInvShowcase.remove(e.getPlayer().getUniqueId());
     }
 
     private void sendJsonChat(Player sender, Set<Player> recipients, String message) {
         final String prefix = ChatColor.DARK_GRAY + " \u00BB "
                 + ChatColor.translateAlternateColorCodes('&', resolveMessageColorLegacy(sender));
 
-        // Inventory snapshot with atomic CAS cooldown — no check-then-act race
         String snapshotId = null;
         final boolean needsInv = containsToken(message, "[inv]") || containsToken(message, "[inventory]");
 
@@ -196,7 +96,6 @@ public class ChatListener implements Listener {
                     sender.getUniqueId(), k -> new AtomicLong(0L));
 
             long prev = stamp.get();
-            // CAS: only create snapshot if cooldown has elapsed and we win the race
             if (now - prev >= 7000L && stamp.compareAndSet(prev, now)) {
                 snapshotId = plugin.getShowcaseManager().createSnapshot(sender);
             }
@@ -231,10 +130,6 @@ public class ChatListener implements Listener {
         }
         Bukkit.getConsoleSender().sendMessage(root.toLegacyText());
     }
-
-    // -------------------------------------------------------------------------
-    // JSON COMPONENTS
-    // -------------------------------------------------------------------------
 
     private BaseComponent buildInventoryComponent(Player sender, String snapshotId) {
         TextComponent btn = new TextComponent("[Inventory]");
@@ -307,10 +202,6 @@ public class ChatListener implements Listener {
         return combined;
     }
 
-    // -------------------------------------------------------------------------
-    // SHADOW COMMAND (showcase viewer)
-    // -------------------------------------------------------------------------
-
     @EventHandler
     public void onShadowCommand(PlayerCommandPreprocessEvent e) {
         if (e.getMessage() == null || !e.getMessage().startsWith("/#showcase ")) return;
@@ -335,11 +226,6 @@ public class ChatListener implements Listener {
         }
     }
 
-    // -------------------------------------------------------------------------
-    // PREFIX BUILDER
-    // -------------------------------------------------------------------------
-
-    /** [0] = translated legacy prefix before the name, [1] = translated colored display name. */
     private String[] buildPrefixParts(Player p) {
         StringBuilder sb = new StringBuilder();
 
@@ -392,10 +278,6 @@ public class ChatListener implements Listener {
         };
     }
 
-    /**
-     * Chat prefix as a component — the sender's name shows a Player Info hover
-     * and click suggests {@code /msg <name> }.
-     */
     private TextComponent buildChatPrefixComponent(Player p) {
         String[] parts = buildPrefixParts(p);
         TextComponent root = new TextComponent("");
@@ -441,10 +323,6 @@ public class ChatListener implements Listener {
         sb.append("\n").append(ChatColor.DARK_GRAY).append("Click to message");
         return sb.toString();
     }
-
-    // -------------------------------------------------------------------------
-    // UTILS
-    // -------------------------------------------------------------------------
 
     private boolean containsToken(String msg, String token) {
         if (msg == null || token == null) return false;

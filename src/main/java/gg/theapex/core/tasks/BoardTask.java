@@ -283,8 +283,8 @@ public class BoardTask extends BukkitRunnable {
         } else if (!specialEventShown && !kothSidebar) {
             Clan clan = plugin.getClanManager().getClanByPlayer(player);
             if (clan != null) {
-                String clanColor = clan.getNametagColorCode() != null ? "&" + clan.getNametagColorCode() : "&6";
-                lines.add(clanColor + "&l" + clan.getName());
+                // Fixed gold — nametag upgrade colour stays on nametags only, not the sidebar.
+                lines.add("&6&l" + clan.getName());
                 Integer rank = clanRankMap.get(clan.getId());
                 lines.add(DETAIL + "&7Ranking: &e#" + (rank != null ? rank : "?"));
                 lines.add(DETAIL + "&7Points: &e" + formatMoneyShort(clan.getPoints()));

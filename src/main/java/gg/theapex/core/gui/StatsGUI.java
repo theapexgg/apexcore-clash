@@ -283,6 +283,15 @@ public class StatsGUI {
         l.add(kvc("CF Losses",      C_NEG,    String.valueOf(data.getCfLosses())));
         l.add(kvc("CF Profit",      profitCol,"$" + MONEY_DF.format(cfProfit)));
 
+        int creditCards = gg.theapex.core.managers.TebexGiftCardManager.activeCount(data);
+        if (creditCards > 0) {
+            double remaining = gg.theapex.core.managers.TebexGiftCardManager.activeRemainingTotal(data);
+            l.add("");
+            l.add(kvc("Store Credit", C_ACCENT,
+                    creditCards + " card(s) · $" + MONEY_DF.format(remaining)));
+            l.add(note("View codes: /giftcard"));
+        }
+
         return card(Material.GOLD_INGOT, (short) 0,
                 "Economy", l);
     }

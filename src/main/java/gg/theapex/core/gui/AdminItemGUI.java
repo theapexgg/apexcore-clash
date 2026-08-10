@@ -113,8 +113,8 @@ public class AdminItemGUI implements Listener {
         registerItem(AdminCategory.RANKS, plugin.getItemManager().getMysteryBook("Legendary"), "book_legendary");
         registerItem(AdminCategory.RANKS, plugin.getItemManager().createHead("Apex"), "adminhead");
 
-        registerItem(AdminCategory.VOUCHERS, plugin.getItemManager().createLoadoutVoucher("Serpent Monthly Kit", "serpent_monthly"), "voucher_serpent_monthly");
-        registerItem(AdminCategory.VOUCHERS, plugin.getItemManager().createLoadoutVoucher("APEX Monthly Kit", "apex_monthly"), "voucher_apex_monthly");
+        registerItem(AdminCategory.VOUCHERS, plugin.getItemManager().createLoadoutVoucher("Serpent Weekly Kit", "serpent_weekly"), "voucher_serpent_weekly");
+        registerItem(AdminCategory.VOUCHERS, plugin.getItemManager().createLoadoutVoucher("APEX Weekly Kit", "apex_weekly"), "voucher_apex_weekly");
         registerItem(AdminCategory.VOUCHERS, plugin.getItemManager().createLoadoutVoucher("Special Kit", "special_kit"), "voucher_special_kit");
         registerItem(AdminCategory.VOUCHERS, plugin.getItemManager().createTagVoucher("og", "OG"), "tag_voucher_og");
         registerItem(AdminCategory.VOUCHERS, plugin.getItemManager().createTagVoucher("legend", "LEGEND"), "tag_voucher_legend");

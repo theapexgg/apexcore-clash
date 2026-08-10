@@ -643,8 +643,9 @@ public class HardpointEvent implements Listener {
     private void broadcastStart() {
         manager.announceLive();
 
+        String zone = buildDisplayName(activeZoneName);
         for (Player p : Bukkit.getOnlinePlayers()) {
-            TitleUtils.sendTitle(p, cc("&6&lHARDPOINT"), cc("&7Zone &8| &f" + displayName), 10, 55, 15);
+            TitleUtils.sendTitle(p, cc("&6&lHARDPOINT"), cc("&7Zone &8| &f" + zone), 10, 55, 15);
             p.playSound(p.getLocation(), Sound.WITHER_SPAWN, 0.55f, 1.15f);
         }
     }

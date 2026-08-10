@@ -34,8 +34,8 @@ public class ClanCommand implements CommandExecutor {
     private final String ACCENT = ChatColor.YELLOW.toString();
     private final String TEXT = ChatColor.GRAY.toString();
     private final String VALUE = ChatColor.WHITE.toString();
-    private final String ERROR_PREFIX = ChatColor.RED + "✖ " + ChatColor.GRAY;
-    private final String SUCCESS_PREFIX = ChatColor.GREEN + "✔ " + ChatColor.GRAY;
+    private final String ERROR_PREFIX = ChatColor.RED + "X " + ChatColor.GRAY;
+    private final String SUCCESS_PREFIX = ChatColor.GREEN + "+ " + ChatColor.GRAY;
 
     private final String LINE = ChatColor.DARK_GRAY + "  ⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯  ";
 
@@ -123,27 +123,11 @@ public class ClanCommand implements CommandExecutor {
             return;
         }
         if (args.length < 2) {
-            p.sendMessage(LINE);
-            p.sendMessage("         " + ChatColor.RED + ChatColor.BOLD + "CLAN ADMIN COMMANDS");
-            p.sendMessage("");
-            p.sendMessage(ACCENT + "/team admin inspect <team>");
-            p.sendMessage(ACCENT + "/team admin list [page]");
-            p.sendMessage(ACCENT + "/team admin history <team> [page|filter <source>]");
-            p.sendMessage(ACCENT + "/team admin summary <team>");
-            p.sendMessage(ACCENT + "/team admin bank <team> [add/remove/set <amount>]");
-            p.sendMessage(ACCENT + "/team admin forcejoin <player> <team>");
-            p.sendMessage(ACCENT + "/team admin forcekick <player>");
-            p.sendMessage(ACCENT + "/team admin disband <team>");
-            p.sendMessage(ACCENT + "/team admin points <team> <add/remove/set> <amount>");
-            p.sendMessage(ACCENT + "/team admin tokens <team> <add/remove/set> <amount>");
-            p.sendMessage(ACCENT + "/team admin vault <team>");
-            p.sendMessage("");
-            p.sendMessage(ChatColor.RED + "" + ChatColor.BOLD + "STRIKES SYSTEM:");
-            p.sendMessage(ACCENT + "/team admin strike <team> <reason>");
-            p.sendMessage(ACCENT + "/team admin removestrike <team>");
-            p.sendMessage(ACCENT + "/team admin clearstrikes <team>");
-            p.sendMessage(ACCENT + "/team admin strikeinfo <team>");
-            p.sendMessage(LINE);
+            if (plugin.getTeamAdminHubGUI() != null) {
+                plugin.getTeamAdminHubGUI().openHub(p);
+            } else {
+                p.sendMessage(ERROR_PREFIX + "Team Admin GUI unavailable.");
+            }
             return;
         }
 
@@ -154,7 +138,11 @@ public class ClanCommand implements CommandExecutor {
             if (args.length < 3) { p.sendMessage(ChatColor.GRAY + "Usage: /team admin inspect <teamName>"); return; }
             Clan c = plugin.getClanManager().getClanByName(args[2]);
             if (c == null) { p.sendMessage(ChatColor.RED + "Team not found."); return; }
-            new ClanAdminGUI(plugin).open(p, c);
+            if (plugin.getClanAdminGUI() != null) {
+                plugin.getClanAdminGUI().open(p, c);
+            } else {
+                new ClanAdminGUI(plugin).open(p, c);
+            }
             return;
         }
 
@@ -268,6 +256,8 @@ public class ClanCommand implements CommandExecutor {
             p.openInventory(c.getVault());
             LogUtil.logAdminAction(p.getName(), "team vault open", c.getName());
             p.sendMessage(SUCCESS_PREFIX + "Silently opened " + c.getName() + "'s vault.");
+        } else if (action.equals("bundles") || action.equals("bundle")) {
+            handleAdminBundles(p, args);
         } else if (action.equalsIgnoreCase("strike")) {
             if (args.length < 4) {
                 p.sendMessage(ERROR_PREFIX + "Usage: /team admin strike <team> <reason>");
@@ -326,7 +316,7 @@ public class ClanCommand implements CommandExecutor {
             p.sendMessage(SUCCESS_PREFIX + "Removed one strike from " + c.getName() + ". They now have " + c.getStrikes() + " strikes.");
             LogUtil.logAdminAction(p.getName(), "clan removestrike", c.getName());
             for (Player member : c.getOnlineMembers()) {
-                member.sendMessage(ChatColor.GREEN + "✔ A strike has been removed from your team by " + p.getName() + ".");
+                member.sendMessage(ChatColor.GREEN + "+ A strike has been removed from your team by " + p.getName() + ".");
                 member.sendMessage(ChatColor.GRAY + "Current Strikes: " + ChatColor.YELLOW + c.getStrikes() + "/3");
             }
         }
@@ -349,7 +339,7 @@ public class ClanCommand implements CommandExecutor {
             p.sendMessage(SUCCESS_PREFIX + "Cleared all " + oldStrikes + " strikes from " + c.getName() + ".");
             LogUtil.logAdminAction(p.getName(), "clan clearstrikes", c.getName());
             for (Player member : c.getOnlineMembers()) {
-                member.sendMessage(ChatColor.GREEN + "✔ All strikes have been cleared from your team by " + p.getName() + ".");
+                member.sendMessage(ChatColor.GREEN + "+ All strikes have been cleared from your team by " + p.getName() + ".");
             }
         }
         else if (action.equalsIgnoreCase("strikeinfo")) {
@@ -868,6 +858,112 @@ public class ClanCommand implements CommandExecutor {
                 + ChatColor.GREEN + "$" + String.format("%.2f", c.getBalance()));
     }
 
+    private void handleAdminBundles(Player p, String[] args) {
+        gg.theapex.core.managers.TeamBundleManager bundles = plugin.getTeamBundleManager();
+        if (bundles == null) {
+            p.sendMessage(ERROR_PREFIX + "Team Bundles are unavailable.");
+            return;
+        }
+
+        if (args.length < 3) {
+            if (plugin.getTeamBundlesAdminGUI() != null) {
+                plugin.getTeamBundlesAdminGUI().openMain(p);
+            } else {
+                p.sendMessage(ERROR_PREFIX + "Usage: /team admin bundles <give|list|info|resetclaim|reload|editor>");
+            }
+            return;
+        }
+
+        String sub = args[2].toLowerCase(Locale.ROOT);
+        if (sub.equals("editor") || sub.equals("edit") || sub.equals("gui")) {
+            if (plugin.getTeamBundlesAdminGUI() != null) {
+                plugin.getTeamBundlesAdminGUI().openMain(p);
+            }
+            return;
+        }
+        if (sub.equals("reload")) {
+            bundles.reload();
+            p.sendMessage(SUCCESS_PREFIX + "Reloaded team-bundles from config.");
+            return;
+        }
+        if (sub.equals("list")) {
+            p.sendMessage(LINE);
+            p.sendMessage(" " + PRIMARY + ChatColor.BOLD + "TEAM BUNDLES");
+            p.sendMessage("");
+            if (bundles.getBundles().isEmpty()) {
+                p.sendMessage(ChatColor.ITALIC + " No bundles configured.");
+            } else {
+                for (gg.theapex.core.managers.TeamBundleManager.BundleDefinition def : bundles.getBundles().values()) {
+                    p.sendMessage(ACCENT + " " + def.getId() + TEXT + " — "
+                            + ChatColor.translateAlternateColorCodes('&', def.getDisplayName())
+                            + TEXT + " (" + def.getRewards().size() + " rewards)");
+                }
+            }
+            p.sendMessage(LINE);
+            return;
+        }
+        if (sub.equals("info")) {
+            if (args.length < 4) {
+                p.sendMessage(ERROR_PREFIX + "Usage: /team admin bundles info <bundleId>");
+                return;
+            }
+            gg.theapex.core.managers.TeamBundleManager.BundleDefinition def = bundles.getBundle(args[3]);
+            if (def == null) {
+                p.sendMessage(ERROR_PREFIX + "Unknown bundle.");
+                return;
+            }
+            p.sendMessage(LINE);
+            p.sendMessage(" " + PRIMARY + ChatColor.BOLD + def.getId().toUpperCase(Locale.ROOT));
+            p.sendMessage(TEXT + " Display: " + ChatColor.translateAlternateColorCodes('&', def.getDisplayName()));
+            p.sendMessage(TEXT + " Min online: " + VALUE + bundles.getMinOnlinePercent() + "%");
+            p.sendMessage(TEXT + " Rewards:");
+            for (String reward : def.getRewards()) {
+                p.sendMessage(ACCENT + "  • " + TEXT + reward);
+            }
+            p.sendMessage(LINE);
+            return;
+        }
+        if (sub.equals("give")) {
+            if (args.length < 5) {
+                p.sendMessage(ERROR_PREFIX + "Usage: /team admin bundles give <team> <bundleId>");
+                return;
+            }
+            Clan c = clanManager.getClanByName(args[3]);
+            if (c == null) {
+                p.sendMessage(ERROR_PREFIX + "Team not found.");
+                return;
+            }
+            if (bundles.getBundle(args[4]) == null) {
+                p.sendMessage(ERROR_PREFIX + "Unknown bundle id.");
+                return;
+            }
+            if (bundles.giveToTeam(c, args[4], p)) {
+                LogUtil.logAdminAction(p.getName(), "team bundle give", c.getName() + " <- " + args[4].toLowerCase(Locale.ROOT));
+            }
+            return;
+        }
+        if (sub.equals("resetclaim") || sub.equals("unclaim")) {
+            if (args.length < 5) {
+                p.sendMessage(ERROR_PREFIX + "Usage: /team admin bundles resetclaim <team> <bundleId>");
+                return;
+            }
+            Clan c = clanManager.getClanByName(args[3]);
+            if (c == null) {
+                p.sendMessage(ERROR_PREFIX + "Team not found.");
+                return;
+            }
+            if (bundles.resetClaim(c, args[4])) {
+                LogUtil.logAdminAction(p.getName(), "team bundle resetclaim", c.getName() + " / " + args[4].toLowerCase(Locale.ROOT));
+                p.sendMessage(SUCCESS_PREFIX + "Reset claim for " + c.getName() + " on " + args[4].toLowerCase(Locale.ROOT) + ".");
+            } else {
+                p.sendMessage(ERROR_PREFIX + "No claim recorded for that team/bundle.");
+            }
+            return;
+        }
+
+        p.sendMessage(ERROR_PREFIX + "Usage: /team admin bundles [give|list|info|resetclaim|reload|editor]");
+    }
+
     private void handleBank(Player p, Clan clan) {
         if (!checkClan(p, clan)) return;
 
@@ -1121,7 +1217,7 @@ public class ClanCommand implements CommandExecutor {
             }
         }
         p.sendMessage("");
-        p.sendMessage(TEXT + "  Team Points are your leaderboard score and are never spent.");
+        p.sendMessage(TEXT + "  Team Points = Top Team score. Tokens buy upgrades.");
         p.sendMessage(ACCENT + "  /team tokens history" + TEXT + "  ·  " + ACCENT + "/team upgrades"
                 + TEXT + "  ·  " + ACCENT + "/team challenges");
         p.sendMessage(LINE);

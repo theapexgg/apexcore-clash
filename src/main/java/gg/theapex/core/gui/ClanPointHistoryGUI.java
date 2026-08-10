@@ -175,7 +175,13 @@ public class ClanPointHistoryGUI implements Listener {
         if (holder instanceof BreakdownHolder) {
             if (e.getRawSlot() == 49) {
                 Clan clan = plugin.getClanManager().getClanById(((BreakdownHolder) holder).getClanId());
-                if (clan != null) new ClanAdminGUI(plugin).open(staff, clan);
+                if (clan != null) {
+                    if (plugin.getClanAdminGUI() != null) {
+                        plugin.getClanAdminGUI().open(staff, clan);
+                    } else {
+                        new ClanAdminGUI(plugin).open(staff, clan);
+                    }
+                }
             }
             return;
         }
@@ -193,7 +199,11 @@ public class ClanPointHistoryGUI implements Listener {
         } else if (slot == SLOT_NEXT) {
             open(staff, clan, history.getPage() + 1, history.getSourceFilter());
         } else if (slot == SLOT_BACK) {
-            new ClanAdminGUI(plugin).open(staff, clan);
+            if (plugin.getClanAdminGUI() != null) {
+                plugin.getClanAdminGUI().open(staff, clan);
+            } else {
+                new ClanAdminGUI(plugin).open(staff, clan);
+            }
         }
     }
 

@@ -54,9 +54,11 @@ public class ItemManager implements Listener {
 
     private static final Map<String, String> VOUCHER_KIT_MAP = new HashMap<>();
     static {
-        VOUCHER_KIT_MAP.put("serpent_monthly", "serpentmonthly");
-        VOUCHER_KIT_MAP.put("apex_monthly", "apexmonthly");
-        VOUCHER_KIT_MAP.put("special_kit", "defaultmonthly");
+        VOUCHER_KIT_MAP.put("serpent_monthly", "serpentweekly");
+        VOUCHER_KIT_MAP.put("apex_monthly", "apexweekly");
+        VOUCHER_KIT_MAP.put("serpent_weekly", "serpentweekly");
+        VOUCHER_KIT_MAP.put("apex_weekly", "apexweekly");
+        VOUCHER_KIT_MAP.put("special_kit", "specialkit");
     }
 
     // --- SET BONUS CACHE ---

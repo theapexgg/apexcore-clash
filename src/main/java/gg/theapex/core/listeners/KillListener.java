@@ -430,7 +430,8 @@ public class KillListener implements Listener {
 
     private void handleDeathTax(Player killer, Player victim) {
         if (plugin.getEconomyManager() == null || killer == null || victim == null) return;
-        double percent = plugin.getConfig().getDouble("economy.death-tax-percent", 1.5D);
+        // Config 0 = disabled — players keep money on death (Team Points -5 is separate).
+        double percent = plugin.getConfig().getDouble("economy.death-tax-percent", 0D);
         if (percent <= 0D) return;
         if (percent > 100D) percent = 100D;
 
@@ -553,8 +554,8 @@ public class KillListener implements Listener {
                 if (plugin.getPlayerDataManager() != null) {
                     plugin.getPlayerDataManager().addAssist(assister);
                 }
-                assister.sendMessage(ChatColor.GRAY + "You received " + ChatColor.GREEN + "$" +
-                        String.format("%.2f", assistReward) + ChatColor.GRAY + " for assisting in a kill.");
+                assister.sendMessage(ChatColor.GRAY + "Assist " + ChatColor.DARK_GRAY + "» "
+                        + ChatColor.GREEN + "+$" + String.format("%.2f", assistReward));
 
                 if (flatVanillaXp > 0 && assistPercent > 0) {
                     int assistXp = Math.max(1, (int) Math.round(flatVanillaXp * assistPercent));

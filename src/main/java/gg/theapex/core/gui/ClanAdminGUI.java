@@ -3,12 +3,14 @@ package gg.theapex.core.gui;
 import gg.theapex.core.ApexCore;
 import gg.theapex.core.data.Clan;
 import gg.theapex.core.managers.ClanManager;
+import gg.theapex.core.managers.TeamTokenManager;
 import gg.theapex.core.utils.ChatUtil;
 import gg.theapex.core.utils.GuiTitles;
 import gg.theapex.core.utils.LogUtil;
 import org.bukkit.Bukkit;
 import org.bukkit.ChatColor;
 import org.bukkit.Material;
+import org.bukkit.Sound;
 import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.EventPriority;
@@ -32,7 +34,7 @@ import java.util.UUID;
 
 /**
  * Staff inspection GUI for a single team.
- * Open via: {@code new ClanAdminGUI(plugin).open(staff, clan)}
+ * Open via: {@code plugin.getClanAdminGUI().open(staff, clan)}
  */
 public class ClanAdminGUI implements Listener {
 
@@ -44,15 +46,17 @@ public class ClanAdminGUI implements Listener {
     private static final int SLOT_STRIKE = 12;
     private static final int SLOT_RMSTRIKE = 14;
     private static final int SLOT_CLRSTRIKE = 16;
-    private static final int SLOT_POINT_HIST = 20;
-    private static final int SLOT_POINT_SUM = 21;
+    private static final int SLOT_POINT_HIST = 19;
+    private static final int SLOT_POINT_SUM = 20;
     private static final int SLOT_DISBAND = 22;
     private static final int SLOT_BANK_LOG = 24;
-    private static final int SLOT_EDIT_BANK = 26;
+    private static final int SLOT_EDIT_BANK = 25;
     private static final int SLOT_POINTS = 28;
+    private static final int SLOT_TOKENS = 29;
     private static final int SLOT_ANNOUNCE = 30;
     private static final int SLOT_RENAME = 32;
     private static final int SLOT_TRANSFER = 34;
+    private static final int SLOT_BACK = 45;
 
     private static final int SUB_ADD = 11;
     private static final int SUB_TAKE = 13;
@@ -68,6 +72,9 @@ public class ClanAdminGUI implements Listener {
         BANK_ADD,
         BANK_REMOVE,
         BANK_SET,
+        TOKENS_ADD,
+        TOKENS_REMOVE,
+        TOKENS_SET,
         STRIKE,
         ANNOUNCE,
         RENAME,
@@ -76,7 +83,8 @@ public class ClanAdminGUI implements Listener {
 
     private enum SubMenu {
         POINTS,
-        BANK
+        BANK,
+        TOKENS
     }
 
     private static final class PendingInput {
@@ -152,18 +160,14 @@ public class ClanAdminGUI implements Listener {
         Inventory inv = Bukkit.createInventory(new InspectHolder(clan.getId()), 54,
                 GuiTitles.action("TEAM INSPECT", clan.getName()));
 
-        ItemStack black = glass((short) 15);
-        ItemStack gray = glass((short) 7);
-        for (int i = 0; i < 54; i++) inv.setItem(i, gray);
-        for (int s : new int[]{0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 17, 18, 26, 27, 35, 36, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53}) {
-            inv.setItem(s, black);
-        }
+        fillFrame(inv);
 
         List<String> infoLore = new ArrayList<String>();
         infoLore.add(cc("&8⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯"));
         infoLore.add(cc("&7Tag: &f[" + clan.getTag() + "]"));
         infoLore.add(cc("&7Members: &f" + clan.getMembers().size() + "/" + clan.getMaxMembers()));
         infoLore.add(cc("&7Points: &e" + DF.format(clan.getPoints())));
+        infoLore.add(cc("&7Tokens: &b" + clan.getTeamTokens()));
         infoLore.add(cc("&7Kills: &a" + clan.getKills() + "  &7Deaths: &c" + clan.getDeaths()));
         infoLore.add(cc("&7KDR: &f" + DF.format(clan.getKDR())));
         infoLore.add(cc("&7KoTH Wins: &6" + clan.getKothWins()));
@@ -224,6 +228,11 @@ public class ClanAdminGUI implements Listener {
                 Arrays.asList(cc("&7Points: &e" + DF.format(clan.getPoints())),
                         cc("&eClick &7to add, take, set, or reset."))));
 
+        inv.setItem(SLOT_TOKENS, makeItem(Material.DIAMOND,
+                cc("&b&lEDIT TOKENS"),
+                Arrays.asList(cc("&7Tokens: &b" + clan.getTeamTokens()),
+                        cc("&eClick &7to add, take, set, or reset."))));
+
         inv.setItem(SLOT_ANNOUNCE, makeItem(Material.SIGN,
                 cc("&b&lSET ANNOUNCEMENT"),
                 Arrays.asList(cc("&7Current: &f" + (clan.getAnnouncement() == null || clan.getAnnouncement().isEmpty()
@@ -240,7 +249,11 @@ public class ClanAdminGUI implements Listener {
                 Arrays.asList(cc("&7Type an online member name in chat."),
                         cc("&8They must already be on this team."))));
 
+        inv.setItem(SLOT_BACK, makeItem(Material.ARROW, cc("&c« Back"),
+                Collections.singletonList(cc("&7Return to team browser."))));
+
         staff.openInventory(inv);
+        staff.playSound(staff.getLocation(), Sound.CLICK, 1f, 1.2f);
     }
 
     public void openPointsMenu(Player staff, Clan clan) {
@@ -251,18 +264,32 @@ public class ClanAdminGUI implements Listener {
         openActionMenu(staff, clan, SubMenu.BANK);
     }
 
+    public void openTokensMenu(Player staff, Clan clan) {
+        openActionMenu(staff, clan, SubMenu.TOKENS);
+    }
+
     private void openActionMenu(Player staff, Clan clan, SubMenu menu) {
-        String action = menu == SubMenu.POINTS ? "TEAM POINTS" : "TEAM BANK";
+        String action;
+        if (menu == SubMenu.POINTS) {
+            action = "TEAM POINTS";
+        } else if (menu == SubMenu.BANK) {
+            action = "TEAM BANK";
+        } else {
+            action = "TEAM TOKENS";
+        }
         Inventory inv = Bukkit.createInventory(new ActionHolder(clan.getId(), menu), 27,
                 GuiTitles.action(action, clan.getName()));
 
-        ItemStack black = glass((short) 15);
-        for (int i = 0; i < 27; i++) inv.setItem(i, black);
+        fillFrame(inv);
 
-        boolean points = menu == SubMenu.POINTS;
-        String current = points
-                ? "&7Current: &e" + DF.format(clan.getPoints()) + " pts"
-                : "&7Current: &a$" + DF.format(clan.getBalance());
+        String current;
+        if (menu == SubMenu.POINTS) {
+            current = "&7Current: &e" + DF.format(clan.getPoints()) + " pts";
+        } else if (menu == SubMenu.BANK) {
+            current = "&7Current: &a$" + DF.format(clan.getBalance());
+        } else {
+            current = "&7Current: &b" + clan.getTeamTokens() + " tokens";
+        }
 
         inv.setItem(SUB_INFO, makeItem(Material.NETHER_STAR,
                 cc("&6&l" + clan.getName().toUpperCase()),
@@ -284,9 +311,11 @@ public class ClanAdminGUI implements Listener {
                 Arrays.asList(cc("&7Type an amount in chat to set exactly."),
                         cc("&8Type &ccancel &8to abort."))));
 
+        String resetWhat = menu == SubMenu.POINTS ? "points"
+                : (menu == SubMenu.BANK ? "balance" : "tokens");
         inv.setItem(SUB_RESET, makeItem(Material.TNT,
                 cc("&4&lRESET"),
-                Arrays.asList(cc("&7Sets " + (points ? "points" : "balance") + " to &f0&7."),
+                Arrays.asList(cc("&7Sets " + resetWhat + " to &f0&7."),
                         cc("&cShift+Click &7to confirm."))));
 
         inv.setItem(SUB_BACK, makeItem(Material.ARROW, cc("&7« Back"),
@@ -321,6 +350,14 @@ public class ClanAdminGUI implements Listener {
 
         int slot = e.getRawSlot();
         switch (slot) {
+            case SLOT_BACK:
+                if (plugin.getTeamAdminHubGUI() != null) {
+                    plugin.getTeamAdminHubGUI().openBrowser(staff);
+                } else {
+                    staff.closeInventory();
+                }
+                break;
+
             case SLOT_VAULT:
                 staff.closeInventory();
                 staff.openInventory(clan.getVault());
@@ -350,6 +387,10 @@ public class ClanAdminGUI implements Listener {
 
             case SLOT_POINTS:
                 openPointsMenu(staff, clan);
+                break;
+
+            case SLOT_TOKENS:
+                openTokensMenu(staff, clan);
                 break;
 
             case SLOT_STRIKE:
@@ -405,6 +446,9 @@ public class ClanAdminGUI implements Listener {
                             + " has been force-disbanded by staff!");
                     plugin.getClanManager().disbandClan(clan);
                     staff.sendMessage(ChatColor.GREEN + "✔ Team disbanded.");
+                    if (plugin.getTeamAdminHubGUI() != null) {
+                        plugin.getTeamAdminHubGUI().openBrowser(staff);
+                    }
                 } else {
                     staff.sendMessage(ChatColor.RED + "Shift+Click to confirm disband.");
                 }
@@ -422,7 +466,7 @@ public class ClanAdminGUI implements Listener {
             return;
         }
 
-        boolean points = holder.getMenu() == SubMenu.POINTS;
+        SubMenu menu = holder.getMenu();
         int slot = e.getRawSlot();
 
         if (slot == SUB_BACK) {
@@ -431,17 +475,23 @@ public class ClanAdminGUI implements Listener {
         }
 
         if (slot == SUB_ADD) {
-            beginChatInput(staff, clan, points ? PendingType.POINTS_ADD : PendingType.BANK_ADD,
+            PendingType type = menu == SubMenu.POINTS ? PendingType.POINTS_ADD
+                    : (menu == SubMenu.BANK ? PendingType.BANK_ADD : PendingType.TOKENS_ADD);
+            beginChatInput(staff, clan, type,
                     ChatUtil.color("&6&lTEAM &8» &7Type an amount to &aadd&7 (or &ccancel&7):"));
             return;
         }
         if (slot == SUB_TAKE) {
-            beginChatInput(staff, clan, points ? PendingType.POINTS_REMOVE : PendingType.BANK_REMOVE,
+            PendingType type = menu == SubMenu.POINTS ? PendingType.POINTS_REMOVE
+                    : (menu == SubMenu.BANK ? PendingType.BANK_REMOVE : PendingType.TOKENS_REMOVE);
+            beginChatInput(staff, clan, type,
                     ChatUtil.color("&6&lTEAM &8» &7Type an amount to &ctake&7 (or &ccancel&7):"));
             return;
         }
         if (slot == SUB_SET) {
-            beginChatInput(staff, clan, points ? PendingType.POINTS_SET : PendingType.BANK_SET,
+            PendingType type = menu == SubMenu.POINTS ? PendingType.POINTS_SET
+                    : (menu == SubMenu.BANK ? PendingType.BANK_SET : PendingType.TOKENS_SET);
+            beginChatInput(staff, clan, type,
                     ChatUtil.color("&6&lTEAM &8» &7Type the amount to &eset&7 (or &ccancel&7):"));
             return;
         }
@@ -450,7 +500,7 @@ public class ClanAdminGUI implements Listener {
                 staff.sendMessage(ChatColor.RED + "Shift+Click to confirm reset.");
                 return;
             }
-            if (points) {
+            if (menu == SubMenu.POINTS) {
                 double before = clan.getPoints();
                 if (before != 0) {
                     plugin.getClanManager().modifyCompetitivePoints(
@@ -458,10 +508,20 @@ public class ClanAdminGUI implements Listener {
                 }
                 LogUtil.logAdminAction(staff.getName(), "team points reset", clan.getName() + " -> 0");
                 staff.sendMessage(ChatColor.GREEN + "✔ " + clan.getName() + " points reset to 0.");
-            } else {
+            } else if (menu == SubMenu.BANK) {
                 plugin.getClanManager().modifyBankBalance(clan, "set", 0, staff.getName());
                 LogUtil.logAdminAction(staff.getName(), "team bank reset", clan.getName() + " -> 0");
                 staff.sendMessage(ChatColor.GREEN + "✔ " + clan.getName() + " bank reset to $0.");
+            } else {
+                TeamTokenManager tokens = plugin.getTeamTokenManager();
+                if (tokens == null) {
+                    staff.sendMessage(ChatColor.RED + "✖ " + ChatColor.GRAY + "Team Tokens unavailable.");
+                    open(staff, clan);
+                    return;
+                }
+                tokens.adminModify(clan, "set", 0, staff.getName());
+                LogUtil.logAdminAction(staff.getName(), "team tokens reset", clan.getName() + " -> 0");
+                staff.sendMessage(ChatColor.GREEN + "✔ " + clan.getName() + " tokens reset to 0.");
             }
             open(staff, clan);
         }
@@ -575,12 +635,51 @@ public class ClanAdminGUI implements Listener {
                 break;
             }
 
+            case TOKENS_ADD:
+            case TOKENS_REMOVE:
+            case TOKENS_SET: {
+                int amount;
+                try {
+                    amount = Integer.parseInt(message);
+                } catch (NumberFormatException ex) {
+                    staff.sendMessage(ChatColor.RED + "✖ " + ChatColor.GRAY + "Invalid amount.");
+                    reopenAction(staff, clan, type);
+                    return;
+                }
+                if (amount < 0) {
+                    staff.sendMessage(ChatColor.RED + "✖ " + ChatColor.GRAY + "Amount must be positive.");
+                    reopenAction(staff, clan, type);
+                    return;
+                }
+                TeamTokenManager tokens = plugin.getTeamTokenManager();
+                if (tokens == null) {
+                    staff.sendMessage(ChatColor.RED + "✖ " + ChatColor.GRAY + "Team Tokens unavailable.");
+                    open(staff, clan);
+                    return;
+                }
+                String op = type == PendingType.TOKENS_ADD ? "add"
+                        : (type == PendingType.TOKENS_REMOVE ? "remove" : "set");
+                int balance = tokens.adminModify(clan, op, amount, staff.getName());
+                if (balance < 0) {
+                    staff.sendMessage(ChatColor.RED + "✖ " + ChatColor.GRAY + "Failed to modify tokens.");
+                    open(staff, clan);
+                    return;
+                }
+                LogUtil.logAdminAction(staff.getName(), "team tokens " + op, clan.getName() + " -> " + balance);
+                staff.sendMessage(ChatColor.GREEN + "✔ " + clan.getName() + " now has " + ChatColor.AQUA
+                        + balance + ChatColor.GRAY + " Team Tokens.");
+                open(staff, clan);
+                break;
+            }
+
             case STRIKE: {
                 ClanManager.StrikeIssueResult result = cm.issueStrike(staff, clan, message);
                 staff.sendMessage(ChatColor.GREEN + "✔ Issued strike to " + clan.getName()
                         + ". They now have " + result.getCurrentStrikes() + " strikes.");
                 if (!result.isDisbanded()) {
                     open(staff, clan);
+                } else if (plugin.getTeamAdminHubGUI() != null) {
+                    plugin.getTeamAdminHubGUI().openBrowser(staff);
                 }
                 break;
             }
@@ -610,7 +709,6 @@ public class ClanAdminGUI implements Listener {
                             ChatUtil.color("&6&lTEAM &8» &7Type the new team name (or &ccancel&7):"));
                     return;
                 }
-                // Recreate vault inventory so the title matches the new name (save first).
                 clan.saveVaultState();
                 clan.setVaultLevel(clan.getVaultLevel());
                 LogUtil.logAdminAction(staff.getName(), "team rename", oldName + " -> " + message);
@@ -650,8 +748,10 @@ public class ClanAdminGUI implements Listener {
     private void reopenAction(Player staff, Clan clan, PendingType type) {
         if (type == PendingType.POINTS_ADD || type == PendingType.POINTS_REMOVE || type == PendingType.POINTS_SET) {
             openPointsMenu(staff, clan);
-        } else {
+        } else if (type == PendingType.BANK_ADD || type == PendingType.BANK_REMOVE || type == PendingType.BANK_SET) {
             openBankMenu(staff, clan);
+        } else {
+            openTokensMenu(staff, clan);
         }
     }
 
@@ -667,6 +767,26 @@ public class ClanAdminGUI implements Listener {
         meta.setLore(lore);
         item.setItemMeta(meta);
         return item;
+    }
+
+    private void fillFrame(Inventory inv) {
+        ItemStack gold = glass((short) 1);
+        ItemStack black = glass((short) 15);
+        ItemStack gray = glass((short) 7);
+        int size = inv.getSize();
+        for (int i = 0; i < size; i++) {
+            boolean top = i < 9;
+            boolean bot = i >= size - 9;
+            boolean side = i % 9 == 0 || i % 9 == 8;
+            boolean corner = i == 0 || i == 8 || i == size - 9 || i == size - 1;
+            if (corner) {
+                inv.setItem(i, gold);
+            } else if (top || bot) {
+                inv.setItem(i, black);
+            } else if (side) {
+                inv.setItem(i, gray);
+            }
+        }
     }
 
     private ItemStack glass(short data) {

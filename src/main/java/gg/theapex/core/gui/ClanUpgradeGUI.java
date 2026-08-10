@@ -315,8 +315,8 @@ public class ClanUpgradeGUI {
         lore.add(color(" &8» &7Voting (&b+3&7)"));
         lore.add(color(" &8» &7Killstreaks 100–1000"));
         lore.add(color(""));
-        lore.add(color("&cNot&7 the same as Team Points."));
-        lore.add(color("&7Points = Top Team score (never spent)."));
+        lore.add(color("&7Tokens buy upgrades &8— &7points do not."));
+        lore.add(color("&7Points = Top Team score."));
         lore.add(color(""));
         lore.add(color("&e/team tokens &7— full audit trail"));
         lore.add(color("&e/team challenges &7— weekly goals"));
@@ -328,10 +328,10 @@ public class ClanUpgradeGUI {
     private ItemStack helpItem() {
         ItemStack item = new ItemStack(Material.EMPTY_MAP);
         ItemMeta meta = item.getItemMeta();
-        meta.setDisplayName(color("&e&lHow the tree works"));
+        meta.setDisplayName(color("&e&lUpgrades"));
         List<String> lore = new ArrayList<String>();
-        lore.add(color("&8Quick guide"));
-        lore.add(color("&8▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬"));
+        lore.add(color("&8How it works"));
+        lore.add(color("&8--------------------"));
         lore.add(color(""));
         lore.add(color("&61. &7Outpost path is &elinear&7 —"));
         lore.add(color("   &7each node unlocks the next."));
@@ -340,10 +340,9 @@ public class ClanUpgradeGUI {
         lore.add(color("   &7Roster and Vault unlock apart."));
         lore.add(color(""));
         lore.add(color("&e3. &7Upgrades wipe with the &fmap&7."));
-        lore.add(color("   &7(same lifecycle as Team Points)"));
         lore.add(color(""));
-        lore.add(color("&a✔ &7Nothing here buffs PvP damage."));
-        lore.add(color("&a✔ &7Bank access + first vault page stay free."));
+        lore.add(color("&a+ &7Nothing here buffs PvP damage."));
+        lore.add(color("&a+ &7Bank access + first vault page stay free."));
         lore.add(color("&e! &7Bank &fbalance cap&7 starts limited."));
         meta.setLore(lore);
         item.setItemMeta(meta);
@@ -364,10 +363,10 @@ public class ClanUpgradeGUI {
 
         ItemStack item = new ItemStack(Material.EXP_BOTTLE);
         ItemMeta meta = item.getItemMeta();
-        meta.setDisplayName(color("&a&lTree Progress"));
+        meta.setDisplayName(color("&a&lUpgrade Progress"));
         List<String> lore = new ArrayList<String>();
         lore.add(color("&8This map"));
-        lore.add(color("&8▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬"));
+        lore.add(color("&8--------------------"));
         lore.add(color(""));
         lore.add(color("&fUnlocked: &a" + owned + "&7/&f" + total));
         lore.add(color("&fTokens on hand: &b" + clan.getTeamTokens()));

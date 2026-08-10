@@ -88,6 +88,8 @@ public class ApexCore extends JavaPlugin {
     private ClanManager clanManager;
     private TeamTokenManager teamTokenManager;
     private TeamChallengeManager teamChallengeManager;
+    private TeamSprintManager teamSprintManager;
+    private TebexGiftCardManager tebexGiftCardManager;
     private AccoladeManager accoladeManager;
     private CombatManager combatManager;
     private KillFarmGuard killFarmGuard;
@@ -122,6 +124,10 @@ public class ApexCore extends JavaPlugin {
     private BountyManager bountyManager;
     private ItemManager itemManager;
     private MoneyPouchManager moneyPouchManager;
+    private gg.theapex.core.managers.TeamBundleManager teamBundleManager;
+    private gg.theapex.core.gui.TeamBundlesAdminGUI teamBundlesAdminGUI;
+    private gg.theapex.core.gui.TeamAdminHubGUI teamAdminHubGUI;
+    private gg.theapex.core.gui.ClanAdminGUI clanAdminGUI;
     private CrateManager crateManager;
     private EnchantManager enchantManager;
     private CombatEnchantListener combatEnchantListener;
@@ -213,6 +219,7 @@ public class ApexCore extends JavaPlugin {
 
     private DiscordLinkManager discordLinkManager;
     private DiscordLinkHttpServer discordLinkHttpServer;
+    private gg.theapex.core.websiteverify.WebsiteVerifyManager websiteVerifyManager;
 
     @Override
     public void onEnable() {
@@ -319,6 +326,8 @@ public class ApexCore extends JavaPlugin {
         this.teamTokenManager = new TeamTokenManager(this);
         this.accoladeManager = new AccoladeManager(this);
         this.teamChallengeManager = new TeamChallengeManager(this);
+        this.teamSprintManager = new TeamSprintManager(this);
+        this.tebexGiftCardManager = new TebexGiftCardManager(this);
         this.cooldownManager = new CooldownManager(this);
         this.combatManager = new CombatManager(this);
         this.killFarmGuard = new KillFarmGuard(this);
@@ -327,6 +336,9 @@ public class ApexCore extends JavaPlugin {
         this.duelManager = new DuelManager(this);
         this.duelKitSelectorGUI = new DuelKitSelectorGUI(this);
         this.moneyPouchManager = new MoneyPouchManager(this);
+        this.teamBundleManager = new gg.theapex.core.managers.TeamBundleManager(this);
+        this.teamBundlesAdminGUI = new gg.theapex.core.gui.TeamBundlesAdminGUI(this);
+        getServer().getPluginManager().registerEvents(this.teamBundlesAdminGUI, this);
         this.crateManager = new CrateManager(this);
 
         this.outpostManager = new OutpostManager(this);
@@ -429,6 +441,7 @@ public class ApexCore extends JavaPlugin {
         this.enderChestCommand = new EnderChestCommand(this);
 
         this.discordLinkManager = new DiscordLinkManager(this);
+        this.websiteVerifyManager = new gg.theapex.core.websiteverify.WebsiteVerifyManager(this);
     }
 
     private void setupGUIs() {
@@ -462,9 +475,11 @@ public class ApexCore extends JavaPlugin {
         this.voteGUI = new VoteGUI(this);
         getServer().getPluginManager().registerEvents(this.voteGUI, this);
 
-        // ── ClanAdminGUI ──────────────────────────────────────────────────
-        ClanAdminGUI clanAdminGUI = new ClanAdminGUI(this);
-        getServer().getPluginManager().registerEvents(clanAdminGUI, this);
+        // ── ClanAdminGUI / TeamAdminHubGUI ────────────────────────────────
+        this.clanAdminGUI = new ClanAdminGUI(this);
+        getServer().getPluginManager().registerEvents(this.clanAdminGUI, this);
+        this.teamAdminHubGUI = new gg.theapex.core.gui.TeamAdminHubGUI(this);
+        getServer().getPluginManager().registerEvents(this.teamAdminHubGUI, this);
         ClanPointHistoryGUI clanPointHistoryGUI = new ClanPointHistoryGUI(this);
         getServer().getPluginManager().registerEvents(clanPointHistoryGUI, this);
         getServer().getPluginManager().registerEvents(new TeamPermissionsGUI(this), this);
@@ -592,6 +607,8 @@ public class ApexCore extends JavaPlugin {
                 emeraldMerchantGUI,
                 new JoinListener(this),
                 new PunishmentLoginListener(this),
+                // Public chat format disabled — NetworkCore owns it.
+                // ChatListener only handles [item]/[inv] showcase tokens.
                 new ChatListener(this),
                 killListener = new KillListener(this),
                 new PlayerQuitVisibilityListener(),
@@ -609,6 +626,7 @@ public class ApexCore extends JavaPlugin {
                 new TagsGUIListener(this),
                 new TagVoucherListener(this),
                 new MoneyPouchListener(this),
+                new gg.theapex.core.listeners.TeamBundleListener(this),
                 new VaultListener(this),
                 new SupplyChestListener(this),
                 new CoinflipGUI(this),
@@ -726,7 +744,8 @@ public class ApexCore extends JavaPlugin {
         reg("parkour", parkourManager);
         reg("namemc", new NameMCCommand(this));
         reg("store", new StoreCommand());
-        reg("discord", new LinkCommand(discordLinkManager, "Discord", "discord.gg/theapex", false));
+        reg("discord", new LinkCommand(discordLinkManager, "Discord", "discord.gg/theapex", true));
+        reg("website", new gg.theapex.core.commands.WebsiteCommand(websiteVerifyManager));
         reg("ndt", new NdtCommand(this));
         reg("combatdebug", new CombatDebugCommand(this));
         GuideCommand guideCommand = new GuideCommand(this);
@@ -790,8 +809,9 @@ public class ApexCore extends JavaPlugin {
         reg("unjail", new JailCommand(this));
         reg("setjaillocation", new JailCommand(this));
         reg("rollback", new RollbackCommand(this, rollbackGUI));
-        reg("sc", new StaffChatCommand(this));
-        reg("staffchat", new StaffChatCommand(this));
+        // Staff chat disabled — NetworkCore owns chat channels.
+        // reg("sc", new StaffChatCommand(this));
+        // reg("staffchat", new StaffChatCommand(this));
 
         reg("apexlog", new ApexLogCommand(this));
         StaffLogsCommand staffLogsCommand = new StaffLogsCommand(this);
@@ -804,13 +824,16 @@ public class ApexCore extends JavaPlugin {
         reg("gc", acCmd);
         reg("payout", acCmd);
         getServer().getPluginManager().registerEvents(acCmd, this);
+        GiftCardCommand giftCardCmd = new GiftCardCommand(this);
+        reg("giftcard", giftCardCmd);
         TrashCommand trashCmd = new TrashCommand();
         reg("trash", trashCmd);
         getServer().getPluginManager().registerEvents(trashCmd, this);
         reg("gift", new GiftCommand(this));
         reg("gifts", new GiftCommand(this));
         reg("npc", new NPCCommand(this));
-        reg("chatcolor", new ChatColorCommand(this));
+        // Chat color selector disabled — NetworkCore owns chat cosmetics.
+        // reg("chatcolor", new ChatColorCommand(this));
         reg("nick", new NickCommand(this));
 
         PunishmentCommand pc = new PunishmentCommand(this);
@@ -840,7 +863,8 @@ public class ApexCore extends JavaPlugin {
         getCommand("vanish").setExecutor(staffCmd);
         getCommand("freeze").setExecutor(staffCmd);
         getCommand("unfreeze").setExecutor(staffCmd);
-        getCommand("chat").setExecutor(staffCmd);
+        // /chat lock|slow|clear disabled — use NetworkCore chat filter instead.
+        // getCommand("chat").setExecutor(staffCmd);
 
         getCommand("report").setExecutor(new ReportCommand(this));
         getCommand("player").setExecutor(new PlayerAdminCommand(this));
@@ -1013,6 +1037,8 @@ public class ApexCore extends JavaPlugin {
     public ClanManager getClanManager() { return clanManager; }
     public TeamTokenManager getTeamTokenManager() { return teamTokenManager; }
     public TeamChallengeManager getTeamChallengeManager() { return teamChallengeManager; }
+    public TeamSprintManager getTeamSprintManager() { return teamSprintManager; }
+    public TebexGiftCardManager getTebexGiftCardManager() { return tebexGiftCardManager; }
     public AccoladeManager getAccoladeManager() { return accoladeManager; }
     public AuctionManager getAuctionManager() { return auctionManager; }
     public EconomyManager getEconomyManager() { return economyManager; }
@@ -1044,6 +1070,10 @@ public class ApexCore extends JavaPlugin {
     public RetentionManager getRetentionManager() { return retentionManager; }
     public ItemManager getItemManager() { return itemManager; }
     public MoneyPouchManager getMoneyPouchManager() { return moneyPouchManager; }
+    public gg.theapex.core.managers.TeamBundleManager getTeamBundleManager() { return teamBundleManager; }
+    public gg.theapex.core.gui.TeamBundlesAdminGUI getTeamBundlesAdminGUI() { return teamBundlesAdminGUI; }
+    public gg.theapex.core.gui.TeamAdminHubGUI getTeamAdminHubGUI() { return teamAdminHubGUI; }
+    public gg.theapex.core.gui.ClanAdminGUI getClanAdminGUI() { return clanAdminGUI; }
     public CrateManager getCrateManager() { return crateManager; }
     public GiveItemCommand getGiveItemCommand() { return giveItemCommand; }
     public EnchantManager getEnchantManager() { return enchantManager; }
@@ -1190,6 +1220,9 @@ public class ApexCore extends JavaPlugin {
         loadWarpsConfig();
         if (moneyPouchManager != null) {
             moneyPouchManager.reload();
+        }
+        if (teamBundleManager != null) {
+            teamBundleManager.reload();
         }
         if (adminItemGUI != null) {
             adminItemGUI.loadRegistry();

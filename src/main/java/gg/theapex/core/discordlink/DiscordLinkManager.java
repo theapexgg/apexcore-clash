@@ -124,6 +124,7 @@ public final class DiscordLinkManager {
             if (data != null) {
                 data.setDiscordLinked(true);
                 data.setDiscordLinkedAt(System.currentTimeMillis());
+                data.setDiscordId(s.getDiscordId());
 
                 if (!data.isDiscordVerifyRewardClaimed()) {
                     grantVerifyReward(player, data);
@@ -164,6 +165,6 @@ public final class DiscordLinkManager {
             plugin.getCrateManager().giveKey(player, crateId, keys);
         }
 
-        player.sendMessage(ChatUtil.color("&a&lDISCORD REWARD &8» &7You received your one-time verify reward!"));
+        player.sendMessage(ChatUtil.color("&a&lDISCORD &8» &7Linked — reward claimed."));
     }
 }

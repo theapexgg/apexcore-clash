@@ -29,10 +29,43 @@ import java.util.UUID;
 public class SeasonArchiveManager {
 
     private final ApexCore plugin;
+
+    private volatile boolean lmsCompleted;
+    private String lmsWinnerName;
+    private String lmsWinnerUuid;
+    private int lmsWinnerKills;
     private String lastArchiveId;
 
     public SeasonArchiveManager(ApexCore plugin) {
         this.plugin = plugin;
+    }
+
+    public void recordLmsWinner(Player winner, int kills) {
+        this.lmsCompleted = true;
+        if (winner != null) {
+            this.lmsWinnerName = winner.getName();
+            this.lmsWinnerUuid = winner.getUniqueId().toString();
+            this.lmsWinnerKills = Math.max(0, kills);
+        } else {
+            this.lmsWinnerName = null;
+            this.lmsWinnerUuid = null;
+            this.lmsWinnerKills = 0;
+        }
+    }
+
+    public void markLmsCompletedWithoutWinner() {
+        this.lmsCompleted = true;
+        this.lmsWinnerName = null;
+        this.lmsWinnerUuid = null;
+        this.lmsWinnerKills = 0;
+    }
+
+    public boolean isLmsCompleted() {
+        return lmsCompleted;
+    }
+
+    public String getLmsWinnerName() {
+        return lmsWinnerName;
     }
 
     public String getLastArchiveId() {
@@ -48,6 +81,25 @@ public class SeasonArchiveManager {
 
     public int currentSeasonNumber() {
         return Math.max(1, plugin.getConfig().getInt("season.number", 1));
+    }
+
+    public boolean isLmsLive() {
+        return plugin.getEventManager() != null
+                && (plugin.getEventManager().isServerLmsEvent()
+                || plugin.getEventManager().isLmsCountdownActive());
+    }
+
+    /**
+     * Season-finale LMS centered on the host. Returns null on success, else error message.
+     */
+    public String startHostLms(Player host) {
+        if (host == null || !host.isOnline()) {
+            return "Stand in the LMS arena and run this as a player.";
+        }
+        if (plugin.getEventManager() == null) {
+            return "Event manager unavailable.";
+        }
+        return plugin.getEventManager().startServerLmsAtHost(host);
     }
 
     /**
@@ -97,6 +149,10 @@ public class SeasonArchiveManager {
      * Flush → archive current season → wipe + leader-only clan re-seed.
      */
     public void executeArchiveAndReset(CommandSender sender) {
+        if (isLmsLive()) {
+            sender.sendMessage(ChatUtil.color("&cLMS is still running — finish it first."));
+            return;
+        }
         if (!canArchive()) {
             sender.sendMessage(ChatUtil.color("&cMongoDB is not connected — cannot archive or reset."));
             return;

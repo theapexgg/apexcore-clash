@@ -29,7 +29,7 @@ public class JoinListener implements Listener {
     // ==========================================
     // PRE-LOGIN — runs on async thread.
     // MongoDB read happens here, not on main thread.
-    // Kit cooldowns (weekly/monthly) are loaded
+    // Kit cooldowns (weekly/daily) are loaded
     // before the player ever spawns in.
     // ==========================================
     @EventHandler(priority = EventPriority.MONITOR)
@@ -119,7 +119,7 @@ public class JoinListener implements Listener {
             plugin.getCompetitiveQuestManager().applyPendingKothQuestProgress(p);
         }
 
-        // Weekly / monthly kit availability reminder (after profile + cooldowns are loaded)
+        // Weekly / daily kit availability reminder (after profile + cooldowns are loaded)
         if (plugin.getKitManager() != null) {
             long delay = plugin.getConfig().getLong("kits.reminder.join-delay-ticks", 40L);
             org.bukkit.scheduler.BukkitRunnable kitReminderTask = new org.bukkit.scheduler.BukkitRunnable() {

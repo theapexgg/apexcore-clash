@@ -239,17 +239,6 @@ public class ServerMetaStore {
         }
     }
 
-    /** Raw monthly votes doc for season archives (may be null). */
-    public Document snapshotMonthlyVotesDoc() {
-        if (!isAvailable()) return null;
-        try {
-            return collection().find(Filters.eq("_id", MONTHLY_VOTES_ID)).first();
-        } catch (Exception e) {
-            logFailure("snapshot monthly votes", e);
-            return null;
-        }
-    }
-
     /**
      * Website/API season switcher source of truth.
      * {@code currentSeason} is the live map; {@code archivedSeasons} lists sealed archives.

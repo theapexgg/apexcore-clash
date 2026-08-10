@@ -450,7 +450,7 @@ public final class ApexTheme {
         announce(
                 "&a&lFISHING &8| &aNow Live",
                 "&7Catch the most fish at the &fpond &8· &f" + formatOgClock(durationSeconds),
-                "&7Top finishes bank &a$ &7+ &6team points"
+                "&7Top finishes pay &a$ &7+ &6team points"
         );
     }
 
@@ -458,7 +458,7 @@ public final class ApexTheme {
         announce(
                 "&7&lSILVERFISH &8| &aNow Live",
                 "&7Slay the most silvermites in the &fpit &8· &f" + formatOgClock(durationSeconds),
-                "&7Top finishes bank &a$ &7+ &6team points"
+                "&7Top finishes pay &a$ &7+ &6team points"
         );
     }
 

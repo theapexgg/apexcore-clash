@@ -219,6 +219,31 @@ public class PlayerDataManager {
                         }
                     }
                 }
+                if (doc.containsKey("tebexGiftCards")) {
+                    Object tgc = doc.get("tebexGiftCards");
+                    if (tgc instanceof List) {
+                        for (Object o : (List<?>) tgc) {
+                            if (!(o instanceof Document)) continue;
+                            Document d2 = (Document) o;
+                            Object idObj = d2.get("id");
+                            String code = d2.getString("code");
+                            if (code == null || code.isEmpty()) continue;
+                            int id = idObj instanceof Number ? ((Number) idObj).intValue() : 0;
+                            Object amtObj = d2.get("amount");
+                            Object remObj = d2.get("remaining");
+                            double amount = amtObj instanceof Number ? ((Number) amtObj).doubleValue() : 0D;
+                            double remaining = remObj instanceof Number ? ((Number) remObj).doubleValue() : amount;
+                            String currency = d2.getString("currency");
+                            String note = d2.getString("note");
+                            Object ca = d2.get("createdAt");
+                            long createdAt = ca instanceof Number ? ((Number) ca).longValue() : 0L;
+                            String createdBy = d2.getString("createdBy");
+                            boolean voided = Boolean.TRUE.equals(d2.get("voided"));
+                            data.addTebexGiftCard(new gg.theapex.core.data.TebexGiftCard(
+                                    id, code, amount, remaining, currency, note, createdAt, createdBy, voided));
+                        }
+                    }
+                }
 
                 // AFK pool
                 data.setAfkPoolRewardDay(doc.getString("afkPoolRewardDay") != null ? doc.getString("afkPoolRewardDay") : "");
@@ -229,6 +254,7 @@ public class PlayerDataManager {
                 Object dla = doc.get("discordLinkedAt");
                 data.setDiscordLinkedAt(dla instanceof Number ? ((Number) dla).longValue() : 0L);
                 data.setDiscordVerifyRewardClaimed(doc.getBoolean("discordVerifyRewardClaimed", false));
+                data.setDiscordId(doc.getString("discordId"));
 
                 // Misc
                 data.setClaimedNameMC(doc.getBoolean("claimedNameMC", false));
@@ -496,12 +522,26 @@ public class PlayerDataManager {
                     .append("grantedAt", e.getGrantedAt())
                     .append("source",    e.getSource()));
         }
+        final List<Document> tebexGiftCardsSnap = new ArrayList<>();
+        for (gg.theapex.core.data.TebexGiftCard c : data.getTebexGiftCards()) {
+            tebexGiftCardsSnap.add(new Document()
+                    .append("id", c.getId())
+                    .append("code", c.getCode())
+                    .append("amount", c.getAmount())
+                    .append("remaining", c.getRemaining())
+                    .append("currency", c.getCurrency())
+                    .append("note", c.getNote())
+                    .append("createdAt", c.getCreatedAt())
+                    .append("createdBy", c.getCreatedBy())
+                    .append("voided", c.isVoided()));
+        }
 
         final String  afkPoolRewardDay            = data.getAfkPoolRewardDay();
         final int     afkPoolRewardsToday         = data.getAfkPoolRewardsToday();
         final boolean discordLinked               = data.isDiscordLinked();
         final long    discordLinkedAt            = data.getDiscordLinkedAt();
         final boolean discordVerifyRewardClaimed = data.isDiscordVerifyRewardClaimed();
+        final String  discordIdSnap              = data.getDiscordId();
         final boolean claimedNameMC              = data.hasClaimedNameMC();
         final int     playtimeSeconds = data.getPlaytimeSeconds();
         final int     dailyStreak     = data.getDailyStreak();
@@ -618,11 +658,13 @@ public class PlayerDataManager {
                         .append("balance",           balanceSnap)
                         .append("apexCoins",           apexCoinsSnap)
                         .append("awardedBalances",     awardedBalancesSnap)
+                        .append("tebexGiftCards",      tebexGiftCardsSnap)
                         .append("afkPoolRewardDay",     afkPoolRewardDay)
                         .append("afkPoolRewardsToday",  afkPoolRewardsToday)
                         .append("discordLinked",   discordLinked)
                         .append("discordLinkedAt", discordLinkedAt)
                         .append("discordVerifyRewardClaimed", discordVerifyRewardClaimed)
+                        .append("discordId",       discordIdSnap)
                         .append("claimedNameMC",   claimedNameMC)
                         .append("tokens",          tokens)
                         .append("mobCoins",        mobCoins)

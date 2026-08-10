@@ -68,6 +68,7 @@ public enum QuestTemplate {
     WEEKLY_DAMAGE("Apex Predator", "Deal %d hearts this week", QuestType.DEAL_DAMAGE, 3500, 1700, 350, null, null),
     WEEKLY_BOSS("Boss Hunter", "Deal %d boss hearts this week", QuestType.DEAL_BOSS_DAMAGE, 800, 1800, 350, null, null),
     WEEKLY_STARS("Star Magnate", "Collect %d stars this week", QuestType.COLLECT_NETHERSTARS, 150, 1500, 250, createReward(Material.NETHER_STAR, 5), null),
+    WEEKLY_SILVER("Silvermite Sweep", "Kill %d silvermites this week", QuestType.KILL_SILVERMITES, 200, 1400, 240, null, null),
     WEEKLY_EVENTS("Event Legend", "Join %d events this week", QuestType.PARTICIPATE_EVENTS, 12, 1900, 400, null, null),
     WEEKLY_KOTH("Hill Legend", "Win %d KOTH this week", QuestType.WIN_KOTH, 2, 2000, 400, null, null),
     WEEKLY_HARDPOINT("Point Legend", "Win %d Hardpoint this week", QuestType.WIN_HARDPOINT, 2, 2000, 400, null, null),
@@ -172,8 +173,8 @@ public enum QuestTemplate {
                         HARD_ENCHANTS, HARD_CRATES, SPECIAL_VANGUARD_KOTH, SPECIAL_SERPENT_POINT, SPECIAL_APEX_BOSS};
             case WEEKLY:
                 return new QuestTemplate[]{WEEKLY_KILLS, WEEKLY_CLAN, WEEKLY_DAMAGE, WEEKLY_BOSS, WEEKLY_STARS,
-                        WEEKLY_EVENTS, WEEKLY_KOTH, WEEKLY_HARDPOINT, WEEKLY_COINS, WEEKLY_COMPLETE, WEEKLY_VOTES,
-                        WEEKLY_CRATES, WEEKLY_SPECIAL_APEX};
+                        WEEKLY_SILVER, WEEKLY_EVENTS, WEEKLY_KOTH, WEEKLY_HARDPOINT, WEEKLY_COINS, WEEKLY_COMPLETE,
+                        WEEKLY_VOTES, WEEKLY_CRATES, WEEKLY_SPECIAL_APEX};
             default:
                 return new QuestTemplate[]{EASY_KILLS};
         }

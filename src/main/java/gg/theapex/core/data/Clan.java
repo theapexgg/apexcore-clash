@@ -60,6 +60,10 @@ public class Clan {
     private int kills;
     private int deaths;
     private double points;
+    /** Points earned in the current Team Sprint week (resets with sprint epoch). */
+    private double weeklyPoints;
+    /** Sprint epoch this {@link #weeklyPoints} belongs to (ms). */
+    private long weeklyPointsEpochMs;
     private int kothWins;
 
     // ─── Economy ────────────────────────────────────────────────────────────
@@ -112,6 +116,9 @@ public class Clan {
 
     // ─── Accolades ───────────────────────────────────────────────────────────
     private Set<String> accolades = new LinkedHashSet<>();
+
+    /** Team bundle ids this clan has already claimed (one claim per id). */
+    private Set<String> claimedTeamBundles = new LinkedHashSet<>();
 
     /** One-shot migration guard — see {@link gg.theapex.core.managers.ClanManager#migrateClanSchema}. */
     private int schemaVersion;
@@ -179,6 +186,7 @@ public class Clan {
         if (upgradeLevels   == null) upgradeLevels    = new LinkedHashMap<>();
         if (weeklyChallenges == null) weeklyChallenges = new ArrayList<>();
         if (accolades       == null) accolades        = new LinkedHashSet<>();
+        if (claimedTeamBundles == null) claimedTeamBundles = new LinkedHashSet<>();
         if (vaultPermissions == null) {
             vaultPermissions = new LinkedHashMap<>();
             initDefaultVaultPermissions();
@@ -762,6 +770,12 @@ public class Clan {
     public int    getDeaths()                 { return deaths; }
     public double getPoints()                 { return points; }
     public void   setPoints(double p)         { this.points = p; }
+
+    public double getWeeklyPoints()           { return weeklyPoints; }
+    public void   setWeeklyPoints(double p)   { this.weeklyPoints = Math.max(0D, p); }
+
+    public long getWeeklyPointsEpochMs()      { return weeklyPointsEpochMs; }
+    public void setWeeklyPointsEpochMs(long epochMs) { this.weeklyPointsEpochMs = epochMs; }
     public int    getKothWins()               { return kothWins; }
 
     public double getBalance()                { return balance; }
@@ -829,6 +843,26 @@ public class Clan {
     public boolean addAccolade(String id) {
         if (id == null || id.isEmpty()) return false;
         return getAccolades().add(id);
+    }
+
+    public Set<String> getClaimedTeamBundles() {
+        if (claimedTeamBundles == null) claimedTeamBundles = new LinkedHashSet<>();
+        return claimedTeamBundles;
+    }
+
+    public boolean hasClaimedTeamBundle(String bundleId) {
+        return bundleId != null && getClaimedTeamBundles().contains(bundleId.toLowerCase(Locale.ROOT));
+    }
+
+    /** Marks a team bundle as claimed. Returns false if already claimed. */
+    public boolean markTeamBundleClaimed(String bundleId) {
+        if (bundleId == null || bundleId.isEmpty()) return false;
+        return getClaimedTeamBundles().add(bundleId.toLowerCase(Locale.ROOT));
+    }
+
+    public boolean clearTeamBundleClaim(String bundleId) {
+        if (bundleId == null) return false;
+        return getClaimedTeamBundles().remove(bundleId.toLowerCase(Locale.ROOT));
     }
 
     public int getSchemaVersion() { return schemaVersion; }

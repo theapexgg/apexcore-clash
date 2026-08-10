@@ -202,6 +202,7 @@ public class GUIListener implements Listener {
                 || topHolder instanceof KitSettingsGUI
                 || topHolder instanceof DuelKitSelectorGUI.SelectorHolder
                 || ClanAdminGUI.isClanAdminInventory(event.getView().getTopInventory())
+                || TeamAdminHubGUI.isTeamAdminHubInventory(event.getView().getTopInventory())
                 || topHolder instanceof ClanPointHistoryGUI.HistoryHolder
                 || topHolder instanceof ClanPointHistoryGUI.BreakdownHolder;
 
@@ -503,7 +504,8 @@ public class GUIListener implements Listener {
                 event.setCancelled(true);
                 return;
             }
-            if (ClanAdminGUI.isClanAdminInventory(event.getView().getTopInventory())) {
+            if (ClanAdminGUI.isClanAdminInventory(event.getView().getTopInventory())
+                    || TeamAdminHubGUI.isTeamAdminHubInventory(event.getView().getTopInventory())) {
                 event.setCancelled(true);
                 return;
             }
@@ -570,8 +572,9 @@ public class GUIListener implements Listener {
             return;
         }
 
-        // Team admin inspect / points / bank / history — dedicated listeners own routing
+        // Team admin hub / inspect / points / bank / history — dedicated listeners own routing
         if (ClanAdminGUI.isClanAdminInventory(event.getView().getTopInventory())
+                || TeamAdminHubGUI.isTeamAdminHubInventory(event.getView().getTopInventory())
                 || invHolder instanceof ClanPointHistoryGUI.HistoryHolder
                 || invHolder instanceof ClanPointHistoryGUI.BreakdownHolder) {
             return;
@@ -583,6 +586,21 @@ public class GUIListener implements Listener {
         event.setCancelled(true);
 
         if (item == null || item.getType() == Material.AIR) return;
+
+        // TEAM TOP — Season / Weekly filter
+        if (title.equals(ClanTopGUI.TITLE)
+                || invHolder instanceof ClanTopGUI.Holder) {
+            if (event.getSlot() == ClanTopGUI.SLOT_FILTER) {
+                ClanTopGUI.Mode current = ClanTopGUI.Mode.SEASON;
+                if (invHolder instanceof ClanTopGUI.Holder) {
+                    current = ((ClanTopGUI.Holder) invHolder).getMode();
+                }
+                final ClanTopGUI.Mode next = ClanTopGUI.toggleMode(current);
+                p.playSound(p.getLocation(), Sound.CLICK, 1f, 1.2f);
+                openSafe(p, () -> ClanTopGUI.open(p, next));
+            }
+            return;
+        }
 
 // CLAN UPGRADE — route by slot index (Material routing does not scale to 9 nodes)
         if (title.equals(ClanUpgradeGUI.TITLE)) {

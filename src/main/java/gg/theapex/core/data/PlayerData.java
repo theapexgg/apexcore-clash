@@ -179,6 +179,7 @@ public class PlayerData {
     private boolean discordLinked             = false;
     private long    discordLinkedAt           = 0;
     private boolean discordVerifyRewardClaimed = false;
+    private String  discordId                 = null;
 
     // ── Tags ─────────────────────────────────────────────────────────────────
     private boolean claimedNameMC    = false;
@@ -250,6 +251,9 @@ public class PlayerData {
     private int    apexCoins      = 0;
     private List<AwardedBalanceEntry> awardedBalances = new CopyOnWriteArrayList<>();
 
+    /** Tebex Plugin API gift cards bound to this player (store credit codes). */
+    private List<TebexGiftCard> tebexGiftCards = new CopyOnWriteArrayList<>();
+
     // ── AFK pool claim tracking ──────────────────────────────────────────────
     private String afkPoolRewardDay   = "";   // YYYY-MM-DD of last claim day
     private int    afkPoolRewardsToday = 0;   // claims made today (stats / display)
@@ -291,6 +295,7 @@ public class PlayerData {
         if (kitCooldowns           == null) kitCooldowns           = new HashMap<>();
         if (dailyQuests            == null) dailyQuests            = new ArrayList<>();
         if (awardedBalances        == null) awardedBalances        = new CopyOnWriteArrayList<>();
+        if (tebexGiftCards         == null) tebexGiftCards         = new CopyOnWriteArrayList<>();
     }
 
     // ─────────────────────────────────────────────────────────────────────────
@@ -592,6 +597,8 @@ public class PlayerData {
     public void    setDiscordLinkedAt(long t)               { discordLinkedAt = t; }
     public boolean isDiscordVerifyRewardClaimed()           { return discordVerifyRewardClaimed; }
     public void    setDiscordVerifyRewardClaimed(boolean v) { discordVerifyRewardClaimed = v; }
+    public String  getDiscordId()                           { return discordId; }
+    public void    setDiscordId(String id)                  { discordId = id; }
 
     // ─────────────────────────────────────────────────────────────────────────
     // NameMC / Parkour
@@ -744,6 +751,16 @@ public class PlayerData {
     public void addAwardedBalance(AwardedBalanceEntry entry) {
         if (awardedBalances == null) awardedBalances = new CopyOnWriteArrayList<>();
         awardedBalances.add(entry);
+    }
+
+    public List<TebexGiftCard> getTebexGiftCards() {
+        if (tebexGiftCards == null) tebexGiftCards = new CopyOnWriteArrayList<>();
+        return tebexGiftCards;
+    }
+
+    public void addTebexGiftCard(TebexGiftCard card) {
+        if (tebexGiftCards == null) tebexGiftCards = new CopyOnWriteArrayList<>();
+        if (card != null) tebexGiftCards.add(card);
     }
 
     // ─────────────────────────────────────────────────────────────────────────

@@ -304,8 +304,12 @@ commands:
     aliases: [buy]
 
   discord:
-    description: Shows Discord invite
-    usage: /discord
+    description: Shows Discord invite / complete Discord verify
+    usage: /discord [code]
+
+  website:
+    description: Confirm website account registration
+    usage: /website <code>
 
   ndt:
     description: Shows no-damage-ticks (hit delay) debug values
@@ -325,6 +329,12 @@ commands:
     description: View your Apex Coins balance and awarded prizes
     usage: /<command>
     aliases: [apexcoins, gc, payout]
+    permission-message: ''
+
+  giftcard:
+    description: View or manage Tebex store-credit gift cards
+    usage: /<command> [create|giveitem|void|view|help]
+    aliases: [giftcards, credit, storecredit]
     permission-message: ''
 
   help:
@@ -687,6 +697,9 @@ permissions:
     default: false
   apex.jailcredits.admin:
     description: Allows staff/store commands to give, take, set, and view Jail Credits
+    default: op
+  apex.giftcard.admin:
+    description: Create, void, and inspect Tebex store-credit gift cards
     default: op
   apex.admin.economyimport:
     description: Import Essentials userdata balances into ApexEconomy
