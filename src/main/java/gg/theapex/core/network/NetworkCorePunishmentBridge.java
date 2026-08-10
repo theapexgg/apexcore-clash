@@ -368,6 +368,6 @@ public final class NetworkCorePunishmentBridge {
             }
         } catch (Throwable ignored) {
         }
-        return "apex";
+        return "colosseum";
     }
 }

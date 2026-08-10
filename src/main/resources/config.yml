@@ -1551,7 +1551,7 @@ punishments:
     legacy-fallback: true
     # When NetworkCore is present, Velocity owns blacklist deny-at-proxy.
     proxy-owns-blacklist: true
-    source-server: pantheon
+    source-server: colosseum
 boss:
   tiers:
     tier1:
