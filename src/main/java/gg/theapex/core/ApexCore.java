@@ -850,6 +850,7 @@ public class ApexCore extends JavaPlugin {
         reg("unblacklist", pc);
         reg("warn", pc);
         reg("acban", new gg.theapex.core.commands.AcBanCommand(this));
+        reg("migratepunishments", new gg.theapex.core.commands.MigratePunishmentsCommand(this));
 
         gg.theapex.core.commands.JailCreditsCommand jailCreditsCmd = new gg.theapex.core.commands.JailCreditsCommand(this);
         reg("jailcredits", jailCreditsCmd);

@@ -1543,6 +1543,15 @@ staff-logs:
 punishments:
   storage: mongo
   anticheat-issuer: AntiCheat
+  # NetworkCore owns network records; Apex keeps jail gameplay.
+  networkcore:
+    enabled: true
+    # Keep writing punishments.json while cutting over (set false after migrate).
+    apex-legacy-punish-store: false
+    legacy-fallback: true
+    # When NetworkCore is present, Velocity owns blacklist deny-at-proxy.
+    proxy-owns-blacklist: true
+    source-server: pantheon
 boss:
   tiers:
     tier1:

@@ -2,6 +2,7 @@ package gg.theapex.core.listeners;
 
 import gg.theapex.core.ApexCore;
 import gg.theapex.core.data.Punishment;
+import org.bukkit.Bukkit;
 import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.EventPriority;
@@ -12,6 +13,7 @@ import org.bukkit.event.player.PlayerJoinEvent;
 /**
  * Blocks blacklisted players and known blacklisted IPs at login.
  * Bans (jail) are handled separately and allow rejoin to mine.
+ * When NetworkCore is present and proxy-owns-blacklist is true, Velocity owns deny-at-proxy.
  */
 public class PunishmentLoginListener implements Listener {
 
@@ -24,6 +26,9 @@ public class PunishmentLoginListener implements Listener {
     @EventHandler(priority = EventPriority.HIGHEST)
     public void onPreLogin(AsyncPlayerPreLoginEvent e) {
         if (e.getLoginResult() != AsyncPlayerPreLoginEvent.Result.ALLOWED) return;
+        if (proxyOwnsBlacklist()) {
+            return;
+        }
 
         Punishment bl = plugin.getPunishmentManager()
                 .getActivePunishment(e.getUniqueId(), Punishment.Type.BLACKLIST);
@@ -47,14 +52,22 @@ public class PunishmentLoginListener implements Listener {
         }
     }
 
-    /** Safety net if pre-login check was bypassed by another plugin. */
     @EventHandler(priority = EventPriority.LOWEST)
     public void onJoin(PlayerJoinEvent e) {
+        if (proxyOwnsBlacklist()) {
+            return;
+        }
         Player p = e.getPlayer();
         if (!plugin.getPunishmentManager().isBlacklisted(p.getUniqueId())) return;
 
         Punishment bl = plugin.getPunishmentManager()
                 .getActivePunishment(p.getUniqueId(), Punishment.Type.BLACKLIST);
         p.kickPlayer(plugin.getPunishmentManager().getBlacklistDenyMessage(bl));
+    }
+
+    private boolean proxyOwnsBlacklist() {
+        return plugin.getConfig().getBoolean("punishments.networkcore.enabled", true)
+                && plugin.getConfig().getBoolean("punishments.networkcore.proxy-owns-blacklist", true)
+                && Bukkit.getPluginManager().isPluginEnabled("NetworkCore");
     }
 }

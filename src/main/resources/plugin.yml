@@ -5,7 +5,7 @@ author: Felix
 api-version: 1.8
 load: POSTWORLD
 depend: [Vault]
-softdepend: [WorldGuard, PlaceholderAPI, Apollo-Bukkit]
+softdepend: [WorldGuard, PlaceholderAPI, Apollo-Bukkit, NetworkCore]
 
 commands:
   apexpass:
@@ -496,6 +496,10 @@ commands:
     description: Remove a blacklist
     usage: /unblacklist <player> [-f]
     permission: apex.staff
+  migratepunishments:
+    description: Import local punishments.json into NetworkCore
+    usage: /migratepunishments
+    permission: apex.admin.migratepunishments
   ipreport:
     description: Scan online players for known linked accounts (alts)
     usage: /ipreport
@@ -703,6 +707,9 @@ permissions:
     default: op
   apex.admin.economyimport:
     description: Import Essentials userdata balances into ApexEconomy
+    default: op
+  apex.admin.migratepunishments:
+    description: Import local punishments.json into NetworkCore
     default: op
   apex.daily:
     description: Open daily rewards

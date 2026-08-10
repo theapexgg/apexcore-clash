@@ -5,6 +5,7 @@ import com.google.gson.GsonBuilder;
 import com.google.gson.reflect.TypeToken;
 import gg.theapex.core.ApexCore;
 import gg.theapex.core.data.Punishment;
+import gg.theapex.core.network.NetworkCorePunishmentBridge;
 import gg.theapex.core.utils.ChatUtil;
 import org.bukkit.Bukkit;
 import org.bukkit.command.CommandSender;
@@ -44,16 +45,25 @@ public class PunishmentManager {
     private final File blacklistedIpsFile;
     /** ip -> UUID strings of blacklisted accounts that used that IP */
     private Map<String, Set<String>> blacklistedIpsByIp = new ConcurrentHashMap<>();
+    private final NetworkCorePunishmentBridge networkCore;
 
     public PunishmentManager(ApexCore plugin) {
         this.plugin   = plugin;
         this.gson     = new GsonBuilder().setPrettyPrinting().create();
         this.dataFile = new File(plugin.getDataFolder(), "data/punishments.json");
         this.blacklistedIpsFile = new File(plugin.getDataFolder(), "data/blacklisted_ips.json");
+        this.networkCore = new NetworkCorePunishmentBridge(plugin);
         loadConfig();
         loadData();
         loadBlacklistedIps();
         reconcileBlacklistedIps();
+        if (this.networkCore.isUsingNetworkCore()) {
+            plugin.getLogger().info("Punishment records owned by NetworkCore (Apex keeps jail gameplay).");
+        }
+    }
+
+    public NetworkCorePunishmentBridge networkCore() {
+        return this.networkCore;
     }
 
     private void loadConfig() {
@@ -332,8 +342,28 @@ public class PunishmentManager {
         if (duration > 0) {
             punishment.setOriginalDurationMs(duration);
         }
-        getHistory(targetUUID).add(punishment);
-        saveData();
+
+        boolean wroteNetwork = false;
+        if (this.networkCore.isUsingNetworkCore()) {
+            wroteNetwork = this.networkCore.create(
+                type,
+                targetUUID,
+                targetName,
+                null,
+                issuerName,
+                reason,
+                duration,
+                true
+            );
+        }
+
+        if (!wroteNetwork || this.networkCore.dualWriteLegacy() || !this.networkCore.isUsingNetworkCore()) {
+            getHistory(targetUUID).add(punishment);
+            saveData();
+        } else if (wroteNetwork) {
+            // Keep a local mirror for jail/ladder UX without treating JSON as source of truth.
+            getHistory(targetUUID).add(punishment);
+        }
 
         Player target = Bukkit.getPlayer(targetUUID);
         int tier = parseTierFromReason(reason);
@@ -415,9 +445,19 @@ public class PunishmentManager {
 
     public void revokePunishment(CommandSender issuer, String targetName, UUID targetUUID,
                                  Punishment.Type type, boolean countsTowardLadder) {
-        List<Punishment> history = getHistory(targetUUID);
         boolean found = false;
 
+        if (this.networkCore.isUsingNetworkCore()) {
+            found = this.networkCore.revoke(
+                type,
+                targetUUID,
+                issuer instanceof Player ? ((Player) issuer).getUniqueId() : null,
+                issuer.getName(),
+                "Manual Revoke"
+            );
+        }
+
+        List<Punishment> history = getHistory(targetUUID);
         for (Punishment p : history) {
             if (p.getType() == type && p.isActive()) {
                 p.setActive(false);
@@ -429,7 +469,9 @@ public class PunishmentManager {
         }
 
         if (found) {
-            saveData();
+            if (!this.networkCore.isUsingNetworkCore() || this.networkCore.dualWriteLegacy()) {
+                saveData();
+            }
             issuer.sendMessage(ChatUtil.color(staffRevokeMessage(type, targetName, countsTowardLadder)));
             broadcastStaffRevoke(issuer.getName(), type, targetName, countsTowardLadder);
             if (type == Punishment.Type.BAN) {
@@ -450,6 +492,15 @@ public class PunishmentManager {
     }
 
     public Punishment getActivePunishment(UUID uuid, Punishment.Type type) {
+        if (this.networkCore.isUsingNetworkCore()) {
+            Punishment remote = this.networkCore.getActive(uuid, type);
+            if (remote != null) {
+                return remote;
+            }
+            if (!this.networkCore.dualWriteLegacy()) {
+                return null;
+            }
+        }
         List<Punishment> list = getHistory(uuid);
         for (Punishment p : list) {
             if (p.getType() != type || !p.isActive()) continue;
@@ -469,6 +520,17 @@ public class PunishmentManager {
 
     /** Reduces active ban expiry by {@code reduceMs}; returns remaining ms or -1 for permanent. */
     public long reduceActiveBanExpiry(UUID uuid, long reduceMs) {
+        if (this.networkCore.isUsingNetworkCore()) {
+            Punishment ban = this.networkCore.getActive(uuid, Punishment.Type.BAN);
+            if (ban == null) return 0L;
+            if (ban.getExpiry() == -1L) return -1L;
+            this.networkCore.reduceDuration(uuid, Math.max(0L, reduceMs), "Jail credits/labor");
+            Punishment updated = this.networkCore.getActive(uuid, Punishment.Type.BAN);
+            if (updated == null) return 0L;
+            if (updated.getExpiry() == -1L) return -1L;
+            return Math.max(0L, updated.getExpiry() - System.currentTimeMillis());
+        }
+
         Punishment ban = getActivePunishment(uuid, Punishment.Type.BAN);
         if (ban == null) return 0L;
         if (ban.getExpiry() == -1L) return -1L;
@@ -509,6 +571,10 @@ public class PunishmentManager {
     }
 
     public boolean tryBlockMutedChat(Player player) {
+        if (this.networkCore.isUsingNetworkCore()) {
+            // NetworkCore owns network mute enforcement when present.
+            return false;
+        }
         Punishment mute = player == null ? null
                 : getActivePunishment(player.getUniqueId(), Punishment.Type.MUTE);
         if (mute == null) return false;
@@ -524,6 +590,10 @@ public class PunishmentManager {
 
     public List<Punishment> getHistory(UUID uuid) {
         return historyCache.computeIfAbsent(uuid.toString(), k -> new ArrayList<>());
+    }
+
+    public Map<String, List<Punishment>> exportHistorySnapshot() {
+        return new ConcurrentHashMap<String, List<Punishment>>(this.historyCache);
     }
 
     public List<Punishment> getStaffHistory(UUID staffUUID) {
@@ -579,7 +649,12 @@ public class PunishmentManager {
     public void updateActiveExpiry(Punishment p, long newExpiry) {
         if (p == null) return;
         p.setExpiry(newExpiry);
-        saveData();
+        if (this.networkCore.isUsingNetworkCore() && p.getTargetID() != null) {
+            this.networkCore.updateExpiry(p.getTargetID(), newExpiry, "Jail labor update");
+        }
+        if (!this.networkCore.isUsingNetworkCore() || this.networkCore.dualWriteLegacy()) {
+            saveData();
+        }
     }
 
     public String formatDuration(long millis) {
