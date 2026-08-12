@@ -40,7 +40,7 @@ Place these jars next to the project so the build can compile:
 
 ```bash
 git clone <repo-url>
-cd apexcore-pantheon
+cd apexcore-clash
 mvn clean package
 ```
 
